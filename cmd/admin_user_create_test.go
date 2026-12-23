@@ -5,6 +5,8 @@ package cmd
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -60,6 +62,7 @@ func TestAdminUserCreate(t *testing.T) {
 		reset()
 		assert.ErrorContains(t, createUser("u", "--user-type", "invalid"), "invalid user type")
 		assert.ErrorContains(t, createUser("u", "--user-type", "bot", "--password", "123"), "can only be set for user accounts")
+		assert.ErrorContains(t, createUser("u", "--user-type", "bot", "--random-password"), "can only be set for user accounts")
 		assert.ErrorContains(t, createUser("u", "--user-type", "bot", "--must-change-password"), "can only be set for user accounts")
 		assert.ErrorContains(t, createUser("u", "--user-type", "bot", "--admin"), "bot user can not be a site administrator")
 
@@ -74,6 +77,36 @@ func TestAdminUserCreate(t *testing.T) {
 		}
 		assert.NoError(t, changeType("User"))
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "u"}).IsIndividual())
+	})
+
+	t.Run("PasswordFile", func(t *testing.T) {
+		reset()
+		passwordFile := filepath.Join(t.TempDir(), "password")
+		require.NoError(t, os.WriteFile(passwordFile, []byte("foobar \r\n"), 0o600))
+
+		require.NoError(t, createUser("u", "--password-file", passwordFile))
+		u := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "u"})
+		assert.True(t, u.ValidatePassword("foobar "), "only trailing newlines should be trimmed")
+
+		reset()
+		assert.ErrorContains(t, createUser("u", "--user-type", "bot", "--password-file", passwordFile), "can only be set for user accounts")
+		assert.ErrorContains(t, createUser("u", "--password", "foobar", "--password-file", passwordFile), "only one of --password-file or --password can be set")
+		assert.ErrorContains(t, createUser("u", "--password-file", passwordFile, "--random-password"), "must set exactly one of --password, --password-file or --random-password")
+		assert.ErrorIs(t, createUser("u", "--password-file", filepath.Join(t.TempDir(), "missing")), os.ErrNotExist)
+		assert.Equal(t, 0, unittest.GetCount(t, &user_model.User{}))
+	})
+
+	t.Run("PasswordStdin", func(t *testing.T) {
+		reset()
+		args := []string{"create", "--username", "u", "--email", "u@gitea.local", "--password-file", "-"}
+		cmd := microcmdUserCreate()
+		cmd.Reader = strings.NewReader("")
+		assert.ErrorContains(t, cmd.Run(t.Context(), args), "no input on stdin")
+		cmd = microcmdUserCreate()
+		cmd.Reader = strings.NewReader(" pass phrase \r\n")
+		require.NoError(t, cmd.Run(t.Context(), args))
+		u := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "u"})
+		assert.True(t, u.ValidatePassword(" pass phrase "))
 	})
 
 	t.Run("AccessToken", func(t *testing.T) {

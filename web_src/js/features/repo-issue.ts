@@ -1,16 +1,17 @@
 import {errorMessage} from '../modules/errors.ts';
-import {htmlEscape} from '../utils/html.ts';
 import {createTippy} from '../modules/tippy.ts';
-import {addDelegatedEventListener, hideElem, queryElems, showElem, toggleElem, toggleElemClass} from '../utils/dom.ts';
+import {
+  addDelegatedEventListener, createElementFromAttrs, hideElem, queryElems, showElem, toggleElem, toggleElemClass,
+} from '../utils/dom.ts';
 import {setFileFolding} from './file-fold.ts';
 import {ComboMarkdownEditor, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 import {POST} from '../modules/fetch.ts';
 import {showErrorToast} from '../modules/toast.ts';
-import {fomanticQuery} from '../modules/fomantic/base.ts';
+import {initDropdown} from '../modules/dropdown.ts';
+import type {RepoSearchResponse} from './comp/SearchRepoBox.ts';
 import {showModal} from '../modules/modal.ts';
 import {ignoreAreYouSure} from '../modules/are-you-sure.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
-import type {FomanticApiResponse} from '../types.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
 import {initCodeCommentEditor, refreshCodeSuggestionControls} from './repo-diff-review.ts';
@@ -254,28 +255,16 @@ export function initRepoPullRequestReview() {
 }
 
 export function initRepoIssueReferenceIssue() {
-  const elDropdown = document.querySelector('.issue_reference_repository_search');
+  const elDropdown = document.querySelector<HTMLElement>('.issue_reference_repository_search');
   if (!elDropdown) return;
   const form = elDropdown.closest('form')!;
-  fomanticQuery(elDropdown).dropdown({
-    fullTextSearch: true,
-    apiSettings: {
+  const dropdown = initDropdown(elDropdown, {
+    remote: {
       url: `${appSubUrl}/repo/search?q={query}&limit=20`,
-      onResponse(response: {data: Array<{repository: {full_name: string}}>}) {
-        const filteredResponse: FomanticApiResponse<{name: string, value: string}> = {success: true, results: []};
-        for (const repo of response.data) {
-          filteredResponse.results.push({
-            name: htmlEscape(repo.repository.full_name),
-            value: repo.repository.full_name,
-          });
-        }
-        return filteredResponse;
-      },
-    },
-    onChange(_value: string, _text: string, _$choice: any) {
-      form.setAttribute('action', `${appSubUrl}/${_text}/issues/new`);
+      items: (data: RepoSearchResponse) => data.data.map(({repository}) => createElementFromAttrs('div', {class: 'item', 'data-value': repository.full_name}, repository.full_name)),
     },
   });
+  dropdown.input!.addEventListener('change', () => form.setAttribute('action', `${appSubUrl}/${dropdown.input!.value}/issues/new`));
 
   // Reference issue
   addDelegatedEventListener(document, 'click', '.reference-issue', (el, e) => {
@@ -380,7 +369,8 @@ export function initRepoIssueTitleEdit() {
         if (newTargetBranch !== oldTargetBranch) {
           const resp = await POST(prTargetUpdateUrl, {data: new URLSearchParams({target_branch: String(newTargetBranch)})});
           if (!resp.ok) {
-            throw new Error(`Failed to update PR target branch: ${resp.statusText}`);
+            const message = resp.headers.get('content-type')?.includes('application/json') && (await resp.json()).errorMessage;
+            throw new Error(message || `Failed to update PR target branch: ${resp.statusText}`);
           }
         }
       }

@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"io"
 	"maps"
 	"slices"
 	"unicode/utf8"
@@ -83,7 +82,6 @@ type codeSuggestionBlob struct {
 type codeSuggestionLoader struct {
 	pr            *issues_model.PullRequest
 	headRepo      *git.Repository
-	headCloser    io.Closer
 	headCommitID  string
 	canPushToPath func(string) bool
 	cache         *cache.EphemeralCache
@@ -107,7 +105,7 @@ func openCodeSuggestionLoader(ctx context.Context, doer *user_model.User, pr *is
 		return nil, util.ErrPermissionDenied
 	}
 
-	headRepo, headCloser, err := git.RepositoryFromContextOrOpen(ctx, pr.HeadRepo)
+	headRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
 	if errors.Is(err, util.ErrNotExist) {
 		return nil, util.ErrPermissionDenied
 	} else if err != nil {
@@ -115,7 +113,7 @@ func openCodeSuggestionLoader(ctx context.Context, doer *user_model.User, pr *is
 	}
 	defer func() {
 		if errRet != nil {
-			headCloser.Close()
+			headRepo.Close()
 		}
 	}()
 	headCommitID, err := headRepo.GetBranchCommitID(ctx, pr.HeadBranch)
@@ -129,8 +127,7 @@ func openCodeSuggestionLoader(ctx context.Context, doer *user_model.User, pr *is
 		return nil, err
 	}
 	loader := &codeSuggestionLoader{
-		pr: pr, headRepo: headRepo, headCloser: headCloser, headCommitID: headCommitID,
-		cache: cache.NewEphemeralCache(),
+		pr: pr, headRepo: headRepo, headCommitID: headCommitID, cache: cache.NewEphemeralCache(),
 	}
 	protectedBranch, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.HeadRepoID, pr.HeadBranch)
 	if err != nil {
@@ -378,7 +375,7 @@ func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue 
 				}
 				return
 			}
-			defer loader.headCloser.Close()
+			defer loader.headRepo.Close()
 		}
 		if loader.canPushToPath != nil && !loader.canPushToPath(comment.TreePath) {
 			continue
@@ -406,7 +403,7 @@ func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr
 	if err != nil {
 		return nil, err
 	}
-	defer loader.headCloser.Close()
+	defer loader.headRepo.Close()
 	if loader.headCommitID != expectedHead {
 		return nil, ErrCodeSuggestionHeadChanged
 	}

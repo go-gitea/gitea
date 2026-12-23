@@ -13,9 +13,11 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -111,6 +113,16 @@ func testMirrorPush(t *testing.T, u *url.URL) {
 
 	session := loginUser(t, user.Name)
 
+	branchPrefix := setting.Repository.PullRequest.MergeQueueBranchPrefix
+	queueBranch, ordinaryBranch := branchPrefix+"queued", branchPrefix+"ordinary"
+	for _, branch := range []string{queueBranch, ordinaryBranch} {
+		require.NoError(t, git.CreateBranch(t.Context(), srcRepo, branch, "master"))
+		defer func() { assert.NoError(t, git.DeleteBranch(t.Context(), srcRepo, branch, true)) }()
+	}
+	queueEntry := &pull_model.MergeQueueEntry{RepoID: srcRepo.ID, PullID: 2, GroupRef: git.BranchPrefix + queueBranch}
+	require.NoError(t, db.Insert(t.Context(), queueEntry))
+	defer func() { assert.NoError(t, db.DeleteByIDs[pull_model.MergeQueueEntry](t.Context(), queueEntry.ID)) }()
+
 	pushMirrorURL := fmt.Sprintf("%s%s/%s", u.String(), url.PathEscape(user.Name), url.PathEscape(mirrorRepo.Name))
 	testCreatePushMirror(t, session, user.Name, srcRepo.Name, pushMirrorURL, user.LowerName, userPassword, "0")
 
@@ -137,8 +149,11 @@ func testMirrorPush(t *testing.T, u *url.URL) {
 	assert.NoError(t, err)
 
 	assert.Equal(t, srcCommit.ID, mirrorCommit.ID)
+	assert.False(t, git.IsBranchExist(t.Context(), mirrorRepo, queueBranch))
+	assert.True(t, git.IsBranchExist(t.Context(), mirrorRepo, ordinaryBranch))
 
-	defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
+	defer test.MockVariableValue(&setting.Egress, setting.Egress)()
+	setting.Egress.Migrations = setting.EgressPolicy{Mode: policy.Lax}
 	assert.False(t, mirror_service.SyncPushMirror(t.Context(), mirrors[0].ID))
 	assert.NotEmpty(t, unittest.AssertExistsAndLoadBean(t, &repo_model.PushMirror{ID: mirrors[0].ID}).LastError)
 
@@ -155,30 +170,38 @@ func testMirrorPushWikiDefaultBranchMismatch(t *testing.T, u *url.URL) {
 	srcRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 
 	mirrorRepo, err := repo_service.CreateRepositoryDirectly(t.Context(), user, user, repo_service.CreateRepoOptions{
-		Name: "test-push-mirror-wiki",
+		Name:          "test-push-mirror-wiki",
+		DefaultBranch: "develop",
+		AutoInit:      true,
+		Readme:        "Default",
 	}, true)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	assert.NoError(t, wiki_service.AddWikiPage(t.Context(), user, mirrorRepo, wiki_service.WebPath("Home"), "Mirror wiki content", "init wiki"))
-
-	mirrorRepo.DefaultBranch = "mirror-head"
-	assert.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), mirrorRepo, "default_branch"))
-
-	wikiCommitID, err := git.GetBranchCommitID(t.Context(), mirrorRepo.WikiStorageRepo(), mirrorRepo.DefaultWikiBranch)
-	assert.NoError(t, err)
-	assert.NoError(t, git.CreateBranch(t.Context(), mirrorRepo.WikiStorageRepo(), "mirror-head", wikiCommitID))
+	wikiBranch, err := git.GetDefaultBranch(t.Context(), srcRepo.WikiStorageRepo())
+	require.NoError(t, err)
+	require.NotEqual(t, mirrorRepo.DefaultBranch, wikiBranch)
+	require.NoError(t, wiki_service.ChangeDefaultWikiBranch(t.Context(), mirrorRepo, wikiBranch))
 
 	session := loginUser(t, user.Name)
+	testAPICreateWikiPage(t, session, user.Name, mirrorRepo.Name, "Home", http.StatusCreated)
+	wikiCommitID, err := git.GetBranchCommitID(t.Context(), mirrorRepo.WikiStorageRepo(), wikiBranch)
+	require.NoError(t, err)
+	require.NoError(t, git.CreateBranch(t.Context(), mirrorRepo.WikiStorageRepo(), mirrorRepo.DefaultBranch, wikiCommitID))
 
 	pushMirrorURL := fmt.Sprintf("%s%s/%s", u.String(), url.PathEscape(user.Name), url.PathEscape(mirrorRepo.Name))
 	testCreatePushMirror(t, session, user.Name, srcRepo.Name, pushMirrorURL, user.LowerName, userPassword, "0")
 
 	mirrors, _, err := repo_model.GetPushMirrorsByRepoID(t.Context(), srcRepo.ID, db.ListOptions{})
-	assert.NoError(t, err)
-	assert.Len(t, mirrors, 1)
+	require.NoError(t, err)
+	require.Len(t, mirrors, 1)
 
-	ok := mirror_service.SyncPushMirror(t.Context(), mirrors[0].ID)
-	assert.True(t, ok)
+	require.True(t, mirror_service.SyncPushMirror(t.Context(), mirrors[0].ID))
+	assert.False(t, git.IsBranchExist(t.Context(), mirrorRepo.WikiStorageRepo(), mirrorRepo.DefaultBranch))
+	srcWikiCommitID, err := git.GetBranchCommitID(t.Context(), srcRepo.WikiStorageRepo(), wikiBranch)
+	require.NoError(t, err)
+	mirrorWikiCommitID, err := git.GetBranchCommitID(t.Context(), mirrorRepo.WikiStorageRepo(), wikiBranch)
+	require.NoError(t, err)
+	assert.Equal(t, srcWikiCommitID, mirrorWikiCommitID)
 }
 
 func testCreatePushMirror(t *testing.T, session *TestSession, owner, repo, address, username, password, interval string) {
@@ -189,7 +212,7 @@ func testCreatePushMirror(t *testing.T, session *TestSession, owner, repo, addre
 		"push_mirror_password": password,
 		"push_mirror_interval": interval,
 	})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, req, http.StatusOK)
 
 	flashMsg := session.GetCookieFlashMessage()
 	assert.NotEmpty(t, flashMsg.SuccessMsg)
@@ -202,7 +225,7 @@ func doRemovePushMirror(t *testing.T, session *TestSession, owner, repo string, 
 	})
 	resp := session.MakeRequest(t, req, NoExpectedStatus)
 	flashMsg := session.GetCookieFlashMessage()
-	return resp.Code == http.StatusSeeOther && assert.NotEmpty(t, flashMsg.SuccessMsg)
+	return resp.Code == http.StatusOK && assert.NotEmpty(t, flashMsg.SuccessMsg)
 }
 
 func doUpdatePushMirror(t *testing.T, session *TestSession, owner, repo string, pushMirrorID int64, interval string) bool {
@@ -213,5 +236,5 @@ func doUpdatePushMirror(t *testing.T, session *TestSession, owner, repo string, 
 		"push_mirror_defer_sync": "true",
 	})
 	resp := session.MakeRequest(t, req, NoExpectedStatus)
-	return resp.Code == http.StatusSeeOther
+	return resp.Code == http.StatusOK
 }

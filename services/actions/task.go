@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"strings"
 	"sync"
 	"time"
 
@@ -189,7 +188,7 @@ func runnerWorkflowPayload(ctx context.Context, job *actions_model.ActionRunJob)
 	var sourceSHA string
 	for _, step := range parsedJob.Steps {
 		uses, err := model.ParseActionUses(step.Uses)
-		if err != nil || uses.Kind != model.ActionUsesSelfRepo || strings.Contains(step.Uses, "${{") {
+		if err != nil || uses.Kind != model.ActionUsesSelfRepo {
 			continue
 		}
 		if source == nil {

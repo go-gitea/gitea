@@ -31,7 +31,6 @@ import (
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/templates/vars"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web/middleware"
 	asymkey_service "gitea.dev/services/asymkey"
@@ -119,24 +118,11 @@ func roleDescriptor(ctx *context.Context, repo *repo_model.Repository, poster *u
 
 // checkBlockedByIssues return canRead and notPermitted
 func checkBlockedByIssues(ctx *context.Context, blockers []*issues_model.DependencyInfo) (canRead, notPermitted []*issues_model.DependencyInfo) {
-	repoPerms := make(map[int64]access_model.Permission)
-	repoPerms[ctx.Repo.Repository.ID] = ctx.Repo.Permission
 	for _, blocker := range blockers {
-		// Get the permissions for this repository
-		// If the repo ID exists in the map, return the exist permissions
-		// else get the permission and add it to the map
-		var perm access_model.Permission
-		existPerm, ok := repoPerms[blocker.RepoID]
-		if ok {
-			perm = existPerm
-		} else {
-			var err error
-			perm, err = access_model.GetDoerRepoPermission(ctx, &blocker.Repository, ctx.Doer)
-			if err != nil {
-				ctx.ServerErrorAuto(err)
-				return nil, nil
-			}
-			repoPerms[blocker.RepoID] = perm
+		perm, err := ctx.DoerRepoPermission(&blocker.Repository)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return nil, nil
 		}
 		if perm.CanReadIssuesOrPulls(blocker.Issue.IsPull) {
 			canRead = append(canRead, blocker)
@@ -288,11 +274,10 @@ func handleViewIssueRedirectExternal(ctx *context.Context) {
 		extIssueUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit.TypeExternalTracker)
 		if err == nil && extIssueUnit != nil {
 			if extIssueUnit.ExternalTrackerConfig().ExternalTrackerStyle == markup.IssueNameStyleNumeric || extIssueUnit.ExternalTrackerConfig().ExternalTrackerStyle == "" {
-				metas := ctx.Repo.Repository.ComposeCommentMetas(ctx)
-				metas["index"] = ctx.PathParam("index")
-				res, err := vars.ExpandCurlyBrace(extIssueUnit.ExternalTrackerConfig().ExternalTrackerFormat, metas)
+				index := ctx.PathParam("index")
+				res, err := markup.ExpandExternalTrackerLinkFormat(extIssueUnit.ExternalTrackerConfig().ExternalTrackerFormat, ctx.Repo.Repository.OwnerName, ctx.Repo.Repository.Name, index)
 				if err != nil {
-					log.Error("unable to expand template vars for issue url. issue: %s, err: %v", metas["index"], err)
+					log.Error("unable to expand template vars for issue url. issue: %s, err: %v", index, err)
 					ctx.ServerErrorAuto(err)
 					return
 				}
@@ -415,12 +400,14 @@ func ViewIssue(ctx *context.Context) {
 	ctx.Data["LockReasons"] = setting.Repository.Issue.LockReasons
 	ctx.Data["RefEndName"] = git.RefName(issue.Ref).ShortName()
 
-	tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["Tags"] = tags
 	}
-	ctx.Data["Tags"] = tags
 
 	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
 		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
@@ -837,19 +824,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 
 	pull_service.StartPullRequestCheckOnView(ctx, pull)
 
-	if !prInfo.IsPullRequestBroken {
-		data.ShowUpdatePullInfo = pull.CommitsBehind > 0 && !issue.IsClosed && !pull.IsChecking() && !pull.IsFilesConflicted() && !prInfo.IsPullRequestBroken
-		prInfo.preparePullUpdateActions(ctx)
-		if ctx.Written() {
-			return
-		}
-	}
-
 	if ctx.IsSigned {
-		if err := pull.LoadHeadRepo(ctx); err != nil {
-			log.Error("LoadHeadRepo: %v", err)
-		} else if pull.HeadRepo != nil && issue.IsClosed {
-			perm, err := access_model.GetDoerRepoPermission(ctx, pull.HeadRepo, ctx.Doer)
+		if pull.HeadRepo != nil && issue.IsClosed {
+			perm, err := ctx.DoerRepoPermission(pull.HeadRepo)
 			if err != nil {
 				ctx.ServerErrorAuto(err)
 				return
@@ -876,24 +853,17 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 			}
 		}
 
-		if err := pull.LoadBaseRepo(ctx); err != nil {
-			log.Error("LoadBaseRepo: %v", err)
-		}
-		perm, err := access_model.GetDoerRepoPermission(ctx, pull.BaseRepo, ctx.Doer)
+		var err error
+		data.hasPermToMerge, err = pull_service.IsUserAllowedToMerge(ctx, pull, ctx.Repo.Permission, ctx.Doer)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
-		data.hasPermToMerge, err = pull_service.IsUserAllowedToMerge(ctx, pull, perm, ctx.Doer)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if !data.hasPermToMerge && perm.CanWrite(unit.TypeCode) {
+		if !data.hasPermToMerge && ctx.Repo.Permission.CanWrite(unit.TypeCode) {
 			data.mergeBlockers = append(data.mergeBlockers, ctx.Locale.Tr("repo.pulls.no_merge_access"))
 		}
 
-		if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, issue, ctx.Doer); err != nil {
+		if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, issue, ctx.Doer, ctx.Repo.Permission); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
@@ -909,15 +879,31 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 		return
 	}
 
-	prInfo.prepareMergeBoxProtectionChecks(ctx)
-	if ctx.Written() {
+	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, ctx.Repo.Repository.ID, pull.BaseBranch)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	data.ShowPullCommands = pull.HeadRepo != nil
-	data.ShowMergeInstructions = data.ShowPullCommands && ctx.Repo.Permission.CanWrite(unit.TypeCode) &&
-		(prInfo.ProtectedBranchRule == nil || prInfo.ProtectedBranchRule.CanUserPush(ctx, ctx.Doer, ctx.Repo.Permission))
-
+	prInfo.ProtectedBranchRule = rule
+	if rule != nil {
+		rule.Repo = pull.BaseRepo
+	}
+	if rule != nil && rule.RequireMergeQueue && !pull.HasMerged {
+		data.MergeQueueLink = ctx.Repo.RepoLink + "/queue/" + util.PathEscapeSegments(pull.BaseBranch)
+		if prInfo.queueEntry != nil {
+			prInfo.prepareQueuedMergeBox(ctx)
+			return
+		}
+	}
+	if pull.CommitsBehind > 0 && !prInfo.IsPullRequestBroken && !pull.IsChecking() && !pull.IsFilesConflicted() {
+		data.ShowUpdatePullInfo = true
+		prInfo.preparePullUpdateActions(ctx)
+		if ctx.Written() {
+			return
+		}
+	}
+	prInfo.prepareMergeBoxStatusCheckData(ctx)
+	prInfo.prepareMergeBoxProtectedRules(ctx)
 	prInfo.prepareMergeBoxCommitSigning(ctx)
 
 	prConfig := issue.Repo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()
@@ -938,9 +924,12 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 	// admin can merge without checks, writer can merge when checks succeed
 	// admin and writer both can make an auto merge schedule (not affected by overridable blockers)
 	data.canBypassProtection = isRepoAdmin
-	if ctx.IsSigned && prInfo.ProtectedBranchRule != nil {
-		data.canBypassProtection = git_model.CanBypassBranchProtection(ctx, prInfo.ProtectedBranchRule, ctx.Doer, isRepoAdmin)
+	if ctx.IsSigned && rule != nil {
+		data.canBypassProtection = git_model.CanBypassBranchProtection(ctx, rule, ctx.Doer, isRepoAdmin)
 	}
+	data.ShowPullCommands = pull.HeadRepo != nil
+	data.ShowMergeInstructions = data.ShowPullCommands && ctx.Repo.Permission.CanWrite(unit.TypeCode) &&
+		(data.MergeQueueLink == "" || data.canBypassProtection) && (rule == nil || rule.CanUserPush(ctx, ctx.Doer, ctx.Repo.Permission))
 
 	if _, data.AutoMerge, err = pull_model.GetScheduledMergeByPullID(ctx, pull.ID); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -963,7 +952,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 func (prInfo *pullRequestViewInfo) preparePullUpdateActions(ctx *context.Context) {
 	pull := prInfo.issue.PullRequest
 	data := prInfo.MergeBoxData
-	userUpdateStyles, err := pull_service.CheckUserAllowedToUpdate(ctx, pull, ctx.Doer)
+	userUpdateStyles, err := pull_service.CheckUserAllowedToUpdate(ctx, pull, ctx.Doer, ctx.Repo.Permission)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -1001,28 +990,6 @@ func (prInfo *pullRequestViewInfo) preparePullUpdateActions(ctx *context.Context
 		data.UpdatePrimaryAction = data.UpdateStyleOptions[0]
 	}
 	data.UpdatePrimaryAction.Selected = true
-}
-
-func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectionChecks(ctx *context.Context) {
-	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, ctx.Repo.Repository.ID, prInfo.issue.PullRequest.BaseBranch)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	if pb != nil {
-		pb.Repo = prInfo.issue.PullRequest.BaseRepo
-		prInfo.ProtectedBranchRule = pb
-	}
-
-	prInfo.prepareMergeBoxStatusCheckData(ctx)
-	if ctx.Written() {
-		return
-	}
-
-	prInfo.prepareMergeBoxProtectedRules(ctx)
-	if ctx.Written() {
-		return
-	}
 }
 
 func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Context) {

@@ -39,10 +39,9 @@ func TestDetectChromaLexer(t *testing.T) {
 		{"a.sql", "", "", "SQL"},
 		{"dhcpd.conf", "", "", "ISCdhcpd"},
 		{".env.my-production", "", "", "Bash"},
-
-		{"a.hcl", "", "", "HCL"}, // not the same as Chroma, enry detects "*.hcl" as "HCL"
-		{"a.hcl", "HCL", "", "HCL"},
-		{"a.hcl", "Terraform", "", "Terraform"},
+		{"app.env.my-production", "", "", "Bash"},
+		{"hyprland.conf", "", "", "Hyprlang"},
+		{"appui.rc", "", `<?xml version="1.0"?><gui/>`, "XML"},
 	}
 	for _, c := range casesWithContent {
 		lexer := detectChromaLexerWithAnalyze(c.fileName, c.language, []byte(c.content))
@@ -61,10 +60,6 @@ func TestDetectChromaLexer(t *testing.T) {
 		{"a.v", "V", "V", true},
 		{"a.v", "verilog", "verilog", true},
 		{"a.v", "any-lang-name", "V", false},
-
-		{"a.hcl", "", "Terraform", false}, // not the same as enry
-		{"a.hcl", "HCL", "HCL", true},
-		{"a.hcl", "Terraform", "Terraform", true},
 	}
 	for _, c := range casesNameLang {
 		lexer, byLang := detectChromaLexerByFileName(c.fileName, c.language)

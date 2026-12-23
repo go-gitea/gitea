@@ -156,6 +156,10 @@ func testAPIPullReviewGeneral(t *testing.T) {
 	assert.EqualValues(t, "PENDING", review.State)
 	assert.Equal(t, 3, review.CodeCommentsCount)
 
+	updateReviewURL := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d", repo.OwnerName, repo.Name, pullIssue.Index, review.ID)
+	req = NewRequestWithJSON(t, http.MethodPut, updateReviewURL, &api.UpdatePullReviewOptions{Body: "just one nit"}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
+
 	// test SubmitPullReview
 	req = NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d", repo.OwnerName, repo.Name, pullIssue.Index, review.ID), &api.SubmitPullReviewOptions{
 		Event: "APPROVED",
@@ -171,8 +175,17 @@ func testAPIPullReviewGeneral(t *testing.T) {
 	reviewComment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ReviewID: review.ID, Type: issues_model.CommentTypeReview})
 	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/issues/comments/%d", repo.OwnerName, repo.Name, reviewComment.ID), &api.EditIssueCommentOption{Body: "just one nit"}).AddTokenAuth(getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteIssue))
 	MakeRequest(t, req, http.StatusOK)
-	req = NewRequest(t, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d", repo.OwnerName, repo.Name, pullIssue.Index, review.ID)).AddTokenAuth(token)
+	req = NewRequest(t, http.MethodGet, updateReviewURL).AddTokenAuth(token)
 	assert.Equal(t, "just one nit", DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullReview{}).Body)
+
+	for range 2 { // repeating the same body must not count as another edit
+		req = NewRequestWithJSON(t, http.MethodPut, updateReviewURL, &api.UpdatePullReviewOptions{Body: "no nits"}).AddTokenAuth(token)
+		review = DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullReview{})
+		assert.Equal(t, "no nits", review.Body)
+	}
+	reviewComment = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: reviewComment.ID})
+	assert.Equal(t, "no nits", reviewComment.Content)
+	assert.Equal(t, 2, reviewComment.ContentVersion)
 
 	// test dismiss review
 	req = NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d/dismissals", repo.OwnerName, repo.Name, pullIssue.Index, review.ID), &api.DismissPullReviewOptions{
@@ -182,6 +195,8 @@ func testAPIPullReviewGeneral(t *testing.T) {
 	review = DecodeJSON(t, resp, &api.PullReview{})
 	assert.EqualValues(t, 6, review.ID)
 	assert.True(t, review.Dismissed)
+	resp = MakeRequest(t, NewRequest(t, http.MethodGet, "/user2.rss"), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), "dismissed review from")
 
 	// test dismiss review
 	req = NewRequest(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d/undismissals", repo.OwnerName, repo.Name, pullIssue.Index, review.ID)).
@@ -397,15 +412,19 @@ func TestAPIPullReviewRequest(t *testing.T) {
 	assert.NoError(t, pullIssue12.LoadAttributes(t.Context()))
 	repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: pullIssue12.RepoID})
 
+	// Test add Team Review Request to not allowned
+	requestReview(http.MethodPost, repo3, pullIssue12.Index, token, &api.PullReviewRequestOptions{
+		Reviewers:     []string{"user4"},
+		TeamReviewers: []string{"team1", "test_team"},
+	}, http.StatusUnprocessableEntity)
+	unittest.AssertNotExistsBean(t, &issues_model.Review{IssueID: pullIssue12.ID, ReviewerID: 4})
+	unittest.AssertNotExistsBean(t, &issues_model.Review{IssueID: pullIssue12.ID, ReviewerTeamID: 2})
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: pullIssue12.ID, Type: issues_model.CommentTypeReviewRequest})
+
 	// Test add Team Review Request
 	requestReview(http.MethodPost, repo3, pullIssue12.Index, token, &api.PullReviewRequestOptions{
 		TeamReviewers: []string{"team1", "owners"},
 	}, http.StatusCreated)
-
-	// Test add Team Review Request to not allowned
-	requestReview(http.MethodPost, repo3, pullIssue12.Index, token, &api.PullReviewRequestOptions{
-		TeamReviewers: []string{"test_team"},
-	}, http.StatusUnprocessableEntity)
 
 	// Test add Team Review Request to not exist
 	requestReview(http.MethodPost, repo3, pullIssue12.Index, token, &api.PullReviewRequestOptions{
@@ -421,6 +440,15 @@ func TestAPIPullReviewRequest(t *testing.T) {
 	requestReview(http.MethodPost, repo3, pullIssue12.Index, token, &api.PullReviewRequestOptions{}, http.StatusCreated)
 
 	requestReview(http.MethodDelete, repo3, pullIssue12.Index, token, &api.PullReviewRequestOptions{}, http.StatusNoContent)
+
+	createPull := func(teamReviewers []string, expectedStatus int) {
+		req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls", repo3.OwnerName, repo3.Name), &api.CreatePullRequestOption{
+			Head: "master", Base: "test_branch", Title: "team reviewers", TeamReviewers: teamReviewers,
+		}).AddTokenAuth(token)
+		MakeRequest(t, req, expectedStatus)
+	}
+	createPull([]string{"owners", "test_team"}, http.StatusUnprocessableEntity)
+	createPull([]string{"owners"}, http.StatusCreated)
 }
 
 func TestAPIPullReviewCommentResolveEndpoints(t *testing.T) {

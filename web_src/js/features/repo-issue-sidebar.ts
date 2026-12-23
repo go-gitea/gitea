@@ -1,12 +1,12 @@
 import {POST} from '../modules/fetch.ts';
-import {queryElems, toggleElem} from '../utils/dom.ts';
+import {createElementFromHTML, queryElems, toggleElem} from '../utils/dom.ts';
 import {IssueSidebarComboList} from './repo-issue-sidebar-combolist.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
 import {parseIssuePageInfo} from '../utils.ts';
 import {html} from '../utils/html.ts';
-import {fomanticQuery} from '../modules/fomantic/base.ts';
+import {initDropdown} from '../modules/dropdown.ts';
 import {showTemporaryTooltip} from '../modules/tippy.ts';
-import type {FomanticApiResponse, Issue} from '../types.ts';
+import type {Issue} from '../types.ts';
 
 const {appSubUrl} = window.config;
 
@@ -50,7 +50,7 @@ function initRepoIssueDue(elSidebar: HTMLElement) {
 }
 
 export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
-  const elDropdown = elSidebar.querySelector('#new-dependency-drop-list');
+  const elDropdown = elSidebar.querySelector<HTMLElement>('#new-dependency-drop-list');
   if (!elDropdown) return;
 
   const issuePageInfo = parseIssuePageInfo();
@@ -59,25 +59,17 @@ export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
   if (crossRepoSearch === 'true') {
     issueSearchUrl = `${appSubUrl}/issues/search?q={query}&priority_repo_id=${issuePageInfo.repoId}&type=${issuePageInfo.issueDependencySearchType}`;
   }
-  fomanticQuery(elDropdown).dropdown({
-    fullTextSearch: true,
-    apiSettings: {
+  const currIssueId = elDropdown.getAttribute('data-issue-id');
+  initDropdown(elDropdown, {
+    remote: {
       url: issueSearchUrl,
-      rawResponse: true, // backend responds an array, prevent fomantic api from converting it to an object
-      onResponse(response: Issue[]) {
-        const filteredResponse: FomanticApiResponse<{value: number, name: string}> = {success: true, results: []};
-        const currIssueId = elDropdown.getAttribute('data-issue-id');
-        // Parse the response from the api to work with our dropdown
-        for (const issue of response) {
-          // Don't list current issue in the dependency list.
-          if (String(issue.id) === currIssueId) continue;
-          filteredResponse.results.push({
-            value: issue.id,
-            name: html`<div class="gt-ellipsis">#${issue.number} ${issue.title}</div><div class="text small tw-break-anywhere">${issue.repository.full_name}</div>`,
-          });
-        }
-        return filteredResponse;
-      },
+      // Don't list current issue in the dependency list.
+      items: (issues: Issue[]) => issues.filter((issue) => String(issue.id) !== currIssueId).map((issue) => createElementFromHTML(html`
+        <div class="item" data-value="${issue.id}">
+          <div class="gt-ellipsis">#${issue.number} ${issue.title}</div>
+          <div class="text small tw-break-anywhere">${issue.repository.full_name}</div>
+        </div>
+      `)),
     },
   });
 }

@@ -11,15 +11,12 @@ import (
 	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	auth_service "gitea.dev/services/auth"
-	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/services/context"
-	"gitea.dev/services/externalaccount"
 	"gitea.dev/services/forms"
 )
 
@@ -114,6 +111,7 @@ func handleSignInError(ctx *context.Context, userName string, ptrForm any, tmpl 
 
 // LinkAccountPostSignIn handle the coupling of external account with another account using signIn
 func LinkAccountPostSignIn(ctx *context.Context) {
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs navigation for the prohibited-login page rendered by handleSignInError.
 	signInForm := web.GetForm[*forms.SignInForm](ctx)
 
 	ctx.Data["LinkAccountModeSignIn"] = true
@@ -141,11 +139,6 @@ func LinkAccountPostSignIn(ctx *context.Context) {
 }
 
 func oauth2LinkAccount(ctx *context.Context, u *user_model.User, linkAccountData *LinkAccountData, remember bool) {
-	oauth2SignInSync(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser)
-	if ctx.Written() {
-		return
-	}
-
 	// If this user is enrolled in 2FA, we can't sign the user in just yet.
 	// Instead, redirect them to the 2FA authentication page.
 	// We deliberately ignore the skip local 2fa setting here because we are linking to a previous user here
@@ -154,29 +147,22 @@ func oauth2LinkAccount(ctx *context.Context, u *user_model.User, linkAccountData
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if !hasTwoFactor {
-		if err := externalaccount.LinkAccountToUser(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-
-		handleSignIn(ctx, u, remember)
+	pending := &pendingOAuth2{LinkAccountData: *linkAccountData, Link: true}
+	if hasTwoFactor {
+		handleTwoFactorRequired(ctx, u, remember, pending)
 		return
 	}
 
-	if err := Oauth2SetLinkAccountData(ctx, *linkAccountData); err != nil {
+	if err := pending.apply(ctx, u); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	handleTwoFactorRequired(ctx, u, remember, map[string]any{
-		"linkAccount":           true,
-		session.KeySignInMethod: session.SignInMethodOAuth2,
-	})
+	handleSignIn(ctx, u, remember)
 }
 
 // LinkAccountPostRegister handle the creation of a new account for an external account using signUp
 func LinkAccountPostRegister(ctx *context.Context) {
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs the shared CAPTCHA and account-activation helpers to stop rendering HTML first.
 	form := web.GetForm[*forms.RegisterForm](ctx)
 
 	ctx.Data["LinkAccountModeRegister"] = true
@@ -243,33 +229,16 @@ func LinkAccountPostRegister(ctx *context.Context) {
 		return
 	}
 
-	oauth2SignInSync(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser)
-	if ctx.Written() {
-		return
-	}
-
-	authSource, err := auth.GetSourceByID(ctx, linkAccountData.AuthSourceID)
+	source, err := linkAccountData.oauth2Source(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	source := auth.MustSourceCfg[*oauth2.Source](authSource)
+	oauth2SignInSync(ctx, source, u, &linkAccountData.GothUser)
 	if err := syncGroupsToTeams(ctx, source, &linkAccountData.GothUser, u); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	handleSignIn(ctx, u, false)
-}
-
-func completePendingLinks(ctx *context.Context, user *user_model.User) error {
-	if ctx.Session.Get("linkAccount") == nil {
-		return nil
-	}
-
-	linkAccountData := oauth2GetLinkAccountData(ctx)
-	if linkAccountData == nil {
-		return errors.New("not in LinkAccount session")
-	}
-	return externalaccount.LinkAccountToUser(ctx, linkAccountData.AuthSourceID, user, linkAccountData.GothUser)
 }

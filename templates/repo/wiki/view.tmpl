@@ -1,7 +1,6 @@
 {{template "base/head" .}}
 <div role="main" aria-label="{{.Title}}" class="page-content repository wiki">
 	{{template "repo/header" .}}
-	{{$title := .title}}
 	<div class="ui container">
 		<div class="repo-button-row">
 			<div class="flex-text-block tw-flex-1">
@@ -9,7 +8,7 @@
 					<div class="ui basic small button">
 						<span class="text">
 							{{ctx.Locale.Tr "repo.wiki.page"}}:
-							<strong>{{$title}}</strong>
+							<strong>{{$.CurrentWikiPage.WebTitle}}</strong>
 						</span>
 						{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 					</div>
@@ -19,10 +18,12 @@
 							<input name="search" placeholder="{{ctx.Locale.Tr "repo.wiki.filter_page"}}...">
 						</div>
 						<div class="scrolling menu">
-							<a class="item muted" href="{{.RepoLink}}/wiki/?action=_pages">{{ctx.Locale.Tr "repo.wiki.pages"}}</a>
+							<a class="item" href="{{.RepoLink}}/wiki/{{.CurrentWikiPage.WebDirLink}}?action=_pages">{{ctx.Locale.Tr "repo.wiki.pages"}}</a>
 							<div class="divider"></div>
-							{{range .Pages}}
-								<a class="item {{if eq $.Title .Name}}selected{{end}}" href="{{$.RepoLink}}/wiki/{{.SubURL}}">{{.Name}}</a>
+							{{range $page := .WikiPages}}
+								<a class="item {{if eq $.CurrentWikiPage.GitPath $page.GitPath}}selected{{end}}" href="{{$.RepoLink}}/wiki/{{if $page.IsDir}}{{$page.GitPath | PathEscapeSegments}}{{else}}{{$page.WebLink}}{{end}}">
+									{{svg (Iif $page.IsDir "octicon-file-directory" "octicon-file")}} {{$page.WebTitle}}
+								</a>
 							{{end}}
 						</div>
 					</div>
@@ -33,12 +34,14 @@
 		<div class="ui dividing header">
 			<div class="flex-text-block tw-flex-wrap tw-justify-end">
 				<div class="flex-text-block tw-flex-1 tw-min-w-[300px]">
-					<a class="ui basic button tw-px-3 tw-gap-3" title="{{ctx.Locale.Tr "repo.wiki.file_revision"}}" href="{{.RepoLink}}/wiki/{{.PageURL}}?action=_revision" >{{if .CommitCount}}<span>{{.CommitCount}}</span> {{end}}{{svg "octicon-history"}}</a>
+					<a class="ui basic button tw-px-3 tw-gap-3" title="{{ctx.Locale.Tr "repo.wiki.file_revision"}}" href="?action=_revision">
+						{{if .CommitCount}}<span>{{.CommitCount}}</span> {{end}}{{svg "octicon-history"}}
+					</a>
 					<div class="tw-flex-1 gt-ellipsis">
-						{{$title}}
+						{{if .WikiDirectory}}{{.WikiDirectory}} / {{end}}{{$.CurrentWikiPage.WebTitle}}
 						<div class="ui sub header gt-ellipsis">
-							{{$timeSince := DateUtils.TimeSince .Committer.When}}
-							{{ctx.Locale.Tr "repo.wiki.last_commit_info" .Committer.Name $timeSince}}
+							{{$committer := $.CurrentWikiPage.LastCommit.Committer}}
+							{{ctx.Locale.Tr "repo.wiki.last_commit_info" $committer.Name (DateUtils.TimeSince $committer.When)}}
 						</div>
 					</div>
 				</div>
@@ -47,17 +50,22 @@
 						<button type="button" class="ui small button unescape-button tw-hidden" data-unicode-content-selector=".wiki-content-parts">{{ctx.Locale.Tr "repo.unescape_control_characters"}}</button>
 						<button type="button" class="ui small button escape-button" data-unicode-content-selector=".wiki-content-parts">{{ctx.Locale.Tr "repo.escape_control_characters"}}</button>
 					{{end}}
-					{{if and .CanWriteWiki (not .Repository.IsMirror)}}
-						<a class="ui small button" href="{{.RepoLink}}/wiki/{{.PageURL}}?action=_edit">{{ctx.Locale.Tr "repo.wiki.edit_page_button"}}</a>
-						<a class="ui small primary button" href="{{.RepoLink}}/wiki?action=_new">{{ctx.Locale.Tr "repo.wiki.new_page_button"}}</a>
-						<a class="ui small red button link-action" href data-modal-confirm="#repo-wiki-delete-page-modal" data-url="{{.RepoLink}}/wiki/{{.PageURL}}?action=_delete">{{ctx.Locale.Tr "repo.wiki.delete_page_button"}}</a>
+					{{if .CanWriteWiki}}
+						<a class="ui small button" href="?action=_edit">{{ctx.Locale.Tr "repo.wiki.edit_page_button"}}</a>
+						<a class="ui small primary button" href="{{$.RepoLink}}/wiki/{{$.CurrentWikiPage.WebDirLink}}?action=_new">{{ctx.Locale.Tr "repo.wiki.new_page_button"}}</a>
+						<a class="ui small red button link-action" href data-modal-confirm="#repo-wiki-delete-page-modal" data-url="?action=_delete&git_path={{.CurrentWikiPage.GitPath}}">{{ctx.Locale.Tr "repo.wiki.delete_page_button"}}</a>
 					{{end}}
 				</div>
 			</div>
 		</div>
-		{{if .FormatWarning}}
-			<div class="ui negative message">
-				<p>{{.FormatWarning}}</p>
+		{{if .WikiMatches}}
+			<div class="ui warning message">
+				<p>{{ctx.Locale.Tr "repo.wiki.other_matching_pages"}}</p>
+				<ul>
+					{{range $page := .WikiMatches}}
+						<li><a href="{{$.RepoLink}}/wiki/{{$page.GitPath | PathEscapeSegments}}">{{$page.GitPath}}</a></li>
+					{{end}}
+				</ul>
 			</div>
 		{{end}}
 
@@ -75,8 +83,8 @@
 
 			{{if .WikiSidebarHTML}}
 			<div class="render-content markup wiki-content-sidebar">
-				{{if and .CanWriteWiki (not .Repository.IsMirror)}}
-					<a class="tw-float-right muted" href="{{.RepoLink}}/wiki/_Sidebar?action=_edit" aria-label="{{ctx.Locale.Tr "repo.wiki.edit_page_button"}}">{{svg "octicon-pencil"}}</a>
+				{{if .CanWriteWiki}}
+					<a class="tw-float-right muted" href="{{.RepoLink}}/wiki/{{.WikiSidebar.GitPath | PathEscapeSegments}}?action=_edit" aria-label="{{ctx.Locale.Tr "repo.wiki.edit_page_button"}}">{{svg "octicon-pencil"}}</a>
 				{{end}}
 				{{.WikiSidebarHTML}}
 			</div>
@@ -86,8 +94,8 @@
 
 			{{if .WikiFooterHTML}}
 			<div class="render-content markup wiki-content-footer">
-				{{if and .CanWriteWiki (not .Repository.IsMirror)}}
-					<a class="tw-float-right muted" href="{{.RepoLink}}/wiki/_Footer?action=_edit" aria-label="{{ctx.Locale.Tr "repo.wiki.edit_page_button"}}">{{svg "octicon-pencil"}}</a>
+				{{if .CanWriteWiki}}
+					<a class="tw-float-right muted" href="{{.RepoLink}}/wiki/{{.WikiFooter.GitPath | PathEscapeSegments}}?action=_edit" aria-label="{{ctx.Locale.Tr "repo.wiki.edit_page_button"}}">{{svg "octicon-pencil"}}</a>
 				{{end}}
 				{{.WikiFooterHTML}}
 			</div>
@@ -98,7 +106,7 @@
 
 <dialog class="modal-dialog" id="repo-wiki-delete-page-modal">
 	<div class="header">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.wiki.delete_page_button"}}</div>
-	<div class="content"><p>{{ctx.Locale.Tr "repo.wiki.delete_page_notice_1" $title}}</p></div>
+	<div class="content"><p>{{ctx.Locale.Tr "repo.wiki.delete_page_notice_1" $.CurrentWikiPage.WebTitle}}</p></div>
 	{{template "base/modal_actions_confirm" .}}
 </dialog>
 

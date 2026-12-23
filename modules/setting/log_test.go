@@ -5,7 +5,6 @@ package setting
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"gitea.dev/modules/json"
@@ -89,10 +88,6 @@ MODE = console
 func TestLogConfigLegacyMode(t *testing.T) {
 	tempDir := t.TempDir()
 
-	tempPath := func(file string) string {
-		return filepath.Join(tempDir, file)
-	}
-
 	manager, managerClose := initLoggersByConfig(t, `
 [log]
 ROOT_PATH = `+tempDir+`
@@ -116,7 +111,7 @@ ACCESS = file
 			"Compress": true,
 			"CompressionLevel": -1,
 			"DailyRotate": true,
-			"FileName": "$FILENAME",
+			"FileName": ` + toJSON(filepath.Join(tempDir, "gitea.log")) + `,
 			"LogRotate": true,
 			"MaxDays": 7,
 			"MaxSize": 268435456
@@ -139,7 +134,7 @@ ACCESS = file
 			"Compress": true,
 			"CompressionLevel": -1,
 			"DailyRotate": true,
-			"FileName": "$FILENAME",
+			"FileName": ` + toJSON(filepath.Join(tempDir, "access.log")) + `,
 			"LogRotate": true,
 			"MaxDays": 7,
 			"MaxSize": 268435456
@@ -149,13 +144,13 @@ ACCESS = file
 }
 `
 	dump := manager.GetLogger(log.DEFAULT).DumpWriters()
-	require.JSONEq(t, strings.ReplaceAll(writerDump, "$FILENAME", tempPath("gitea.log")), toJSON(dump))
+	require.JSONEq(t, writerDump, toJSON(dump))
 
 	dump = manager.GetLogger("access").DumpWriters()
-	require.JSONEq(t, strings.ReplaceAll(writerDumpAccess, "$FILENAME", tempPath("access.log")), toJSON(dump))
+	require.JSONEq(t, writerDumpAccess, toJSON(dump))
 
 	dump = manager.GetLogger("router").DumpWriters()
-	require.JSONEq(t, strings.ReplaceAll(writerDump, "$FILENAME", tempPath("gitea.log")), toJSON(dump))
+	require.JSONEq(t, writerDump, toJSON(dump))
 }
 
 func TestLogConfigLegacyModeDisable(t *testing.T) {
@@ -248,10 +243,6 @@ STDERR = true
 func TestLogConfigModeFile(t *testing.T) {
 	tempDir := t.TempDir()
 
-	tempPath := func(file string) string {
-		return filepath.Join(tempDir, file)
-	}
-
 	manager, managerClose := initLoggersByConfig(t, `
 [log]
 ROOT_PATH = `+tempDir+`
@@ -289,7 +280,7 @@ COMPRESSION_LEVEL = 4
 			"Compress": true,
 			"CompressionLevel": -1,
 			"DailyRotate": true,
-			"FileName": "$FILENAME-0",
+			"FileName": ` + toJSON(filepath.Join(tempDir, "gitea.log")) + `,
 			"LogRotate": true,
 			"MaxDays": 7,
 			"MaxSize": 268435456
@@ -308,7 +299,7 @@ COMPRESSION_LEVEL = 4
 			"Compress": false,
 			"CompressionLevel": 4,
 			"DailyRotate": false,
-			"FileName": "$FILENAME-1",
+			"FileName": ` + toJSON(filepath.Join(tempDir, "file-xxx.log")) + `,
 			"LogRotate": false,
 			"MaxDays": 90,
 			"MaxSize": 2
@@ -319,8 +310,5 @@ COMPRESSION_LEVEL = 4
 `
 
 	dump := manager.GetLogger(log.DEFAULT).DumpWriters()
-	expected := writerDump
-	expected = strings.ReplaceAll(expected, "$FILENAME-0", tempPath("gitea.log"))
-	expected = strings.ReplaceAll(expected, "$FILENAME-1", tempPath("file-xxx.log"))
-	require.JSONEq(t, expected, toJSON(dump))
+	require.JSONEq(t, writerDump, toJSON(dump))
 }

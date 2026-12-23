@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
@@ -26,7 +27,7 @@ type ApplyCodeSuggestionsOptions struct {
 	Description  string
 }
 
-func ApplyCodeSuggestions(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, opts ApplyCodeSuggestionsOptions) error {
+func ApplyCodeSuggestions(ctx context.Context, doer *user_model.User, doerPerm access_model.Permission, pr *issues_model.PullRequest, opts ApplyCodeSuggestionsOptions) error {
 	changes, err := pull_service.PrepareCodeSuggestionChanges(ctx, doer, pr, opts.Suggestions, opts.HeadCommitID)
 	if err != nil {
 		return err
@@ -57,7 +58,7 @@ func ApplyCodeSuggestions(ctx context.Context, doer *user_model.User, pr *issues
 	}
 
 	ctx = context.WithoutCancel(ctx)
-	if canResolve, err := issues_model.CanMarkConversation(ctx, pr.Issue, doer); err != nil {
+	if canResolve, err := issues_model.CanMarkConversation(ctx, pr.Issue, doer, doerPerm); err != nil {
 		log.Error("ApplyCodeSuggestions: check resolve permission after commit %s: %v", result.Commit.SHA, err)
 	} else if canResolve {
 		for _, conversation := range changes.Conversations {
@@ -85,7 +86,7 @@ func codeSuggestionsCommitMessage(doer *user_model.User, message, description st
 	coAuthors := container.SetOf(doer.ID)
 	for _, comment := range comments {
 		if comment.Poster.ID > 0 && coAuthors.Add(comment.Poster.ID) {
-			message = pull_service.AddCommitMessageTailer(message, git.CoAuthoredByTrailer, comment.Poster.NewGitSig().String())
+			message = git.CommitMessageAddTrailer(message, git.CoAuthoredByTrailer, comment.Poster.NewGitSig().String())
 		}
 	}
 	return message

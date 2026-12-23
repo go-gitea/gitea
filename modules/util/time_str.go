@@ -5,6 +5,7 @@ package util
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -67,6 +68,9 @@ func TimeEstimateParse(timeStr string) (int64, error) {
 		found := false
 		for _, u := range timeStrGlobalVars().units {
 			if strings.EqualFold(unit, u.name) {
+				if amount > (math.MaxInt64-total)/u.num {
+					return 0, fmt.Errorf("invalid time string: %s", timeStr)
+				}
 				total += amount * u.num
 				found = true
 				break

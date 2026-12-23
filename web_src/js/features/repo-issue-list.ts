@@ -1,15 +1,14 @@
-import {toggleElem, queryElems} from '../utils/dom.ts';
+import {addDelegatedEventListener, createElementFromHTML, toggleElem, queryElems} from '../utils/dom.ts';
 import {html, htmlRaw} from '../utils/html.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
 import {createSortable} from '../modules/sortable.ts';
 import {DELETE, POST} from '../modules/fetch.ts';
-import {fomanticQuery} from '../modules/fomantic/base.ts';
+import {initDropdown} from '../modules/dropdown.ts';
 import {performFetchAction} from '../modules/fetch-action.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
 import type {SortableEvent} from 'sortablejs';
 
 type IssuePoster = {avatar_link: string, full_name: string, username: string};
-type ProcessedIssuePoster = {type: 'html', html: string};
 type IssuePosterResponse = {results: IssuePoster[]};
 
 function initRepoIssueListCheckboxes(issueSelectAll: HTMLInputElement) {
@@ -74,21 +73,16 @@ function initRepoIssueListCheckboxes(issueSelectAll: HTMLInputElement) {
   ));
 }
 
-function initDropdownUserRemoteSearch(el: Element) {
+function initDropdownUserRemoteSearch(el: HTMLElement) {
   let searchUrl = el.getAttribute('data-search-url');
   const actionJumpUrl = el.getAttribute('data-action-jump-url')!;
   let selectedUsername = el.getAttribute('data-selected-username') || '';
-  const $searchDropdown = fomanticQuery(el);
   const elMenu = el.querySelector('.menu')!;
   const elSearchInput = el.querySelector<HTMLInputElement>('.ui.search input')!;
   const elItemFromInput = el.querySelector('.menu > .item-from-input')!;
 
-  $searchDropdown.dropdown('setting', {
-    fullTextSearch: true,
-    selectOnKeydown: false,
-    action: (_text: string, value: string) => {
-      window.location.assign(actionJumpUrl.replace('{username}', () => encodeURIComponent(value)));
-    },
+  addDelegatedEventListener(elMenu, 'click', '.menu > .item', (item) => {
+    window.location.assign(actionJumpUrl.replace('{username}', () => encodeURIComponent(item.getAttribute('data-value')!)));
   });
 
   const selectUsername = (username: string) => {
@@ -96,7 +90,7 @@ function initDropdownUserRemoteSearch(el: Element) {
     elMenu.querySelector(`.item[data-value="${CSS.escape(username)}"]`)?.classList.add('active');
   };
 
-  const processedResults: ProcessedIssuePoster[] = []; // to be used by dropdown to generate menu items
+  const processedResults: Element[] = []; // to be used by dropdown to generate menu items
   const syncItemFromInput = () => {
     const inputVal = elSearchInput.value.trim();
     elItemFromInput.setAttribute('data-value', inputVal);
@@ -106,19 +100,20 @@ function initDropdownUserRemoteSearch(el: Element) {
     selectUsername(showItemFromInput ? inputVal : selectedUsername);
   };
 
-  elSearchInput.value = selectedUsername;
   if (!searchUrl) {
-    elSearchInput.addEventListener('input', syncItemFromInput);
+    elSearchInput.addEventListener('input', syncItemFromInput); // before the dropdown's listener filters the items
+    initDropdown(el, {onHide: syncItemFromInput});
     syncItemFromInput();
     return;
   }
 
   if (!searchUrl.includes('?')) searchUrl += '?';
-  $searchDropdown.dropdown('setting', {
+  initDropdown(el, {
+    onHide: syncItemFromInput,
     onMenuUpdated: () => syncItemFromInput(),
-    apiSettings: {
+    remote: {
       url: `${searchUrl}&q={query}`,
-      onResponse(resp: IssuePosterResponse) {
+      items: (resp: IssuePosterResponse) => {
         // the content is provided by backend IssuePosters handler
         processedResults.length = 0;
         for (const item of resp.results) {
@@ -127,9 +122,9 @@ function initDropdownUserRemoteSearch(el: Element) {
           const htmlItemInner = html`<span class="username-display">${htmlRaw(htmlAvatar)}<span>${item.username}</span>${htmlRaw(htmlFullName)}</span>`;
           if (selectedUsername.toLowerCase() === item.username.toLowerCase()) selectedUsername = item.username;
           const htmlItem = html`<div class="item" data-value="${item.username}">${htmlRaw(htmlItemInner)}</div>`;
-          processedResults.push({type: 'html', html: htmlItem});
+          processedResults.push(createElementFromHTML(htmlItem));
         }
-        return {results: processedResults};
+        return processedResults;
       },
     },
   });

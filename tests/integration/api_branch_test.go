@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -360,23 +361,33 @@ func testAPIBranchProtectionBasic(t *testing.T) {
 	testAPICreateBranchProtection(t, "master", 0, http.StatusForbidden)
 
 	testAPICreateBranchProtection(t, "other-branch", 2, http.StatusCreated)
+	testAPICreateBranchProtection(t, strings.Repeat("a", 256), 0, http.StatusUnprocessableEntity)
 
 	// Can't delete a protected branch
 	testAPIDeleteBranch(t, "master", http.StatusForbidden)
 
 	testAPIGetBranchProtection(t, "master", http.StatusOK)
-	testAPIEditBranchProtection(t, "master", &api.BranchProtection{
-		EnablePush: true,
+	testAPIEditBranchProtection(t, "master", &api.EditBranchProtectionOption{
+		EnablePush: new(true),
+		MergeQueue: &api.BranchProtectionMergeQueueOption{CheckResponseTimeoutMinutes: new(90)},
 	}, http.StatusOK)
 
 	// enable status checks, require the "test1" check to pass
-	testAPIEditBranchProtection(t, "master", &api.BranchProtection{
-		EnableStatusCheck:   true,
+	testAPIEditBranchProtection(t, "master", &api.EditBranchProtectionOption{
+		RequireMergeQueue:   new(true),
+		MergeQueue:          &api.BranchProtectionMergeQueueOption{MinEntriesToMergeWaitMinutes: new(0)},
+		EnableStatusCheck:   new(true),
 		StatusCheckContexts: []string{"test1"},
 	}, http.StatusOK)
 	bp := testAPIGetBranchProtection(t, "master", http.StatusOK)
 	assert.True(t, bp.EnableStatusCheck)
 	assert.Equal(t, []string{"test1"}, bp.StatusCheckContexts)
+	require.NotNil(t, bp.MergeQueue)
+	assert.Equal(t, 0, bp.MergeQueue.MinEntriesToMergeWaitMinutes)
+	assert.Equal(t, 90, bp.MergeQueue.CheckResponseTimeoutMinutes)
+	testAPIEditBranchProtection(t, "master", &api.EditBranchProtectionOption{
+		MergeQueue: &api.BranchProtectionMergeQueueOption{CheckResponseTimeoutMinutes: new(0)},
+	}, http.StatusUnprocessableEntity)
 
 	// disable status checks, clear the list of required checks
 	testAPIEditBranchProtection(t, "master", &api.BranchProtection{
