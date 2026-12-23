@@ -50,7 +50,7 @@ func TestBlockUser(t *testing.T) {
 	}
 
 	countAssignedIssues := func(t *testing.T, repoOwnerID, assigneeID int64) int64 {
-		_, count, err := issues_model.GetAssignedIssues(t.Context(), &issues_model.AssignedIssuesOptions{
+		count, err := db.Count[issues_model.Issue](t.Context(), &issues_model.AssignedIssuesOptions{
 			AssigneeID:  assigneeID,
 			RepoOwnerID: repoOwnerID,
 		})

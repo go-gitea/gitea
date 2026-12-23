@@ -10,19 +10,28 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	pull_service "gitea.dev/services/pull"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func testPullCreate(t *testing.T, session *TestSession, user, repo string, toSelf bool, targetBranch, sourceBranch, title string) *httptest.ResponseRecorder {
@@ -111,7 +120,7 @@ func testPullCreateDirectly(t *testing.T, session *TestSession, opts createPullR
 	return resp
 }
 
-func testPullCreateFailure(t *testing.T, session *TestSession, baseRepoOwner, baseRepoName, baseBranch, headRepoOwner, headRepoName, headBranch, title string) *httptest.ResponseRecorder {
+func testPullCreateForbidden(t *testing.T, session *TestSession, baseRepoOwner, baseRepoName, baseBranch, headRepoOwner, headRepoName, headBranch, title string) *httptest.ResponseRecorder {
 	headCompare := headBranch
 	if headRepoOwner != "" {
 		if headRepoName != "" {
@@ -130,7 +139,7 @@ func testPullCreateFailure(t *testing.T, session *TestSession, baseRepoOwner, ba
 	req = NewRequestWithValues(t, "POST", link, map[string]string{
 		"title": title,
 	})
-	resp = session.MakeRequest(t, req, http.StatusBadRequest)
+	resp = session.MakeRequest(t, req, http.StatusForbidden)
 	return resp
 }
 
@@ -154,10 +163,13 @@ func TestPullCreate(t *testing.T) {
 
 		// test create the pull request again and it should fail now
 		link := "/user2/repo1/compare/master...user1/repo1:master"
-		req := NewRequestWithValues(t, "POST", link, map[string]string{
+		req := NewRequestWithValues(t, "POST", link+"?lang=de-DE", map[string]string{
 			"title": "This is a pull title",
 		})
-		session.MakeRequest(t, req, http.StatusBadRequest)
+		resp = session.MakeRequest(t, req, http.StatusBadRequest)
+		errorMessage := test.ParseJSONError(resp.Body.Bytes()).ErrorMessage
+		assert.Contains(t, errorMessage, `<a href="`+url+`">user2/repo1#`+path.Base(url)+`</a>`)
+		assert.NotContains(t, errorMessage, "%!")
 
 		// check .diff can be accessed and matches performed change
 		req = NewRequest(t, "GET", url+".diff")
@@ -173,6 +185,143 @@ func TestPullCreate(t *testing.T) {
 		assert.Regexp(t, "diff", resp.Body)
 		assert.Regexp(t, `Subject: \[PATCH\] Update README.md`, resp.Body)
 		assert.NotRegexp(t, "diff.*diff", resp.Body) // not two diffs, just one
+
+		testIssueClose(t, session, "user2", "repo1", path.Base(url))
+		newURL := test.RedirectURL(session.MakeRequest(t, NewRequestWithValues(t, "POST", link, map[string]string{"title": "This is a pull title"}), http.StatusOK))
+		req = NewRequestWithValues(t, "POST", url+"/comments?lang=de-DE", map[string]string{"status": "reopen"})
+		session.MakeRequest(t, req, http.StatusOK)
+		errorMessage = session.GetCookieFlashMessage().ErrorMsg
+		assert.Contains(t, errorMessage, `<a href="`+newURL+`">#`+path.Base(newURL)+`</a>`)
+		assert.NotContains(t, errorMessage, "%!")
+
+		req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1/pulls/"+path.Base(url), &api.EditPullRequestOption{State: new("open")}).AddTokenAuth(getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository))
+		MakeRequest(t, req, http.StatusConflict)
+	})
+}
+
+func TestPullReopenSyncsHead(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ownerSession, posterSession := loginUser(t, "user2"), loginUser(t, "user4")
+		ownerToken := getTokenForLoggedInUser(t, ownerSession, auth_model.AccessTokenScopeWriteRepository)
+		posterToken := getTokenForLoggedInUser(t, posterSession, auth_model.AccessTokenScopeWriteRepository)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/branch_protections", &api.CreateBranchProtectionOption{
+			RuleName: "master", RequiredApprovals: 1, DismissStaleApprovals: true,
+		}).AddTokenAuth(ownerToken), http.StatusCreated)
+
+		testRepoFork(t, posterSession, "user2", "repo1", "user4", "repo1", "")
+		testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "approved\n")
+		pullURL := test.RedirectURL(testPullCreate(t, posterSession, "user4", "repo1", false, "master", "master", "reopen"))
+		index := path.Base(pullURL)
+		apiURL := "/api/v1/repos/user2/repo1/pulls/" + index
+		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, HeadBranch: "master", BaseBranch: "master"})
+		pushes := unittest.GetCount(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePullRequestPush})
+
+		reopenWeb := func(t *testing.T) {
+			posterSession.MakeRequest(t, NewRequestWithValues(t, "POST", pullURL+"/comments", map[string]string{"status": "reopen"}), http.StatusOK)
+		}
+		reopens := []struct {
+			name   string
+			reopen func(t *testing.T)
+		}{
+			{"Web", reopenWeb},
+			{"API", func(t *testing.T) {
+				MakeRequest(t, NewRequestWithJSON(t, "PATCH", apiURL, &api.EditPullRequestOption{State: new("open")}).AddTokenAuth(posterToken), http.StatusCreated)
+			}},
+			{"Bulk", func(t *testing.T) {
+				ownerSession.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/issues/status", map[string]string{
+					"action": "open", "issue_ids": strconv.FormatInt(pr.IssueID, 10),
+				}), http.StatusOK)
+			}},
+		}
+		var approvedCommitID string
+		for i, tc := range reopens {
+			t.Run(tc.name, func(t *testing.T) {
+				var err error
+				approvedCommitID, err = git.GetFullCommitID(t.Context(), repo1, pr.GetGitHeadRefName())
+				require.NoError(t, err)
+				testSubmitReview(t, ownerSession, "user2", "repo1", index, approvedCommitID, "approve", http.StatusOK)
+				review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, CommitID: approvedCommitID, Type: issues_model.ReviewTypeApprove})
+				assert.False(t, review.Stale || review.Dismissed)
+
+				testIssueClose(t, posterSession, "user2", "repo1", index)
+				testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "not approved "+tc.name+"\n")
+				tc.reopen(t)
+
+				assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID}).IsClosed)
+				headCommitID, err := git.GetFullCommitID(t.Context(), repo1, pr.GetGitHeadRefName())
+				require.NoError(t, err)
+				assert.Equal(t, unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: pr.HeadRepoID, Name: "master"}).CommitID, headCommitID)
+				review = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID})
+				assert.True(t, review.Stale)
+				assert.True(t, review.Dismissed)
+				unittest.AssertCount(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePullRequestPush, PosterID: 4}, pushes+i+1)
+			})
+		}
+
+		t.Run("ClosedBeforePushIsProcessed", func(t *testing.T) {
+			commitID, err := git.GetFullCommitID(t.Context(), repo1, pr.GetGitHeadRefName())
+			require.NoError(t, err)
+			testSubmitReview(t, ownerSession, "user2", "repo1", index, commitID, "approve", http.StatusOK)
+			testIssueClose(t, posterSession, "user2", "repo1", index)
+			testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "not approved, head ref moved\n")
+			require.NoError(t, pull_service.PushToBaseRepo(t.Context(), pr)) // the push hook moves the head ref before the queued push task handles the reviews
+			reopenWeb(t)
+			review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, CommitID: commitID, Type: issues_model.ReviewTypeApprove})
+			assert.True(t, review.Stale)
+			assert.True(t, review.Dismissed)
+		})
+
+		t.Run("MergeNeedsSyncedHead", func(t *testing.T) {
+			require.NoError(t, git.UpdateRef(t.Context(), repo1, pr.GetGitHeadRefName(), approvedCommitID))
+			headCommitID := unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: pr.HeadRepoID, Name: "master"}).CommitID
+			for _, expected := range []string{"", headCommitID} {
+				err := pull_service.Merge(t.Context(), pr.ID, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), repo_model.MergeStyleMerge, expected, "merge", false)
+				assert.True(t, pull_service.IsErrSHADoesNotMatch(err), "%v", err)
+			}
+		})
+	})
+}
+
+func TestPullHeadNotSyncedWithoutPosterAccess(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ownerSession, posterSession := loginUser(t, "user2"), loginUser(t, "user4")
+		ownerToken := getTokenForLoggedInUser(t, ownerSession, auth_model.AccessTokenScopeWriteRepository)
+		posterToken := getTokenForLoggedInUser(t, posterSession, auth_model.AccessTokenScopeWriteRepository)
+		testRepoFork(t, posterSession, "user2", "repo1", "user4", "repo1", "")
+		testEditFile(t, ownerSession, "user2", "repo1", "master", "README.md", "public\n")
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user4/repo1/pulls", &api.CreatePullRequestOption{
+			Head: "user2:master", Base: "master", Title: "keeps following the head",
+		}).AddTokenAuth(posterToken), http.StatusCreated)
+		fork := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user4", Name: "repo1"})
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: fork.ID})
+		publicCommitID, err := git.GetFullCommitID(t.Context(), fork, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1", &api.EditRepoOption{Private: new(true)}).AddTokenAuth(ownerToken), http.StatusOK)
+		assertNotCopied := func(t *testing.T) {
+			privateCommitID := unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: 1, Name: "master"}).CommitID
+			assert.NotEqual(t, publicCommitID, privateCommitID)
+			headCommitID, err := git.GetFullCommitID(t.Context(), fork, pr.GetGitHeadRefName())
+			require.NoError(t, err)
+			assert.Equal(t, publicCommitID, headCommitID)
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user4/repo1/git/commits/"+privateCommitID).AddTokenAuth(posterToken), http.StatusNotFound)
+		}
+
+		t.Run("Push", func(t *testing.T) {
+			testEditFile(t, ownerSession, "user2", "repo1", "master", "README.md", "private\n")
+			assertNotCopied(t)
+		})
+		t.Run("ConflictCheck", func(t *testing.T) {
+			testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "a push to the base branch\n")
+			assertNotCopied(t)
+		})
+		t.Run("Reopen", func(t *testing.T) {
+			pullURL := "/api/v1/repos/user4/repo1/pulls/" + strconv.FormatInt(pr.Index, 10)
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", pullURL, &api.EditPullRequestOption{State: new("closed")}).AddTokenAuth(posterToken), http.StatusCreated)
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", pullURL, &api.EditPullRequestOption{State: new("open")}).AddTokenAuth(posterToken), http.StatusForbidden)
+			assertNotCopied(t)
+		})
 	})
 }
 
@@ -251,8 +400,7 @@ func TestPullCreatePrFromBaseToFork(t *testing.T) {
 			Title:         "This is a pull title",
 		})
 		// check the redirected URL
-		url := test.RedirectURL(resp)
-		assert.Regexp(t, "^/user1/repo1/pulls/[0-9]*$", url)
+		assert.Regexp(t, "^/user1/repo1/pulls/[0-9]*$", test.RedirectURL(resp))
 	})
 }
 
@@ -318,27 +466,57 @@ func TestCreatePullRequestFromNestedOrgForks(t *testing.T) {
 		}).AddTokenAuth(token)
 		MakeRequest(t, req, http.StatusCreated)
 
-		prPayload := map[string]string{
-			"head":  fmt.Sprintf("%s:%s", leafForkOrg, patchBranch),
-			"base":  "main",
-			"title": "test creating pull from test-fork-org3 to test-fork-org1",
-		}
-		req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/pulls", baseOrg, repoName), prPayload).AddTokenAuth(token)
-		resp = MakeRequest(t, req, http.StatusCreated)
-		pr := DecodeJSON(t, resp, &api.PullRequest{})
-		assert.Equal(t, prPayload["title"], pr.Title)
-		if assert.NotNil(t, pr.Head) {
-			assert.Equal(t, patchBranch, pr.Head.Ref)
-			if assert.NotNil(t, pr.Head.Repository) {
-				assert.Equal(t, fmt.Sprintf("%s/%s", leafForkOrg, repoName), pr.Head.Repository.FullName)
+		contributor := loginUser(t, "user4")
+		contributorToken := getTokenForLoggedInUser(t, contributor, auth_model.AccessTokenScopeWriteRepository)
+		req = NewRequestWithJSON(t, "PUT", fmt.Sprintf("/api/v1/repos/%s/%s/collaborators/user4", leafForkOrg, repoName), api.AddCollaboratorOption{
+			Permission: new(api.RepoWritePermissionWrite),
+		}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusNoContent)
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		base := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: baseRepo.ID})
+		permission, err := access_model.GetDoerRepoPermission(t.Context(), base, user)
+		require.NoError(t, err)
+		require.False(t, permission.CanWrite(unit_model.TypeCode))
+		require.False(t, repo_model.HasForkedRepo(t.Context(), user.ID, base.ID))
+
+		t.Run("Reader can create pull request from nested fork", func(t *testing.T) {
+			req := NewRequest(t, "GET", fmt.Sprintf("/%s/%s/compare/main...%s:%s", baseOrg, repoName, leafForkOrg, patchBranch))
+			resp := contributor.MakeRequest(t, req, http.StatusOK)
+			assert.Equal(t, 1, NewHTMLParser(t, resp.Body).doc.Find("form#new-issue").Length())
+		})
+
+		t.Run("Member restriction hides pull request creation form from reader", func(t *testing.T) {
+			updateRepoPullRequestConfig(t, base.ID, func(c *repo_model.PullRequestsConfig) { c.CreationRestriction = repo_model.CreationRestrictionMember })
+			defer updateRepoPullRequestConfig(t, base.ID, func(c *repo_model.PullRequestsConfig) { c.CreationRestriction = repo_model.CreationRestrictionReader })
+
+			req := NewRequest(t, "GET", fmt.Sprintf("/%s/%s/compare/main...%s:%s", baseOrg, repoName, leafForkOrg, patchBranch))
+			resp := contributor.MakeRequest(t, req, http.StatusOK)
+			assert.Zero(t, NewHTMLParser(t, resp.Body).doc.Find("form#new-issue").Length())
+		})
+
+		t.Run("Reader can create pull request from nested fork via API", func(t *testing.T) {
+			prPayload := map[string]string{
+				"head":  fmt.Sprintf("%s:%s", leafForkOrg, patchBranch),
+				"base":  "main",
+				"title": "test creating pull from test-fork-org3 to test-fork-org1",
 			}
-		}
-		if assert.NotNil(t, pr.Base) {
-			assert.Equal(t, "main", pr.Base.Ref)
-			if assert.NotNil(t, pr.Base.Repository) {
-				assert.Equal(t, fmt.Sprintf("%s/%s", baseOrg, repoName), pr.Base.Repository.FullName)
+			req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/pulls", baseOrg, repoName), prPayload).AddTokenAuth(contributorToken)
+			resp := MakeRequest(t, req, http.StatusCreated)
+			pr := DecodeJSON(t, resp, &api.PullRequest{})
+			assert.Equal(t, prPayload["title"], pr.Title)
+			if assert.NotNil(t, pr.Head) {
+				assert.Equal(t, patchBranch, pr.Head.Ref)
+				if assert.NotNil(t, pr.Head.Repository) {
+					assert.Equal(t, fmt.Sprintf("%s/%s", leafForkOrg, repoName), pr.Head.Repository.FullName)
+				}
 			}
-		}
+			if assert.NotNil(t, pr.Base) {
+				assert.Equal(t, "main", pr.Base.Ref)
+				if assert.NotNil(t, pr.Base.Repository) {
+					assert.Equal(t, fmt.Sprintf("%s/%s", baseOrg, repoName), pr.Base.Repository.FullName)
+				}
+			}
+		})
 	})
 }
 
@@ -402,7 +580,7 @@ func TestCreateAgitPullWithReadPermission(t *testing.T) {
 		err := gitcmd.NewCommand("push", "origin", "HEAD:refs/for/master", "-o").
 			AddDynamicArguments("topic=test-topic").
 			WithDir(dstPath).
-			Run(t.Context())
+			RunWithStderr(t.Context())
 		assert.NoError(t, err)
 
 		repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "repo1"})
@@ -444,7 +622,8 @@ func TestCreatePullWhenBlocked(t *testing.T) {
 		testEditFile(t, sessionFork, ForkOwner, "forkrepo1", "master", "README.md", "Hello, World (Edited)\n")
 
 		// 3. User1 attempts to create a pull request
-		testPullCreateFailure(t, sessionFork, RepoOwner, "repo1", "master", ForkOwner, "forkrepo1", "master", "This is a pull title")
+		resp := testPullCreateForbidden(t, sessionFork, RepoOwner, "repo1", "master", ForkOwner, "forkrepo1", "master", "This is a pull title")
+		assert.Equal(t, "Cannot create an issue or pull request because you are blocked by the repository owner.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
 
 		// Teardown
 		// Unblock user

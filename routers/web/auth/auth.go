@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -56,9 +55,6 @@ type CommonAuthOptions struct {
 func prepareCommonAuthPageData(ctx *context.Context, opt CommonAuthOptions) {
 	ctx.Data["EnablePasswordSignInForm"] = setting.Service.EnablePasswordSignInForm
 	ctx.Data["EnablePasskeyAuth"] = setting.Service.EnablePasskeyAuth
-
-	// for OpenID Connect
-	ctx.Data["EnableOpenIDSignUp"] = setting.Service.EnableOpenIDSignUp
 	ctx.Data["AllowOnlyInternalRegistration"] = setting.Service.AllowOnlyInternalRegistration
 
 	if opt.EnableCaptcha {
@@ -214,7 +210,7 @@ func performAutoLogin(ctx *context.Context) bool {
 			ctx.Flash.Error(ctx.Tr("auth.remember_me.compromised"), true)
 			return false
 		}
-		ctx.ServerError("autoSignIn", err)
+		ctx.ServerErrorAuto(err)
 		return true
 	}
 
@@ -230,7 +226,6 @@ func performAutoLoginOAuth2(ctx *context.Context, data *preparedSignInData) bool
 	// If only 1 OAuth provider is present and other login methods are disabled, redirect to the OAuth provider.
 	onlySingleOAuth2 := len(data.oauth2Providers) == 1 &&
 		!setting.Service.EnablePasswordSignInForm &&
-		!setting.Service.EnableOpenIDSignIn &&
 		!setting.Service.EnablePasskeyAuth &&
 		!data.enableSSPI
 
@@ -290,6 +285,7 @@ func SignIn(ctx *context.Context) {
 
 // SignInPost response for sign in request
 func SignInPost(ctx *context.Context) {
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs CAPTCHA refresh support and navigation for the prohibited-login page.
 	if !setting.Service.EnablePasswordSignInForm {
 		ctx.HTTPError(http.StatusForbidden)
 		return
@@ -322,14 +318,14 @@ func SignInPost(ctx *context.Context) {
 			ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 			ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
 		} else {
-			ctx.ServerError("UserSignIn", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}
 
 	// Now handle 2FA:
 	// First of all if the source can skip local two fa we're done
-	if source.TwoFactorShouldSkip() {
+	if auth_service.SkipTwoFactorForPasswordSignIn(source) {
 		handleSignIn(ctx, u, form.Remember)
 		return
 	}
@@ -338,7 +334,7 @@ func SignInPost(ctx *context.Context) {
 	// Instead, redirect them to the 2FA authentication page.
 	hasTwoFactor, err := auth.HasTwoFactorOrWebAuthn(ctx, u.ID)
 	if err != nil {
-		ctx.ServerError("HasTwoFactorOrWebAuthn", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if !hasTwoFactor {
@@ -349,16 +345,19 @@ func SignInPost(ctx *context.Context) {
 	handleTwoFactorRequired(ctx, u, form.Remember, nil)
 }
 
-func handleTwoFactorRequired(ctx *context.Context, u *user_model.User, remember bool, extra map[string]any) {
+func handleTwoFactorRequired(ctx *context.Context, u *user_model.User, remember bool, pending *pendingOAuth2) {
 	updates := map[string]any{"twofaUid": u.ID, "twofaRemember": remember}
-	maps.Copy(updates, extra)
+	if pending != nil {
+		pending.CreatedUnix = timeutil.TimeStampNow()
+		updates[session.KeyOAuth2PendingSignIn] = *pending
+	}
 	if err := regenerateSession(ctx, updates); err != nil {
-		ctx.ServerError("RegenerateSession", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	hasWebAuthn, err := auth.HasWebAuthnRegistrationsByUID(ctx, u.ID)
 	if err != nil {
-		ctx.ServerError("HasWebAuthnRegistrationsByUID", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if hasWebAuthn {
@@ -384,7 +383,7 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 		}
 		nt, token, err := auth_service.CreateAuthTokenForUserID(ctx, u.ID)
 		if err != nil {
-			ctx.ServerError("CreateAuthTokenForUserID", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
@@ -393,16 +392,15 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 
 	userHasTwoFactorAuth, err := auth.HasTwoFactorOrWebAuthn(ctx, u.ID)
 	if err != nil {
-		ctx.ServerError("HasTwoFactorOrWebAuthn", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	auth_service.ClearSessionKeysForSignIn(ctx.Session)
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
 	}); err != nil {
-		ctx.ServerError("RegenerateSession", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -413,7 +411,7 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 			Language: optional.Some(ctx.Locale.Language()),
 		}
 		if err := user_service.UpdateUser(ctx, u, opts); err != nil {
-			ctx.ServerError("UpdateUser Language", fmt.Errorf("Error updating user language [user: %d, locale: %s]", u.ID, ctx.Locale.Language()))
+			ctx.ServerErrorAuto(fmt.Errorf("Error updating user language [user: %d, locale: %s]", u.ID, ctx.Locale.Language()))
 			return
 		}
 	}
@@ -426,7 +424,7 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 
 	// Register last login
 	if err := user_service.UpdateUser(ctx, u, &user_service.UpdateOptions{SetLastLogin: true}); err != nil {
-		ctx.ServerError("UpdateUser", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 }
@@ -477,7 +475,7 @@ func SignOut(ctx *context.Context) {
 
 	exitedImpersonated, err := auth_service.ExitImpersonatedUser(ctx.Session)
 	if err != nil {
-		ctx.ServerError("ExitImpersonatedUser", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if exitedImpersonated {
@@ -521,14 +519,14 @@ func prepareSignUpPageData(ctx *context.Context) bool {
 
 	hasUsers, err := user_model.HasUsers(ctx)
 	if err != nil {
-		ctx.ServerError("HasUsers", err)
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 	ctx.Data["IsFirstTimeRegistration"] = !hasUsers.HasAnyUser
 
 	oauth2Providers, err := oauth2.GetOAuth2Providers(ctx, optional.Some(true))
 	if err != nil {
-		ctx.ServerError("GetOAuth2Providers", err)
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 	ctx.Data["OAuth2Providers"] = oauth2Providers
@@ -554,6 +552,7 @@ func SignUp(ctx *context.Context) {
 
 // SignUpPost response for sign up information submission
 func SignUpPost(ctx *context.Context) {
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs the shared CAPTCHA and account-activation helpers to stop rendering HTML first.
 	if !prepareSignUpPageData(ctx) {
 		return
 	}
@@ -644,16 +643,12 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 				user, err := user_model.GetIndividualUserByName(ctx, u.Name)
 				if err != nil {
 					if !user_model.IsErrUserNotExist(err) {
-						ctx.ServerError("GetIndividualUserByName", err)
+						ctx.ServerErrorAuto(err)
 						return false
 					}
 					user, err = user_model.GetIndividualUserByPrimaryEmail(ctx, u.Email)
 					if err != nil {
-						if !user_model.IsErrUserNotExist(err) {
-							ctx.ServerError("GetIndividualUserByPrimaryEmail", err)
-						} else {
-							ctx.NotFound(err)
-						}
+						ctx.ServerErrorAuto(err)
 						return false
 					}
 				}
@@ -671,7 +666,7 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 
 		// handle error without a template
 		if len(tpl) == 0 {
-			ctx.ServerError("CreateUser", err)
+			ctx.ServerErrorAuto(err)
 			return false
 		}
 
@@ -700,10 +695,11 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 			ctx.Data["Err_UserName"] = true
 			ctx.RenderWithErrDeprecated(ctx.Tr("user.form.name_chars_not_allowed", errNameCharsNotAllowed.Name), tpl, form)
 		default:
-			ctx.ServerError("CreateUser", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return false
 	}
+	audit.RecordAs(ctx, u, audit_model.UserCreate, u)
 	log.Trace("Account created: %s", u.Name)
 	return true
 }
@@ -715,7 +711,7 @@ func handleUserCreated(ctx *context.Context, u *user_model.User, possibleLinkAcc
 	// Auto-set admin for the only user.
 	hasUsers, err := user_model.HasUsers(ctx)
 	if err != nil {
-		ctx.ServerError("HasUsers", err)
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 	if hasUsers.HasOnlyOneUser {
@@ -726,7 +722,7 @@ func handleUserCreated(ctx *context.Context, u *user_model.User, possibleLinkAcc
 			SetLastLogin: true,
 		}
 		if err := user_service.UpdateUser(ctx, u, opts); err != nil {
-			ctx.ServerError("UpdateUser", err)
+			ctx.ServerErrorAuto(err)
 			return false
 		}
 	}
@@ -786,6 +782,21 @@ func renderActivationChangeEmail(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, TplActivate)
 }
 
+func checkAccountPendingActivation(ctx *context.Context, u *user_model.User) bool {
+	email, err := user_model.GetPrimaryEmailAddressOfUser(ctx, u.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	if email.IsActivated { // the account was deactivated after its email was confirmed, so it isn't waiting for the confirmation
+		log.Info("Failed activation attempt for %s from %s (prohibited)", u.Name, ctx.RemoteAddr())
+		ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
+		ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
+		return false
+	}
+	return true
+}
+
 // Activate render activate user page
 func Activate(ctx *context.Context) {
 	code := ctx.FormString("code")
@@ -801,6 +812,10 @@ func Activate(ctx *context.Context) {
 
 		if setting.MailService == nil || !setting.Service.RegisterEmailConfirm {
 			renderActivationPromptMessage(ctx, ctx.Tr("auth.disable_register_mail"))
+			return
+		}
+
+		if !checkAccountPendingActivation(ctx, ctx.Doer) {
 			return
 		}
 
@@ -836,6 +851,9 @@ func ActivatePost(ctx *context.Context) {
 	if code == "" {
 		newEmail := strings.TrimSpace(ctx.FormString("change_email"))
 		if ctx.Doer != nil && newEmail != "" && !strings.EqualFold(ctx.Doer.Email, newEmail) {
+			if !checkAccountPendingActivation(ctx, ctx.Doer) {
+				return
+			}
 			if user_model.ValidateEmail(newEmail) != nil {
 				ctx.Flash.Error(ctx.Locale.Tr("form.email_invalid"), true)
 				renderActivationChangeEmail(ctx)
@@ -848,6 +866,7 @@ func ActivatePost(ctx *context.Context) {
 				return
 			}
 			ctx.Doer.Email = newEmail
+			audit.Record(ctx, audit_model.UserEmailPrimaryChange, ctx.Doer, "email", newEmail)
 		}
 		// FIXME: at the moment, GET request handles the "send confirmation email" action. But the old code does this redirect and then send a confirmation email.
 		ctx.Redirect(setting.AppSubURL + "/user/activate")
@@ -879,42 +898,35 @@ func ActivatePost(ctx *context.Context) {
 }
 
 func handleAccountActivation(ctx *context.Context, user *user_model.User) {
-	user.IsActive = true
-	var err error
-	if user.Rands, err = user_model.GetUserSalt(); err != nil {
-		ctx.ServerError("UpdateUser", err)
+	if !checkAccountPendingActivation(ctx, user) {
 		return
 	}
-	if err := user_model.UpdateUserCols(ctx, user, "is_active", "rands"); err != nil {
-		if user_model.IsErrUserNotExist(err) {
-			ctx.NotFound(err)
-		} else {
-			ctx.ServerError("UpdateUser", err)
-		}
+	err := user_model.ActivateUserWithPrimaryEmail(ctx, user)
+	if user_model.IsErrUserNotExist(err) { // the email or active state changed after the code was verified
+		renderActivationPromptMessage(ctx, ctx.Locale.Tr("auth.invalid_code"))
 		return
-	}
-
-	if err := user_model.ActivateUserEmail(ctx, user.ID, user.Email, true); err != nil {
+	} else if err != nil {
 		log.Error("Unable to activate email for user: %-v with email: %s: %v", user, user.Email, err)
-		ctx.ServerError("ActivateUserEmail", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
+	audit.RecordAs(ctx, user, audit_model.UserActive, user, "active", true)
 	log.Trace("User activated: %s", user.Name)
 
 	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID}); err != nil {
 		log.Error("Unable to regenerate session for user: %-v with email: %s: %v", user, user.Email, err)
-		ctx.ServerError("ActivateUserEmail", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	if err := resetLocale(ctx, user); err != nil {
-		ctx.ServerError("resetLocale", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	if err := user_service.UpdateUser(ctx, user, &user_service.UpdateOptions{SetLastLogin: true}); err != nil {
-		ctx.ServerError("UpdateUser", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -930,7 +942,7 @@ func ActivateEmail(ctx *context.Context) {
 	// Verify code.
 	if email := user_model.VerifyActiveEmailCode(ctx, code, emailStr); email != nil {
 		if err := user_model.ActivateEmail(ctx, email); err != nil {
-			ctx.ServerError("ActivateEmail", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
@@ -940,6 +952,7 @@ func ActivateEmail(ctx *context.Context) {
 		if u, err := user_model.GetUserByID(ctx, email.UID); err != nil {
 			log.Warn("GetUserByID: %d", email.UID)
 		} else {
+			audit.RecordAs(ctx, u, audit_model.UserEmailActivate, u, "email", email.Email, "activated", true)
 			// Allow user to validate more emails
 			_ = ctx.Cache.Delete("MailResendLimit_" + u.LowerName)
 		}
@@ -953,6 +966,7 @@ func ActivateEmail(ctx *context.Context) {
 
 func regenerateSession(ctx *context.Context, updates map[string]any) error {
 	sess := ctx.Session
+	auth_service.ClearSessionKeysForSignIn(sess)
 	sess.Regenerate(ctx.Resp, ctx.Req)
 	sessID := sess.ID()
 	for k, v := range updates {

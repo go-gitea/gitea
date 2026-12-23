@@ -2,6 +2,7 @@
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  vertical-align: middle; /* align buttons with/without svg icon */
   min-width: 0;
   outline: none;
   font-family: var(--fonts-regular);
@@ -50,6 +51,8 @@
   color: var(--color-text);
 }
 
+button:disabled,
+.btn:disabled,
 .ui.buttons .disabled.button:not(.basic),
 .ui.disabled.button,
 .ui.button:disabled,
@@ -280,6 +283,19 @@
   border-color: var(--color-green-dark-2);
 }
 
+.ui.orange.button {
+  color: var(--color-white);
+  background: var(--color-orange);
+}
+
+.ui.orange.button:hover {
+  background: var(--color-orange-dark-1);
+}
+
+.ui.orange.button:active {
+  background: var(--color-orange-dark-2);
+}
+
 .ui.buttons {
   display: inline-flex;
   flex-direction: row;
@@ -306,6 +322,12 @@
   border: none;
 }
 
+.btn.disabled {
+  cursor: default;
+  opacity: var(--opacity-disabled);
+}
+
+/* sometimes, we'd like to make "<a href>" look like a button */
 a.btn,
 a.btn:hover {
   color: inherit;
