@@ -366,7 +366,7 @@ func TestUpdateIssuesCommit_SelfReference(t *testing.T) {
 	unittest.CheckConsistencyFor(t, &activities_model.Action{})
 }
 
-func TestUpdateIssuesCommit_LockedIssue(t *testing.T) {
+func TestUpdateIssuesCommit_PosterWithoutWrite(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	// the poster can't write to the repository of the issue and pushes to an own repository
 	poster := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
@@ -382,4 +382,13 @@ func TestUpdateIssuesCommit_LockedIssue(t *testing.T) {
 		assert.Equal(t, !locked, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
 		unittest.AssertCount(t, &issues_model.TrackedTime{IssueID: issue.ID, UserID: poster.ID}, util.Iif(locked, 0, 1))
 	}
+
+	// a poster without access to the repository of the issue
+	hidden := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 6})
+	hidden.PosterID = poster.ID
+	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), hidden, "poster_id"))
+	commit := &repository.PushCommit{Sha1: "abcdef6", Message: "close org3/repo3#1", Timestamp: time.Now()}
+	require.NoError(t, UpdateIssuesCommit(t.Context(), poster, repo, []*repository.PushCommit{commit}, repo.DefaultBranch))
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: hidden.ID}).IsClosed)
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: hidden.ID, CommitSHA: commit.Sha1})
 }

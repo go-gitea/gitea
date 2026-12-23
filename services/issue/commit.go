@@ -185,11 +185,10 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 			}
 
 			// FIXME: this kind of condition is all over the code, it should be consolidated in a single place
-			canclose := perm.IsAdmin() || perm.IsOwner() || CanEditIssue(doer, perm, refIssue)
-			cancomment := canclose || perm.CanReadIssuesOrPulls(refIssue.IsPull)
+			canclose := perm.IsAdmin() || CanEditIssue(doer, perm, refIssue)
 
-			// Don't proceed if the user can't comment
-			if !cancomment {
+			// Don't proceed if the user can't read the issue, not even its poster
+			if !perm.IsAdmin() && !perm.CanReadIssuesOrPulls(refIssue.IsPull) {
 				continue
 			}
 
