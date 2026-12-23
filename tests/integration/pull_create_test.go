@@ -217,13 +217,14 @@ func TestPullReopenSyncsHead(t *testing.T) {
 		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, HeadBranch: "master", BaseBranch: "master"})
 		pushes := unittest.GetCount(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePullRequestPush})
 
+		reopenWeb := func(t *testing.T) {
+			posterSession.MakeRequest(t, NewRequestWithValues(t, "POST", pullURL+"/comments", map[string]string{"status": "reopen"}), http.StatusOK)
+		}
 		reopens := []struct {
 			name   string
 			reopen func(t *testing.T)
 		}{
-			{"Web", func(t *testing.T) {
-				posterSession.MakeRequest(t, NewRequestWithValues(t, "POST", pullURL+"/comments", map[string]string{"status": "reopen"}), http.StatusOK)
-			}},
+			{"Web", reopenWeb},
 			{"API", func(t *testing.T) {
 				MakeRequest(t, NewRequestWithJSON(t, "PATCH", apiURL, &api.EditPullRequestOption{State: new("open")}).AddTokenAuth(posterToken), http.StatusCreated)
 			}},
@@ -257,6 +258,19 @@ func TestPullReopenSyncsHead(t *testing.T) {
 				unittest.AssertCount(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePullRequestPush, PosterID: 4}, pushes+i+1)
 			})
 		}
+
+		t.Run("ClosedBeforePushIsProcessed", func(t *testing.T) {
+			commitID, err := git.GetFullCommitID(t.Context(), repo1, pr.GetGitHeadRefName())
+			require.NoError(t, err)
+			testSubmitReview(t, ownerSession, "user2", "repo1", index, commitID, "approve", http.StatusOK)
+			testIssueClose(t, posterSession, "user2", "repo1", index)
+			testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "not approved, head ref moved\n")
+			require.NoError(t, pull_service.PushToBaseRepo(t.Context(), pr)) // the push hook moves the head ref before the queued push task handles the reviews
+			reopenWeb(t)
+			review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, CommitID: commitID, Type: issues_model.ReviewTypeApprove})
+			assert.True(t, review.Stale)
+			assert.True(t, review.Dismissed)
+		})
 
 		t.Run("MergeNeedsSyncedHead", func(t *testing.T) {
 			require.NoError(t, git.UpdateRef(t.Context(), repo1, pr.GetGitHeadRefName(), approvedCommitID))

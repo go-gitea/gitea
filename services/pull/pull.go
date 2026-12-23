@@ -31,6 +31,7 @@ import (
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	git_service "gitea.dev/services/git"
@@ -459,13 +460,11 @@ func syncReopenedPullHead(ctx context.Context, pr *issues_model.PullRequest, pus
 	if err != nil {
 		return err
 	}
+	if err := syncReopenedReviews(ctx, pusher, pr, newCommitID); err != nil {
+		return err
+	}
 	if oldCommitID == newCommitID {
 		return nil
-	}
-
-	// before moving the head ref, so that a retry after a failure still detects the new commits
-	if _, err := syncReviewsWithHead(ctx, pusher, pr, oldCommitID, newCommitID); err != nil {
-		return err
 	}
 	if err := updateHeadRef(ctx, pr, newCommitID); err != nil {
 		return err
@@ -488,18 +487,32 @@ func syncReopenedPullHead(ctx context.Context, pr *issues_model.PullRequest, pus
 	return nil
 }
 
-// syncReviewsWithHead marks reviews as stale and dismisses approvals if the new head changes the content of the pull request
-func syncReviewsWithHead(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldCommitID, newCommitID string) (mergeBase string, err error) {
-	changed, mergeBase, err := checkIfPRContentChanged(ctx, pr, oldCommitID, newCommitID)
+// syncReopenedReviews marks reviews as stale and dismisses approvals if the content changed since any of them.
+// It compares the reviewed commits, the head ref can already be at the new head if the pull request was closed before a push was processed.
+func syncReopenedReviews(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, headCommitID string) error {
+	reviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{
+		ListOptions: db.ListOptionsAll,
+		IssueID:     pr.IssueID,
+		Types:       []issues_model.ReviewType{issues_model.ReviewTypeApprove, issues_model.ReviewTypeReject, issues_model.ReviewTypeComment},
+		Dismissed:   optional.Some(false),
+	})
 	if err != nil {
-		log.Error("checkIfPRContentChanged: %v", err)
-		changed = true // approvals must not outlive content that couldn't be compared
+		return err
 	}
-	var errStale error
-	if changed {
-		errStale = MarkReviewsAsStale(ctx, doer, pr)
+	unchangedCommitIDs := container.SetOf(headCommitID)
+	for _, review := range reviews {
+		if !unchangedCommitIDs.Add(review.CommitID) {
+			continue
+		}
+		changed, _, err := checkIfPRContentChanged(ctx, pr, review.CommitID, headCommitID)
+		if err != nil {
+			log.Error("checkIfPRContentChanged: %v", err) // approvals must not outlive content that couldn't be compared
+		}
+		if changed || err != nil {
+			return errors.Join(MarkReviewsAsStale(ctx, doer, pr), issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, headCommitID))
+		}
 	}
-	return mergeBase, errors.Join(errStale, issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, newCommitID))
+	return nil
 }
 
 // RemoveScheduledAutoMerge cancels a previously scheduled pull request
@@ -608,15 +621,24 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 				for _, pr := range headBranchPRs {
 					objectFormat := git.ObjectFormatFromName(pr.BaseRepo.ObjectFormatName)
 					if opts.NewCommitID != "" && opts.NewCommitID != objectFormat.EmptyObjectID().String() {
-						newMergeBase, err := syncReviewsWithHead(ctx, opts.Doer, pr, opts.OldCommitID, opts.NewCommitID)
+						changed, newMergeBase, err := checkIfPRContentChanged(ctx, pr, opts.OldCommitID, opts.NewCommitID)
 						if err != nil {
-							log.Error("syncReviewsWithHead: %v", err)
+							log.Error("checkIfPRContentChanged: %v", err)
+							changed = true // approvals must not outlive content that couldn't be compared
 						}
 						if newMergeBase != "" && pr.MergeBase != newMergeBase {
 							pr.MergeBase = newMergeBase
 							if _, err := pr.UpdateColsIfNotMerged(ctx, "merge_base"); err != nil {
 								log.Error("Update merge base for %-v: %v", pr, err)
 							}
+						}
+						if changed {
+							if err := MarkReviewsAsStale(ctx, opts.Doer, pr); err != nil {
+								log.Error("MarkReviewsAsStale: %v", err)
+							}
+						}
+						if err := issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, opts.NewCommitID); err != nil {
+							log.Error("MarkReviewsAsNotStale: %v", err)
 						}
 						if err = syncCommitDivergence(ctx, pr); err != nil {
 							log.Error("syncCommitDivergence: %v", err)
