@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 )
 
 // Git settings
@@ -82,12 +83,17 @@ var defaultGit = Git
 func loadGitFrom(rootCfg ConfigProvider) {
 	Git = defaultGit
 	mustMapSetting(rootCfg, "git", &Git)
+	if gcArgs := util.SliceRemoveAll(Git.GCArgs, "--auto"); len(gcArgs) != len(Git.GCArgs) {
+		Git.GCArgs = gcArgs
+		LogStartupProblem(1, log.WARN, "Ignoring --auto in [git] GC_ARGS, repository maintenance decides when git gc runs")
+	}
 
 	secGitConfig := rootCfg.Section("git.config")
 	GitConfig.Options = make(map[string]string)
 	GitConfig.SetOption("diff.algorithm", "histogram")
 	GitConfig.SetOption("core.logAllRefUpdates", "true")
-	GitConfig.SetOption("maintenance.strategy", "gc") // git 2.54's push-time default "geometric" delays pushes and repacks concurrently with other writes
+	GitConfig.SetOption("maintenance.auto", "false")
+	GitConfig.SetOption("receive.autogc", "false")
 
 	for _, key := range secGitConfig.Keys() {
 		GitConfig.SetOption(key.Name(), key.String())

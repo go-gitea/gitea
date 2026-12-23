@@ -41,7 +41,7 @@
 }
 
 .dashboard-navbar-links.ui.menu .overflow-menu-items > .item,
-.dashboard-navbar.ui.menu > .right.menu > .item {
+.dashboard-navbar.ui.menu > .right.menu .dropdown.item {
   min-height: 30px;
   padding: 3px 10px;
 }

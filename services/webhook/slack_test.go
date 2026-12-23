@@ -61,6 +61,14 @@ func TestSlackPayload(t *testing.T) {
 			"[<http://localhost:3000/test/repo|test/repo>] Pull request review approved: [#12 Fix bug](http://localhost:3000/test/repo/pulls/12) by <https://try.gitea.io/user1|user1>", false,
 		},
 		{
+			"ReviewDismissed", func() (SlackPayload, error) {
+				p := pullRequestTestPayload()
+				p.Action = api.HookIssueReviewDismissed
+				return sc.Review(p, webhook_module.HookEventPullRequestReviewDismissed)
+			},
+			"[<http://localhost:3000/test/repo|test/repo>] Pull request review dismissed: [#12 Fix bug](http://localhost:3000/test/repo/pulls/12) by <https://try.gitea.io/user1|user1>", false,
+		},
+		{
 			"Package", func() (SlackPayload, error) { return sc.Package(packageTestPayload()) },
 			"Package created: <http://localhost:3000/user1/-/packages/container/GiteaContainer/latest|GiteaContainer:latest> by <https://try.gitea.io/user1|user1>", false,
 		},

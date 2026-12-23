@@ -27,6 +27,7 @@ import (
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	issue_service "gitea.dev/services/issue"
+	pull_service "gitea.dev/services/pull"
 )
 
 // SearchIssues searches for issues across the repositories that the user has access to
@@ -730,7 +731,7 @@ func EditIssue(ctx *context.APIContext) {
 			return
 		}
 	}
-	if form.Body != nil {
+	if form.Body != nil && *form.Body != issue.Content {
 		contentVersion := issue.ContentVersion
 		if form.ContentVersion != nil {
 			contentVersion = *form.ContentVersion
@@ -980,8 +981,14 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 			return
 		}
 	} else if state == api.StateOpen && issue.IsClosed {
-		if err := issue_service.ReopenIssue(ctx, issue, ctx.Doer, ""); err != nil {
-			ctx.APIErrorInternal(err)
+		var err error
+		if issue.IsPull {
+			err = pull_service.ReopenPullRequest(ctx, issue, ctx.Doer)
+		} else {
+			err = issue_service.ReopenIssue(ctx, issue, ctx.Doer, "")
+		}
+		if err != nil {
+			ctx.APIErrorAuto(err)
 			return
 		}
 	}

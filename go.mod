@@ -8,7 +8,7 @@ require (
 	connectrpc.com/connect/v2 v2.2.0
 	gitea.com/lunny/dingtalk_webhook v0.0.0-20171025031554-e3534c89ef96
 	gitea.com/lunny/levelqueue v0.5.1
-	gitea.dev/actionslib v1.7.2
+	gitea.dev/actionslib v1.8.0
 	gitea.dev/sdk v1.5.2
 	github.com/42wim/httpsig v1.3.0
 	github.com/42wim/sshsig v0.0.0-20260317195500-b9f38cf0d432
@@ -33,6 +33,7 @@ require (
 	github.com/felixge/fgprof v0.9.5
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/getkin/kin-openapi v0.154.0
+	github.com/github/smimesign v0.2.0
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-chi/cors v1.2.2
 	github.com/go-co-op/gocron/v2 v2.23.2

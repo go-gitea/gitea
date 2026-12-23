@@ -17,6 +17,7 @@ import (
 type catFileBatchCommand struct {
 	ctx   context.Context
 	repo  RepositoryFacade
+	env   []string
 	batch *catFileBatchCommunicator
 }
 
@@ -24,7 +25,7 @@ func (b *catFileBatchCommand) getBatch(callerInfo string) *catFileBatchCommunica
 	if b.batch != nil {
 		return b.batch
 	}
-	b.batch = newCatFileBatch(b.ctx, b.repo, gitcmd.NewCommand("cat-file", "--batch-command").WithParentCallerInfo(callerInfo))
+	b.batch = newCatFileBatch(b.ctx, b.repo, gitcmd.NewCommand("cat-file", "--batch-command").WithEnv(b.env).WithParentCallerInfo(callerInfo))
 	return b.batch
 }
 

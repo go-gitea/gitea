@@ -12,6 +12,7 @@ import (
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/process"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/translation"
 
 	"github.com/go-co-op/gocron/v2"
@@ -36,6 +37,7 @@ func Init(original context.Context) {
 	registerTasks()
 
 	lock.Lock()
+	setting.CheckCronSections(func(name string) bool { return tasksMap[name] != nil })
 	for _, task := range tasks {
 		i18nKey := "admin.dashboard." + task.Name
 		if translation.NewLocale("en-US").TrString(i18nKey) == i18nKey {

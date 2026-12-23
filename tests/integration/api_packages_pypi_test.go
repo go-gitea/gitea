@@ -68,6 +68,8 @@ func TestPackagePyPI(t *testing.T) {
 
 		writer.WriteField("project_urls", "DOCUMENTATION , https://readthedocs.org")
 		writer.WriteField("project_urls", "Home-page, "+projectURL)
+		writer.WriteField("license", "MIT License")
+		writer.WriteField("license_expression", "MIT")
 
 		_ = closeFunc()
 
@@ -98,6 +100,7 @@ func TestPackagePyPI(t *testing.T) {
 				metadata, ok := pd.Metadata.(*pypi.Metadata)
 				require.True(t, ok)
 				assert.Equal(t, projectURL, metadata.ProjectURL)
+				assert.Equal(t, "MIT", metadata.License)
 			} else {
 				assert.IsType(t, &pypi.Metadata{}, pd.Metadata)
 			}

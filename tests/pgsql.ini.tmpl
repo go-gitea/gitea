@@ -54,8 +54,8 @@ ENABLED = true
 PROTOCOL = dummy
 FROM = pgsql-integration-test@gitea.io
 
-[migrations]
-ALLOWED_HOST_LIST = private, loopback
+[egress.scopes.migrations.allow.local]
+CIDRS = private, loopback
 
 [service]
 REGISTER_EMAIL_CONFIRM            = false
@@ -117,5 +117,5 @@ ENABLED = true
 [actions]
 ENABLED = true
 
-[webhook]
-ALLOWED_HOST_LIST = 127.0.0.1
+[egress.scopes.webhook.allow.local]
+CIDRS = 127.0.0.1/32

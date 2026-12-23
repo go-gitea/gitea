@@ -32,7 +32,7 @@ type dashboardOverviewList struct {
 }
 
 func dashboardTab(ctx *context.Context) string {
-	if (unit.TypeIssues.UnitGlobalDisabled() && unit.TypePullRequests.UnitGlobalDisabled()) || ctx.FormString("date") != "" || ctx.FormString("page") != "" { // Overview needs issues or pulls, feed filters and pagination only exist on Activity
+	if (unit.TypeIssues.UnitGlobalDisabled() && unit.TypePullRequests.UnitGlobalDisabled()) || ctx.FormString("date") != "" || ctx.FormString("year") != "" || ctx.FormString("page") != "" { // Overview needs issues or pulls, feed filters and pagination only exist on Activity
 		return user_model.DashboardTabActivity
 	}
 	tab, _ := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardDefaultTab)

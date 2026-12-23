@@ -75,6 +75,13 @@ func TestExampleConfig(t *testing.T) {
 	}
 }
 
+func startupProblemMessages() (messages []string) {
+	for _, problem := range StartupProblems {
+		messages = append(messages, problem.Message)
+	}
+	return messages
+}
+
 func TestReportUnknownOptions(t *testing.T) {
 	defer test.MockVariableValue(&StartupProblems, nil)()
 	cfg, err := NewConfigProviderFromData(`

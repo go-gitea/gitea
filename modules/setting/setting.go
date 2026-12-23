@@ -94,6 +94,7 @@ func PrepareAppDataPath() error {
 }
 
 func InitCfgProvider(file string) {
+	StartupProblems = nil
 	var err error
 	if CfgProvider, err = NewConfigProviderFromFile(file); err != nil {
 		log.Fatal("Unable to init config provider from %q: %v", file, err)
@@ -132,6 +133,7 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 
 	loadOAuth2From(cfg)
 	loadSecurityFrom(cfg)
+	loadEgressFrom(cfg)
 	if err := loadAttachmentFrom(cfg); err != nil {
 		return err
 	}
@@ -254,6 +256,7 @@ func loadSettings() {
 	loadProjectFrom(CfgProvider)
 	loadMimeTypeMapFrom(CfgProvider)
 	removedSection(CfgProvider, "federation", "the unfinished federation feature has been removed")
+	loadTrustedX509From(CfgProvider)
 	if p, ok := CfgProvider.(*iniConfigProvider); ok {
 		p.reportUnknownOptions()
 	}
