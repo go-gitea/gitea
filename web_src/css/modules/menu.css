@@ -51,10 +51,6 @@
   margin-right: 5px;
 }
 
-.ui.menu .item > a:not(.ui) {
-  line-height: 1.3;
-}
-
 .ui.menu .item > .label {
   background: var(--color-label-bg);
   color: var(--color-label-text);
@@ -67,7 +63,8 @@
   background: var(--color-hover);
 }
 
-.ui.menu .active.item {
+.ui.menu .active.item,
+.ui.menu .active.item:hover {
   background: var(--color-active);
 }
 
@@ -78,7 +75,7 @@
 }
 
 /* slightly more contrast for filters on issue list */
-.ui.ui.menu .dropdown.item.disabled {
+.ui.menu .dropdown.item.disabled {
   color: var(--color-text-light-2);
 }
 
@@ -112,7 +109,7 @@
 }
 
 .ui.vertical.menu .header.item {
-  padding-block: 0.78571429rem; /* same height as ".ui.attached.header" */
+  padding-block: 0.78571429rem; /* same as ".ui.attached.header" */
   font-size: 1.07142857rem;
   line-height: 1.28571429;
   background: var(--color-box-header);
@@ -239,6 +236,7 @@
 }
 
 .ui.secondary.pointing.menu .active.item {
+  background: none;
   margin-bottom: 0;
   border-color: currentcolor;
 }
@@ -261,11 +259,6 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.ui.secondary.pointing.menu .active.item,
-.ui.secondary.pointing.menu .active.item:hover {
-  background: none;
-}
-
 .ui.compact.menu {
   display: inline-flex;
   margin: 0;
@@ -275,7 +268,7 @@
 .ui.pagination.menu .item:last-child {
   border-radius: 0 var(--border-radius) var(--border-radius) 0;
 }
-.ui.borderless.menu .item::before,
+.ui.pagination.menu .item::before,
 .ui.secondary.menu .item::before,
 .ui.tabular.menu .item::before,
 .ui.vertical.menu .item:first-child::before,
@@ -297,10 +290,6 @@
 
 .ui.menu.small-menu-items .item {
   background: var(--color-menu);
-}
-
-.ui.menu.small-menu-items .item:hover {
-  background: var(--color-hover);
 }
 
 .ui.menu.small-menu-items .item.active {

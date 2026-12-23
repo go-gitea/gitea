@@ -41,11 +41,6 @@
   padding-right: 0.28571429em;
   vertical-align: top;
 }
-.ui.list > .item > i.icon:only-child {
-  display: inline-block;
-  min-width: auto;
-  vertical-align: top;
-}
 
 .ui.list .list > .item > .content,
 .ui.list > .item > .content {
@@ -56,10 +51,6 @@
   width: 100%;
   padding: 0 0 0 0.5em;
   vertical-align: top;
-}
-.ui.list > .item > .content > .list {
-  margin-left: 0;
-  padding-left: 0;
 }
 
 .ui.list .list > .item .header,
@@ -75,12 +66,6 @@
 .ui.list > .item .description {
   display: block;
   color: var(--color-text);
-}
-
-.ui.list .list > .disabled.item,
-.ui.list > .disabled.item {
-  pointer-events: none;
-  opacity: var(--opacity-disabled);
 }
 
 .ui.divided.list > .item:not(:first-child) {

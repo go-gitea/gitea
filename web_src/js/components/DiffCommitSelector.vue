@@ -226,7 +226,7 @@ function commitClickedShift(commit: Commit) {
 }
 </script>
 <template>
-  <div class="ui dropdown custom diff-commit-selector" ref="elRoot">
+  <div class="ui scrolling dropdown custom diff-commit-selector" ref="elRoot">
     <button
       ref="elExpandBtn"
       class="ui tiny basic icon button"
@@ -304,7 +304,6 @@ function commitClickedShift(commit: Commit) {
 <style scoped>
   .ui.dropdown.diff-commit-selector .menu {
     padding: 0;
-    overflow: hidden auto;
     max-height: 450px;
   }
 

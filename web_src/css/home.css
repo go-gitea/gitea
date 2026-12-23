@@ -81,11 +81,11 @@
 }
 
 /* the inner "theme-menu-item" carries the tooltip, so it gets the padding instead of the "item" */
-.page-footer .ui.dropdown .theme-menu > .item {
+.ui.dropdown .menu.theme-menu > .item {
   padding: 0;
 }
 
-.page-footer .menu.theme-menu > .item > .theme-menu-item {
+.theme-menu > .item > .theme-menu-item {
   padding: var(--menu-item-padding);
 }
 

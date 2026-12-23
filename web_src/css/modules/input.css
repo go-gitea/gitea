@@ -53,11 +53,11 @@
   padding-right: var(--control-height);
 }
 
-.ui[class*="left icon"].input > i.icon {
+.ui.left.icon.input > i.icon {
   right: auto;
   left: 1px;
 }
-.ui.ui[class*="left icon"].input > input {
+.ui.left.icon.input > input {
   padding-left: var(--control-height);
   padding-right: var(--control-padding-inline);
 }
@@ -72,7 +72,7 @@
 }
 
 .ui.ui.action.input > input,
-.ui.ui.action.input > .ui.input > input {
+.ui.action.input > .ui.input > input {
   border-right: none;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;

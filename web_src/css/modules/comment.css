@@ -1,18 +1,6 @@
 /* These are the remnants of the fomantic comment module */
 /* TODO: remove all of these rules */
 
-.ui.comments {
-  margin: 1.5em 0;
-}
-
-.ui.comments:first-child {
-  margin-top: 0;
-}
-
-.ui.comments:last-child {
-  margin-bottom: 0;
-}
-
 .ui.comments .comment {
   display: flex;
   position: relative;

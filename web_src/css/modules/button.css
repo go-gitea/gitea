@@ -54,11 +54,8 @@
 
 button:disabled,
 .btn:disabled,
-.ui.buttons .disabled.button:not(.basic),
-.ui.disabled.button,
 .ui.button:disabled,
-.ui.disabled.button:hover,
-.ui.disabled.active.button {
+.ui.disabled.button {
   cursor: default;
   opacity: var(--opacity-disabled) !important;
   background-image: none;
@@ -266,8 +263,7 @@ a.btn:hover {
   flex-shrink: 0;
   margin: 0;
 }
-.ui.buttons .button:first-child,
-.ui.buttons .button.tw-hidden:first-child + .button {
+.ui.buttons .button:first-child {
   border-top-left-radius: var(--border-radius);
   border-bottom-left-radius: var(--border-radius);
 }

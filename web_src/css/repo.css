@@ -13,8 +13,8 @@
   user-select: none;
 }
 
-.repository .owner.dropdown {
-  min-width: 40% !important;
+.repository .owner.selection.dropdown {
+  min-width: 40%;
 }
 
 .issue-content {
@@ -105,12 +105,6 @@
 
 .list-header-filters .ui.dropdown.label-filter .menu {
   min-width: max-content;
-}
-
-/* For the secondary pointing menu, respect its own border-bottom */
-/* style reference: https://semantic-ui.com/collections/menu.html#pointing */
-.repository .ui.tabs.container .ui.menu:not(.secondary.pointing) {
-  border-bottom: 0;
 }
 
 .repository .ui.tabs.divider {
@@ -340,6 +334,7 @@
 }
 
 .repository.view.issue .pull.tabular.menu {
+  border-bottom: 0;
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -924,7 +919,6 @@
 
 #cite-repo-modal input {
   border-radius: 0;
-  flex: 1;
 }
 
 #cite-repo-modal .citation-file-link {
@@ -1262,7 +1256,7 @@ tbody.commit-list {
   justify-content: space-between;
   overflow-x: auto;
   padding: 6px 12px !important;
-  font-size: 13px !important;
+  font-size: 13px;
 }
 
 .file-info {

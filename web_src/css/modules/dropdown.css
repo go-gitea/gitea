@@ -41,6 +41,13 @@
   display: none !important;
 }
 
+.ui.dropdown .menu > .item,
+.ui.dropdown .menu > .header,
+.ui.dropdown .menu > .message {
+  margin: 0 4px;
+  padding: var(--menu-item-padding);
+}
+
 .ui.dropdown .menu > .item {
   position: relative;
   cursor: pointer;
@@ -51,8 +58,6 @@
   font-size: 1rem;
   color: var(--color-text);
   width: calc(100% - 8px); /* button items do not stretch on their own */
-  margin: 0 4px;
-  padding: var(--menu-item-padding);
   border-radius: var(--border-radius);
   font-weight: var(--font-weight-normal);
   -webkit-touch-callout: none;
@@ -63,8 +68,6 @@
 }
 
 .ui.dropdown .menu > .header {
-  margin: 0 4px;
-  padding: var(--menu-item-padding);
   line-height: 20px;
   font-weight: var(--font-weight-medium);
 }
@@ -91,8 +94,6 @@
 }
 
 .ui.dropdown .menu > .message {
-  margin: 0 4px;
-  padding: var(--menu-item-padding);
   font-weight: var(--font-weight-normal);
 }
 
@@ -120,7 +121,6 @@ select.ui.dropdown {
   border-radius: var(--border-radius);
 }
 
-.ui.selection.dropdown.visible,
 .ui.selection.dropdown.active {
   z-index: 10;
 }
@@ -265,16 +265,16 @@ select.ui.dropdown {
   min-width: 0;
 }
 
+.ui.dropdown .menu > .item:hover {
+  color: var(--color-text);
+  background: var(--color-hover);
+}
+
 .ui.dropdown .menu .active.item,
 .ui.dropdown .menu .selected.item,
 .ui.dropdown .menu > .item:active {
   color: var(--color-text);
   background: var(--color-active);
-}
-
-.ui.dropdown .menu > .item:hover {
-  color: var(--color-text);
-  background: var(--color-hover);
 }
 
 .ui.dropdown.keyboard-nav .menu .selected.item {
@@ -316,6 +316,7 @@ select.ui.dropdown {
 .ui.dropdown .scrolling.menu {
   position: static;
   display: block;
+  min-width: 0;
   margin: 0;
   padding-bottom: 0;
   border: none;

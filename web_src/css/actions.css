@@ -72,8 +72,6 @@
 }
 
 .repository.actions .ui.vertical.menu details.scoped-workflow-group > .item {
-  display: flex;
-  align-items: center;
   padding-left: 2.5em;
 }
 .scoped-workflow-group > .item > .gt-ellipsis {
@@ -156,6 +154,7 @@
 }
 
 .action-info-summary .ui.button {
+  margin: 0;
   white-space: nowrap;
 }
 

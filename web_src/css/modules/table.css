@@ -77,18 +77,16 @@
   .ui.table:not(.unstackable) > tbody,
   .ui.table:not(.unstackable) > tbody > tr,
   .ui.table:not(.unstackable) > thead > tr > th,
-  .ui.table:not(.unstackable) > tbody > tr > th,
   .ui.table:not(.unstackable) > tbody > tr > td {
     display: block !important;
     width: auto !important;
   }
-  .ui.ui.table:not(.unstackable) > thead > tr,
-  .ui.ui.table:not(.unstackable) > tbody > tr {
+  .ui.table:not(.unstackable) > thead > tr,
+  .ui.table:not(.unstackable) > tbody > tr {
     padding-top: 1em;
     padding-bottom: 1em;
   }
   .ui.ui.table:not(.unstackable) > thead > tr > th,
-  .ui.ui.table:not(.unstackable) > tbody > tr > th,
   .ui.ui.table:not(.unstackable) > tbody > tr > td {
     background: none;
     border: none;
@@ -96,7 +94,6 @@
   }
 }
 
-.ui.table th.collapsing,
 .ui.table td.collapsing {
   width: 1px;
   white-space: nowrap;
@@ -148,8 +145,7 @@
 .ui.table th.four.wide {
   width: 25%;
 }
-.ui.table th.five.wide,
-.ui.table td.five.wide {
+.ui.table th.five.wide {
   width: 31.25%;
 }
 .ui.table th.six.wide {
@@ -159,8 +155,7 @@
 .ui.table td.eight.wide {
   width: 50%;
 }
-.ui.table th.ten.wide,
-.ui.table td.ten.wide {
+.ui.table th.ten.wide {
   width: 62.5%;
 }
 .ui.table th.eleven.wide {
@@ -170,8 +165,7 @@
 .ui.basic.table {
   background: transparent;
 }
-.ui.basic.table > thead > tr > th,
-.ui.basic.table > tbody > tr > th {
+.ui.basic.table > thead > tr > th {
   background: transparent;
 }
 .ui.basic.table > tbody > tr {
@@ -183,7 +177,6 @@
 }
 
 .ui.celled.table > thead > tr > th,
-.ui.celled.table > tbody > tr > th,
 .ui.celled.table > tbody > tr > td {
   border-left: 1px solid var(--color-secondary-alpha-50);
 }
@@ -193,8 +186,7 @@
   border-left: none;
 }
 
-.ui.compact.table > thead > tr > th,
-.ui.compact.table > tbody > tr > th {
+.ui.compact.table > thead > tr > th {
   padding-left: 0.7em;
   padding-right: 0.7em;
 }

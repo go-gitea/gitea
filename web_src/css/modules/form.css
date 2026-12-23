@@ -13,7 +13,6 @@
   margin: 0 0 1em;
 }
 
-.ui.form .fields .fields,
 .ui.form .field:last-child,
 .ui.form .fields:last-child .field {
   margin-bottom: 0;
@@ -88,7 +87,6 @@ textarea:focus,
 
 .ui.form input:not([type="checkbox"], [type="radio"])[readonly],
 .ui.form textarea[readonly],
-.ui.form select[readonly],
 .ui.form .ui.selection.dropdown[readonly] {
   background: var(--color-secondary-bg);
 }
@@ -217,6 +215,7 @@ textarea:focus,
 .ui.form .inline.field > label,
 .ui.form .inline.field > p {
   display: inline-block;
+  margin-block: 0;
   font-size: 0.92857143em;
   font-weight: var(--font-weight-medium);
 }

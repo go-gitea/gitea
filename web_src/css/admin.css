@@ -44,10 +44,6 @@
   margin-bottom: 1rem;
 }
 
-.admin-responsive-columns > * {
-  flex: 1 1 300px;
-}
-
 .site-banner-content-editor .render-content.render-preview {
   /* use the styles from ".ui.message" */
   padding: 1em 1.5em;

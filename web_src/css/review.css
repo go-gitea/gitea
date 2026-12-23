@@ -127,10 +127,6 @@
   max-width: calc(100vw - 70px); /* leave enough space on left, and align the page content */
 }
 
-.ui.button.review-box-button {
-  position: relative;
-}
-
 .review-box-button .review-comments-counter {
   background-color: var(--color-primary-light-4);
   color: var(--color-primary-contrast);
