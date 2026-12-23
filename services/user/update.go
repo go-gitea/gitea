@@ -204,11 +204,14 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
 			return err
 		}
-		if !oldIsActive || u.IsActive {
+		if u.IsActive == oldIsActive {
 			return nil
 		}
-		// an inactive account with an unconfirmed email counts as a pending registration, which its user could activate again
-		return user_model.MarkPrimaryEmailActivated(ctx, u.ID)
+		if u.IsActive {
+			return user_model.DeleteUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated)
+		}
+		// without it, an inactive account with an unconfirmed email is a pending registration that its user can activate
+		return user_model.SetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated, "true")
 	}); err != nil {
 		return err
 	}

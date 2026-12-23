@@ -123,14 +123,15 @@ func TestDeactivatedUserIsNotPending(t *testing.T) {
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 28})
 	_, err := db.GetEngine(t.Context()).Exec("UPDATE email_address SET is_activated=? WHERE uid=?", false, user.ID)
 	assert.NoError(t, err)
-	user.IsActive = false
-	assert.NoError(t, user_model.UpdateUserCols(t.Context(), user, "is_active"))
 
-	for _, active := range []bool{true, false} {
+	for _, active := range []bool{false, true} {
 		assert.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{IsActive: optional.Some(active)}))
+		deactivated, err := user_model.GetUserSetting(t.Context(), user.ID, user_model.SettingsKeyAccountDeactivated)
+		assert.NoError(t, err)
+		assert.Equal(t, !active, deactivated != "")
 		email, err := user_model.GetPrimaryEmailAddressOfUser(t.Context(), user.ID)
 		assert.NoError(t, err)
-		assert.Equal(t, !active, email.IsActivated)
+		assert.False(t, email.IsActivated)
 	}
 }
 

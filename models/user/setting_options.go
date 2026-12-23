@@ -31,4 +31,7 @@ const (
 	SettingsKeyManagedSSHKey = "managed_ssh.key"
 
 	SettingsKeyActionsConfig = "actions.config"
+
+	// SettingsKeyAccountDeactivated is set while an account is deactivated, unlike for a registration that waits for its confirmation
+	SettingsKeyAccountDeactivated = "account.deactivated"
 )
