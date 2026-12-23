@@ -74,7 +74,7 @@ func TestConsistentCodeSearch(t *testing.T) {
 	for i, content := range []string{"abc bcd cde def", "abcdef", "abc bcd cde def", "abcdef", "abc bcd cde def"} {
 		files = append(files, git.FastImportFile{Path: fmt.Sprintf("grams/%d.txt", i), Content: content})
 	}
-	require.NoError(t, git.ForceFastImport(t.Context(), repo, []git.FastImportCommit{{Ref: "refs/heads/consistent", Files: files}}))
+	require.NoError(t, git.ForceFastImport(t.Context(), repo, []git.FastImportCommand{{Ref: "refs/heads/consistent", Files: files}}))
 	gitRepo, err := git.OpenRepository(t.Context(), repo)
 	require.NoError(t, err)
 	defer gitRepo.Close()

@@ -19,7 +19,6 @@ import (
 	"gitea.dev/modules/container"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
@@ -28,6 +27,7 @@ import (
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	issue_service "gitea.dev/services/issue"
+	pull_service "gitea.dev/services/pull"
 )
 
 // SearchIssues searches for issues across the repositories that the user has access to
@@ -47,6 +47,10 @@ func SearchIssues(ctx *context.APIContext) {
 	// - name: labels
 	//   in: query
 	//   description: Comma-separated list of label names. Fetch only issues that have any of these labels. Non existent labels are discarded.
+	//   type: string
+	// - name: exclude_labels
+	//   in: query
+	//   description: Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.
 	//   type: string
 	// - name: milestones
 	//   in: query
@@ -164,6 +168,15 @@ func SearchIssues(ctx *context.APIContext) {
 		}
 	}
 
+	var excludedLabels []int64
+	if names := ctx.FormTrim("exclude_labels"); names != "" {
+		excludedLabels, err = issues_model.GetLabelIDsByNames(ctx, strings.Split(names, ","))
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
+
 	var includedMilestones []int64
 	{
 		milestones := ctx.FormTrim("milestones")
@@ -178,7 +191,7 @@ func SearchIssues(ctx *context.APIContext) {
 		}
 	}
 
-	limit := util.IfZero(ctx.FormInt("limit"), setting.API.DefaultPagingNum)
+	limit := convert.ToCorrectPageSize(ctx.FormInt("limit"))
 
 	searchOpt := &issue_indexer.SearchOptions{
 		Paginator: &db.ListOptions{
@@ -191,6 +204,7 @@ func SearchIssues(ctx *context.APIContext) {
 		IsPull:              isPull,
 		IsClosed:            isClosed,
 		IncludedAnyLabelIDs: includedAnyLabels,
+		ExcludedLabelIDs:    excludedLabels,
 		MilestoneIDs:        includedMilestones,
 		SortBy:              issue_indexer.SortByCreatedDesc,
 	}
@@ -270,7 +284,11 @@ func ListIssues(ctx *context.APIContext) {
 	//   enum: [closed, open, all]
 	// - name: labels
 	//   in: query
-	//   description: comma separated list of label names. Fetch only issues that have any of this label names. Non existent labels are discarded.
+	//   description: comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.
+	//   type: string
+	// - name: exclude_labels
+	//   in: query
+	//   description: Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.
 	//   type: string
 	// - name: q
 	//   in: query
@@ -340,6 +358,21 @@ func ListIssues(ctx *context.APIContext) {
 		}
 	}
 
+	var excludedLabelIDs []int64
+	if names := ctx.FormTrim("exclude_labels"); names != "" {
+		excludedLabelNames := strings.Split(names, ",")
+		excludedLabelIDs, err = issues_model.GetLabelIDsInRepoByNames(ctx, ctx.Repo.Repository.ID, excludedLabelNames)
+		if err == nil && ctx.Repo.Owner.IsOrganization() {
+			var orgLabelIDs []int64
+			orgLabelIDs, err = issues_model.GetLabelIDsInOrgByNames(ctx, ctx.Repo.Owner.ID, excludedLabelNames)
+			excludedLabelIDs = append(excludedLabelIDs, orgLabelIDs...)
+		}
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
+
 	var mileIDs []int64
 	if part := strings.Split(ctx.FormString("milestones"), ","); len(part) > 0 {
 		for i := range part {
@@ -367,6 +400,7 @@ func ListIssues(ctx *context.APIContext) {
 				continue
 			}
 			ctx.APIErrorInternal(err)
+			return
 		}
 	}
 
@@ -416,6 +450,7 @@ func ListIssues(ctx *context.APIContext) {
 				searchOpt.ExcludedLabelIDs = append(searchOpt.ExcludedLabelIDs, -labelID)
 			}
 		}
+		searchOpt.ExcludedLabelIDs = append(searchOpt.ExcludedLabelIDs, excludedLabelIDs...)
 	}
 
 	if len(mileIDs) == 1 && mileIDs[0] == db.NoConditionID {
@@ -675,7 +710,7 @@ func EditIssue(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.IsPoster(ctx.Doer.ID) && !canWrite {
+	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !canWrite {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -696,7 +731,7 @@ func EditIssue(ctx *context.APIContext) {
 			return
 		}
 	}
-	if form.Body != nil {
+	if form.Body != nil && *form.Body != issue.Content {
 		contentVersion := issue.ContentVersion
 		if form.ContentVersion != nil {
 			contentVersion = *form.ContentVersion
@@ -946,8 +981,14 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 			return
 		}
 	} else if state == api.StateOpen && issue.IsClosed {
-		if err := issue_service.ReopenIssue(ctx, issue, ctx.Doer, ""); err != nil {
-			ctx.APIErrorInternal(err)
+		var err error
+		if issue.IsPull {
+			err = pull_service.ReopenPullRequest(ctx, issue, ctx.Doer)
+		} else {
+			err = issue_service.ReopenIssue(ctx, issue, ctx.Doer, "")
+		}
+		if err != nil {
+			ctx.APIErrorAuto(err)
 			return
 		}
 	}
@@ -955,7 +996,10 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 
 func getRepoIssueByIndexForDoer(ctx *context.APIContext, index int64) *issues_model.Issue {
 	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, index)
-	if err != nil {
+	if issues_model.IsErrIssueNotExist(err) {
+		ctx.APIErrorNotFound() // the same answer as for an issue the doer cannot read
+		return nil
+	} else if err != nil {
 		ctx.APIErrorAuto(err)
 		return nil
 	}

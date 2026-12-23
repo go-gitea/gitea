@@ -39,7 +39,7 @@ func TestPackageConda(t *testing.T) {
 			var buf bytes.Buffer
 			tw := tar.NewWriter(&buf)
 
-			content := []byte(`{"name":"` + packageName + `","version":"` + packageVersion + `","subdir":"noarch","build":"xxx"}`)
+			content := []byte(`{"name":"` + packageName + `","version":"` + packageVersion + `","subdir":"noarch","build":"xxx","constrains":["python >=3.8"]}`)
 
 			hdr := &tar.Header{
 				Name: "info/index.json",
@@ -170,6 +170,7 @@ func TestPackageConda(t *testing.T) {
 			Build         string   `json:"build"`
 			BuildNumber   int64    `json:"build_number"`
 			Dependencies  []string `json:"depends"`
+			Constrains    []string `json:"constrains"`
 			License       string   `json:"license"`
 			LicenseFamily string   `json:"license_family"`
 			HashMD5       string   `json:"md5"`
@@ -237,7 +238,29 @@ func TestPackageConda(t *testing.T) {
 				assert.Equal(t, pd.Files[0].Blob.Size, packageInfo.Size)
 				assert.NotNil(t, packageInfo.Dependencies)
 				assert.Empty(t, packageInfo.Dependencies)
+				assert.Equal(t, []string{"python >=3.8"}, packageInfo.Constrains)
 			})
 		}
+
+		t.Run("Empty", func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
+
+			req := NewRequest(t, "GET", root+"/empty-channel/noarch/repodata.json")
+			resp := MakeRequest(t, req, http.StatusOK)
+			result := DecodeJSON(t, resp, &RepoData{})
+			assert.Equal(t, &RepoData{
+				Info:          Info{Subdir: "noarch"},
+				Packages:      map[string]*PackageInfo{},
+				PackagesConda: map[string]*PackageInfo{},
+				Removed:       map[string]*PackageInfo{},
+			}, result)
+
+			req = NewRequest(t, "GET", root+"/empty-channel/noarch/repodata.json.bz2")
+			resp = MakeRequest(t, req, http.StatusOK)
+			assert.Equal(t, "application/x-bzip2", resp.Header().Get("Content-Type"))
+
+			req = NewRequest(t, "GET", root+"/linux-64/repodata.json")
+			MakeRequest(t, req, http.StatusNotFound)
+		})
 	})
 }

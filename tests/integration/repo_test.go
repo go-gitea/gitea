@@ -42,6 +42,7 @@ func TestRepoView(t *testing.T) {
 	t.Run("ViewRepoWithSymlinks", testViewRepoWithSymlinks)
 	t.Run("ViewFileInRepo", testViewFileInRepo)
 	t.Run("BlameFileInRepo", testBlameFileInRepo)
+	t.Run("BlameFileMode", testBlameFileMode)
 	t.Run("ViewRepoDirectory", testViewRepoDirectory)
 	t.Run("ViewRepoDirectoryReadme", testViewRepoDirectoryReadme)
 	t.Run("ViewRepoSymlink", testViewRepoSymlink)
@@ -257,6 +258,23 @@ func testViewFileInRepo(t *testing.T) {
 	assert.Equal(t, 0, repoTopics.Length())
 	assert.Equal(t, 0, repoSummary.Length())
 	assert.Equal(t, "30 B", fileSize)
+
+	// small files that render to more than three times MAX_DISPLAY_FILE_SIZE
+	require.NoError(t, git.ForceFastImport(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).CodeStorageRepo(), []git.FastImportCommand{
+		{Ref: "refs/heads/links", Files: []git.FastImportFile{
+			{Path: "README.md", Content: strings.Repeat("[](a)", 9)},
+			{Path: "model.stl", Content: "solid"},
+		}},
+	}))
+	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
+	for _, link := range []string{"/user2/repo1/src/branch/links/README.md", "/user2/repo1/src/branch/links"} {
+		resp = session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
+		htmlDoc = NewHTMLParser(t, resp.Body)
+		assert.Contains(t, htmlDoc.Find(".file-not-rendered-prompt").Text(), "The file is too large to be shown.")
+		AssertHTMLElement(t, htmlDoc, `a[href="/user2/repo1/_edit/links/README.md"]`, true)
+	}
+	session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/rich_diff?path=README.md&after=links"), http.StatusUnprocessableEntity)
+	session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/render/branch/links/model.stl"), http.StatusUnprocessableEntity)
 }
 
 // TestBlameFileInRepo repo description, topics and summary should not be displayed when running blame on a file
@@ -279,6 +297,37 @@ func testBlameFileInRepo(t *testing.T) {
 
 	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo20/blame/branch/master/a"), http.StatusSeeOther)
 	assert.Equal(t, "/user2/repo20/src/branch/master/a", test.RedirectURL(resp))
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommand{{
+		Ref:   "refs/heads/ignore-revs",
+		Files: []git.FastImportFile{{Path: ".git-blame-ignore-revs"}, {Path: "a.txt", Content: "a\n"}},
+	}}))
+	defer test.MockVariableValue(&git.BlameTimeout, time.Nanosecond)()
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/blame/branch/ignore-revs/a.txt"), http.StatusOK)
+	htmlDoc = NewHTMLParser(t, resp.Body)
+	assert.Equal(t, "The blame took too long to compute.", htmlDoc.Find(".file-not-rendered-prompt").Text())
+	AssertHTMLElement(t, htmlDoc, `a[href="?bypass-blame-ignore=true"]`, 1)
+}
+
+func testBlameFileMode(t *testing.T) {
+	defer tests.PrintCurrentTest(t)()
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: 2, ID: 1})
+	err := git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommand{
+		{
+			Ref: "refs/heads/blame-file-mode", Files: []git.FastImportFile{
+				{Mode: git.EntryModeExec, Path: "run.sh", Content: "#!/bin/sh\n"},
+				{Mode: git.EntryModeSymlink, Path: "link", Content: "run.sh"},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	for file, label := range map[string]string{"run.sh": "Executable File", "link": "Symbolic link"} {
+		resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/blame/branch/blame-file-mode/"+file), http.StatusOK)
+		assert.Contains(t, NewHTMLParser(t, resp.Body).Find(".file-info").Text(), label, file)
+	}
 }
 
 // TestViewRepoDirectory repo description, topics and summary should not be displayed when within a directory
@@ -333,7 +382,7 @@ func testViewRepoDirectoryReadme(t *testing.T) {
 		{Path: "docs/README", Content: "This is docs/README"},
 	}
 
-	err := git.ForceFastImport(t.Context(), repo56.CodeStorageRepo(), []git.FastImportCommit{
+	err := git.ForceFastImport(t.Context(), repo56.CodeStorageRepo(), []git.FastImportCommand{
 		{Ref: "refs/heads/master", Message: "init master", Files: []git.FastImportFile{{Path: "README.md", Content: "The cake is a lie."}}},
 		{Ref: "refs/heads/txt", Message: "init txt", Files: []git.FastImportFile{{Path: "README.txt", Content: "My spoon is too big."}}},
 		{Ref: "refs/heads/plain", Message: "init plain", Files: []git.FastImportFile{{Path: "README", Content: "Birken my stocks gee howdy"}}},
@@ -488,7 +537,7 @@ func testViewRepoDirectoryReadme(t *testing.T) {
 func testViewRepoSymlink(t *testing.T) {
 	session := loginUser(t, "user2")
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: 2, ID: 1})
-	err := git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommit{
+	err := git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommand{
 		{
 			Ref: "refs/heads/symlink", Message: "test", Files: []git.FastImportFile{
 				{Mode: git.EntryModeSymlink, Path: "README.md", Content: "some/other/path/awefulcake.txt"},
@@ -512,7 +561,7 @@ func testViewRepoSymlink(t *testing.T) {
 
 func testViewRepoCitationPicksCFFCaseInsensitivelyThroughSymlink(t *testing.T) {
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: 2, ID: 1})
-	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommit{
+	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommand{
 		{
 			Ref: "refs/heads/citation", Message: "test", Files: []git.FastImportFile{
 				{Path: "CITATION.CFF/README.md", Content: "not a citation"},
@@ -525,7 +574,7 @@ func testViewRepoCitationPicksCFFCaseInsensitivelyThroughSymlink(t *testing.T) {
 	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/citation"), http.StatusOK)
 	htmlDoc := NewHTMLParser(t, resp.Body)
 	assert.Equal(t, "Team. Tool [Computer software]", htmlDoc.Find("#cite-repo-modal .citation-apa").AttrOr("data-text", ""))
-	assert.Equal(t, "/user2/repo1/src/branch/citation/citation.cff", htmlDoc.Find("#cite-repo-modal a.jump").AttrOr("href", ""))
+	assert.Equal(t, "/user2/repo1/src/branch/citation/citation.cff", htmlDoc.Find("#cite-repo-modal a.citation-file-link").AttrOr("href", ""))
 }
 
 func testMarkDownReadmeImage(t *testing.T) {

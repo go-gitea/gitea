@@ -141,6 +141,7 @@ type IndexVersionEntry struct {
 	Features     map[string][]string        `json:"features"`
 	Yanked       bool                       `json:"yanked"`
 	Links        string                     `json:"links,omitempty"`
+	RustVersion  string                     `json:"rust_version,omitempty"`
 }
 
 func BuildPackageIndex(ctx context.Context, p *packages_model.Package) (*bytes.Buffer, error) {
@@ -183,6 +184,7 @@ func BuildPackageIndex(ctx context.Context, p *packages_model.Package) (*bytes.B
 			Features:     features,
 			Yanked:       yanked,
 			Links:        metadata.Links,
+			RustVersion:  metadata.RustVersion,
 		})
 		if err != nil {
 			return nil, err
@@ -232,6 +234,7 @@ type Config struct {
 }
 
 func BuildConfig(owner *user_model.User, isPrivate bool) *Config {
+	// The Git index stores config.json, so its URLs must use the configured ROOT_URL.
 	return &Config{
 		DownloadURL:  setting.AppURL + "api/packages/" + owner.Name + "/cargo/api/v1/crates",
 		APIURL:       setting.AppURL + "api/packages/" + owner.Name + "/cargo",

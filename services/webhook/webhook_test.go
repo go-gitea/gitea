@@ -8,6 +8,7 @@ import (
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -28,7 +29,9 @@ func TestWebhookService(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	t.Run("GetSlackHook", testWebhookGetSlackHook)
 	t.Run("PrepareWebhooks", testWebhookPrepare)
+	t.Run("MergeGroup", testWebhookMergeGroup)
 	t.Run("AssigneeChanges", testWebhookAssigneeChanges)
+	t.Run("PullReviewDismiss", testWebhookPullReviewDismiss)
 	t.Run("PrepareBranchFilterMatch", testWebhookPrepareBranchFilterMatch)
 	t.Run("PrepareBranchFilterNoMatch", testWebhookPrepareBranchFilterNoMatch)
 	t.Run("WebhookUserMail", testWebhookUserMail)
@@ -85,6 +88,32 @@ func testWebhookAssigneeChanges(t *testing.T) {
 	}
 }
 
+func testWebhookPullReviewDismiss(t *testing.T) {
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: 1})
+	require.NoError(t, review.LoadIssue(t.Context()))
+	require.NoError(t, review.Issue.LoadRepo(t.Context()))
+	hook := &webhook_model.Webhook{
+		RepoID:      review.Issue.RepoID,
+		URL:         "http://localhost/gitea-webhook-test-review-dismiss",
+		ContentType: webhook_model.ContentTypeJSON,
+		Events:      `{"choose_events":true,"events":{"pull_request_review":true}}`,
+		IsActive:    true,
+	}
+	require.NoError(t, db.Insert(t.Context(), hook))
+
+	(&webhookNotifier{}).PullReviewDismiss(t.Context(), doer, review, &issues_model.Comment{Content: "outdated"})
+
+	task := unittest.AssertExistsAndLoadBean(t, &webhook_model.HookTask{HookID: hook.ID, EventType: webhook_module.HookEventPullRequestReviewDismissed})
+	var payload api.PullRequestPayload
+	require.NoError(t, json.Unmarshal([]byte(task.PayloadContent), &payload))
+	assert.Equal(t, api.HookIssueReviewDismissed, payload.Action)
+	assert.Equal(t, doer.ID, payload.Sender.ID)
+	assert.Equal(t, review.ReviewerID, payload.RequestedReviewer.ID)
+	assert.Equal(t, string(webhook_module.HookEventPullRequestReviewApproved), payload.Review.Type)
+	assert.Equal(t, "outdated", payload.Review.Content)
+}
+
 func testWebhookGetSlackHook(t *testing.T) {
 	w := &webhook_model.Webhook{
 		Meta: `{"channel": "foo", "username": "username", "color": "blue"}`,
@@ -113,6 +142,35 @@ func testWebhookPrepare(t *testing.T) {
 	err := PrepareWebhooks(t.Context(), EventSource{Repository: repo}, webhook_module.HookEventPush, &api.PushPayload{Commits: []*api.PayloadCommit{{}}})
 	require.NoError(t, err)
 	unittest.AssertExistsAndLoadBean(t, hookTask)
+}
+
+func testWebhookMergeGroup(t *testing.T) {
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	hook := &webhook_model.Webhook{RepoID: repo.ID, Type: webhook_module.GITEA, Events: `{"send_everything":true}`, IsActive: true}
+	require.NoError(t, db.Insert(ctx, hook))
+	headSHA, err := git.GetBranchCommitID(ctx, repo, repo.DefaultBranch)
+	require.NoError(t, err)
+	entry := &pull_model.MergeQueueEntry{BaseBranch: repo.DefaultBranch, GroupRef: "refs/heads/gitea-merge-queue/master/pr-1", GroupHeadSHA: headSHA}
+	doer := repo.MustOwner(ctx)
+	notifier := new(webhookNotifier)
+	notifier.MergeGroupChanged(ctx, doer, repo, entry, api.HookMergeGroupChecksRequested, "")
+	notifier.MergeGroupChanged(ctx, doer, repo, entry, api.HookMergeGroupDestroyed, "merged")
+
+	tasks, err := hook.History(ctx, 1)
+	require.NoError(t, err)
+	require.Len(t, tasks, 5)
+	for index, event := range []webhook_module.HookEventType{
+		webhook_module.HookEventDelete, webhook_module.HookEventMergeGroup,
+		webhook_module.HookEventMergeGroup, webhook_module.HookEventCreate, webhook_module.HookEventPush,
+	} {
+		assert.Equal(t, event, tasks[index].EventType)
+	}
+	var payload api.MergeGroupPayload
+	require.NoError(t, json.Unmarshal([]byte(tasks[2].PayloadContent), &payload))
+	assert.Equal(t, git.RefNameFromBranch(repo.DefaultBranch), getPayloadRef(&payload))
+	require.NotNil(t, payload.MergeGroup.HeadCommit)
+	assert.NotEmpty(t, payload.MergeGroup.HeadCommit.TreeID)
 }
 
 func testWebhookPrepareBranchFilterMatch(t *testing.T) {

@@ -133,7 +133,7 @@ export function createTippy(target: Element, opts: TippyOpts = {}): Instance {
     arrow: resolvedArrow,
     popperOptions: {modifiers: [
       {name: 'arrow', options: {padding: arrowPadding}},
-      ...limitSizeToViewport ? [sizeModifier(limitSizeToViewport)] : [],
+      ...(limitSizeToViewport ? [sizeModifier(limitSizeToViewport)] : []),
     ]},
     // HTML role attribute, ideally the default role would be "popover" but it does not exist
     role: role || 'menu',
@@ -306,7 +306,7 @@ export function showTemporaryTooltip(target: Element, content: Content): void {
     },
   });
 
-  // on elements where the tooltip is re-located like "Copy Link" inside fomantic dropdowns, tippy.js gets
+  // on elements where the tooltip is re-located like "Copy Link" inside dropdowns, tippy.js gets
   // no `mouseout` event and the tooltip stays visible, hide it with timeout.
   if (!popupTippyId) {
     setTimeout(() => {

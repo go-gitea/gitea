@@ -143,7 +143,7 @@ func UpdateResolveConversation(ctx *context.Context) {
 	}
 
 	var permResult bool
-	if permResult, err = issues_model.CanMarkConversation(ctx, comment.Issue, ctx.Doer); err != nil {
+	if permResult, err = issues_model.CanMarkConversation(ctx, comment.Issue, ctx.Doer, ctx.Repo.Permission); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -195,7 +195,7 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 	upload.AddUploadContext(ctx, "comment")
 
 	ctx.Data["comments"] = comments
-	if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, comment.Issue, ctx.Doer); err != nil {
+	if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, comment.Issue, ctx.Doer, ctx.Repo.Permission); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -405,7 +405,13 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 				return
 			}
 
-			_, err = issue_service.TeamReviewRequest(ctx, issue, ctx.Doer, team, action == "attach")
+			if action == "attach" {
+				if err = issue_service.CheckReviewerTeams(ctx, issue, ctx.Doer, team); err == nil {
+					_, err = issue_service.AddTeamReviewRequests(ctx, issue, ctx.Doer, team)
+				}
+			} else {
+				err = issue_service.RemoveTeamReviewRequests(ctx, issue, ctx.Doer, team)
+			}
 			if err != nil {
 				if issues_model.IsErrNotValidReviewRequest(err) {
 					log.Warn(

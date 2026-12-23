@@ -5,6 +5,7 @@ package db
 
 import (
 	"context"
+	"math"
 	"slices"
 
 	"gitea.dev/modules/setting"
@@ -12,11 +13,10 @@ import (
 	"xorm.io/builder"
 )
 
-const (
-	// DefaultMaxInSize represents default variables number on IN () in SQL
-	DefaultMaxInSize     = 50
-	defaultFindSliceSize = 10
-)
+// DefaultMaxInSize represents default variables number on IN () in SQL, it is a variable so tests can mock it
+var DefaultMaxInSize = 50
+
+const defaultFindSliceSize = 10
 
 // Paginator is the base for different ListOptions types
 type Paginator interface {
@@ -68,9 +68,7 @@ func (opts *ListOptions) SetDefaultValues() {
 	if opts.PageSize > setting.API.MaxResponseItems {
 		opts.PageSize = setting.API.MaxResponseItems
 	}
-	if opts.Page <= 0 {
-		opts.Page = 1
-	}
+	opts.Page = min(max(opts.Page, 1), math.MaxInt/max(opts.PageSize, 1))
 }
 
 func (opts ListOptions) ToConds() builder.Cond {

@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/cache"
@@ -83,7 +84,7 @@ func (t *TwoFactor) GenerateScratchToken() (string, error) {
 	return token, nil
 }
 
-// HashToken return the hashable salt
+// HashToken returns the pbkdf2 hash of token with salt
 func HashToken(token, salt string) string {
 	tempHash := pbkdf2.Key([]byte(token), []byte(salt), 10000, 50, sha256.New)
 	return hex.EncodeToString(tempHash)
@@ -141,6 +142,7 @@ const (
 // return TwoFactorResultInvalid; exhausted attempts return TwoFactorResultTooManyAttempts.
 // All TOTP login surfaces must go through this helper.
 func (t *TwoFactor) ValidateAndConsumeTOTP(ctx context.Context, passcode string) (result TwoFactorResult, err error) {
+	passcode = strings.TrimSpace(passcode) // use the same normalized passcode for validation and replay checks
 	if passcode == "" {
 		// password-only Basic auth clients must not use up the attempts
 		return TwoFactorResultInvalid, nil

@@ -474,6 +474,13 @@ func TestGetIssuesPayloadInfo(t *testing.T) {
 			"", "",
 			yellowColor, yellowColor,
 		},
+		{
+			api.HookIssueDeleted,
+			"[test/repo] Issue deleted: #2 crash by user1",
+			"[test/repo] Pull request deleted: #12 Fix bug by user1",
+			"", "",
+			redColor, redColor,
+		},
 	}
 
 	for i, c := range cases {
