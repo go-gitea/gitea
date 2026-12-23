@@ -709,6 +709,9 @@ func CanReadWorkflowCrossRepo(ctx context.Context, targetRepo *repo_model.Reposi
 	if targetRepo.IsPrivate && !run.Repo.IsPrivate {
 		return false, nil
 	}
+	if !targetRepo.UnitEnabled(ctx, unit.TypeCode) {
+		return false, nil
+	}
 
 	// (1) Same owner: allowed by owner policy (fork-PR scrubbing handled inside).
 	if checkSameOwnerCrossRepoAccess(ctx, run.Repo, targetRepo, run.IsForkPullRequest) {
@@ -730,7 +733,7 @@ func CanReadWorkflowCrossRepo(ctx context.Context, targetRepo *repo_model.Reposi
 	if err != nil {
 		return false, err
 	}
-	return botPerm.AccessMode >= perm_model.AccessModeRead && botPerm.CanRead(unit.TypeCode), nil
+	return botPerm.AccessMode >= perm_model.AccessModeRead, nil
 }
 
 func CanDoerManageRepoDangerZone(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, perm *Permission) bool {

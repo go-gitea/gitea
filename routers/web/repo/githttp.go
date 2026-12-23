@@ -246,18 +246,6 @@ func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 		}
 	}
 
-	if isWiki {
-		// Ensure the wiki is enabled before we allow access to it
-		if _, err := repo.GetUnit(ctx, unit.TypeWiki); err != nil {
-			if repo_model.IsErrUnitTypeNotExist(err) {
-				ctx.PlainText(http.StatusForbidden, "repository wiki is disabled")
-				return nil
-			}
-			ctx.ServerErrorAuto(err)
-			return nil
-		}
-	}
-
 	var environ []string
 	if !isPull {
 		environ = repo_module.DoerPushingEnvironment(ctx.Doer, repo, isWiki)

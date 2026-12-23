@@ -137,6 +137,12 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		allowed, err = CanReadWorkflowCrossRepo(ctx, repo15, run)
 		require.NoError(t, err)
 		assert.True(t, allowed)
+
+		withoutCode := *repo15
+		withoutCode.Units = slices.DeleteFunc(slices.Clone(repo15.Units), func(u *repo_model.RepoUnit) bool { return u.Type == unit.TypeCode })
+		allowed, err = CanReadWorkflowCrossRepo(ctx, &withoutCode, run)
+		require.NoError(t, err)
+		assert.False(t, allowed)
 	})
 
 	t.Run("CollaborativeOwner_ForkPR_Denied", func(t *testing.T) {

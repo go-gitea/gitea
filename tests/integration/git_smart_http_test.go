@@ -36,6 +36,9 @@ func TestGitSmartHTTP(t *testing.T) {
 			// big_test_public_1 is public and has no units at all
 			MakeRequest(t, NewRequest(t, "GET", "/user15/big_test_public_1/info/refs?service=git-upload-pack"), http.StatusUnauthorized)
 			MakeRequest(t, NewRequest(t, "GET", "/user15/big_test_public_1.wiki/info/refs?service=git-upload-pack"), http.StatusUnauthorized)
+			// signed in, not even the owner can pull
+			MakeRequest(t, NewRequest(t, "GET", "/user15/big_test_public_1/info/refs?service=git-upload-pack").AddBasicAuth("user15"), http.StatusNotFound)
+			MakeRequest(t, NewRequest(t, "GET", "/user15/big_test_public_1.wiki/info/refs?service=git-upload-pack").AddBasicAuth("user15"), http.StatusNotFound)
 		})
 		t.Run("BeingCreated", func(t *testing.T) {
 			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: 1, Status: repo_model.RepositoryBeingMigrated}, "status"))
