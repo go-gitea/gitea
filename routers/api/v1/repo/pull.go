@@ -607,7 +607,7 @@ func EditPullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
+	if !issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}

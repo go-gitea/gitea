@@ -347,6 +347,11 @@ func CanSelfChangeOrAccessContent(doer *user_model.User, doerPerm access_model.P
 	return true
 }
 
+// CanEditIssue returns whether the doer can edit the issue itself, the poster can't while it is locked
+func CanEditIssue(doer *user_model.User, doerPerm access_model.Permission, issue *issues_model.Issue) bool {
+	return doer != nil && (doerPerm.CanWriteIssuesOrPulls(issue.IsPull) || !issue.IsLocked && issue.CanActAsPoster(doer, doerPerm))
+}
+
 // IsLockedForDoer returns whether the lock keeps a doer with perm from commenting
 func IsLockedForDoer(issue *issues_model.Issue, perm access_model.Permission) bool {
 	return issue.IsLocked && !perm.CanWriteIssuesOrPulls(issue.IsPull)

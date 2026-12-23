@@ -73,6 +73,36 @@ func TestAPILockIssue(t *testing.T) {
 		MakeRequest(t, req, http.StatusForbidden)
 	})
 
+	t.Run("PosterCannotEdit", func(t *testing.T) {
+		posterSession := loginUser(t, "user5")
+		posterToken := getTokenForLoggedInUser(t, posterSession, auth_model.AccessTokenScopeWriteIssue)
+		ownerToken := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue)
+		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues", &api.CreateIssueOption{Title: "before"}).AddTokenAuth(posterToken), http.StatusCreated)
+		issue := DecodeJSON(t, resp, &api.Issue{})
+		apiURL := fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", issue.Index)
+		webURL := fmt.Sprintf("/user2/repo1/issues/%d", issue.Index)
+
+		assertEdit := func(t *testing.T, apiStatus, webStatus int) {
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", apiURL, &api.EditIssueOption{Title: "after"}).AddTokenAuth(posterToken), apiStatus)
+			for path, form := range map[string]map[string]string{
+				"/title":         {"title": "after"},
+				"/content":       {"content": "after", "content_version": "0"},
+				"/ref":           {"ref": "refs/heads/master"},
+				"/time_estimate": {"time_estimate": "1h"},
+			} {
+				posterSession.MakeRequest(t, NewRequestWithValues(t, "POST", webURL+path, form), webStatus)
+			}
+		}
+		MakeRequest(t, NewRequestWithJSON(t, "PUT", apiURL+"/lock", api.LockIssueOption{Reason: "Spam"}).AddTokenAuth(ownerToken), http.StatusNoContent)
+		assertEdit(t, http.StatusForbidden, http.StatusForbidden)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", apiURL+"/times", &api.AddTimeOption{Time: 1}).AddTokenAuth(posterToken), http.StatusForbidden)
+		MakeRequest(t, NewRequest(t, "POST", apiURL+"/assets").AddTokenAuth(posterToken), http.StatusForbidden)
+		assert.Equal(t, "before", unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).Title)
+
+		MakeRequest(t, NewRequest(t, "DELETE", apiURL+"/lock").AddTokenAuth(ownerToken), http.StatusNoContent)
+		assertEdit(t, http.StatusCreated, http.StatusOK)
+	})
+
 	t.Run("DoerOnOrganizationRepo", func(t *testing.T) {
 		// the lock and unlock comments are posted by the signed-in user, not by the organization owning the repository
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 6})
