@@ -144,6 +144,10 @@ func CheckUserAllowedToUpdate(ctx context.Context, pull *issues_model.PullReques
 		return ret, fmt.Errorf("get base repo unit: %v", err)
 	}
 
+	if !baseRepoPerm.CanRead(unit.TypeCode) { // the update copies the base branch into the head repository
+		return ret, nil
+	}
+
 	// 2. only support Github style pull request
 	if pull.Flow == issues_model.PullRequestFlowAGit {
 		return ret, nil

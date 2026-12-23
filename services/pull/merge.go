@@ -899,11 +899,19 @@ func MarkAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommi
 	return true, nil
 }
 
-func ShouldDeleteBranchAfterMerge(ctx context.Context, userOption *bool, repo *repo_model.Repository, pr *issues_model.PullRequest) (bool, error) {
+func ShouldDeleteBranchAfterMerge(ctx context.Context, doer *user_model.User, userOption *bool, repo *repo_model.Repository, pr *issues_model.PullRequest) (bool, error) {
 	if pr.Flow != issues_model.PullRequestFlowGithub {
 		// only support GitHub workflow (branch-based)
 		// for agit workflow, there is no branch, so nothing to delete
 		// TODO: maybe in the future, it should delete the "agit reference (refs/for/xxxx)"?
+		return false, nil
+	}
+
+	// auto merge and the merge queue delete the branch later without the limits of the doer's token
+	if err := pr.LoadHeadRepo(ctx); err != nil {
+		return false, err
+	}
+	if pr.HeadRepo != nil && !repo_model.DoerTokenAllowsRepo(ctx, doer, pr.HeadRepo) {
 		return false, nil
 	}
 

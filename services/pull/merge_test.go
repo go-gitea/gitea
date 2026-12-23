@@ -100,3 +100,22 @@ func TestMergeIntentWithMissingCommit(t *testing.T) {
 	assert.Empty(t, pr.MergedCommitID)
 	assert.Zero(t, pr.MergedUnix)
 }
+
+func TestShouldDeleteBranchAfterMergePublicOnlyToken(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadBaseRepo(t.Context()))
+	require.NoError(t, pr.LoadHeadRepo(t.Context()))
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: pr.HeadRepo.OwnerID})
+	pr.HeadRepo.IsPrivate = true
+	assertDelete := func(expected bool) {
+		t.Helper()
+		shouldDelete, err := ShouldDeleteBranchAfterMerge(t.Context(), doer, new(true), pr.BaseRepo, pr)
+		require.NoError(t, err)
+		assert.Equal(t, expected, shouldDelete)
+	}
+	assertDelete(true)
+	doer.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, "write:repository,public-only")
+	assertDelete(false)
+}
