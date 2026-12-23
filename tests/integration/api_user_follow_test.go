@@ -108,7 +108,9 @@ func TestAPIFollow(t *testing.T) {
 			return MakeRequest(t, NewRequest(t, method, "/api/v1/user/following/"+name).AddTokenAuth(token), status).Body.String()
 		}
 		for _, method := range []string{"GET", "PUT", "DELETE"} {
-			assert.Equal(t, request(method, "nonexistent-user", http.StatusNotFound), request(method, "user31", http.StatusNotFound), method)
+			for _, hidden := range []string{"user31", "privated_org"} {
+				assert.Equal(t, request(method, "nonexistent-user", http.StatusNotFound), request(method, hidden, http.StatusNotFound), "%s %s", method, hidden)
+			}
 		}
 
 		// a followed user who became hidden can still be unfollowed

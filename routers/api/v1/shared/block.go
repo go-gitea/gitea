@@ -42,16 +42,12 @@ func ListBlocks(ctx *context.APIContext, blocker *user_model.User) {
 	ctx.JSON(http.StatusOK, &users)
 }
 
-// getBlockee responds the same for hidden and nonexistent users, unless the hidden user is already blocked
 func getBlockee(ctx *context.APIContext, blocker *user_model.User) *user_model.User {
-	blockee, err := user_model.GetUserByName(ctx, ctx.PathParam("username"))
-	if err != nil && !user_model.IsErrUserNotExist(err) {
-		ctx.APIErrorInternal(err)
-		return nil
-	}
-	if err != nil || (!user_model.IsUserVisibleToViewer(ctx, blockee, ctx.Doer) && !user_model.HasBlocking(ctx, blockee.ID, blocker.ID)) {
+	blockee, err := user_service.GetBlockeeByName(ctx, ctx.Doer, blocker, ctx.PathParam("username"))
+	if user_model.IsErrUserNotExist(err) {
 		ctx.APIErrorAuto(util.NewNotExistErrorf("user not found"))
-		return nil
+	} else if err != nil {
+		ctx.APIErrorInternal(err)
 	}
 	return blockee
 }

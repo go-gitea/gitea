@@ -6,14 +6,18 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -79,13 +83,13 @@ func TestBlockUser(t *testing.T) {
 	} {
 		t.Run(blocker.name, func(t *testing.T) {
 			var blockerToken string
-			blocksURL := "/api/v1/user/blocks"
+			blocksURL, webURL := "/api/v1/user/blocks", "/user/settings/blocked_users"
 			counts := []func(*testing.T, int64, int64) int64{countStars, countWatches, countRepositoryTransfers}
 			if blocker.name == "User" {
 				blockerToken = getUserToken(t, blocker.username, auth_model.AccessTokenScopeWriteUser)
 			} else {
 				blockerToken = getUserToken(t, "user2", auth_model.AccessTokenScopeWriteUser, auth_model.AccessTokenScopeWriteOrganization)
-				blocksURL = fmt.Sprintf("/api/v1/orgs/%s/blocks", blocker.username)
+				blocksURL, webURL = fmt.Sprintf("/api/v1/orgs/%s/blocks", blocker.username), "/org/org3/settings/blocked_users"
 				counts = append(counts, countAssignedIssues)
 			}
 			counts = append(counts, countCollaborations)
@@ -152,10 +156,25 @@ func TestBlockUser(t *testing.T) {
 					assert.Equal(t, request(method, "nonexistent-user", http.StatusNotFound), request(method, "user31", http.StatusNotFound), method)
 				}
 
-				// a blocked user who became hidden can still be unblocked
-				require.NoError(t, db.Insert(t.Context(), &user_model.Blocking{BlockerID: blocker.id, BlockeeID: 31}))
+				session := loginUser(t, util.Iif(blocker.name == "User", blocker.username, "user2"))
+				webRequest := func(action, name string, status int) string {
+					req := NewRequestWithValues(t, "POST", webURL, map[string]string{"action": action, "blockee": name, "note": "note"})
+					return strings.ReplaceAll(test.ParseJSONError(session.MakeRequest(t, req, status).Body.Bytes()).ErrorMessage, name, "")
+				}
+				for _, action := range []string{"block", "unblock", "note"} {
+					assert.Equal(t, webRequest(action, "nonexistent-user", http.StatusNotFound), webRequest(action, "user31", http.StatusNotFound), action)
+				}
+
+				// a blocked user who became hidden can still be edited and unblocked
+				blocking := &user_model.Blocking{BlockerID: blocker.id, BlockeeID: 31}
+				require.NoError(t, db.Insert(t.Context(), blocking))
 				request("GET", "user31", http.StatusNoContent)
+				webRequest("note", "user31", http.StatusOK)
+				assert.Equal(t, "note", unittest.AssertExistsAndLoadBean(t, &user_model.Blocking{ID: blocking.ID}).Note)
 				request("DELETE", "user31", http.StatusNoContent)
+				require.NoError(t, db.Insert(t.Context(), &user_model.Blocking{BlockerID: blocker.id, BlockeeID: 31}))
+				webRequest("unblock", "user31", http.StatusOK)
+				request("GET", "user31", http.StatusNotFound)
 			})
 
 			t.Run("Unblock", func(t *testing.T) {

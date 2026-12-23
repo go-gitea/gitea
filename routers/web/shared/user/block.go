@@ -31,7 +31,7 @@ func BlockedUsers(ctx *context.Context, blocker *user_model.User) {
 }
 
 func blockedUsersPost(ctx *context.Context, form *forms.BlockUserForm, blocker *user_model.User) error {
-	blockee, err := user_model.GetUserByName(ctx, form.Blockee)
+	blockee, err := user_service.GetBlockeeByName(ctx, ctx.Doer, blocker, form.Blockee)
 	if err != nil {
 		return err
 	}

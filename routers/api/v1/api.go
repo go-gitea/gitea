@@ -694,7 +694,7 @@ func orgAssignment(args ...bool) func(ctx *context.APIContext) {
 			}
 		}
 
-		if ctx.Org.Organization != nil && !user_model.DoerTokenAllowsOwner(ctx.Doer, ctx.Org.Organization.AsUser()) {
+		if ctx.Org.Organization != nil && !organization.HasOrgOrUserVisible(ctx, ctx.Org.Organization.AsUser(), ctx.Doer) {
 			ctx.APIErrorNotFound()
 		}
 	}
@@ -787,7 +787,7 @@ func reqProjectsUnitAccess(accessMode perm.AccessMode) func(ctx *context.APICont
 		if ctx.IsUserSiteAdmin() {
 			return
 		}
-		// individual visibility is handled by individualPermsChecker
+		// individual visibility is handled by reqContextUserVisible
 		if ctx.ContextUser.IsOrganization() &&
 			organization.OrgFromUser(ctx.ContextUser).AnyRepoUnitPermission(ctx, ctx.Doer, unit.TypeProjects) < accessMode {
 			ctx.APIErrorNotFound()
@@ -952,9 +952,8 @@ func verifyAuthWithOptionsAPI(options *common.VerifyOptions) func(ctx *context.A
 	}
 }
 
-func individualPermsChecker(ctx *context.APIContext) {
-	// org permissions have been checked in context.OrgAssignment(), but individual permissions haven't been checked.
-	if ctx.ContextUser.IsIndividual() && !user_model.IsUserVisibleToViewer(ctx, ctx.ContextUser, ctx.Doer) {
+func reqContextUserVisible(ctx *context.APIContext) {
+	if !context.IsProfileVisibleToDoer(ctx, ctx.ContextUser, ctx.Doer) {
 		ctx.APIErrorAuto(util.NewNotExistErrorf("user not found")) // the same response as for a user that doesn't exist
 	}
 }
@@ -962,7 +961,7 @@ func individualPermsChecker(ctx *context.APIContext) {
 // followedOrVisibleUser lets the doer still check and unfollow a followed user who became hidden
 func followedOrVisibleUser(ctx *context.APIContext) {
 	if !user_model.IsFollowing(ctx, ctx.Doer.ID, ctx.ContextUser.ID) {
-		individualPermsChecker(ctx)
+		reqContextUserVisible(ctx)
 	}
 }
 
@@ -1105,7 +1104,7 @@ func Routes() *web.Router {
 				}, reqSelfOrAdmin(), reqBasicOrRevProxyAuth())
 
 				m.Get("/activities/feeds", user.ListUserActivityFeeds)
-			}, context.UserAssignmentAPI(), individualPermsChecker)
+			}, context.UserAssignmentAPI(), reqContextUserVisible)
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser))
 
 		// Users (requires user scope)
@@ -1123,7 +1122,7 @@ func Routes() *web.Router {
 				m.Get("/starred", reqStarsEnabled(), user.GetStarredRepos)
 
 				m.Get("/subscriptions", user.GetWatchedRepos)
-			}, context.UserAssignmentAPI(), individualPermsChecker)
+			}, context.UserAssignmentAPI(), reqContextUserVisible)
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser), reqToken())
 
 		// Users (requires user scope)
@@ -1184,7 +1183,7 @@ func Routes() *web.Router {
 				m.Get("", user.ListMyFollowing)
 				m.Group("/{username}", func() {
 					m.Get("", followedOrVisibleUser, user.CheckMyFollowing)
-					m.Put("", individualPermsChecker, user.Follow)
+					m.Put("", reqContextUserVisible, user.Follow)
 					m.Delete("", followedOrVisibleUser, user.Unfollow)
 				}, context.UserAssignmentAPI())
 			})
@@ -1781,13 +1780,13 @@ func Routes() *web.Router {
 			})
 
 			m.Get("/", packages.ListPackages)
-		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryPackage), context.UserAssignmentAPI(), context.PackageAssignmentAPI(), reqPackageAccess(perm.AccessModeRead))
+		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryPackage), context.UserAssignmentAPI(), reqContextUserVisible, context.PackageAssignmentAPI(), reqPackageAccess(perm.AccessModeRead))
 
 		// Organizations
 		m.Group("/users/{username}/orgs", func() {
 			m.Get("", reqToken(), org.ListUserOrgs)
 			m.Get("/{org}/permissions", reqToken(), org.GetUserOrgsPermissions)
-		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser, auth_model.AccessTokenScopeCategoryOrganization), context.UserAssignmentAPI(), individualPermsChecker)
+		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser, auth_model.AccessTokenScopeCategoryOrganization), context.UserAssignmentAPI(), reqContextUserVisible)
 		m.Post("/orgs", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), reqToken(), rejectPublicOnly(), bind(api.CreateOrgOption{}), org.Create)
 		m.Get("/orgs", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), org.GetAll)
 		m.Group("/orgs/{org}", func() {

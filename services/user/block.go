@@ -17,6 +17,18 @@ import (
 	"xorm.io/builder"
 )
 
+// GetBlockeeByName returns the same error for hidden and nonexistent users, unless the hidden user is already blocked
+func GetBlockeeByName(ctx context.Context, doer, blocker *user_model.User, name string) (*user_model.User, error) {
+	blockee, err := user_model.GetUserByName(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if !user_model.IsUserVisibleToViewer(ctx, blockee, doer) && !user_model.HasBlocking(ctx, blockee.ID, blocker.ID) {
+		return nil, user_model.ErrUserNotExist{Name: name}
+	}
+	return blockee, nil
+}
+
 func CanBlockUser(ctx context.Context, doer, blocker, blockee *user_model.User) bool {
 	if blocker.ID == blockee.ID {
 		return false

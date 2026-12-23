@@ -484,11 +484,11 @@ func TestPackageAccess(t *testing.T) {
 			{inactive, http.StatusOK},
 			{user, http.StatusOK},
 			{limitedUser, http.StatusOK},
-			{privateUser, http.StatusForbidden},
+			{privateUser, http.StatusNotFound},
 			{privateOrgMember, http.StatusOK},
 			{limitedOrgMember, http.StatusOK},
 			{publicOrgMember, http.StatusOK},
-			{privateOrgNoMember, http.StatusForbidden},
+			{privateOrgNoMember, http.StatusNotFound},
 			{limitedOrgNoMember, http.StatusOK},
 			{publicOrgNoMember, http.StatusOK},
 		} {
@@ -498,7 +498,8 @@ func TestPackageAccess(t *testing.T) {
 		}
 
 		for _, target := range anonymousTargets {
-			MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name), target.ExpectedStatus)
+			expectedStatus := util.Iif(target.ExpectedStatus == http.StatusUnauthorized, http.StatusNotFound, target.ExpectedStatus) // the same as for a missing owner
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name), expectedStatus)
 		}
 	})
 
