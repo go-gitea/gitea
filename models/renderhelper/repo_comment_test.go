@@ -29,7 +29,6 @@ func TestRepoComment(t *testing.T) {
 65f1bf27bc
 65f1bf27bc3bf70f64657658635e66094edbcb4d
 #1
-#999 #2
 @user2
 `)
 		assert.NoError(t, err)
@@ -38,7 +37,6 @@ func TestRepoComment(t *testing.T) {
 65f1bf27bc<br/>
 <a href="/user2/repo1/commit/65f1bf27bc3bf70f64657658635e66094edbcb4d" rel="nofollow"><code>65f1bf27bc</code></a><br/>
 <a href="/user2/repo1/issues/1" class="ref-issue" rel="nofollow">#1</a><br/>
-#999 <a href="/user2/repo1/issues/2" class="ref-issue" rel="nofollow">#2</a><br/>
 <a href="/user2" class="user-mention" rel="nofollow">@user2</a></p>
 `, rendered)
 

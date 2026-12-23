@@ -110,11 +110,11 @@ type RenderContext struct {
 }
 
 // RequestLookupCache shares results across renders of one request and falls back to a local map outside requests.
-func RequestLookupCache[K comparable](ctx context.Context, key any) map[K]bool {
-	if cache, ok := ctx.Value(key).(map[K]bool); ok {
+func RequestLookupCache[K comparable, V any](ctx context.Context, key any) map[K]V {
+	if cache, ok := ctx.Value(key).(map[K]V); ok {
 		return cache
 	}
-	cache := make(map[K]bool)
+	cache := make(map[K]V)
 	if store := reqctx.GetRequestDataStore(ctx); store != nil {
 		store.SetContextValue(key, cache)
 	}
@@ -351,18 +351,13 @@ func ComposeSimpleDocumentMetas() map[string]string {
 }
 
 type TestRenderHelper struct {
+	SimpleRenderHelper
 	ctx      *RenderContext
 	BaseLink string
 }
 
-func (r *TestRenderHelper) CleanUp() {}
-
 func (r *TestRenderHelper) IsCommitIDExisting(commitID string) bool {
 	return strings.HasPrefix(commitID, "65f1bf2") //|| strings.HasPrefix(commitID, "88fc37a")
-}
-
-func (r *TestRenderHelper) IsIssueIndexExisting(index int64) bool {
-	return true
 }
 
 func (r *TestRenderHelper) ResolveLink(link, preferLinkType string) string {

@@ -18,21 +18,8 @@ type RepoWiki struct {
 	ctx  *markup.RenderContext
 	opts RepoWikiOptions
 
-	commitChecker *commitChecker
-	issueChecker  *issueChecker
-	repoLink      string
-}
-
-func (r *RepoWiki) CleanUp() {
-	_ = r.commitChecker.Close()
-}
-
-func (r *RepoWiki) IsCommitIDExisting(commitID string) bool {
-	return r.commitChecker.IsCommitIDExisting(commitID)
-}
-
-func (r *RepoWiki) IsIssueIndexExisting(index int64) bool {
-	return r.issueChecker.IsIssueIndexExisting(index)
+	referenceChecker
+	repoLink string
 }
 
 func (r *RepoWiki) ResolveLink(link, preferLinkType string) (finalLink string) {
@@ -62,8 +49,7 @@ type RepoWikiOptions struct {
 func NewRenderContextRepoWiki(ctx context.Context, repo *repo_model.Repository, opts ...RepoWikiOptions) *markup.RenderContext {
 	helper := &RepoWiki{opts: util.OptionalArg(opts)}
 	rctx := markup.NewRenderContext(ctx).WithMarkupType(markdown.MarkupName)
-	helper.commitChecker = newCommitChecker(ctx, repo)
-	helper.issueChecker = newIssueChecker(ctx, repo)
+	helper.referenceChecker = newReferenceChecker(ctx, repo)
 	if repo != nil {
 		helper.repoLink = repo.Link()
 		rctx = rctx.WithMetas(repo.ComposeWikiMetas(ctx))

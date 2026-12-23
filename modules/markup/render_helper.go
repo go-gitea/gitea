@@ -39,7 +39,6 @@ type RenderHelperFuncs struct {
 	IsCurrentUsername         func(ctx context.Context, username string) bool
 	RenderRepoFileCodePreview func(ctx context.Context, options RenderCodePreviewOptions) (template.HTML, error)
 	RenderRepoIssueIconTitle  func(ctx context.Context, options RenderIssueIconTitleOptions) (template.HTML, error)
-	IsRepoIssueIndexExisting  func(ctx context.Context, repoID, index int64) bool
 }
 
 var DefaultRenderHelperFuncs *RenderHelperFuncs

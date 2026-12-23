@@ -17,21 +17,8 @@ type RepoFile struct {
 	ctx  *markup.RenderContext
 	opts RepoFileOptions
 
-	commitChecker *commitChecker
-	issueChecker  *issueChecker
-	repoLink      string
-}
-
-func (r *RepoFile) CleanUp() {
-	_ = r.commitChecker.Close()
-}
-
-func (r *RepoFile) IsCommitIDExisting(commitID string) bool {
-	return r.commitChecker.IsCommitIDExisting(commitID)
-}
-
-func (r *RepoFile) IsIssueIndexExisting(index int64) bool {
-	return r.issueChecker.IsIssueIndexExisting(index)
+	referenceChecker
+	repoLink string
 }
 
 func (r *RepoFile) ResolveLink(link, preferLinkType string) (finalLink string) {
@@ -63,8 +50,7 @@ func NewRenderContextRepoFile(ctx context.Context, repo *repo_model.Repository, 
 	helper := &RepoFile{opts: util.OptionalArg(opts)}
 	rctx := markup.NewRenderContext(ctx)
 	helper.ctx = rctx
-	helper.commitChecker = newCommitChecker(ctx, repo)
-	helper.issueChecker = newIssueChecker(ctx, repo)
+	helper.referenceChecker = newReferenceChecker(ctx, repo)
 	if repo != nil {
 		helper.repoLink = repo.Link()
 		rctx = rctx.WithMetas(repo.ComposeRepoFileMetas(ctx))

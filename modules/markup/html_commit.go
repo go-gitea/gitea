@@ -34,8 +34,12 @@ func createCommitLink(ctx *RenderContext, href, prefix, sha string) *html.Node {
 	return anchor
 }
 
+func isCurrentRepo(ctx *RenderContext, owner, repo string) bool {
+	return strings.EqualFold(owner, ctx.RenderOptions.Metas["user"]) && strings.EqualFold(repo, ctx.RenderOptions.Metas["repo"])
+}
+
 func otherRepoPrefix(ctx *RenderContext, owner, repo string) string {
-	if strings.EqualFold(owner, ctx.RenderOptions.Metas["user"]) && strings.EqualFold(repo, ctx.RenderOptions.Metas["repo"]) {
+	if isCurrentRepo(ctx, owner, repo) {
 		return ""
 	}
 	return owner + "/" + repo + "@"
