@@ -378,7 +378,10 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 
 	if opts.Private {
 		if opts.Actor != nil && !opts.Actor.IsAdmin {
-			cond = cond.And(AccessibleRepositoryCondition(opts.Actor, opts.UnitType))
+			cond = cond.And(AccessibleRepositoryCondition(opts.Actor, unit.TypeInvalid))
+			if opts.UnitType != unit.TypeInvalid {
+				cond = cond.And(UnitReadableRepositoryCondition(opts.Actor, opts.UnitType))
+			}
 		} else {
 			cond = cond.And(enabledRepoUnitCondition(opts.UnitType))
 		}

@@ -120,6 +120,14 @@ func TestSearchIssuesRepoIDs(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, []int64{tc.repoID}, repoIDs, "unit %v, isPull %v", tc.unitType, tc.isPull)
 		}
+
+		_, err = db.Exec(t.Context(), "UPDATE repo_unit SET everyone_access_mode = 1 WHERE repo_id = 3 AND type = ?", unit.TypeIssues)
+		require.NoError(t, err)
+		for _, isPull := range []bool{false, true} {
+			repoIDs, _, err := SearchIssuesRepoIDs(t.Context(), SearchIssuesRepoIDsOptions{Doer: user4, OwnerName: "org3", IsPull: optional.Some(isPull)})
+			require.NoError(t, err)
+			assert.Equal(t, !isPull, slices.Contains(repoIDs, 3), "public issues unit, isPull %v", isPull)
+		}
 	})
 
 	t.Run("disabled issues unit for anonymous, public-only and admin", func(t *testing.T) {
