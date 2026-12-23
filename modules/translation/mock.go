@@ -58,12 +58,12 @@ func (l MockLocale) TrN(cnt any, key1, keyN string, args ...any) template.HTML {
 	return l.Tr(key1, args...)
 }
 
-func (l MockLocale) TrPlural(key string, cnt any, args ...any) template.HTML {
-	return l.Tr(key, args...)
+func (l MockLocale) TrPlural(key string, cnt any) template.HTML {
+	return l.Tr(key, cnt)
 }
 
-func (l MockLocale) TrPluralString(key string, cnt any, args ...any) string {
-	return l.TrString(key, args...)
+func (l MockLocale) TrPluralString(key string, cnt any) string {
+	return l.TrString(key, cnt)
 }
 
 func (l MockLocale) TrPluralForms(key string) string {

@@ -26,7 +26,7 @@ func trUnit(lang translation.Locale, n int64, pluralKey, singularKey string) str
 	if n == 1 && !lang.HasPluralKey(pluralKey) {
 		return lang.TrString(singularKey)
 	}
-	return lang.TrPluralString(pluralKey, n, n)
+	return lang.TrPluralString(pluralKey, n)
 }
 
 func computeTimeDiffFloor(diff int64, lang translation.Locale) (int64, string) {

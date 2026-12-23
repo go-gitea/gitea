@@ -25,8 +25,7 @@ type Locale interface {
 	HasPluralKey(trKey string) bool
 	// HasOwnKey reports if this locale itself (without default-language fallback) has a translation for a given key
 	HasOwnKey(trKey string) bool
-	// PluralForms returns the raw messages by CLDR category ("one", "few", ...) of a plural key,
-	// taken from this locale, or from the default locale if this locale has none
+	// PluralForms returns the messages and the language whose plural rules apply.
 	PluralForms(trKey string) map[string]string
 }
 
@@ -39,9 +38,9 @@ type LocaleTranslation interface {
 	Tr(key string, args ...any) template.HTML
 	TrN(cnt any, key1, keyN string, args ...any) template.HTML
 	// TrPlural translates by CLDR plural category of cnt (any integer type), falling back to legacy "<key>_1"/"<key>_n" keys
-	TrPlural(key string, cnt any, args ...any) template.HTML
-	TrPluralString(key string, cnt any, args ...any) string
-	// TrPluralForms returns a JSON object of category -> raw message, for the frontend to pick by Intl.PluralRules
+	TrPlural(key string, cnt any) template.HTML
+	TrPluralString(key string, cnt any) string
+	// TrPluralForms returns the language and plural messages for Intl.PluralRules as JSON.
 	TrPluralForms(key string) string
 	HasPluralKey(key string) bool
 

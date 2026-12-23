@@ -9,6 +9,8 @@ import (
 	"html"
 	"html/template"
 	"slices"
+	"strconv"
+	"strings"
 
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
@@ -209,40 +211,40 @@ func (l *locale) ownMsg(trKey string) string {
 	return ""
 }
 
-// pluralMsg picks the message of this locale only (no default-language fallback), in this order:
-// "<key>.<category>", "<key>.other", then "<key>" itself (the legacy plain-string form).
+// An explicit _zero overrides the CLDR category even in languages without a zero form.
 func (l *locale) pluralMsg(trKey string, cnt int64) string {
-	if msg := l.ownMsg(trKey + "." + l.pluralCategory(cnt)); msg != "" {
+	if cnt == 0 {
+		if msg := l.ownMsg(trKey + "_zero"); msg != "" {
+			return msg
+		}
+	}
+	if msg := l.ownMsg(trKey + "_" + l.pluralCategory(cnt)); msg != "" {
 		return msg
 	}
-	if msg := l.ownMsg(trKey + ".other"); msg != "" {
-		return msg
-	}
-	return l.ownMsg(trKey)
+	return l.ownMsg(trKey + "_other")
 }
 
 // HasPluralKey reports whether this locale itself (without fallback) provides CLDR plural forms for the key
 func (l *locale) HasPluralKey(trKey string) bool {
-	return l.ownMsg(trKey+".other") != ""
+	return l.ownMsg(trKey+"_other") != ""
 }
 
 // TrPluralString translates a key by the CLDR plural category of cnt.
-// A plural message is declared as a nested JSON object, which is flattened to "<key>.<category>" keys:
-//
-//	"tool.days": {"one": "%d day", "other": "%d days"}
-//
-// If a locale only has the legacy plain string for the key, that string is used for every count.
-// Missing translations fall back to the default locale (using its own plural rules), then to the key itself.
+// The count is interpolated before formatting so arguments containing {{count}} stay literal.
 func (l *locale) TrPluralString(trKey string, cnt int64, trArgs ...any) string {
 	format := l.pluralMsg(trKey, cnt)
+	if format == "" && l.HasOwnKey(trKey) {
+		return l.TrString(trKey, cnt) // legacy time units
+	}
 	if format == "" {
 		if def, ok := l.store.localeMap[l.store.defaultLang]; ok && def != l {
 			format = def.pluralMsg(trKey, cnt)
 		}
 	}
 	if format == "" {
-		format = html.EscapeString(trKey)
+		return html.EscapeString(trKey)
 	}
+	format = strings.ReplaceAll(format, "{{count}}", strconv.FormatInt(cnt, 10))
 	msg, err := Format(format, trArgs...)
 	if err != nil {
 		log.Error("Error whilst formatting %q in %s: %v", trKey, l.langName, err)
@@ -257,20 +259,19 @@ func (l *locale) HasOwnKey(trKey string) bool {
 var pluralCategories = []string{"zero", "one", "two", "few", "many", "other"}
 
 func (l *locale) PluralForms(trKey string) map[string]string {
-	collect := func(loc *locale) map[string]string {
-		forms := map[string]string{}
-		for _, c := range pluralCategories {
-			if msg := loc.ownMsg(trKey + "." + c); msg != "" {
-				forms[c] = msg
-			}
+	if !l.HasPluralKey(trKey) {
+		if def := l.store.localeMap[l.store.defaultLang]; def != nil && def.HasPluralKey(trKey) {
+			l = def
 		}
-		return forms
 	}
-	forms := collect(l)
-	if len(forms) == 0 {
-		if def, ok := l.store.localeMap[l.store.defaultLang]; ok && def != l {
-			forms = collect(def)
+	forms := map[string]string{"lang": l.langName}
+	for _, c := range pluralCategories {
+		if msg := l.ownMsg(trKey + "_" + c); msg != "" {
+			forms[c] = msg
 		}
+	}
+	if forms["other"] == "" {
+		forms["other"] = trKey
 	}
 	return forms
 }

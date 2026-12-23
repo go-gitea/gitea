@@ -5,20 +5,20 @@
 	{{.Sep}}
 	<span class="approvals green flex-text-inline">
 		{{svg "octicon-check" 14}}
-		{{ctx.Locale.TrPlural "repo.pulls.approve_count" $approve $approve}}
+		{{ctx.Locale.TrPlural "repo.pulls.approve_count" $approve}}
 	</span>
 {{end}}
 {{if gt $reject 0}}
 	{{.Sep}}
 	<span class="rejects red flex-text-inline">
 		{{svg "octicon-diff" 14}}
-		{{ctx.Locale.TrPlural "repo.pulls.reject_count" $reject $reject}}
+		{{ctx.Locale.TrPlural "repo.pulls.reject_count" $reject}}
 	</span>
 {{end}}
 {{if gt $waiting 0}}
 	{{.Sep}}
 	<span class="waiting flex-text-inline">
 		{{svg "octicon-eye" 14}}
-		{{ctx.Locale.TrPlural "repo.pulls.waiting_count" $waiting $waiting}}
+		{{ctx.Locale.TrPlural "repo.pulls.waiting_count" $waiting}}
 	</span>
 {{end}}

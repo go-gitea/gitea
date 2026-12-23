@@ -241,7 +241,6 @@ func (l *locale) TrN(cnt any, key1, keyN string, args ...any) template.HTML {
 // legacyPluralKeys lists the old "one"/"many" key pairs whose names are not "<key>_1"/"<key>_n"
 var legacyPluralKeys = map[string][2]string{
 	"repo.issues.num_comments": {"repo.issues.num_comments_1", "repo.issues.num_comments"},
-	"repo.issues.push_commit":  {"repo.issues.push_commit_1", "repo.issues.push_commits_n"},
 }
 
 func oldPluralKeys(key string) [2]string {
@@ -260,7 +259,7 @@ func (l *locale) legacyPluralKey(key string, cnt any) (string, bool) {
 	if !l.HasOwnKey(keys[1]) {
 		return "", false
 	}
-	if c, err := util.ToInt64(cnt); err == nil && l.trNRuleIdx(c) == 0 {
+	if c, err := util.ToInt64(cnt); err == nil && l.trNRuleIdx(c) == 0 && l.HasOwnKey(keys[0]) {
 		return keys[0], true
 	}
 	return keys[1], true
@@ -276,25 +275,28 @@ func toPluralCount(cnt any) int64 {
 
 // TrPlural translates a key by the CLDR plural category of cnt, see i18n.Locale.TrPluralString.
 // Locales which still only have the old "<key>_1"/"<key>_n" strings keep working with the old rules.
-func (l *locale) TrPlural(key string, cnt any, args ...any) template.HTML {
+func (l *locale) TrPlural(key string, cnt any) template.HTML {
 	if legacyKey, ok := l.legacyPluralKey(key, cnt); ok {
-		return l.Tr(legacyKey, args...)
+		return l.Tr(legacyKey, cnt)
 	}
-	return l.TrPluralHTML(key, toPluralCount(cnt), args...)
+	return l.TrPluralHTML(key, toPluralCount(cnt))
 }
 
-func (l *locale) TrPluralString(key string, cnt any, args ...any) string {
+func (l *locale) TrPluralString(key string, cnt any) string {
 	if legacyKey, ok := l.legacyPluralKey(key, cnt); ok {
-		return l.TrString(legacyKey, args...)
+		return l.TrString(legacyKey, cnt)
 	}
-	return l.Locale.TrPluralString(key, toPluralCount(cnt), args...)
+	return l.Locale.TrPluralString(key, toPluralCount(cnt))
 }
 
 // TrPluralForms returns a JSON object of the plural forms for the frontend, see i18n.Locale.PluralForms
 func (l *locale) TrPluralForms(key string) string {
 	forms := map[string]string{}
 	if keys := oldPluralKeys(key); !l.HasPluralKey(key) && l.HasOwnKey(keys[1]) {
-		forms["one"], forms["other"] = l.TrString(keys[0]), l.TrString(keys[1])
+		forms["lang"], forms["other"] = l.Lang, l.TrString(keys[1])
+		if l.HasOwnKey(keys[0]) {
+			forms["one"] = l.TrString(keys[0])
+		}
 	} else {
 		forms = l.PluralForms(key)
 	}

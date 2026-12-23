@@ -90,7 +90,7 @@ type legacyLocale struct {
 
 func (legacyLocale) HasPluralKey(string) bool { return false }
 
-func (legacyLocale) TrPluralString(key string, cnt any, args ...any) string {
+func (legacyLocale) TrPluralString(key string, cnt any) string {
 	return fmt.Sprintf("%s(plain)%v", key, cnt)
 }
 

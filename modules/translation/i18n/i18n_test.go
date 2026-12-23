@@ -160,17 +160,18 @@ func TestLocaleWithTemplate(t *testing.T) {
 
 func TestLocaleStorePlural(t *testing.T) {
 	en := []byte(`{
-"days": {"one": "%d day", "other": "%d days"},
+"days_one": "{{count}} day", "days_other": "{{count}} days",
 "legacy": "%d things",
-"legacy_html": "1 %s",
-"only_en": {"one": "%d en-one", "other": "%d en-other"}
+"html_one": "{{count}} %s",
+"days_zero": "no days",
+"only_en_one": "{{count}} en-one", "only_en_other": "{{count}} en-other"
 }`)
 	ru := []byte(`{
-"days": {"one": "%d день", "few": "%d дня", "many": "%d дней", "other": "%d дня"},
+"days_one": "{{count}} день", "days_few": "{{count}} дня", "days_many": "{{count}} дней", "days_other": "{{count}} дня",
 "legacy": "%d штук"
 }`)
-	pl := []byte(`{"days": {"one": "%d dzień", "few": "%d dni", "many": "%d dni", "other": "%d dnia"}}`)
-	ja := []byte(`{"days": {"other": "%d 日"}}`)
+	pl := []byte(`{"days_one": "{{count}} dzień", "days_few": "{{count}} dni", "days_many": "{{count}} dni", "days_other": "{{count}} dnia"}`)
+	ja := []byte(`{"days_other": "{{count}} 日"}`)
 
 	ls := NewLocaleStore()
 	assert.NoError(t, ls.AddLocaleByJSON("en-US", "English", en, nil))
@@ -181,11 +182,11 @@ func TestLocaleStorePlural(t *testing.T) {
 
 	test := func(lang, key string, cnt int64, expected string) {
 		l, _ := ls.Locale(lang)
-		assert.Equal(t, expected, l.TrPluralString(key, cnt, cnt), "%s %s %d", lang, key, cnt)
+		assert.Equal(t, expected, l.TrPluralString(key, cnt), "%s %s %d", lang, key, cnt)
 	}
 
 	test("en-US", "days", 1, "1 day")
-	test("en-US", "days", 0, "0 days")
+	test("en-US", "days", 0, "no days")
 	test("en-US", "days", 2, "2 days")
 
 	for cnt, expected := range map[int64]string{
@@ -208,9 +209,9 @@ func TestLocaleStorePlural(t *testing.T) {
 
 	// missing in the locale: fall back to the default locale with its own plural rules
 	test("ru-RU", "only_en", 1, "1 en-one")
-	test("ru-RU", "only_en", 5, "5 en-other")
+	test("ru-RU", "only_en", 21, "21 en-other")
 	// unknown key
-	test("ru-RU", "no_such_key", 5, "no_such_key%!(EXTRA int64=5)")
+	test("ru-RU", "no_such_key", 5, "no_such_key")
 
 	ru1, _ := ls.Locale("ru-RU")
 	assert.True(t, ru1.HasPluralKey("days"))
@@ -218,5 +219,5 @@ func TestLocaleStorePlural(t *testing.T) {
 	assert.False(t, ru1.HasPluralKey("only_en"))
 
 	en1, _ := ls.Locale("en-US")
-	assert.Equal(t, template.HTML("1 &lt;b&gt;"), en1.TrPluralHTML("legacy_html", 1, "<b>"))
+	assert.Equal(t, template.HTML("1 &lt;b&gt;"), en1.TrPluralHTML("html", 1, "<b>"))
 }

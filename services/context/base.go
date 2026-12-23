@@ -171,8 +171,8 @@ func (b *Base) TrN(cnt any, key1, keyN string, args ...any) template.HTML {
 	return b.Locale.TrN(cnt, key1, keyN, args...)
 }
 
-func (b *Base) TrPlural(key string, cnt any, args ...any) template.HTML {
-	return b.Locale.TrPlural(key, cnt, args...)
+func (b *Base) TrPlural(key string, cnt any) template.HTML {
+	return b.Locale.TrPlural(key, cnt)
 }
 
 func CspScriptNonce(ctx reqctx.RequestContext) (ret string) {
