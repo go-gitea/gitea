@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -151,6 +152,10 @@ func (g *GiteaDownloader) unitDisabled(resp *gitea_sdk.Response, hasUnit func(*g
 	return err == nil && !hasUnit(repo)
 }
 
+func hasIssuesOrPulls(repo *gitea_sdk.Repository) bool {
+	return (repo.HasIssues && repo.ExternalTracker == nil) || repo.HasPullRequests
+}
+
 // String implements Stringer
 func (g *GiteaDownloader) String() string {
 	return fmt.Sprintf("migration from gitea server %s %s/%s", g.baseURL, g.repoOwner, g.repoName)
@@ -204,13 +209,16 @@ func (g *GiteaDownloader) GetMilestones(ctx context.Context) ([]*base.Milestone,
 		default:
 		}
 
-		ms, _, err := g.client.Repositories.ListMilestones(g.ctx, g.repoOwner, g.repoName, gitea_sdk.ListMilestoneOption{
+		ms, resp, err := g.client.Repositories.ListMilestones(g.ctx, g.repoOwner, g.repoName, gitea_sdk.ListMilestoneOption{
 			ListOptions: gitea_sdk.ListOptions{
 				PageSize: g.maxPerPage,
 				Page:     i,
 			},
 			State: gitea_sdk.StateAll,
 		})
+		if g.unitDisabled(resp, hasIssuesOrPulls) {
+			return nil, nil
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -271,10 +279,13 @@ func (g *GiteaDownloader) GetLabels(ctx context.Context) ([]*base.Label, error) 
 		default:
 		}
 
-		ls, _, err := g.client.Repositories.ListRepoLabels(g.ctx, g.repoOwner, g.repoName, gitea_sdk.ListLabelsOptions{ListOptions: gitea_sdk.ListOptions{
+		ls, resp, err := g.client.Repositories.ListRepoLabels(g.ctx, g.repoOwner, g.repoName, gitea_sdk.ListLabelsOptions{ListOptions: gitea_sdk.ListOptions{
 			PageSize: g.maxPerPage,
 			Page:     i,
 		}})
+		if g.unitDisabled(resp, hasIssuesOrPulls) {
+			return nil, nil
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -351,6 +362,17 @@ func (g *GiteaDownloader) GetReleases(ctx context.Context) ([]*base.Release, err
 			break
 		}
 	}
+
+	if slices.ContainsFunc(releases, func(release *base.Release) bool { return !release.Draft && !release.Prerelease }) {
+		latest, resp, err := g.client.Releases.GetLatestRelease(g.ctx, g.repoOwner, g.repoName)
+		if err != nil && (resp == nil || resp.StatusCode != http.StatusNotFound) {
+			return nil, err
+		}
+		for _, release := range releases {
+			release.Latest = err == nil && release.TagName == latest.TagName
+		}
+	}
+	slices.Reverse(releases)
 	return releases, nil
 }
 
@@ -644,8 +666,9 @@ func (g *GiteaDownloader) GetPullRequests(ctx context.Context, page, perPage int
 				RepoName:  g.repoName,
 				OwnerName: g.repoOwner,
 			},
-			ForeignIndex: pr.Index,
-			Context:      pr.Comments,
+			ForeignIndex:  pr.Index,
+			Context:       pr.Comments,
+			HeadUntrusted: pr.Head != nil && pr.Head.Name == "", // The API leaves agit head labels empty.
 		})
 		// SECURITY: Ensure that the PR is safe
 		_ = CheckAndEnsureSafePR(allPRs[len(allPRs)-1], g.baseURL, g)

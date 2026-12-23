@@ -6,6 +6,7 @@ package storage
 import (
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -54,11 +55,11 @@ func TestBuildLocalPath(t *testing.T) {
 		},
 	}
 
+	root := t.TempDir()
 	for _, k := range kases {
 		t.Run(k.path, func(t *testing.T) {
-			l := LocalStorage{dir: k.localDir}
-
-			assert.Equal(t, k.expected, l.buildLocalPath(k.path))
+			storage := LocalStorage{dir: filepath.Join(root, k.localDir)}
+			assert.Equal(t, filepath.Join(root, k.expected), storage.buildLocalPath(k.path))
 		})
 	}
 }

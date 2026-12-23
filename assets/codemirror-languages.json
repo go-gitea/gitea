@@ -449,6 +449,7 @@
       ".all-contributorsrc",
       ".arcconfig",
       ".auto-changelog",
+      ".autorc",
       ".c8rc",
       ".htmlhintrc",
       ".imgbotconfig",
@@ -710,9 +711,11 @@
     ],
     "filenames": [
       ".buckconfig",
+      ".codespellrc",
       ".coveragerc",
       ".flake8",
       ".gitreview",
+      ".perlcriticrc",
       ".pylintrc",
       "HOSTS",
       "buildozer.spec",
@@ -763,6 +766,7 @@
       "pyw",
       "rpy",
       "tac",
+      "vpy",
       "wsgi",
       "xpy"
     ],
@@ -880,6 +884,7 @@
     "extensions": [
       "scala",
       "kojo",
+      "mill",
       "sbt",
       "sc"
     ],
@@ -1225,6 +1230,7 @@
       "vxml",
       "wixproj",
       "workflow",
+      "wsb",
       "wsdl",
       "wsf",
       "wxi",

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
@@ -353,7 +354,6 @@ func TestChangeRepoFilesForCreate(t *testing.T) {
 		contexttest.LoadRepoCommit(t, ctx)
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
 
 		repo := ctx.Repo.Repository
 		doer := ctx.Doer
@@ -392,7 +392,6 @@ func TestChangeRepoFilesForUpdate(t *testing.T) {
 				contexttest.LoadRepoCommit(t, ctx)
 				contexttest.LoadUser(t, ctx, 2)
 				contexttest.LoadGitRepo(t, ctx)
-				defer ctx.Repo.GitRepo.Close()
 
 				repo := ctx.Repo.Repository
 				doer := ctx.Doer
@@ -459,7 +458,6 @@ func TestChangeRepoFilesForUpdateWithFileRename(t *testing.T) {
 		contexttest.LoadRepoCommit(t, ctx)
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
 
 		repo := ctx.Repo.Repository
 		opts := getUpdateRepoFilesRenameOptions(repo)
@@ -480,6 +478,17 @@ func TestChangeRepoFilesForUpdateWithFileRename(t *testing.T) {
 		}
 		assert.Len(t, filesResponse.Files, 4)
 		assert.Equal(t, expectedFileResponse.Files, filesResponse.Files)
+
+		// the content store is shared by all repositories, a pointer file alone must not give access to an object
+		_, err = git_model.RemoveLFSMetaObjectByOid(t.Context(), repo.ID, "2eccdb43825d2a49d99d542daa20075cff1d97d9d2349a8977efe9c03661737c")
+		require.NoError(t, err)
+		_, err = files_service.ChangeRepoFiles(t.Context(), repo, ctx.Doer, &files_service.ChangeRepoFilesOptions{
+			Files:     []*files_service.ChangeRepoFile{{Operation: "rename", FromTreePath: "crypt1.bin", TreePath: "crypt1.txt"}},
+			OldBranch: repo.DefaultBranch,
+			NewBranch: repo.DefaultBranch,
+			Message:   "Rename out of LFS",
+		})
+		assert.ErrorIs(t, err, git_model.ErrLFSObjectNotExist)
 	})
 }
 
@@ -491,7 +500,7 @@ func TestChangeRepoFilesForDelete(t *testing.T) {
 		contexttest.LoadRepoCommit(t, ctx)
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
+
 		repo := ctx.Repo.Repository
 		doer := ctx.Doer
 
@@ -532,12 +541,13 @@ func TestChangeRepoFilesForDelete(t *testing.T) {
 				NewBranch: repo.DefaultBranch,
 				Message:   "Message for deleting README.md",
 				Author:    &files_service.IdentityOptions{GitUserName: "Bob Smith", GitUserEmail: "bob@smith.com"},
+				Signoff:   true,
 			}
 			filesResponse, err := files_service.ChangeRepoFiles(t.Context(), repo, doer, opts)
 			require.NoError(t, err)
 			require.NotNil(t, filesResponse)
 			assert.Nil(t, filesResponse.Files[0])
-			assert.Equal(t, "Message for deleting README.md\n", filesResponse.Commit.Message)
+			assert.Equal(t, "Message for deleting README.md\n\nSigned-off-by: Bob Smith <bob@smith.com>\n", filesResponse.Commit.Message)
 			assert.Equal(t, api.Identity{Name: "Bob Smith", Email: "bob@smith.com"}, filesResponse.Commit.Author.Identity)
 			assert.Equal(t, api.Identity{Name: "Bob Smith", Email: "bob@smith.com"}, filesResponse.Commit.Committer.Identity)
 			assert.Equal(t, &api.PayloadCommitVerification{Reason: "gpg.error.not_signed_commit"}, filesResponse.Verification)
@@ -578,7 +588,6 @@ func TestChangeRepoFilesErrors(t *testing.T) {
 		contexttest.LoadRepoCommit(t, ctx)
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
 
 		repo := ctx.Repo.Repository
 		doer := ctx.Doer

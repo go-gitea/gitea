@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -17,6 +18,7 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	issue_indexer "gitea.dev/modules/indexer/issues"
 	project "gitea.dev/services/projects"
 	"gitea.dev/tests"
 
@@ -97,20 +99,6 @@ func TestUpdateIssueProject(t *testing.T) {
 
 	sess := loginUser(t, "user2")
 
-	t.Run("AssignAndRemove", func(t *testing.T) {
-		req := NewRequestWithValues(t, "POST", "/user2/repo1/issues/projects?issue_ids=2", map[string]string{
-			"id": "1",
-		})
-		sess.MakeRequest(t, req, http.StatusOK)
-		unittest.AssertExistsAndLoadBean(t, &project_model.ProjectIssue{IssueID: 2, ProjectID: 1})
-
-		req = NewRequestWithValues(t, "POST", "/user2/repo1/issues/projects?issue_ids=2", map[string]string{
-			"id": "",
-		})
-		sess.MakeRequest(t, req, http.StatusOK)
-		unittest.AssertNotExistsBean(t, &project_model.ProjectIssue{IssueID: 2, ProjectID: 1})
-	})
-
 	t.Run("AssignOnCreationNeedsWriter", func(t *testing.T) {
 		newIssue := func(session *TestSession, title string, status int) {
 			req := NewRequestWithValues(t, "POST", "/user2/repo1/issues/new", map[string]string{"title": title, "project_ids": "1"})
@@ -121,6 +109,27 @@ func TestUpdateIssueProject(t *testing.T) {
 		unittest.AssertExistsAndLoadBean(t, &project_model.ProjectIssue{IssueID: issue.ID, ProjectID: 1})
 		newIssue(loginUser(t, "user4"), "reader issue", http.StatusNotFound)
 		unittest.AssertNotExistsBean(t, &issues_model.Issue{RepoID: 1, Title: "reader issue"})
+	})
+
+	t.Run("SearchFollowsProjectChanges", func(t *testing.T) {
+		assertIssue2Found := func(opts issue_indexer.SearchOptions) {
+			t.Helper()
+			opts.Keyword, opts.RepoIDs = "second", []int64{1}
+			assert.EventuallyWithT(t, func(c *assert.CollectT) {
+				ids, _, err := issue_indexer.SearchIssues(t.Context(), &opts)
+				assert.NoError(c, err)
+				assert.Contains(c, ids, int64(2))
+			}, 10*time.Second, 10*time.Millisecond)
+		}
+
+		sess.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/issues/projects?issue_ids=2", map[string]string{"id": ""}), http.StatusOK)
+		assertIssue2Found(issue_indexer.SearchOptions{NoProjectOnly: true})
+
+		sess.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/issues/projects?issue_ids=2", map[string]string{"id": "1"}), http.StatusOK)
+		assertIssue2Found(issue_indexer.SearchOptions{ProjectIDs: []int64{1}})
+
+		sess.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/projects/1/delete"), http.StatusOK)
+		assertIssue2Found(issue_indexer.SearchOptions{NoProjectOnly: true})
 	})
 }
 
@@ -226,16 +235,13 @@ func TestIssueSidebarProjectColumn(t *testing.T) {
 	assert.Equal(t, 0, cards.Length())
 }
 
-// getProjectIssueIDs returns the set of issue IDs rendered as cards on the project board page.
-func getProjectIssueIDs(t *testing.T, htmlDoc *HTMLDoc) map[int64]struct{} {
+// getProjectIssueIDs returns the IDs of the issues rendered as cards on the project board page.
+func getProjectIssueIDs(t *testing.T, htmlDoc *HTMLDoc) (ids []int64) {
 	t.Helper()
-	ids := make(map[int64]struct{})
 	htmlDoc.Find(".issue-card[data-issue]").Each(func(_ int, s *goquery.Selection) {
-		idStr, exists := s.Attr("data-issue")
-		require.True(t, exists)
-		id, err := strconv.ParseInt(idStr, 10, 64)
+		id, err := strconv.ParseInt(s.AttrOr("data-issue", ""), 10, 64)
 		require.NoError(t, err)
-		ids[id] = struct{}{}
+		ids = append(ids, id)
 	})
 	return ids
 }
@@ -246,48 +252,36 @@ func getProjectMilestoneNames(htmlDoc *HTMLDoc) []string {
 	})
 }
 
-func TestRepoProjectFilterByMilestone(t *testing.T) {
+func TestRepoProjectFilter(t *testing.T) {
 	// Project 1 is on repo 1 (user2/repo1) and has issues:
-	//   issue 1 (milestone_id=0), issue 2 (milestone_id=1), issue 3 (milestone_id=3), issue 5 (milestone_id=0)
+	//   issue 1 (milestone_id=0), issue 2 (milestone_id=1), issue 3 (milestone_id=3), issue 5 (milestone_id=0, closed)
 	defer tests.PrepareTestEnv(t)()
 
 	sess := loginUser(t, "user2")
 
 	for _, test := range []struct {
-		name        string
-		url         string
-		contains    []int64
-		notContains []int64
-		milestones  []string
+		name     string
+		query    string
+		issueIDs []int64
 	}{
-		// All issues should be visible
-		{"NoFilter", "/user2/repo1/projects/1", []int64{1, 2, 3, 5}, nil, []string{"milestone1", "milestone3"}},
-		// milestone_id=1 is "milestone1" (open), only issue 2 has it
-		{"FilterByMilestone", "/user2/repo1/projects/1?milestone=1", []int64{2}, []int64{1, 3, 5}, nil},
-		// milestone=-1 means "no milestone", issues 1 and 5 have no milestone
-		{"FilterByNoMilestone", "/user2/repo1/projects/1?milestone=-1", []int64{1, 5}, []int64{2, 3}, nil},
-		// milestone_id=3 is "milestone3" (closed), only issue 3 has it
-		{"FilterByClosedMilestone", "/user2/repo1/projects/1?milestone=3", []int64{3}, []int64{1, 2, 5}, nil},
+		{"NoFilter", "", []int64{1, 2, 3, 5}},
+		{"FilterByMilestone", "?milestone=1", []int64{2}},
+		{"FilterByNoMilestone", "?milestone=-1", []int64{1, 5}},
+		{"FilterByClosedMilestone", "?milestone=3", []int64{3}},
+		{"FilterByOpenState", "?state=open", []int64{1, 2, 3}},
+		{"FilterByClosedState", "?state=closed", []int64{5}},
+		{"FilterByStateAndMilestone", "?state=open&milestone=-1", []int64{1}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			req := NewRequest(t, "GET", test.url)
-			resp := sess.MakeRequest(t, req, http.StatusOK)
+			resp := sess.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/projects/1"+test.query), http.StatusOK)
 			htmlDoc := NewHTMLParser(t, resp.Body)
-			issueIDs := getProjectIssueIDs(t, htmlDoc)
-			for _, issueID := range test.contains {
-				assert.Contains(t, issueIDs, issueID)
-			}
-			for _, issueID := range test.notContains {
-				assert.NotContains(t, issueIDs, issueID)
-			}
-			if test.milestones != nil {
-				assert.Equal(t, test.milestones, getProjectMilestoneNames(htmlDoc))
-			}
+			assert.ElementsMatch(t, test.issueIDs, getProjectIssueIDs(t, htmlDoc))
+			assert.Equal(t, []string{"milestone1", "milestone3"}, getProjectMilestoneNames(htmlDoc))
 		})
 	}
 }
 
-func TestOrgProjectFilterByMilestone(t *testing.T) {
+func TestOrgProjectFilter(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	// org3 owns repo32 (public) which has issues 16 and 17
@@ -307,6 +301,8 @@ func TestOrgProjectFilterByMilestone(t *testing.T) {
 
 	issue16.MilestoneID = milestone.ID
 	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue16, "milestone_id"))
+	issue17.IsClosed = true
+	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue17, "is_closed"))
 
 	// Create an org-level project
 	project := project_model.Project{
@@ -326,53 +322,28 @@ func TestOrgProjectFilterByMilestone(t *testing.T) {
 	sess := loginUser(t, "user1")
 	projectURL := fmt.Sprintf("/org3/-/projects/%d", project.ID)
 
-	t.Run("NoFilter", func(t *testing.T) {
-		req := NewRequest(t, "GET", projectURL)
-		resp := sess.MakeRequest(t, req, http.StatusOK)
-		htmlDoc := NewHTMLParser(t, resp.Body)
-		issueIDs := getProjectIssueIDs(t, htmlDoc)
-		assert.Contains(t, issueIDs, issue16.ID)
-		assert.Contains(t, issueIDs, issue17.ID)
-		assert.Equal(t, []string{milestone.Name}, getProjectMilestoneNames(htmlDoc))
-	})
-
-	t.Run("FilterByMilestone", func(t *testing.T) {
-		req := NewRequest(t, "GET", fmt.Sprintf("%s?milestone=%d", projectURL, milestone.ID))
-		resp := sess.MakeRequest(t, req, http.StatusOK)
-		htmlDoc := NewHTMLParser(t, resp.Body)
-		issueIDs := getProjectIssueIDs(t, htmlDoc)
-		assert.Contains(t, issueIDs, issue16.ID)
-		assert.NotContains(t, issueIDs, issue17.ID)
-	})
-
-	t.Run("FilterByNoMilestone", func(t *testing.T) {
-		req := NewRequest(t, "GET", projectURL+"?milestone=-1")
-		resp := sess.MakeRequest(t, req, http.StatusOK)
-		htmlDoc := NewHTMLParser(t, resp.Body)
-		issueIDs := getProjectIssueIDs(t, htmlDoc)
-		assert.Contains(t, issueIDs, issue17.ID)
-		assert.NotContains(t, issueIDs, issue16.ID)
-	})
-
-	t.Run("AnonymousAccess", func(t *testing.T) {
-		// Anonymous users should be able to view org project boards for public orgs
-		// and the milestone filter should work without exposing private repo data
-		req := NewRequest(t, "GET", projectURL)
-		resp := MakeRequest(t, req, http.StatusOK)
-		htmlDoc := NewHTMLParser(t, resp.Body)
-		issueIDs := getProjectIssueIDs(t, htmlDoc)
-		// repo32 is public, so anonymous users should see its issues
-		assert.Contains(t, issueIDs, issue16.ID)
-		assert.Contains(t, issueIDs, issue17.ID)
-
-		// Milestone filtering should also work for anonymous users
-		req = NewRequest(t, "GET", fmt.Sprintf("%s?milestone=%d", projectURL, milestone.ID))
-		resp = MakeRequest(t, req, http.StatusOK)
-		htmlDoc = NewHTMLParser(t, resp.Body)
-		issueIDs = getProjectIssueIDs(t, htmlDoc)
-		assert.Contains(t, issueIDs, issue16.ID)
-		assert.NotContains(t, issueIDs, issue17.ID)
-	})
+	anonymous := emptyTestSession(t)
+	milestoneQuery := fmt.Sprintf("?milestone=%d", milestone.ID)
+	for _, test := range []struct {
+		name     string
+		session  *TestSession
+		query    string
+		issueIDs []int64
+	}{
+		{"NoFilter", sess, "", []int64{issue16.ID, issue17.ID}},
+		{"FilterByMilestone", sess, milestoneQuery, []int64{issue16.ID}},
+		{"FilterByNoMilestone", sess, "?milestone=-1", []int64{issue17.ID}},
+		{"FilterByState", sess, "?state=closed", []int64{issue17.ID}},
+		{"AnonymousNoFilter", anonymous, "", []int64{issue16.ID, issue17.ID}},
+		{"AnonymousFilterByMilestone", anonymous, milestoneQuery, []int64{issue16.ID}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			resp := test.session.MakeRequest(t, NewRequest(t, "GET", projectURL+test.query), http.StatusOK)
+			htmlDoc := NewHTMLParser(t, resp.Body)
+			assert.ElementsMatch(t, test.issueIDs, getProjectIssueIDs(t, htmlDoc))
+			assert.Equal(t, []string{milestone.Name}, getProjectMilestoneNames(htmlDoc))
+		})
+	}
 }
 
 func TestProjects(t *testing.T) {
@@ -395,18 +366,18 @@ func TestProjects(t *testing.T) {
 		assert.Contains(t, resp.Body.String(), linkedPR)
 	})
 	t.Run("LoadIssuesAssigneesForProject", func(t *testing.T) {
-		_ = db.TruncateBeans(t.Context(), "project_issue", "issue_assignees")
-		_ = db.Insert(t.Context(),
+		require.NoError(t, db.TruncateBeans(t.Context(), &project_model.ProjectIssue{}, &issues_model.IssueAssignees{}))
+		require.NoError(t, db.Insert(t.Context(),
 			&project_model.ProjectIssue{ProjectID: 1, IssueID: 1},
 			&project_model.ProjectIssue{ProjectID: 1, IssueID: 6},
-		)
-		_ = db.Insert(t.Context(),
+		))
+		require.NoError(t, db.Insert(t.Context(),
 			&issues_model.IssueAssignees{IssueID: 1, AssigneeID: 1},
 			&issues_model.IssueAssignees{IssueID: 1, AssigneeID: 10},
 			&issues_model.IssueAssignees{IssueID: 1, AssigneeID: 2},
 			&issues_model.IssueAssignees{IssueID: 6, AssigneeID: 2},
 			&issues_model.IssueAssignees{IssueID: 6, AssigneeID: 4},
-		)
+		))
 		assignees, err := project.LoadIssuesAssigneesForProject(t.Context(), 1)
 		require.NoError(t, err)
 		require.Len(t, assignees, 4)

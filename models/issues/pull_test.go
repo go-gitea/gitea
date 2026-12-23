@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -171,6 +173,15 @@ func testLoadRequestedReviewers(t *testing.T) {
 	pull.RequestedReviewers = nil
 	assert.NoError(t, pull.LoadRequestedReviewers(t.Context()))
 	assert.Empty(t, pull.RequestedReviewers)
+
+	pull = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: 20})
+	require.NoError(t, pull.LoadIssue(t.Context()))
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Review{Type: issues_model.ReviewTypeRequest, IssueID: pull.IssueID, ReviewerTeamID: unittest.NonexistentID}))
+	for range 2 {
+		require.NoError(t, pull.LoadRequestedReviewersTeams(t.Context()))
+		require.Len(t, pull.RequestedReviewersTeams, 1)
+		assert.EqualValues(t, 5, pull.RequestedReviewersTeams[0].ID)
+	}
 }
 
 func testPullRequestsOldest(t *testing.T) {
@@ -208,6 +219,11 @@ func testHasUnmergedPullRequestsByHeadInfo(t *testing.T) {
 	exist, err = issues_model.HasUnmergedPullRequestsByHeadInfo(t.Context(), 1, "not_exist_branch")
 	assert.NoError(t, err)
 	assert.False(t, exist)
+
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 3})
+	require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{PullID: pr.ID, RepoID: pr.BaseRepoID}))
+	assert.ErrorIs(t, issues_model.CheckBranchNotQueuedForMerge(t.Context(), pr.HeadRepoID, pr.HeadBranch), issues_model.ErrQueuedPullHead)
+	assert.NoError(t, issues_model.CheckBranchNotQueuedForMerge(t.Context(), pr.BaseRepoID, pr.HeadBranch))
 }
 
 func testGetUnmergedPullRequestsByHeadInfo(t *testing.T) {
@@ -410,6 +426,27 @@ func testGetApprovers(t *testing.T) {
 	defer test.MockVariableValue(&setting.Repository.PullRequest.DefaultMergeMessageMaxApprovers, 1)()
 	approvers = pr.GetApprovers(t.Context())
 	assert.Equal(t, "Reviewed-by: User Five <user5@example.com>\n", approvers)
+}
+
+func TestGetGrantedApprovalsCount(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: 12})
+	rule := &git_model.ProtectedBranch{
+		RepoID:                    pr.BaseRepoID,
+		EnableApprovalsWhitelist:  true,
+		ApprovalsWhitelistTeamIDs: []int64{2},
+	}
+	require.NoError(t, db.Insert(t.Context(), []*issues_model.Review{
+		{IssueID: pr.IssueID, Type: issues_model.ReviewTypeApprove, Official: true, ReviewerID: 4},
+		{IssueID: pr.IssueID, Type: issues_model.ReviewTypeApprove, Official: true, OriginalAuthorID: 52},
+	}))
+	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+
+	rule.ApprovalsWhitelistTeamIDs = nil
+	assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+
+	rule.EnableApprovalsWhitelist = false
+	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
 }
 
 func testGetPullRequestByMergedCommit(t *testing.T) {
