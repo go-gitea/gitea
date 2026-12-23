@@ -118,7 +118,7 @@ var Metadata = &EdmxMetadata{
 						{Name: "Id"},
 						{Name: "Version"},
 					},
-					Properties: []EdmxProperty{
+					Properties: []EdmxProperty{ // omits IsAbsoluteLatestVersion, else Chocolatey relies on $filter which is unsupported
 						{
 							Name: "Id",
 							Type: "Edm.String",
@@ -152,18 +152,6 @@ var Metadata = &EdmxMetadata{
 						{
 							Name: "DownloadCount",
 							Type: "Edm.Int64",
-						},
-						{
-							Name: "IsAbsoluteLatestVersion",
-							Type: "Edm.Boolean",
-						},
-						{
-							Name: "IsLatestVersion",
-							Type: "Edm.Boolean",
-						},
-						{
-							Name: "IsPrerelease",
-							Type: "Edm.Boolean",
 						},
 						{
 							Name: "LastUpdated",

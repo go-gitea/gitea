@@ -9,6 +9,7 @@ import (
 
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/container"
 
 	"github.com/hashicorp/go-version"
 	"xorm.io/builder"
@@ -70,48 +71,42 @@ func toConds(opts *packages_model.PackageSearchOptions) builder.Cond {
 	return cond
 }
 
-// LatestVersionIDs holds the IDs of the newest stable version and the newest version including prereleases of a package
+// LatestVersionIDs holds the version IDs of the latest stable version and the latest version including prereleases
 type LatestVersionIDs struct {
-	Stable   int64
-	Absolute int64
+	Stable, Absolute int64
 }
 
-// GetLatestVersionIDs returns the latest version IDs of the given packages, compared by semantic version
-func GetLatestVersionIDs(ctx context.Context, packageIDs []int64) (map[int64]LatestVersionIDs, error) {
-	pvs := make([]*packages_model.PackageVersion, 0, len(packageIDs))
+// GetLatestVersionIDs returns the latest version IDs by package ID for all packages the given versions belong to
+func GetLatestVersionIDs(ctx context.Context, pvs []*packages_model.PackageVersion) (map[int64]LatestVersionIDs, error) {
+	packageIDs := container.FilterSlice(pvs, func(pv *packages_model.PackageVersion) (int64, bool) {
+		return pv.PackageID, true
+	})
+	var candidates []*packages_model.PackageVersion
 	if err := db.GetEngine(ctx).
-		Cols("id", "package_id", "version").
-		Where(builder.In("package_id", packageIDs).And(builder.Eq{"is_internal": false})).
-		Find(&pvs); err != nil {
+		Cols("id", "package_id", "lower_version").
+		Where("is_internal = ?", false).
+		In("package_id", packageIDs).
+		Find(&candidates); err != nil {
 		return nil, err
 	}
 
-	type latestVersions struct {
-		stable, absolute *version.Version
-		ids              LatestVersionIDs
-	}
-	latest := make(map[int64]*latestVersions, len(packageIDs))
-	for _, pv := range pvs {
-		v, err := version.NewVersion(pv.Version)
+	latest := make(map[int64]LatestVersionIDs, len(packageIDs))
+	semVers := make(map[int64]*version.Version, len(candidates))
+	for _, pv := range candidates {
+		semVer, err := version.NewVersion(pv.LowerVersion) // NuGet ignores the case of prerelease labels
 		if err != nil {
 			return nil, err
 		}
-		l := latest[pv.PackageID]
-		if l == nil {
-			l = &latestVersions{}
-			latest[pv.PackageID] = l
-		}
-		if l.absolute == nil || l.absolute.LessThan(v) {
-			l.absolute, l.ids.Absolute = v, pv.ID
-		}
-		if !pv.IsPrerelease() && (l.stable == nil || l.stable.LessThan(v)) {
-			l.stable, l.ids.Stable = v, pv.ID
-		}
-	}
+		semVers[pv.ID] = semVer
 
-	ids := make(map[int64]LatestVersionIDs, len(latest))
-	for packageID, l := range latest {
-		ids[packageID] = l.ids
+		ids := latest[pv.PackageID]
+		if ids.Absolute == 0 || semVers[ids.Absolute].LessThan(semVer) {
+			ids.Absolute = pv.ID
+		}
+		if semVer.Prerelease() == "" && (ids.Stable == 0 || semVers[ids.Stable].LessThan(semVer)) {
+			ids.Stable = pv.ID
+		}
+		latest[pv.PackageID] = ids
 	}
-	return ids, nil
+	return latest, nil
 }

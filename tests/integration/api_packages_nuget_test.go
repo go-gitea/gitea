@@ -451,7 +451,7 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 		})
 	})
 
-	containsOneNextLink := func(t *testing.T, links []FeedEntryLink) func() bool {
+	containsOneNextLink := func(t *testing.T, links []FeedEntryLink, pageSize string) func() bool {
 		return func() bool {
 			found := 0
 			for _, l := range links {
@@ -462,8 +462,8 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 					q := u.Query()
 					assert.Contains(t, q, "$skip")
 					assert.Contains(t, q, "$top")
-					assert.Equal(t, "1", q.Get("$skip"))
-					assert.Equal(t, "1", q.Get("$top"))
+					assert.Equal(t, pageSize, q.Get("$skip"))
+					assert.Equal(t, pageSize, q.Get("$top"))
 				}
 			}
 			return found == 1
@@ -578,7 +578,7 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 				var result FeedResponse
 				decodeXML(t, resp, &result)
 
-				assert.Condition(t, containsOneNextLink(t, result.Links))
+				assert.Condition(t, containsOneNextLink(t, result.Links, "1"))
 			})
 		})
 
@@ -761,55 +761,34 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 		t.Run("v2", func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
 
-			req := NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()?id='%s'&$top=1", url, packageName)).
+			for _, version := range []string{"1.1.0-beta", "1.1.0-RC", "1.0.2"} {
+				req := NewRequestWithBody(t, "PUT", url, createPackage(packageName, version)).
+					AddBasicAuth(user.Name)
+				MakeRequest(t, req, http.StatusCreated)
+				defer MakeRequest(t, NewRequestf(t, "DELETE", "%s/%s/%s", url, packageName, version).AddBasicAuth(user.Name), http.StatusNoContent)
+			}
+
+			req := NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()?id='%s'&$top=2", url, packageName)).
 				AddBasicAuth(user.Name)
 			resp := MakeRequest(t, req, http.StatusOK)
 
 			var result FeedResponse
 			decodeXML(t, resp, &result)
 
-			assert.Len(t, result.Entries, 1)
-			assert.Equal(t, packageVersion, result.Entries[0].Properties.Version)
-			assert.Condition(t, containsOneNextLink(t, result.Links))
+			type flags struct{ latest, absoluteLatest, prerelease bool }
+			actual := map[string]flags{}
+			for _, entry := range result.Entries {
+				props := entry.Properties
+				actual[props.Version] = flags{props.IsLatestVersion.Value, props.IsAbsoluteLatestVersion.Value, props.IsPrerelease.Value}
+			}
+			assert.Equal(t, map[string]flags{"1.1.0-RC": {absoluteLatest: true, prerelease: true}, "1.0.2": {}}, actual)
+			assert.Condition(t, containsOneNextLink(t, result.Links, "2"))
 
 			req = NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()/$count?id='%s'", url, packageName)).
 				AddBasicAuth(user.Name)
 			resp = MakeRequest(t, req, http.StatusOK)
 
-			assert.Equal(t, "1", resp.Body.String())
-		})
-
-		t.Run("v2LatestVersion", func(t *testing.T) {
-			defer tests.PrintCurrentTest(t)()
-
-			// version: IsLatestVersion, IsAbsoluteLatestVersion, IsPrerelease
-			expected := map[string][3]bool{
-				packageVersion: {true, false, false},
-				"1.1.0-beta":   {false, true, true},
-				"1.0.2":        {false, false, false},
-			}
-			for _, version := range []string{"1.1.0-beta", "1.0.2"} {
-				req := NewRequestWithBody(t, "PUT", url, createPackage(packageName, version)).
-					AddBasicAuth(user.Name)
-				MakeRequest(t, req, http.StatusCreated)
-				defer MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("%s/%s/%s", url, packageName, version)).AddBasicAuth(user.Name), http.StatusNoContent)
-			}
-
-			for _, top := range []int{1, 3} {
-				req := NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()?id='%s'&$top=%d", url, packageName, top)).
-					AddBasicAuth(user.Name)
-				resp := MakeRequest(t, req, http.StatusOK)
-
-				var result FeedResponse
-				decodeXML(t, resp, &result)
-
-				assert.Len(t, result.Entries, top)
-				for _, entry := range result.Entries {
-					p := entry.Properties
-					flags := [3]bool{p.IsLatestVersion.Value, p.IsAbsoluteLatestVersion.Value, p.IsPrerelease.Value}
-					assert.Equal(t, expected[p.Version], flags, p.Version)
-				}
-			}
+			assert.Equal(t, "4", resp.Body.String())
 		})
 
 		t.Run("v3", func(t *testing.T) {

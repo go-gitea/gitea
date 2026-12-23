@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -131,13 +130,27 @@ func getSearchTerm(ctx *context.Context) packages_model.SearchValue {
 	return packages_model.SearchValue{}
 }
 
-func getLatestVersionIDs(ctx *context.Context, pds []*packages_model.PackageDescriptor) (map[int64]nuget_model.LatestVersionIDs, error) {
-	packageIDs := make([]int64, 0, len(pds))
-	for _, pd := range pds {
-		packageIDs = append(packageIDs, pd.Package.ID)
+func writeFeedResponse(ctx *context.Context, pvs []*packages_model.PackageVersion, total int64, next *nextOptions) {
+	pds, err := packages_model.GetPackageDescriptors(ctx, pvs)
+	if err != nil {
+		apiError(ctx, http.StatusInternalServerError, err)
+		return
 	}
-	slices.Sort(packageIDs)
-	return nuget_model.GetLatestVersionIDs(ctx, slices.Compact(packageIDs))
+
+	latest, err := nuget_model.GetLatestVersionIDs(ctx, pvs)
+	if err != nil {
+		apiError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	resp := createFeedResponse(
+		&linkBuilder{Base: buildNuGetRegistryURL(ctx), Next: next},
+		total,
+		pds,
+		latest,
+	)
+
+	xmlResponse(ctx, http.StatusOK, resp)
 }
 
 // https://github.com/NuGet/NuGet.Client/blob/dev/src/NuGet.Core/NuGet.Protocol/LegacyFeed/V2FeedQueryBuilder.cs
@@ -152,12 +165,6 @@ func SearchServiceV2(ctx *context.Context) {
 		IsInternal: optional.Some(false),
 		Paginator:  paginator,
 	})
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
-
-	pds, err := packages_model.GetPackageDescriptors(ctx, pvs)
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
 		return
@@ -183,20 +190,7 @@ func SearchServiceV2(ctx *context.Context) {
 		next.Query.Set("$top", strconv.Itoa(take))
 	}
 
-	latest, err := getLatestVersionIDs(ctx, pds)
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
-
-	resp := createFeedResponse(
-		&linkBuilder{Base: buildNuGetRegistryURL(ctx), Next: next},
-		total,
-		pds,
-		latest,
-	)
-
-	xmlResponse(ctx, http.StatusOK, resp)
+	writeFeedResponse(ctx, pvs, total, next)
 }
 
 // http://docs.oasis-open.org/odata/odata/v4.0/errata03/os/complete/part2-url-conventions/odata-v4.0-errata03-os-part2-url-conventions-complete.html#_Toc453752351
@@ -294,7 +288,7 @@ func RegistrationLeafV2(ctx *context.Context) {
 		return
 	}
 
-	latest, err := nuget_model.GetLatestVersionIDs(ctx, []int64{pd.Package.ID})
+	latest, err := nuget_model.GetLatestVersionIDs(ctx, []*packages_model.PackageVersion{pv})
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
 		return
@@ -361,12 +355,6 @@ func EnumeratePackageVersionsV2(ctx *context.Context) {
 		return
 	}
 
-	pds, err := packages_model.GetPackageDescriptors(ctx, pvs)
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
-
 	skip, take = paginator.GetSkipTake()
 
 	var next *nextOptions
@@ -380,20 +368,7 @@ func EnumeratePackageVersionsV2(ctx *context.Context) {
 		next.Query.Set("$top", strconv.Itoa(take))
 	}
 
-	latest, err := getLatestVersionIDs(ctx, pds)
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
-
-	resp := createFeedResponse(
-		&linkBuilder{Base: buildNuGetRegistryURL(ctx), Next: next},
-		total,
-		pds,
-		latest,
-	)
-
-	xmlResponse(ctx, http.StatusOK, resp)
+	writeFeedResponse(ctx, pvs, total, next)
 }
 
 // http://docs.oasis-open.org/odata/odata/v4.0/errata03/os/complete/part2-url-conventions/odata-v4.0-errata03-os-part2-url-conventions-complete.html#_Toc453752351
