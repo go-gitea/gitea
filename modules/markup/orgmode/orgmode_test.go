@@ -4,6 +4,7 @@
 package orgmode_test
 
 import (
+	"html"
 	"os"
 	"strings"
 	"testing"
@@ -87,8 +88,35 @@ int a;
 </div>`)
 }
 
-func TestRender_IncludeLink(t *testing.T) {
-	testRender(t, `#+INCLUDE: "./other.org" src text`, `<div class="src src-text">
-<pre class="code-block"><code class="chroma language-text" data-code-language="text">#+INCLUDE: [[other.org]]</code></pre>
+func TestRender_InlineSource(t *testing.T) {
+	testRender(t, `a src_c[:exports code]{int a = "<b>";} b`,
+		`<p>a <code class="chroma language-c" data-code-language="c"><span class="kt">int</span> <span class="n">a</span> <span class="o">=</span> <span class="s">&#34;&lt;b&gt;&#34;</span><span class="p">;</span></code> b</p>`)
+	testRender(t, `a src_math{x^2} b`,
+		`<p>a <code class="chroma language-math" data-code-language="math">x^2</code> b</p>`)
+	testRender(t, `a @@html:<i>b</i>@@ c`, `<p>a <i>b</i> c</p>`)
+}
+
+func TestRender_HeadlineLinks(t *testing.T) {
+	testRender(t, `#+OPTIONS: toc:nil
+* A
+[[*A]] [[*A][desc]] [[*missing]]`, `<div id="outline-container-headline-1" class="outline-2">
+<h2 id="headline-1">
+A
+</h2>
+<div id="outline-text-headline-1" class="outline-text-2">
+<p><a href="#headline-1">A</a> <a href="#headline-1">desc</a> <a href="*missing">*missing</a></p>
+</div>
 </div>`)
+}
+
+func TestRender_Include(t *testing.T) {
+	// other files are not loaded, the keyword is rendered as text
+	for _, include := range []string{
+		`#+INCLUDE: "./other.org" src text`,
+		`#+INCLUDE: "other.org"`,
+		`#+INCLUDE: "/etc/passwd" export html`,
+	} {
+		testRender(t, include, `<pre class="code-block"><code class="chroma language-text" data-code-language="text">`+html.EscapeString(include)+`</code></pre>`)
+	}
+	testRender(t, "#+SETUPFILE: /etc/passwd\na", `<p>a</p>`)
 }
