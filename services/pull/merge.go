@@ -335,6 +335,11 @@ func Merge(outerCtx context.Context, prID int64, doer *user_model.User, mergeSty
 		}
 
 		if !hasCommitBeenMerged {
+			// reviews and checks apply to the pull request's head ref, the head branch can be ahead of it
+			expectedHeadCommitID, err := ResolveHeadCommitID(ctx, pr, expectedHeadCommitID)
+			if err != nil {
+				return err
+			}
 			_, err = doMergeAndPush(ctx, pr, doer, mergeStyle, message, mergeAndPushOptions{
 				expectedHeadCommitID: expectedHeadCommitID,
 				onMergeCommitCreated: func(commitID string) error {

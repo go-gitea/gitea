@@ -86,7 +86,11 @@ func checkPullRequestBranchMergeable(ctx context.Context, pr *issues_model.PullR
 	}
 
 	// 3. Get head commit id
-	if pr.Flow == issues_model.PullRequestFlowGithub {
+	canReadHeadRepo, err := canPosterReadHeadRepo(ctx, pr)
+	if err != nil {
+		return fmt.Errorf("canPosterReadHeadRepo: %w", err)
+	}
+	if pr.Flow == issues_model.PullRequestFlowGithub && canReadHeadRepo {
 		pr.HeadCommitID, err = headGitRepo.GetBranchCommitID(ctx, pr.HeadBranch)
 		if err != nil {
 			return fmt.Errorf("GetBranchCommitID: can't find commit ID for head: %w", err)

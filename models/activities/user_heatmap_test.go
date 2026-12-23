@@ -99,4 +99,12 @@ func TestGetUserHeatmapDataByUser(t *testing.T) {
 		assert.NoError(t, err)
 		assert.JSONEq(t, tc.JSONResult, string(jsonData))
 	}
+
+	timeutil.MockSet(time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC))
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
+	for year, expected := range map[int]int{2020: 2, 2021: 0} {
+		heatmap, err := activities_model.GetUserHeatmapDataByUser(t.Context(), user, user, year)
+		assert.NoError(t, err)
+		assert.Len(t, heatmap, expected)
+	}
 }
