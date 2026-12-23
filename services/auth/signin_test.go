@@ -7,10 +7,13 @@ import (
 	"context"
 	"testing"
 
+	asymkey_model "gitea.dev/models/asymkey"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/test"
+	"gitea.dev/services/auth/source/ldap"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +47,24 @@ func TestUserSignIn_BotCannotSignIn(t *testing.T) {
 
 	_, _, err := UserSignIn(t.Context(), "test-bot", "")
 	assert.ErrorAs(t, err, &user_model.ErrUserNotExist{})
+}
+
+func TestUserSignIn_LDAPNameConflict(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	source := &auth_model.Source{Type: auth_model.LDAP, Name: "ldap", IsActive: true, Cfg: &ldap.Source{AttributeSSHPublicKey: "sshPublicKey"}}
+	require.NoError(t, db.Insert(t.Context(), source))
+	defer test.MockVariableValue(&ldap.MockedSearchEntry, func(*ldap.Source, string, string, bool) *ldap.SearchResult {
+		return &ldap.SearchResult{Username: "user1", SSHPublicKey: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEYv1rUQ6Sx6XQNM5o8URz8xvuXaV9bGXfj+OMkh8T0X"}}
+	})()
+
+	_, _, err := UserSignIn(t.Context(), "unknown@example.com", "")
+	assert.ErrorAs(t, err, &user_model.ErrEmailAddressNotExist{})
+	unittest.AssertNotExistsBean(t, &asymkey_model.PublicKey{LoginSourceID: source.ID})
+
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 1, LoginSource: source.ID}, "login_source"))
+	_, _, err = UserSignIn(t.Context(), "unknown@example.com", "")
+	require.NoError(t, err)
+	unittest.AssertExistsAndLoadBean(t, &asymkey_model.PublicKey{OwnerID: 1, LoginSourceID: source.ID})
 }
 
 func TestSkipTwoFactorForPasswordSignIn(t *testing.T) {

@@ -56,6 +56,9 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 			if err != nil {
 				return nil, err
 			}
+			if user.LoginSource != source.AuthSource.ID {
+				return nil, user_model.ErrUserAlreadyExist{Name: sr.Username}
+			}
 		}
 		if user != nil && !user.ProhibitLogin {
 			opts := &user_service.UpdateOptions{}
