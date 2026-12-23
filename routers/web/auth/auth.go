@@ -717,7 +717,7 @@ func handleUserCreated(ctx *context.Context, u *user_model.User, possibleLinkAcc
 	if hasUsers.HasOnlyOneUser {
 		// the only user is the one just created, will set it as admin
 		opts := &user_service.UpdateOptions{
-			IsActive:     optional.Some(true),
+			IsActive:     user_service.UpdateOptionFieldFromValue(true),
 			IsAdmin:      user_service.UpdateOptionFieldFromValue(true),
 			SetLastLogin: true,
 		}

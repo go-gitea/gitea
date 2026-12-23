@@ -23,6 +23,7 @@ import (
 	"gitea.dev/services/auth"
 	"gitea.dev/services/auth/source/ldap"
 	org_service "gitea.dev/services/org"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -354,6 +355,7 @@ func testLDAPUserSyncWithGroupFilter(t *testing.T) {
 	})
 	ldapConfig, ok := ldapSource.Cfg.(*ldap.Source)
 	require.True(t, ok)
+	oldGroupFilter := ldapConfig.GroupFilter
 	ldapConfig.GroupFilter = "(cn=ship_crew)"
 	require.NoError(t, auth_model.UpdateSource(t.Context(), ldapSource))
 
@@ -374,6 +376,15 @@ func testLDAPUserSyncWithGroupFilter(t *testing.T) {
 			assert.False(t, user.IsActive, "User %s should be inactive", gitLDAPUser.UserName)
 		}
 	}
+
+	// Assert the sync only activates the users again that it deactivated itself
+	fry := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "fry"})
+	require.NoError(t, user_service.UpdateUser(t.Context(), fry, &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromValue(false)}))
+	ldapConfig.GroupFilter = oldGroupFilter
+	require.NoError(t, auth_model.UpdateSource(t.Context(), ldapSource))
+	require.NoError(t, auth.SyncExternalUsers(t.Context(), true))
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "fry"}).IsActive)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "professor"}).IsActive)
 }
 
 func testLDAPUserSyncSSHKeys(t *testing.T) {

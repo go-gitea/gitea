@@ -50,7 +50,7 @@ func TestUpdateUser(t *testing.T) {
 		AllowGitHook:                 optional.Some(true),
 		MaxRepoCreation:              optional.Some(10),
 		IsRestricted:                 optional.Some(true),
-		IsActive:                     optional.Some(false),
+		IsActive:                     UpdateOptionFieldFromValue(false),
 		IsAdmin:                      UpdateOptionFieldFromValue(true),
 		Visibility:                   optional.Some(structs.VisibleTypePrivate),
 		KeepActivityPrivate:          optional.Some(true),
@@ -72,7 +72,7 @@ func TestUpdateUser(t *testing.T) {
 		assert.Equal(t, opts.AllowGitHook.Value(), user.AllowGitHook)
 		assert.Equal(t, opts.MaxRepoCreation.Value(), user.MaxRepoCreation)
 		assert.Equal(t, opts.IsRestricted.Value(), user.IsRestricted)
-		assert.Equal(t, opts.IsActive.Value(), user.IsActive)
+		assert.Equal(t, opts.IsActive.Value().FieldValue, user.IsActive)
 		assert.Equal(t, opts.IsAdmin.Value().FieldValue, user.IsAdmin)
 		assert.Equal(t, opts.Visibility.Value(), user.Visibility)
 		assert.Equal(t, opts.KeepActivityPrivate.Value(), user.KeepActivityPrivate)
@@ -130,13 +130,35 @@ func TestDeactivatedUserIsNotPending(t *testing.T) {
 	assert.NoError(t, err)
 
 	for _, active := range []bool{false, true} {
-		assert.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{IsActive: optional.Some(active)}))
+		assert.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{IsActive: UpdateOptionFieldFromValue(active)}))
 		deactivated, err := user_model.GetUserSetting(t.Context(), user.ID, user_model.SettingsKeyAccountDeactivated)
 		assert.NoError(t, err)
 		assert.Equal(t, !active, deactivated != "")
 		email, err := user_model.GetPrimaryEmailAddressOfUser(t.Context(), user.ID)
 		assert.NoError(t, err)
 		assert.False(t, email.IsActivated)
+	}
+}
+
+func TestSyncKeepsAdminDeactivation(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 28})
+
+	for _, step := range []struct {
+		fromSync, active, expected bool
+	}{
+		{fromSync: true, active: false, expected: false},
+		{fromSync: true, active: true, expected: true},
+		{fromSync: false, active: false, expected: false},
+		{fromSync: true, active: false, expected: false}, // must not take over the deactivation by the admin
+		{fromSync: true, active: true, expected: false},
+		{fromSync: false, active: true, expected: true},
+	} {
+		isActive := optional.Some(UpdateOptionField[bool]{FieldValue: step.active, FromSync: step.fromSync})
+		assert.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{FullName: optional.Some("Synced"), IsActive: isActive}))
+		user = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 28})
+		assert.Equal(t, step.expected, user.IsActive)
+		assert.Equal(t, "Synced", user.FullName)
 	}
 }
 

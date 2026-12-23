@@ -167,7 +167,7 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 
 				opts := &user_service.UpdateOptions{
 					FullName: optional.Some(fullName),
-					IsActive: optional.Some(true),
+					IsActive: user_service.UpdateOptionFieldFromSync(true),
 				}
 				if source.AdminFilter != "" {
 					opts.IsAdmin = user_service.UpdateOptionFieldFromSync(su.IsAdmin)
@@ -228,7 +228,7 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 			log.Trace("SyncExternalUsers[%s]: Deactivating user %s", source.AuthSource.Name, usr.Name)
 
 			opts := &user_service.UpdateOptions{
-				IsActive: optional.Some(false),
+				IsActive: user_service.UpdateOptionFieldFromSync(false),
 			}
 			if err := user_service.UpdateUser(ctx, usr, opts); err != nil {
 				log.Error("SyncExternalUsers[%s]: Error deactivating user %s: %v", source.AuthSource.Name, usr.Name, err)

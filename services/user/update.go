@@ -61,7 +61,7 @@ type UpdateOptions struct {
 	Theme                        optional.Option[string]
 	DiffViewStyle                optional.Option[string]
 	AllowCreateOrganization      optional.Option[bool]
-	IsActive                     optional.Option[bool]
+	IsActive                     optional.Option[UpdateOptionField[bool]]
 	IsAdmin                      optional.Option[UpdateOptionField[bool]]
 	UserType                     optional.Option[user_model.UserType]
 	EmailNotificationsPreference optional.Option[string]
@@ -130,9 +130,18 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 	}
 
 	if opts.IsActive.Has() {
-		u.IsActive = opts.IsActive.Value()
-
-		cols = append(cols, "is_active")
+		isActive := opts.IsActive.Value()
+		deactivated := ""
+		if isActive.FromSync {
+			var err error
+			if deactivated, err = user_model.GetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated); err != nil {
+				return err
+			}
+		}
+		if deactivated != user_model.SettingAccountDeactivated { // a sync must not activate an account that an admin deactivated
+			u.IsActive = isActive.FieldValue
+			cols = append(cols, "is_active")
+		}
 	}
 	if opts.IsRestricted.Has() {
 		u.IsRestricted = opts.IsRestricted.Value()
@@ -220,7 +229,8 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 			return user_model.DeleteUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated)
 		}
 		// without it, an inactive account with an unconfirmed email is a pending registration that its user can activate
-		return user_model.SetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated, "true")
+		deactivated := util.Iif(opts.IsActive.Value().FromSync, user_model.SettingAccountDeactivatedSync, user_model.SettingAccountDeactivated)
+		return user_model.SetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated, deactivated)
 	}); err != nil {
 		return err
 	}
