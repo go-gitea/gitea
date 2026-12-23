@@ -47,6 +47,20 @@ jobs:
           TAGS="bindata" make test-integration-compile
           TAGS="bindata" GOTEST_FLAGS="-race" make test-integration-compile
 
+  gobuild-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - name: warm test compile cache
+        run: make test-backend
+        shell: bash
+        env:
+          GOTEST_FLAGS: -list='^$$' -count=1
+      - name: warm integration compile cache
+        run: make gitea.exe test-integration-compile
+        shell: bash
+
   lint:
     runs-on: ubuntu-latest
     strategy:
@@ -84,7 +98,7 @@ jobs:
 
   # reclaims the caches this run superseded, so the next save still fits in the allowance
   prune:
-    needs: [gobuild, lint, frontend, python]
+    needs: [gobuild, gobuild-windows, lint, frontend, python]
     permissions:
       actions: write
     uses: ./.github/workflows/cache-prune.yml

@@ -164,6 +164,9 @@ func getIssuesPayloadInfo(p *api.IssuePayload, linkFormatter linkFormatter, with
 			linkFormatter(mileStoneLink, p.Issue.Milestone.Title), titleLink)
 	case api.HookIssueDemilestoned:
 		text = fmt.Sprintf("[%s] Issue milestone cleared: %s", repoLink, titleLink)
+	case api.HookIssueDeleted:
+		text = fmt.Sprintf("[%s] Issue deleted: %s", repoLink, titleLink)
+		color = redColor
 	}
 	if withSender {
 		text += " by " + linkFormatter(setting.AppURL+url.PathEscape(p.Sender.UserName), p.Sender.UserName)
@@ -234,6 +237,9 @@ func getPullRequestPayloadInfo(p *api.PullRequestPayload, linkFormatter linkForm
 		text = fmt.Sprintf("[%s] Pull request added to merge queue: %s", repoLink, titleLink)
 	case api.HookIssueDequeued:
 		text = fmt.Sprintf("[%s] Pull request removed from merge queue: %s", repoLink, titleLink)
+	case api.HookIssueDeleted:
+		text = fmt.Sprintf("[%s] Pull request deleted: %s", repoLink, titleLink)
+		color = redColor
 	}
 	if withSender {
 		text += " by " + linkFormatter(setting.AppURL+p.Sender.UserName, p.Sender.UserName)
@@ -270,7 +276,7 @@ func getReleasePayloadInfo(p *api.ReleasePayload, linkFormatter linkFormatter, w
 
 func getWikiPayloadInfo(p *api.WikiPayload, linkFormatter linkFormatter, withSender bool) (string, int, string) {
 	repoLink := linkFormatter(p.Repository.HTMLURL, p.Repository.FullName)
-	pageLink := linkFormatter(p.Repository.HTMLURL+"/wiki/"+url.PathEscape(p.Page), p.Page)
+	pageLink := linkFormatter(p.Repository.HTMLURL+"/wiki/"+p.Page, p.Page)
 
 	var text string
 	color := greenColor

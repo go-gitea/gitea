@@ -51,6 +51,7 @@ func UpdateAvatar(ctx *context.APIContext) {
 	err = repo_service.UploadAvatar(ctx, ctx.Repo.Repository, content)
 	if err != nil {
 		ctx.APIErrorInternal(err)
+		return
 	}
 
 	ctx.Status(http.StatusNoContent)
@@ -82,6 +83,7 @@ func DeleteAvatar(ctx *context.APIContext) {
 	err := repo_service.DeleteAvatar(ctx, ctx.Repo.Repository)
 	if err != nil {
 		ctx.APIErrorInternal(err)
+		return
 	}
 
 	ctx.Status(http.StatusNoContent)

@@ -27,10 +27,10 @@ type GitTreeResponse struct {
 	URL string `json:"url"`
 	// Entries contains the tree entries (files and directories)
 	Entries []GitEntry `json:"tree"`
-	// Truncated indicates if the response was truncated due to size
+	// Truncated is true if more entries follow this page or a limit cut the recursive listing short
 	Truncated bool `json:"truncated"`
 	// Page is the current page number for pagination
 	Page int `json:"page"`
-	// TotalCount is the total number of entries in the tree
+	// TotalCount is the number of entries available across all pages
 	TotalCount int `json:"total_count"`
 }

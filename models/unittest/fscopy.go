@@ -93,7 +93,7 @@ func SyncDirs(srcPath, destPath string) error {
 	}
 	for _, destFile := range destFiles {
 		if _, ok := src.infos[destFile]; !ok || filepath.Base(destFile) == keepFile {
-			if err = os.RemoveAll(filepath.Join(destPath, destFile)); err != nil {
+			if err = util.RemoveAllWithRetry(filepath.Join(destPath, destFile)); err != nil {
 				return err
 			}
 		}

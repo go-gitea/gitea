@@ -4,9 +4,12 @@
 package ssh
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"net"
+	"slices"
 	"syscall"
 	"time"
 
@@ -97,7 +100,8 @@ func (srv *sshServer) handleConn(netConn net.Conn) {
 	}
 	defer sshConn.Close()
 
-	go gossh.DiscardRequests(sshReqs)
+	go srv.handleGlobalRequests(sshConn, sshReqs)
+	srv.announceHostKeys(sshConn)
 	for newChan := range sshChannels {
 		if newChan.ChannelType() != "session" {
 			_ = newChan.Reject(gossh.UnknownChannelType, "unsupported channel type")
@@ -105,6 +109,67 @@ func (srv *sshServer) handleConn(netConn net.Conn) {
 		}
 		go handleSessionChannel(sshConn, newChan)
 	}
+}
+
+// announceHostKeys lets OpenSSH clients learn new host keys with UpdateHostKeys, see draft-miller-sshm-hostkey-update
+func (srv *sshServer) announceHostKeys(conn *gossh.ServerConn) {
+	var payload []byte
+	for _, signer := range srv.hostSigners {
+		payload = append(payload, gossh.Marshal(struct{ Key []byte }{signer.PublicKey().Marshal()})...)
+	}
+	_, _, _ = conn.SendRequest("hostkeys-00@openssh.com", false, payload)
+}
+
+func (srv *sshServer) handleGlobalRequests(conn *gossh.ServerConn, reqs <-chan *gossh.Request) {
+	for req := range reqs {
+		if req.Type != "hostkeys-prove-00@openssh.com" {
+			_ = req.Reply(false, nil)
+			continue
+		}
+		proofs, err := srv.proveHostKeys(conn, req.Payload)
+		_ = req.Reply(err == nil, proofs)
+	}
+}
+
+func (srv *sshServer) proveHostKeys(conn *gossh.ServerConn, payload []byte) (proofs []byte, _ error) {
+	for len(payload) > 0 {
+		var req struct {
+			Key  []byte
+			Rest []byte `ssh:"rest"`
+		}
+		if err := gossh.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		payload = req.Rest
+		idx := slices.IndexFunc(srv.hostSigners, func(signer gossh.Signer) bool {
+			return bytes.Equal(signer.PublicKey().Marshal(), req.Key)
+		})
+		if idx == -1 {
+			return nil, errors.New("unknown host key")
+		}
+		signer, ok := srv.hostSigners[idx].(gossh.AlgorithmSigner)
+		if !ok {
+			return nil, errors.New("host key signer can't choose algorithms")
+		}
+		algo := signer.PublicKey().Type()
+		if algo == gossh.KeyAlgoRSA { // OpenSSH verifies RSA proofs with the negotiated RSA algorithm, else rsa-sha2-512
+			algo = gossh.KeyAlgoRSASHA512
+			if meta, ok := conn.Conn.(gossh.AlgorithmsConnMetadata); ok && slices.Contains([]string{gossh.KeyAlgoRSA, gossh.KeyAlgoRSASHA256}, meta.Algorithms().HostKey) {
+				algo = meta.Algorithms().HostKey
+			}
+		}
+		data := gossh.Marshal(struct {
+			Type      string
+			SessionID []byte
+			Key       []byte
+		}{"hostkeys-prove-00@openssh.com", conn.SessionID(), req.Key})
+		sig, err := signer.SignWithAlgorithm(rand.Reader, data, algo)
+		if err != nil {
+			return nil, err
+		}
+		proofs = append(proofs, gossh.Marshal(struct{ Sig []byte }{gossh.Marshal(sig)})...)
+	}
+	return proofs, nil
 }
 
 func handleSessionChannel(conn *gossh.ServerConn, newChan gossh.NewChannel) {
