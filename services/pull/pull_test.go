@@ -357,6 +357,80 @@ func TestStaleReviews(t *testing.T) {
 	})
 }
 
+func TestChangeTargetBranchReviews(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&AddPullRequestToCheckQueue, func(int64) {})()
+
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	var stdin strings.Builder
+	for _, branch := range [][2]string{{"protected", "master"}, {"unprotected", "master"}, {"old", "retarget-protected"}, {"head", "retarget-old"}, {"away", "retarget-head"}} {
+		fmt.Fprintf(&stdin, "commit refs/heads/retarget-%s\ncommitter Test <test@example.com> 0 +0000\ndata 0\nfrom refs/heads/%s\n", branch[0], branch[1])
+		if branch[1] != "master" {
+			fmt.Fprintf(&stdin, "M 100644 inline %s.txt\ndata 0\n", branch[0])
+		}
+	}
+	stdin.WriteString("reset refs/heads/retarget-old-copy\nfrom refs/heads/retarget-old\n\n")
+	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes(stdin.String()).RunWithStderr(ctx))
+	commitID := func(name string) string {
+		id, err := git.GetFullCommitID(ctx, repo, "refs/heads/retarget-"+name)
+		require.NoError(t, err)
+		return id
+	}
+	for _, name := range []string{"protected", "unprotected", "old", "old-copy", "head"} {
+		require.NoError(t, db.Insert(ctx, &git_model.Branch{RepoID: repo.ID, Name: "retarget-" + name, CommitID: commitID(name), PusherID: doer.ID}))
+	}
+	headCommitID, awayCommitID := commitID("head"), commitID("away")
+	rule := &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: "retarget-protected", RequiredApprovals: 1}
+	require.NoError(t, db.Insert(ctx, rule))
+
+	for i, tc := range []struct {
+		name      string
+		dismiss   bool
+		targets   []string
+		pushAway  bool
+		dismissed bool
+	}{
+		{name: "SameCommits", targets: []string{"old-copy"}},
+		{name: "OtherCommits", targets: []string{"protected"}},
+		{name: "OtherCommitsDismissed", dismiss: true, targets: []string{"protected"}, dismissed: true},
+		{name: "PushAwayAndBack", targets: []string{"protected"}, pushAway: true},
+		{name: "ThroughUnprotected", dismiss: true, targets: []string{"unprotected", "protected"}, dismissed: true},
+		{name: "AwayAndBack", targets: []string{"protected", "old"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rule.DismissStaleApprovals, rule.IgnoreStaleApprovals = tc.dismiss, !tc.dismiss
+			_, err := db.GetEngine(ctx).ID(rule.ID).AllCols().Update(rule)
+			require.NoError(t, err)
+			issue := &issues_model.Issue{RepoID: repo.ID, Index: int64(1000 + i), PosterID: 4, IsPull: true}
+			require.NoError(t, db.Insert(ctx, issue))
+			pr := &issues_model.PullRequest{IssueID: issue.ID, Index: issue.Index, HeadRepoID: repo.ID, BaseRepoID: repo.ID, HeadBranch: "retarget-head", BaseBranch: "retarget-old", MergeBase: commitID("old")}
+			require.NoError(t, db.Insert(ctx, pr))
+			defer func() { require.NoError(t, db.DeleteByIDs[issues_model.PullRequest](ctx, pr.ID)) }()
+			require.NoError(t, git.UpdateRef(ctx, repo, pr.GetGitHeadRefName(), headCommitID))
+			review := &issues_model.Review{IssueID: issue.ID, ReviewerID: doer.ID, Type: issues_model.ReviewTypeApprove, Official: true, CommitID: headCommitID}
+			require.NoError(t, db.Insert(ctx, review))
+
+			require.NoError(t, pr.LoadIssue(ctx))
+			require.NoError(t, pr.Issue.LoadRepo(ctx))
+			for _, target := range tc.targets {
+				require.NoError(t, ChangeTargetBranch(ctx, pr, doer, "retarget-"+target))
+			}
+			if tc.pushAway {
+				for _, head := range []string{awayCommitID, headCommitID} {
+					require.NoError(t, git.UpdateRef(ctx, repo, "refs/heads/retarget-head", head))
+					UpdatePullsRefs(ctx, doer, repo, pr.HeadBranch, 0)
+				}
+			}
+			review = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID})
+			assert.True(t, review.Stale)
+			assert.Equal(t, tc.dismissed, review.Dismissed, "dismissed")
+			assert.Zero(t, issues_model.GetGrantedApprovalsCount(ctx, rule, pr))
+		})
+	}
+}
+
 func TestAddTestPullRequestTaskWithoutSync(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	var checkedPRIDs []int64

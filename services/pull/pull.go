@@ -45,7 +45,7 @@ func getPullWorkingLockKey(prID int64) string {
 	return fmt.Sprintf("pull_working_%d", prID)
 }
 
-// getPullReviewLockKey is for comparing reviews with the head, neither may change meanwhile.
+// getPullReviewLockKey is for comparing reviews with the head and the target branch, none may change meanwhile.
 // It can be taken while holding the working lock but not the other way round: updating a pull request
 // holds the working lock while the push hook synchronizes the head.
 func getPullReviewLockKey(prID int64) string {
@@ -336,6 +336,12 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 		return err
 	}
 
+	releaseReviews, err := globallock.Lock(ctx, getPullReviewLockKey(pr.ID))
+	if err != nil {
+		return err
+	}
+	defer releaseReviews()
+
 	// Set new target branch
 	oldBranch := pr.BaseBranch
 	pr.BaseBranch = targetBranch
@@ -351,6 +357,7 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 		pr.Status = issues_model.PullRequestStatusMergeable
 	}
 
+	var dismissComments []*issues_model.Comment
 	// add first push codes comment
 	err = db.WithTx(ctx, func(ctx context.Context) error {
 		// The UPDATE acquires the transaction lock, if the UPDATE succeeds, it should have updated one row (the "base_branch" is changed)
@@ -376,6 +383,13 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 		pr.Issue.PullRequest = pr
 		if err := issues_model.RecalculateReviewsOfficial(ctx, pr.Issue); err != nil {
 			return fmt.Errorf("RecalculateReviewsOfficial: %w", err)
+		}
+		// even with the same merge base: it can have changed since the reviews if the old target branch was rewound
+		if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
+			return err
+		}
+		if dismissComments, err = dismissStaleApprovals(ctx, doer, pr); err != nil {
+			return err
 		}
 
 		// Create comment
@@ -405,7 +419,9 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 	if err != nil {
 		return err
 	}
+	releaseReviews()
 	releaser()
+	notifyDismissedReviews(ctx, doer, dismissComments)
 	notify_service.PullRequestChangeTargetBranch(ctx, doer, pr, oldBranch, oldSHAs[pr.BaseRepoID])
 	return nil
 }
