@@ -21,7 +21,6 @@ import (
 	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/services/contexttest"
-	"gitea.dev/services/externalaccount"
 
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/gothic"
@@ -153,9 +152,6 @@ func TestWebAuthOAuth2(t *testing.T) {
 				callback(t, nil)
 			})
 		}
-
-		err = externalaccount.LinkAccountToUser(t.Context(), authSource.ID, linkedUser, goth.User{Provider: "dummy+auth's source"})
-		assert.ErrorIs(t, err, util.ErrInvalidArgument)
 	})
 
 	t.Run("RedirectSingleProvider", func(t *testing.T) {

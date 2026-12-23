@@ -13,7 +13,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
 
 	"github.com/markbates/goth"
@@ -43,9 +42,6 @@ func toExternalLoginUser(authSourceID int64, user *user_model.User, gothUser got
 
 // LinkAccountToUser link the gothUser to the user
 func LinkAccountToUser(ctx context.Context, authSourceID int64, user *user_model.User, gothUser goth.User) error {
-	if gothUser.UserID == "" {
-		return util.NewInvalidArgumentErrorf("external user ID is empty")
-	}
 	externalLoginUser := toExternalLoginUser(authSourceID, user, gothUser)
 
 	if err := user_model.LinkExternalToUser(ctx, user, externalLoginUser); err != nil {
