@@ -73,6 +73,27 @@ func disableOrEnableWorkflowFile(ctx *context_module.Context, isEnable bool) {
 	ctx.JSONRedirect(redirectURL)
 }
 
+func PinOrUnpinWorkflow(ctx *context_module.Context) {
+	sourceRepoID, workflow := ctx.FormInt64("scoped_workflow_source_repo_id"), ctx.FormString("workflow")
+	if workflow == "" {
+		ctx.JSONError("workflow is required")
+		return
+	}
+
+	cfgUnit := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeActions)
+	cfg := cfgUnit.ActionsConfig()
+	if ctx.PathParam("action") == "pin" {
+		cfg.PinWorkflow(sourceRepoID, workflow)
+	} else {
+		cfg.UnpinWorkflow(sourceRepoID, workflow)
+	}
+	if err := repo_model.UpdateRepoUnitConfig(ctx, cfgUnit); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.JSONOK()
+}
+
 func Run(ctx *context_module.Context) {
 	redirectURL := actionsListRedirectURL(ctx.Repo.RepoLink, ctx.FormString("workflow"), ctx.FormString("scoped_workflow_source_repo_id"),
 		ctx.FormString("actor"), ctx.FormString("status"), ctx.FormString("branch"))
