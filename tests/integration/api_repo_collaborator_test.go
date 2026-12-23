@@ -186,7 +186,7 @@ func TestAPIRepoCollaboratorsPublicOnlyToken(t *testing.T) {
 		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeWrite))
 	}
 
-	for _, list := range []string{"collaborators", "assignees"} {
+	for _, list := range []string{"collaborators", "assignees", "reviewers"} {
 		getNames := func(scopes ...auth_model.AccessTokenScope) (names []string, total string) {
 			resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/"+list).AddTokenAuth(getUserToken(t, "user2", scopes...)), http.StatusOK)
 			for _, user := range DecodeJSON(t, resp, []*api.User{}) {

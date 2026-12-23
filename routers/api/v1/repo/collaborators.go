@@ -316,6 +316,8 @@ func GetReviewers(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+
+	reviewers = slices.DeleteFunc(reviewers, func(u *user_model.User) bool { return !user_model.DoerTokenAllowsOwner(ctx.Doer, u) })
 	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, reviewers))
 }
 
