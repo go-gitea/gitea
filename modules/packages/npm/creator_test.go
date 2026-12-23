@@ -23,7 +23,7 @@ func TestParsePackage(t *testing.T) {
 	packageScope := "@scope"
 	packageName := "test-package"
 	packageFullName := packageScope + "/" + packageName
-	packageVersion := "1.0.1-pre"
+	packageVersion := "1.0.1-Pre"
 	packageTag := "latest"
 	packageAuthor := "KN4CK3R"
 	packageBin := "gitea"
@@ -52,71 +52,38 @@ func TestParsePackage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidPackage)
 	})
 
-	t.Run("InvalidPackageName", func(t *testing.T) {
-		test := func(t *testing.T, name string) {
-			p, err := parseUploadPackage(&packageUpload{
-				PackageMetadata: PackageMetadata{
-					ID:   name,
-					Name: name,
-					Versions: map[string]*PackageMetadataVersion{
-						packageVersion: {
-							Name: name,
+	for _, testCase := range []struct {
+		name          string
+		names         []string
+		expectedError error
+	}{
+		{"InvalidPackageName", []string{
+			" test ", " test", "test ", "te st", "Test", "_test", ".test", "^test", "te^st",
+			"te|st", "te)(st", "te'st", "te!st", "te*st", "te~st", "invalid/scope", "@invalid/_name", "@invalid/.name",
+		}, ErrInvalidPackageName},
+		{"ValidPackageName", []string{
+			"test", "@scope/name", "@scope/q", "q", "@scope/package-name", "@scope/package.name", "@scope/package_name",
+			"123name", "----", packageFullName,
+		}, ErrInvalidPackageVersion},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			for _, name := range testCase.names {
+				p, err := parseUploadPackage(&packageUpload{
+					PackageMetadata: PackageMetadata{
+						ID:   name,
+						Name: name,
+						Versions: map[string]*PackageMetadataVersion{
+							packageVersion: {
+								Name: name,
+							},
 						},
 					},
-				},
-			})
-			assert.Nil(t, p)
-			assert.ErrorIs(t, err, ErrInvalidPackageName)
-		}
-
-		test(t, " test ")
-		test(t, " test")
-		test(t, "test ")
-		test(t, "te st")
-		test(t, "Test")
-		test(t, "_test")
-		test(t, ".test")
-		test(t, "^test")
-		test(t, "te^st")
-		test(t, "te|st")
-		test(t, "te)(st")
-		test(t, "te'st")
-		test(t, "te!st")
-		test(t, "te*st")
-		test(t, "te~st")
-		test(t, "invalid/scope")
-		test(t, "@invalid/_name")
-		test(t, "@invalid/.name")
-	})
-
-	t.Run("ValidPackageName", func(t *testing.T) {
-		test := func(t *testing.T, name string) {
-			p, err := parseUploadPackage(&packageUpload{
-				PackageMetadata: PackageMetadata{
-					ID:   name,
-					Name: name,
-					Versions: map[string]*PackageMetadataVersion{
-						packageVersion: {
-							Name: name,
-						},
-					},
-				},
-			})
-			assert.Nil(t, p)
-			assert.ErrorIs(t, err, ErrInvalidPackageVersion)
-		}
-
-		test(t, "test")
-		test(t, "@scope/name")
-		test(t, "@scope/q")
-		test(t, "q")
-		test(t, "@scope/package-name")
-		test(t, "@scope/package.name")
-		test(t, "@scope/package_name")
-		test(t, "123name")
-		test(t, "----")
-		test(t, packageFullName)
-	})
+				})
+				assert.Nil(t, p)
+				assert.ErrorIs(t, err, testCase.expectedError)
+			}
+		})
+	}
 
 	t.Run("InvalidPackageVersion", func(t *testing.T) {
 		version := "first-version"
@@ -136,112 +103,46 @@ func TestParsePackage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidPackageVersion)
 	})
 
-	t.Run("InvalidAttachment", func(t *testing.T) {
-		b, _ := json.Marshal(packageUpload{
-			PackageMetadata: PackageMetadata{
-				ID:   packageFullName,
-				Name: packageFullName,
-				Versions: map[string]*PackageMetadataVersion{
-					packageVersion: {
-						Name:    packageFullName,
-						Version: packageVersion,
-					},
-				},
-			},
-			Attachments: map[string]*PackageAttachment{
-				"dummy.tgz": {},
-			},
-		})
-
-		p, _, err := ParseUpload(bytes.NewReader(b))
-		assert.Nil(t, p)
-		assert.ErrorIs(t, err, ErrInvalidAttachment)
-	})
-
-	t.Run("InvalidData", func(t *testing.T) {
-		filename := fmt.Sprintf("%s-%s.tgz", packageFullName, packageVersion)
-		b, _ := json.Marshal(packageUpload{
-			PackageMetadata: PackageMetadata{
-				ID:   packageFullName,
-				Name: packageFullName,
-				Versions: map[string]*PackageMetadataVersion{
-					packageVersion: {
-						Name:    packageFullName,
-						Version: packageVersion,
-					},
-				},
-			},
-			Attachments: map[string]*PackageAttachment{
-				filename: {
-					Data: "/",
-				},
-			},
-		})
-
-		p, _, err := ParseUpload(bytes.NewReader(b))
-		assert.Nil(t, p)
-		assert.ErrorIs(t, err, ErrInvalidAttachment)
-	})
-
-	t.Run("InvalidIntegrity", func(t *testing.T) {
-		filename := fmt.Sprintf("%s-%s.tgz", packageFullName, packageVersion)
-		b, _ := json.Marshal(packageUpload{
-			PackageMetadata: PackageMetadata{
-				ID:   packageFullName,
-				Name: packageFullName,
-				Versions: map[string]*PackageMetadataVersion{
-					packageVersion: {
-						Name:    packageFullName,
-						Version: packageVersion,
-						Dist: PackageDistribution{
-							Integrity: "sha512-test==",
+	for _, testCase := range []struct {
+		name, filename, data, integrity string
+		expectedError                   error
+	}{
+		{"InvalidAttachment", "dummy.tgz", "", "", ErrInvalidAttachment},
+		{"InvalidData", fmt.Sprintf("%s-%s.tgz", packageFullName, packageVersion), "/", "", ErrInvalidAttachment},
+		{"InvalidIntegrity", fmt.Sprintf("%s-%s.tgz", packageFullName, packageVersion), data, "sha512-test==", ErrInvalidIntegrity},
+		{"InvalidIntegrity2", fmt.Sprintf("%s-%s.tgz", packageFullName, packageVersion), base64.StdEncoding.EncodeToString([]byte("data")), integrity, ErrInvalidIntegrity},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			b, _ := json.Marshal(packageUpload{
+				PackageMetadata: PackageMetadata{
+					ID:   packageFullName,
+					Name: packageFullName,
+					Versions: map[string]*PackageMetadataVersion{
+						packageVersion: {
+							Name:    packageFullName,
+							Version: packageVersion,
+							Dist: PackageDistribution{
+								Integrity: testCase.integrity,
+							},
 						},
 					},
 				},
-			},
-			Attachments: map[string]*PackageAttachment{
-				filename: {
-					Data: data,
-				},
-			},
-		})
-
-		p, _, err := ParseUpload(bytes.NewReader(b))
-		assert.Nil(t, p)
-		assert.ErrorIs(t, err, ErrInvalidIntegrity)
-	})
-
-	t.Run("InvalidIntegrity2", func(t *testing.T) {
-		filename := fmt.Sprintf("%s-%s.tgz", packageFullName, packageVersion)
-		b, _ := json.Marshal(packageUpload{
-			PackageMetadata: PackageMetadata{
-				ID:   packageFullName,
-				Name: packageFullName,
-				Versions: map[string]*PackageMetadataVersion{
-					packageVersion: {
-						Name:    packageFullName,
-						Version: packageVersion,
-						Dist: PackageDistribution{
-							Integrity: integrity,
-						},
+				Attachments: map[string]*PackageAttachment{
+					testCase.filename: {
+						Data: testCase.data,
 					},
 				},
-			},
-			Attachments: map[string]*PackageAttachment{
-				filename: {
-					Data: base64.StdEncoding.EncodeToString([]byte("data")),
-				},
-			},
-		})
+			})
 
-		p, _, err := ParseUpload(bytes.NewReader(b))
-		assert.Nil(t, p)
-		assert.ErrorIs(t, err, ErrInvalidIntegrity)
-	})
+			p, _, err := ParseUpload(bytes.NewReader(b))
+			assert.Nil(t, p)
+			assert.ErrorIs(t, err, testCase.expectedError)
+		})
+	}
 
 	t.Run("Valid", func(t *testing.T) {
 		filename := fmt.Sprintf("%s-%s.tgz", packageFullName, packageVersion)
-		b, _ := json.Marshal(packageUpload{
+		upload := packageUpload{
 			PackageMetadata: PackageMetadata{
 				ID:   packageFullName,
 				Name: packageFullName,
@@ -278,8 +179,9 @@ func TestParsePackage(t *testing.T) {
 					Data: "{}",
 				},
 			},
-		})
+		}
 
+		b, _ := json.Marshal(upload)
 		p, _, err := ParseUpload(bytes.NewReader(b))
 		assert.NotNil(t, p)
 		assert.NoError(t, err)
@@ -287,7 +189,8 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, packageFullName, p.Name)
 		assert.Equal(t, packageVersion, p.Version)
 		assert.Equal(t, []string{packageTag}, p.DistTags)
-		assert.Equal(t, fmt.Sprintf("%s-%s.tgz", strings.Split(packageFullName, "/")[1], packageVersion), p.Filename)
+		assert.Equal(t, strings.ToLower(fmt.Sprintf("%s-%s.tgz", packageName, packageVersion)), p.Filename)
+		assert.Equal(t, fmt.Sprintf("%s/-/%s-%s.tgz", packageFullName, packageName, packageVersion), p.Metadata.GiteaTarballPath)
 		b, _ = base64.StdEncoding.DecodeString(data)
 		assert.Equal(t, b, p.Data)
 		assert.Equal(t, packageName, p.Metadata.Name)
@@ -303,6 +206,20 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, repository.Type, p.Metadata.Repository.Type)
 		assert.Equal(t, repository.URL, p.Metadata.Repository.URL)
 		assert.Equal(t, repository.Directory, p.Metadata.Repository.Directory)
+
+		t.Run("Limits", func(t *testing.T) {
+			upload.Versions[packageVersion].Readme = strings.Repeat("a", maxReadmeSize+1)
+
+			pkg, err := parseUploadPackage(&upload)
+			require.NoError(t, err)
+			assert.Len(t, pkg.Metadata.Readme, maxReadmeSize)
+
+			for index := range maxUploadDistTags {
+				upload.DistTags[fmt.Sprintf("tag%d", index)] = packageVersion
+			}
+			_, err = parseUploadPackage(&upload)
+			assert.EqualError(t, err, "too many dist-tags")
+		})
 	})
 
 	t.Run("ValidLicenseMap", func(t *testing.T) {
@@ -359,8 +276,8 @@ func TestParsePackage(t *testing.T) {
 }
 
 // buildTarball assembles a gzipped tar with the given entries.
-func buildTarball(files map[string]string) []byte {
-	return test.WriteTarCompression(gzip.NewWriter, files).Bytes()
+func buildTarball(fileGroups ...map[string]string) []byte {
+	return test.WriteTarCompression(gzip.NewWriter, fileGroups...).Bytes()
 }
 
 func TestInspectTarball(t *testing.T) {
@@ -447,6 +364,15 @@ func TestInspectTarball(t *testing.T) {
 		assert.False(t, hasInstaller)
 	})
 
+	t.Run("LastManifest", func(t *testing.T) {
+		data := buildTarball(
+			map[string]string{"package/package.json": `{"scripts":{"install":"noop"}}`},
+			map[string]string{"package/package.json": `{}`},
+		)
+		_, hasInstaller := inspectTarball(data)
+		assert.False(t, hasInstaller)
+	})
+
 	t.Run("malformed package.json falls through", func(t *testing.T) {
 		data := buildTarball(map[string]string{"package/package.json": "{ this is not json"})
 		_, hasInstaller := inspectTarball(data)
@@ -458,12 +384,12 @@ func TestParseUpload(t *testing.T) {
 	pkg := "@scope/test-package"
 
 	t.Run("dispatches deprecate on missing _attachments", func(t *testing.T) {
-		body := fmt.Sprintf(`{"name":%q,"versions":{"1.0.0":{"deprecated":"gone"},"1.0.1":{"deprecated":""},"1.0.2":{},"1.0.3":null}}`, pkg)
+		body := fmt.Sprintf(`{"name":%q,"versions":{"1.0.0-RC.1":{"deprecated":"gone"},"1.0.1":{"deprecated":""},"1.0.2":{},"1.0.3":null}}`, pkg)
 		p, dep, err := ParseUpload(strings.NewReader(body))
 		require.NoError(t, err)
 		assert.Nil(t, p)
 		require.NotNil(t, dep)
-		assert.Equal(t, map[string]string{"1.0.0": "gone", "1.0.1": ""}, dep.Versions)
+		assert.Equal(t, map[string]string{"1.0.0-rc.1": "gone", "1.0.1": ""}, dep.Versions)
 	})
 }
 

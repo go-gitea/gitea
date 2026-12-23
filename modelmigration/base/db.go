@@ -412,7 +412,7 @@ func DropTableColumns(sess Session, tableName string, columnNames ...string) (er
 		}
 	case setting.Database.Type.IsMySQL():
 		// Drop indexes on columns first
-		sql := fmt.Sprintf("SHOW INDEX FROM %s WHERE column_name IN ('%s')", tableName, strings.Join(columnNames, "','"))
+		sql := fmt.Sprintf("SHOW INDEX FROM `%s` WHERE column_name IN ('%s')", tableName, strings.Join(columnNames, "','"))
 		res, err := sess.Query(sql)
 		if err != nil {
 			return err
@@ -517,4 +517,21 @@ func ModifyColumn(ctx context.Context, x EngineMigration, tableName string, col 
 
 func Iterate[Bean any](ctx context.Context, cond builder.Cond, f func(ctx context.Context, bean *Bean) error) error {
 	return db.Iterate(ctx, cond, f)
+}
+
+func EngineTransaction(x EngineMigration, f func(Session) error) error {
+	sess := x.NewSession()
+	defer sess.Close()
+	if err := sess.Begin(); err != nil {
+		return err
+	}
+	err := f(sess)
+	if err != nil {
+		return err
+	}
+	return sess.Commit()
+}
+
+func IterateTableByColumn[Bean any](ctx context.Context, x EngineMigration, sess Session, colName string, cond builder.Cond, f func(ctx context.Context, bean *Bean) error) error {
+	return db.IterateTableByColumn(ctx, x, sess, colName, cond, f)
 }

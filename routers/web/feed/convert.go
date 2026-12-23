@@ -15,6 +15,8 @@ import (
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/renderhelper"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
@@ -47,6 +49,14 @@ func toSrcLink(ctx *context.Context, act *activities_model.Action) string {
 
 func toReleaseLink(ctx *context.Context, act *activities_model.Action) string {
 	return act.GetRepoAbsoluteLink(ctx) + "/releases/tag/" + util.PathEscapeSegments(act.GetBranch())
+}
+
+// toAuthorEmail hides the real email address from anonymous visitors, same as convert.ToUser
+func toAuthorEmail(ctx *context.Context, user *user_model.User) string {
+	if !ctx.IsSigned {
+		return user.GetPlaceholderEmail()
+	}
+	return user.GetEmail()
 }
 
 // renderCommentMarkdown renders the comment markdown to html
@@ -249,7 +259,7 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 			IsPermaLink: "false",
 			Author: &feeds.Author{
 				Name:  act.ActUser.GetDisplayName(),
-				Email: act.ActUser.GetEmail(),
+				Email: toAuthorEmail(ctx, act.ActUser),
 			},
 			Id:      fmt.Sprintf("%v: %v", strconv.FormatInt(act.ID, 10), link.Href),
 			Created: act.CreatedUnix.AsTime(),
@@ -259,44 +269,49 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 	return items, err
 }
 
+const (
+	ExtNameRss         = ".rss"
+	ExtNameAtom        = ".atom"
+	ContentTypeRssXml  = "application/rss+xml"
+	ContentTypeAtomXml = "application/atom+xml"
+)
+
 // GetFeedType return if it is a feed request and altered name and feed type.
 func GetFeedType(name string, req *http.Request) (showFeed bool, feedType string) {
-	if strings.HasSuffix(name, ".rss") ||
-		strings.Contains(req.Header.Get("Accept"), "application/rss+xml") {
+	if strings.HasSuffix(name, ExtNameRss) || strings.Contains(req.Header.Get("Accept"), ContentTypeRssXml) {
 		return true, "rss"
 	}
-
-	if strings.HasSuffix(name, ".atom") ||
-		strings.Contains(req.Header.Get("Accept"), "application/atom+xml") {
+	if strings.HasSuffix(name, ExtNameAtom) || strings.Contains(req.Header.Get("Accept"), ContentTypeAtomXml) {
 		return true, "atom"
 	}
-
 	return false, ""
 }
 
 // feedActionsToFeedItems convert gitea's Repo's Releases to feeds Item
 func releasesToFeedItems(ctx *context.Context, releases []*repo_model.Release) (items []*feeds.Item, err error) {
+	canReadReleases := ctx.Repo.Permission.CanRead(unit.TypeReleases)
 	for _, rel := range releases {
 		err := rel.LoadAttributes(ctx)
 		if err != nil {
 			return nil, err
 		}
 
-		var title string
 		var content template.HTML
-
-		if rel.IsTag {
-			title = rel.TagName
-		} else {
-			title = rel.Title
-		}
-
+		title := rel.TagName
 		link := &feeds.Link{Href: rel.HTMLURL()}
-		rctx := renderhelper.NewRenderContextRepoComment(ctx, rel.Repo).WithUseAbsoluteLink(true)
-		content, err = markdown.RenderString(rctx,
-			rel.Note)
-		if err != nil {
-			return nil, err
+
+		if !canReadReleases {
+			// the tags feed only requires code access, so list releases as plain tags like the tags page does
+			link.Href = rel.Repo.HTMLURL() + "/src/tag/" + util.PathEscapeSegments(rel.TagName)
+		} else {
+			if !rel.IsTag {
+				title = rel.Title
+			}
+			rctx := renderhelper.NewRenderContextRepoComment(ctx, rel.Repo).WithUseAbsoluteLink(true)
+			content, err = markdown.RenderString(rctx, rel.Note)
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		items = append(items, &feeds.Item{
@@ -305,7 +320,7 @@ func releasesToFeedItems(ctx *context.Context, releases []*repo_model.Release) (
 			Created: rel.PublishedUnix.AsTime(),
 			Author: &feeds.Author{
 				Name:  rel.Publisher.GetDisplayName(),
-				Email: rel.Publisher.GetEmail(),
+				Email: toAuthorEmail(ctx, rel.Publisher),
 			},
 			Id:      fmt.Sprintf("%v: %v", strconv.FormatInt(rel.ID, 10), link.Href),
 			Content: string(content),

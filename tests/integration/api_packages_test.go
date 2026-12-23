@@ -110,49 +110,42 @@ func TestPackageAPI(t *testing.T) {
 		assert.Equal(t, user.Name, p.Creator.UserName)
 	})
 
-	t.Run("DeleteEntirePackage", func(t *testing.T) {
-		defer tests.PrintCurrentTest(t)()
+	for _, c := range []struct {
+		name        string
+		packageName string
+		suffix      string
+	}{
+		{"DeleteEntirePackage", "test-package-entire-delete", ""},
+		{"DeletePackageVersion", "test-package-version-delete", "/1.0.1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
 
-		packageName := "test-package-entire-delete"
-		for _, version := range []string{"1.0.1", "1.0.2"} {
-			url := fmt.Sprintf("/api/packages/%s/generic/%s/%s/file.bin", user.Name, packageName, version)
-			req := NewRequestWithBody(t, "PUT", url, bytes.NewReader([]byte{1})).
-				AddBasicAuth(user.Name)
-			MakeRequest(t, req, http.StatusCreated)
-		}
+			for _, version := range []string{"1.0.1", "1.0.2"} {
+				url := fmt.Sprintf("/api/packages/%s/generic/%s/%s/file.bin", user.Name, c.packageName, version)
+				req := NewRequestWithBody(t, "PUT", url, bytes.NewReader([]byte{1})).
+					AddBasicAuth(user.Name)
+				MakeRequest(t, req, http.StatusCreated)
+			}
 
-		req := NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/packages/%s/generic/%s", user.Name, packageName)).
-			AddTokenAuth(tokenWritePackage)
-		MakeRequest(t, req, http.StatusNoContent)
+			url := fmt.Sprintf("/api/v1/packages/%s/generic/%s", user.Name, c.packageName) + c.suffix
+			MakeRequest(t, NewRequest(t, "DELETE", url), http.StatusUnauthorized)
 
-		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s", user.Name, packageName)).
-			AddTokenAuth(tokenReadPackage)
-		MakeRequest(t, req, http.StatusNotFound)
-	})
+			req := NewRequest(t, "DELETE", url).
+				AddTokenAuth(tokenWritePackage)
+			MakeRequest(t, req, http.StatusNoContent)
 
-	t.Run("DeletePackageVersion", func(t *testing.T) {
-		defer tests.PrintCurrentTest(t)()
+			req = NewRequest(t, "GET", url).
+				AddTokenAuth(tokenReadPackage)
+			MakeRequest(t, req, http.StatusNotFound)
 
-		packageName := "test-package-version-delete"
-		for _, version := range []string{"1.0.1", "1.0.2"} {
-			url := fmt.Sprintf("/api/packages/%s/generic/%s/%s/file.bin", user.Name, packageName, version)
-			req := NewRequestWithBody(t, "PUT", url, bytes.NewReader([]byte{1})).
-				AddBasicAuth(user.Name)
-			MakeRequest(t, req, http.StatusCreated)
-		}
-
-		req := NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/packages/%s/generic/%s/1.0.1", user.Name, packageName)).
-			AddTokenAuth(tokenWritePackage)
-		MakeRequest(t, req, http.StatusNoContent)
-
-		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s/1.0.1", user.Name, packageName)).
-			AddTokenAuth(tokenReadPackage)
-		MakeRequest(t, req, http.StatusNotFound)
-
-		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s/1.0.2", user.Name, packageName)).
-			AddTokenAuth(tokenReadPackage)
-		MakeRequest(t, req, http.StatusOK)
-	})
+			if c.suffix != "" {
+				req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s/1.0.2", user.Name, c.packageName)).
+					AddTokenAuth(tokenReadPackage)
+				MakeRequest(t, req, http.StatusOK)
+			}
+		})
+	}
 
 	t.Run("ListPackageVersions", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
@@ -186,7 +179,7 @@ func TestPackageAPI(t *testing.T) {
 	t.Run("RepositoryLink", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
-		_, err := packages_model.GetPackageByName(t.Context(), user.ID, packages_model.TypeGeneric, packageName)
+		pkg, err := packages_model.GetPackageByName(t.Context(), user.ID, packages_model.TypeGeneric, packageName)
 		assert.NoError(t, err)
 
 		// no repository link
@@ -196,6 +189,10 @@ func TestPackageAPI(t *testing.T) {
 
 		ap1 := DecodeJSON(t, resp, &api.Package{})
 		assert.Nil(t, ap1.Repository)
+
+		settingsRepoName := func() string {
+			return NewHTMLParser(t, session.MakeRequest(t, NewRequestf(t, "GET", "/%s/-/packages/settings/generic/%s", user.Name, packageName), http.StatusOK).Body).Find(`input[name="repo_name"]`).AttrOr("value", "missing")
+		}
 
 		// create a repository
 		newRepo, err := repo_service.CreateRepository(t.Context(), user, user, repo_service.CreateRepoOptions{
@@ -214,6 +211,7 @@ func TestPackageAPI(t *testing.T) {
 		ap2 := DecodeJSON(t, resp, &api.Package{})
 		assert.NotNil(t, ap2.Repository)
 		assert.Equal(t, newRepo.ID, ap2.Repository.ID)
+		assert.Equal(t, newRepo.Name, settingsRepoName())
 
 		// link to repository without write access, should fail
 		req = NewRequest(t, "POST", fmt.Sprintf("/api/v1/packages/%s/generic/%s/-/link/%s", user.Name, packageName, "repo3")).AddTokenAuth(tokenWritePackage)
@@ -232,13 +230,19 @@ func TestPackageAPI(t *testing.T) {
 
 		// force link to a repository the currently logged-in user doesn't have access to
 		privateRepoID := int64(6)
-		assert.NoError(t, packages_model.SetRepositoryLink(t.Context(), ap1.ID, privateRepoID))
+		assert.NoError(t, packages_model.SetRepositoryLink(t.Context(), pkg.ID, privateRepoID))
 
 		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s/%s", user.Name, packageName, packageVersion)).AddTokenAuth(tokenReadPackage)
 		resp = MakeRequest(t, req, http.StatusOK)
 
 		ap4 := DecodeJSON(t, resp, &api.Package{})
 		assert.Nil(t, ap4.Repository)
+
+		assert.Empty(t, settingsRepoName())
+
+		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s/%s", user.Name, packageName, packageVersion))
+		resp = MakeRequest(t, req, http.StatusOK)
+		assert.Nil(t, DecodeJSON(t, resp, &api.Package{}).Repository)
 
 		assert.NoError(t, packages_model.UnlinkRepositoryFromAllPackages(t.Context(), privateRepoID))
 	})
@@ -317,6 +321,33 @@ func TestPackageAccess(t *testing.T) {
 		ExpectedStatus int
 	}
 
+	unauthorizedTargets := []Target{
+		{admin, http.StatusUnauthorized},
+		{inactive, http.StatusUnauthorized},
+		{user, http.StatusUnauthorized},
+		{limitedUser, http.StatusUnauthorized},
+		{privateUser, http.StatusUnauthorized},
+		{privateOrgMember, http.StatusUnauthorized},
+		{limitedOrgMember, http.StatusUnauthorized},
+		{publicOrgMember, http.StatusUnauthorized},
+		{privateOrgNoMember, http.StatusUnauthorized},
+		{limitedOrgNoMember, http.StatusUnauthorized},
+		{publicOrgNoMember, http.StatusUnauthorized},
+	}
+	anonymousTargets := []Target{
+		{admin, http.StatusOK},
+		{inactive, http.StatusOK},
+		{user, http.StatusOK},
+		{limitedUser, http.StatusUnauthorized},
+		{privateUser, http.StatusUnauthorized},
+		{privateOrgMember, http.StatusUnauthorized},
+		{limitedOrgMember, http.StatusUnauthorized},
+		{publicOrgMember, http.StatusOK},
+		{privateOrgNoMember, http.StatusUnauthorized},
+		{limitedOrgNoMember, http.StatusUnauthorized},
+		{publicOrgNoMember, http.StatusOK},
+	}
+
 	t.Run("Upload", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
@@ -345,36 +376,12 @@ func TestPackageAccess(t *testing.T) {
 			{ // Without credentials no upload should be possible
 				Doer:     nil,
 				Filename: "nil",
-				Targets: []Target{
-					{admin, http.StatusUnauthorized},
-					{inactive, http.StatusUnauthorized},
-					{user, http.StatusUnauthorized},
-					{limitedUser, http.StatusUnauthorized},
-					{privateUser, http.StatusUnauthorized},
-					{privateOrgMember, http.StatusUnauthorized},
-					{limitedOrgMember, http.StatusUnauthorized},
-					{publicOrgMember, http.StatusUnauthorized},
-					{privateOrgNoMember, http.StatusUnauthorized},
-					{limitedOrgNoMember, http.StatusUnauthorized},
-					{publicOrgNoMember, http.StatusUnauthorized},
-				},
+				Targets:  unauthorizedTargets,
 			},
 			{ // Inactive users can't upload anywhere
 				Doer:     inactive,
 				Filename: "inactive",
-				Targets: []Target{
-					{admin, http.StatusUnauthorized},
-					{inactive, http.StatusUnauthorized},
-					{user, http.StatusUnauthorized},
-					{limitedUser, http.StatusUnauthorized},
-					{privateUser, http.StatusUnauthorized},
-					{privateOrgMember, http.StatusUnauthorized},
-					{limitedOrgMember, http.StatusUnauthorized},
-					{publicOrgMember, http.StatusUnauthorized},
-					{privateOrgNoMember, http.StatusUnauthorized},
-					{limitedOrgNoMember, http.StatusUnauthorized},
-					{publicOrgNoMember, http.StatusUnauthorized},
-				},
+				Targets:  unauthorizedTargets,
 			},
 			{ // Normal users can upload to self and orgs in which they are members and have package write access
 				Doer:     user,
@@ -429,36 +436,12 @@ func TestPackageAccess(t *testing.T) {
 				},
 			},
 			{ // Without credentials only public owners are accessible
-				Doer: nil,
-				Targets: []Target{
-					{admin, http.StatusOK},
-					{inactive, http.StatusOK},
-					{user, http.StatusOK},
-					{limitedUser, http.StatusUnauthorized},
-					{privateUser, http.StatusUnauthorized},
-					{privateOrgMember, http.StatusUnauthorized},
-					{limitedOrgMember, http.StatusUnauthorized},
-					{publicOrgMember, http.StatusOK},
-					{privateOrgNoMember, http.StatusUnauthorized},
-					{limitedOrgNoMember, http.StatusUnauthorized},
-					{publicOrgNoMember, http.StatusOK},
-				},
+				Doer:    nil,
+				Targets: anonymousTargets,
 			},
 			{ // Inactive users have no access
-				Doer: inactive,
-				Targets: []Target{
-					{admin, http.StatusUnauthorized},
-					{inactive, http.StatusUnauthorized},
-					{user, http.StatusUnauthorized},
-					{limitedUser, http.StatusUnauthorized},
-					{privateUser, http.StatusUnauthorized},
-					{privateOrgMember, http.StatusUnauthorized},
-					{limitedOrgMember, http.StatusUnauthorized},
-					{publicOrgMember, http.StatusUnauthorized},
-					{privateOrgNoMember, http.StatusUnauthorized},
-					{limitedOrgNoMember, http.StatusUnauthorized},
-					{publicOrgNoMember, http.StatusUnauthorized},
-				},
+				Doer:    inactive,
+				Targets: unauthorizedTargets,
 			},
 			{ // Normal users can access self, public or limited users/orgs and private orgs in which they are members
 				Doer: user,
@@ -508,6 +491,16 @@ func TestPackageAccess(t *testing.T) {
 				AddTokenAuth(tokenReadPackage)
 			MakeRequest(t, req, target.ExpectedStatus)
 		}
+
+		for _, target := range anonymousTargets {
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name), target.ExpectedStatus)
+		}
+	})
+
+	t.Run("DisabledAdmin", func(t *testing.T) {
+		admin.IsActive = false
+		assert.NoError(t, user_model.UpdateUserCols(t.Context(), admin, "is_active"))
+		MakeRequest(t, NewRequest(t, "GET", setting.AppURL+"v2/_catalog").AddBasicAuth(admin.Name), http.StatusUnauthorized)
 	})
 }
 

@@ -1,12 +1,12 @@
 import {svgRaw} from '../svg.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import {GET, POST} from '../modules/fetch.ts';
-import {createElementFromHTML, showElem} from '../utils/dom.ts';
+import {addDelegatedEventListener, createElementFromHTML, showElem} from '../utils/dom.ts';
 import {parseIssuePageInfo} from '../utils.ts';
-import {fomanticQuery} from '../modules/fomantic/base.ts';
-import {hideFomanticModal, showFomanticModal} from '../modules/fomantic/modal.ts';
+import {initDropdown} from '../modules/dropdown.ts';
+import {hideModal, showModal} from '../modules/modal.ts';
+import {confirmModal} from './comp/ConfirmModal.ts';
 import {html, htmlRaw} from '../utils/html.ts';
-import type {JQueryElem} from '../types.ts';
 
 let i18nTextEdited: string;
 let i18nTextOptions: string;
@@ -14,8 +14,8 @@ let i18nTextDeleteFromHistory: string;
 let i18nTextDeleteFromHistoryConfirm: string;
 
 function showContentHistoryDetail(issueBaseUrl: string, commentId: string, historyId: string, itemTitleHtml: string) {
-  const elDetailDialog = createElementFromHTML(html`
-    <div class="ui modal content-history-detail-dialog">
+  const elDetailDialog = createElementFromHTML<HTMLDialogElement>(html`
+    <dialog class="modal-dialog content-history-detail-dialog">
       <div class="header flex-left-right">
         <div>${htmlRaw(itemTitleHtml)}</div>
         <div class="ui dropdown dialog-header-options tw-mx-4 tw-hidden">
@@ -28,45 +28,36 @@ function showContentHistoryDetail(issueBaseUrl: string, commentId: string, histo
         <button type="button" class="close-modal"></button>
       </div>
       <div class="comment-diff-data is-loading"></div>
-    </div>
+    </dialog>
   `);
-  document.body.append(elDetailDialog);
   const elOptionsDropdown = elDetailDialog.querySelector('.ui.dropdown.dialog-header-options')!;
-  const $fomanticDropdownOptions = fomanticQuery(elOptionsDropdown);
-  $fomanticDropdownOptions.dropdown({
-    showOnFocus: false,
-    allowReselection: true,
-    async onChange(_value: string, _text: string, $item: JQueryElem) {
-      const optionItem = $item.data('option-item');
-      if (optionItem === 'delete') {
-        if (window.confirm(i18nTextDeleteFromHistoryConfirm)) {
-          try {
-            const params = new URLSearchParams();
-            params.append('comment_id', commentId);
-            params.append('history_id', historyId);
+  addDelegatedEventListener(elOptionsDropdown, 'click', '.menu > .item', async (item) => {
+    const optionItem = item.getAttribute('data-option-item');
+    if (optionItem === 'delete') {
+      if (await confirmModal({content: i18nTextDeleteFromHistoryConfirm, confirmButtonColor: 'red'})) {
+        try {
+          const params = new URLSearchParams();
+          params.append('comment_id', commentId);
+          params.append('history_id', historyId);
 
-            const response = await POST(`${issueBaseUrl}/content-history/soft-delete?${params.toString()}`);
-            const resp = await response.json();
+          const response = await POST(`${issueBaseUrl}/content-history/soft-delete?${params.toString()}`);
+          const resp = await response.json();
 
-            if (resp.ok) {
-              hideFomanticModal(elDetailDialog);
-            } else {
-              showErrorToast(resp.message);
-            }
-          } catch (error) {
-            console.error('Error:', error);
-            showErrorToast('An error occurred while deleting the history.');
+          if (resp.ok) {
+            hideModal(elDetailDialog);
+          } else {
+            showErrorToast(resp.message);
           }
+        } catch (error) {
+          console.error('Error:', error);
+          showErrorToast('An error occurred while deleting the history.');
         }
-      } else { // required by eslint
-        showErrorToast(`unknown option item: ${optionItem}`);
       }
-    },
-    onHide() {
-      $fomanticDropdownOptions.dropdown('clear', true);
-    },
+    } else { // required by eslint
+      showErrorToast(`unknown option item: ${optionItem}`);
+    }
   });
-  showFomanticModal(elDetailDialog, {
+  showModal(elDetailDialog, {
     async onShow() {
       try {
         const params = new URLSearchParams();
@@ -107,21 +98,17 @@ function showContentHistoryMenu(issueBaseUrl: string, elCommentItem: Element, co
   elHeaderLeft.querySelector(`.ui.dropdown.content-history-menu`)?.remove(); // remove the old one if exists
   elHeaderLeft.append(createElementFromHTML(menuHtml));
 
-  const elDropdown = elHeaderLeft.querySelector('.ui.dropdown.content-history-menu')!;
-  const $fomanticDropdown = fomanticQuery(elDropdown);
-  $fomanticDropdown.dropdown({
-    action: 'hide',
-    apiSettings: {
+  const elDropdown = elHeaderLeft.querySelector<HTMLElement>('.ui.dropdown.content-history-menu')!;
+  initDropdown(elDropdown, {
+    remote: {
       url: `${issueBaseUrl}/content-history/list?comment_id=${commentId}`,
+      items: (data: {results: Array<{name: string, value: number}>}) => data.results.map((item) => createElementFromHTML(html`<div class="item" data-value="${item.value}">${htmlRaw(item.name)}</div>`)),
     },
-    onHide() {
-      $fomanticDropdown.dropdown('change values', null);
-    },
-    onChange(value: string, itemHtml: string, $item: JQueryElem) {
-      if (value && !$item.find('[data-history-is-deleted=1]').length) {
-        showContentHistoryDetail(issueBaseUrl, commentId, value, itemHtml);
-      }
-    },
+  });
+  addDelegatedEventListener(elDropdown, 'click', '.menu > .item', (item) => {
+    if (!item.querySelector('[data-history-is-deleted="1"]')) {
+      showContentHistoryDetail(issueBaseUrl, commentId, item.getAttribute('data-value')!, item.innerHTML);
+    }
   });
 }
 

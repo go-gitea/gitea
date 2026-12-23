@@ -6,11 +6,12 @@ package repo
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
 	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/git"
@@ -50,9 +51,9 @@ func Branches(ctx *context.Context) {
 
 	kw := ctx.FormString("q")
 
-	defaultBranchOptional, branches, branchesCount, err := repo_service.LoadBranches(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, optional.None[bool](), kw, page, pageSize)
+	defaultBranchOptional, branches, branchesCount, err := repo_service.LoadBranches(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, ctx.Doer, ctx.Repo.Permission, optional.None[bool](), kw, page, pageSize)
 	if err != nil {
-		ctx.ServerError("LoadBranches", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -66,7 +67,7 @@ func Branches(ctx *context.Context) {
 
 	commitStatuses, err := git_model.GetLatestCommitStatusForRepoCommitIDs(ctx, ctx.Repo.Repository.ID, commitIDs)
 	if err != nil {
-		ctx.ServerError("LoadBranches", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -76,6 +77,12 @@ func Branches(ctx *context.Context) {
 		commitStatus[commitID] = git_model.CalcCommitStatus(cs)
 	}
 
+	if ctx.Repo.Repository.AllowsPulls(ctx) && ctx.Repo.Permission.CanRead(unit.TypePullRequests) {
+		if ctx.Data["MergeQueueSizes"], err = pull_model.CountMergeQueueEntries(ctx, ctx.Repo.Repository.ID); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
 	ctx.Data["Keyword"] = kw
 	ctx.Data["Branches"] = branches
 	ctx.Data["CommitStatus"] = commitStatus
@@ -97,6 +104,8 @@ func DeleteBranchPost(ctx *context.Context) {
 		ctx.JSONError(ctx.Tr("repo.branch.deletion_failed", branchName))
 	case errors.Is(err, repo_service.ErrBranchIsDefault):
 		ctx.JSONError(ctx.Tr("repo.branch.default_deletion_failed", branchName))
+	case errors.Is(err, issues_model.ErrQueuedPullHead):
+		ctx.JSONErrorAuto(err)
 	case errors.Is(err, git_model.ErrBranchIsProtected):
 		ctx.JSONError(ctx.Tr("repo.branch.protected_deletion_failed", branchName))
 	default:
@@ -115,8 +124,9 @@ func RestoreBranchPost(ctx *context.Context) {
 	}
 
 	if err := git.PushManaged(ctx, ctx.Repo.Repository, ctx.Repo.Repository, git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", deletedBranch.CommitID, git.BranchPrefix, deletedBranch.Name),
-		Env:    repo_module.PushingEnvironment(ctx.Doer, ctx.Repo.Repository),
+		FromCommit: deletedBranch.CommitID,
+		ToRefName:  git.BranchPrefix + deletedBranch.Name,
+		Env:        repo_module.PushingEnvironment(ctx.Doer, ctx.Repo.Repository),
 	}); err != nil {
 		if strings.Contains(err.Error(), "already exists") {
 			log.Debug("RestoreBranch: Can't restore branch '%s', since one with same name already exist", deletedBranch.Name)
@@ -152,7 +162,7 @@ func RestoreBranchPost(ctx *context.Context) {
 func CreateBranch(ctx *context.Context) {
 	form := web.GetForm[*forms.NewBranchForm](ctx)
 	if !ctx.Repo.CanCreateBranch() {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 
@@ -176,6 +186,11 @@ func CreateBranch(ctx *context.Context) {
 		err = repo_service.CreateNewBranchFromCommit(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.GitRepo, ctx.Repo.CommitID, form.NewBranchName)
 	}
 	if err != nil {
+		if errors.Is(err, repo_model.ErrImmutableTag) {
+			ctx.FlashErrorAuto(err)
+			ctx.Redirect(ctx.Repo.RepoLink + "/src/" + ctx.Repo.RefTypeNameSubURL())
+			return
+		}
 		if release_service.IsErrProtectedTagName(err) {
 			ctx.Flash.Error(ctx.Tr("repo.release.tag_name_protected"))
 			ctx.Redirect(ctx.Repo.RepoLink + "/src/" + ctx.Repo.RefTypeNameSubURL())
@@ -207,7 +222,7 @@ func CreateBranch(ctx *context.Context) {
 					"Details": utils.EscapeFlashErrorString(e.Message),
 				})
 				if err != nil {
-					ctx.ServerError("UpdatePullRequest.HTMLString", err)
+					ctx.ServerErrorAuto(err)
 					return
 				}
 				ctx.Flash.Error(flashError)
@@ -216,7 +231,7 @@ func CreateBranch(ctx *context.Context) {
 			return
 		}
 
-		ctx.ServerError("CreateNewBranch", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -244,7 +259,7 @@ func MergeUpstream(ctx *context.Context) {
 			ctx.JSONError(ctx.Tr("repo.pulls.unrelated_histories"))
 			return
 		}
-		ctx.ServerError("MergeUpstream", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.JSONRedirect("")

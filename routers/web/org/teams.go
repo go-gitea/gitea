@@ -24,7 +24,6 @@ import (
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
-	"gitea.dev/modules/web"
 	shared_user "gitea.dev/routers/web/shared/user"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -49,7 +48,7 @@ const (
 // Teams render teams list page
 func Teams(ctx *context.Context) {
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	org := ctx.Org.Organization
@@ -90,13 +89,13 @@ func Teams(ctx *context.Context) {
 
 	teams, count, err := searchTeams()
 	if err != nil {
-		ctx.ServerError("SearchTeam", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	for _, t := range teams {
 		if err := t.LoadMembers(ctx); err != nil {
-			ctx.ServerError("GetMembers", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
@@ -171,6 +170,9 @@ func TeamsAction(ctx *context.Context) {
 		uname := strings.ToLower(ctx.FormString("uname"))
 		var u *user_model.User
 		u, err = user_model.GetUserByName(ctx, uname)
+		if err == nil && !user_model.IsUserVisibleToViewer(ctx, u, ctx.Doer) && !ctx.Org.Organization.HasMemberWithUserID(ctx, u.ID) {
+			err = user_model.ErrUserNotExist{Name: uname}
+		}
 		if err != nil {
 			if user_model.IsErrUserNotExist(err) {
 				if setting.MailService != nil && user_model.ValidateEmail(uname) == nil {
@@ -180,7 +182,7 @@ func TeamsAction(ctx *context.Context) {
 						} else if org_model.IsErrUserEmailAlreadyAdded(err) {
 							ctx.Flash.Error(ctx.Tr("org.teams.add_duplicate_users"))
 						} else {
-							ctx.ServerError("CreateTeamInvite", err)
+							ctx.ServerErrorAuto(err)
 							return
 						}
 					}
@@ -189,7 +191,7 @@ func TeamsAction(ctx *context.Context) {
 				}
 				ctx.Redirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(ctx.Org.Team.LowerName))
 			} else {
-				ctx.ServerError("GetUserByName", err)
+				ctx.ServerErrorAuto(err)
 			}
 			return
 		}
@@ -221,7 +223,7 @@ func TeamsAction(ctx *context.Context) {
 
 		if err := org_model.RemoveInviteByID(ctx, iid, ctx.Org.Team.ID); err != nil {
 			log.Error("Action(%s): %v", ctx.PathParam("action"), err)
-			ctx.ServerError("RemoveInviteByID", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
@@ -255,7 +257,7 @@ func TeamsAction(ctx *context.Context) {
 
 func checkIsOrgMemberAndRedirect(ctx *context.Context, defaultRedirect string) {
 	if isOrgMember, err := org_model.IsOrganizationMember(ctx, ctx.Org.Organization.ID, ctx.Doer.ID); err != nil {
-		ctx.ServerError("IsOrganizationMember", err)
+		ctx.ServerErrorAuto(err)
 		return
 	} else if !isOrgMember && !ctx.Doer.IsAdmin {
 		if ctx.Org.Organization.Visibility.IsPrivate() {
@@ -275,19 +277,17 @@ func TeamsRepoAction(ctx *context.Context) {
 	}
 
 	var err error
-	action := ctx.PathParam("action")
-	switch action {
+	switch ctx.PathParam("action") {
 	case "add":
 		repoName := path.Base(ctx.FormString("repo_name"))
 		var repo *repo_model.Repository
 		repo, err = repo_model.GetRepositoryByName(ctx, ctx.Org.Organization.ID, repoName)
 		if err != nil {
 			if repo_model.IsErrRepoNotExist(err) {
-				ctx.Flash.Error(ctx.Tr("org.teams.add_nonexistent_repo"))
-				ctx.Redirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(ctx.Org.Team.LowerName) + "/repositories")
+				ctx.JSONError(ctx.Tr("org.teams.add_nonexistent_repo"))
 				return
 			}
-			ctx.ServerError("GetRepositoryByName", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		err = repo_service.TeamAddRepository(ctx, ctx.Org.Team, repo)
@@ -296,32 +296,28 @@ func TeamsRepoAction(ctx *context.Context) {
 	case "addall":
 		err = repo_service.AddAllRepositoriesToTeam(ctx, ctx.Org.Team)
 	case "removeall":
-		err = repo_service.RemoveAllRepositoriesFromTeam(ctx, ctx.Org.Team)
+		err = repo_service.RemoveSpecifiedRepositoriesFromTeam(ctx, ctx.Org.Team)
 	}
 
 	if err != nil {
 		log.Error("Action(%s): '%s' %v", ctx.PathParam("action"), ctx.Org.Team.Name, err)
-		ctx.ServerError("TeamsRepoAction", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	if action == "addall" || action == "removeall" {
-		ctx.JSONRedirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(ctx.Org.Team.LowerName) + "/repositories")
-		return
-	}
-	ctx.Redirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(ctx.Org.Team.LowerName) + "/repositories")
+	ctx.JSONOK()
 }
 
 // NewTeam render create new team page
 func NewTeam(ctx *context.Context) {
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Title"] = ctx.Org.Organization.FullName
 	ctx.Data["PageIsOrgTeams"] = true
 	ctx.Data["PageIsOrgTeamsNew"] = true
-	ctx.Data["Team"] = &org_model.Team{}
+	ctx.Data["Team"] = &org_model.Team{Visibility: setting.Service.DefaultTeamVisibilityMode}
 	ctx.Data["Units"] = unit_model.Units
 	ctx.HTML(http.StatusOK, tplTeamNew)
 }
@@ -342,7 +338,10 @@ func paresFormTeamUnits(orgID int64, forms url.Values) (units []*org_model.TeamU
 
 // NewTeamPost response for create new team
 func NewTeamPost(ctx *context.Context) {
-	form := web.GetForm[*forms.CreateTeamForm](ctx)
+	form := context.GetFetchActionForm[*forms.CreateTeamForm](ctx)
+	if ctx.Written() {
+		return
+	}
 	includesAllRepositories := form.RepoAccess == "all"
 	teamPermission := perm.ParseAccessMode(form.Permission, perm.AccessModeNone, perm.AccessModeWrite, perm.AccessModeAdmin)
 
@@ -356,43 +355,31 @@ func NewTeamPost(ctx *context.Context) {
 		Visibility:              org_model.NormalizeTeamVisibility(form.Visibility),
 	}
 
-	ctx.Data["Title"] = ctx.Org.Organization.FullName
-	ctx.Data["PageIsOrgTeams"] = true
-	ctx.Data["PageIsOrgTeamsNew"] = true
-	ctx.Data["Units"] = unit_model.Units
-	ctx.Data["Team"] = t
-
-	if ctx.HasError() {
-		ctx.HTML(http.StatusOK, tplTeamNew)
-		return
-	}
-
 	if t.AccessMode == perm.AccessModeNone {
 		t.Units = paresFormTeamUnits(ctx.Org.Organization.ID, ctx.Req.Form)
 		if len(t.Units) == 0 {
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.team_no_units_error"), tplTeamNew, &form)
+			ctx.JSONError(ctx.Tr("form.team_no_units_error"))
 			return
 		}
 	}
 
 	if err := org_service.NewTeam(ctx, t); err != nil {
-		ctx.Data["Err_TeamName"] = true
 		switch {
 		case org_model.IsErrTeamAlreadyExist(err):
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.team_name_been_taken"), tplTeamNew, &form)
+			ctx.JSONErrorWithField(ctx.Tr("form.team_name_been_taken"), "TeamName")
 		default:
-			ctx.ServerError("NewTeam", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}
 	log.Trace("Team created: %s/%s", ctx.Org.Organization.Name, t.Name)
-	ctx.Redirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(t.LowerName))
+	ctx.JSONRedirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(t.LowerName))
 }
 
 // TeamMembers render team members page
 func TeamMembers(ctx *context.Context) {
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -401,14 +388,14 @@ func TeamMembers(ctx *context.Context) {
 	ctx.Data["PageIsOrgTeamMembers"] = true
 
 	if err := ctx.Org.Team.LoadMembers(ctx); err != nil {
-		ctx.ServerError("GetMembers", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Units"] = unit_model.Units
 
 	invites, err := org_model.GetInvitesByTeamID(ctx, ctx.Org.Team.ID)
 	if err != nil {
-		ctx.ServerError("GetInvitesByTeamID", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Invites"] = invites
@@ -420,7 +407,7 @@ func TeamMembers(ctx *context.Context) {
 // TeamRepositories show the repositories of team
 func TeamRepositories(ctx *context.Context) {
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -428,15 +415,22 @@ func TeamRepositories(ctx *context.Context) {
 	ctx.Data["PageIsOrgTeams"] = true
 	ctx.Data["PageIsOrgTeamRepos"] = true
 
-	repos, err := repo_model.GetTeamRepositories(ctx, &repo_model.SearchTeamRepoOptions{
-		TeamID: ctx.Org.Team.ID,
-	})
+	opts := &repo_model.SearchTeamRepoOptions{TeamID: ctx.Org.Team.ID}
+	count, err := repo_model.CountTeamRepositories(ctx, opts)
 	if err != nil {
-		ctx.ServerError("GetTeamRepositories", err)
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	pager := context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(setting.UI.User.RepoPagingNum).CurPage(ctx.FormInt("page")).Build()
+	opts.ListOptions = db.ListOptions{Page: pager.Paginator.Current(), PageSize: pager.Paginator.PagingNum()}
+	repos, err := repo_model.GetTeamRepositories(ctx, opts)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Units"] = unit_model.Units
 	ctx.Data["TeamRepos"] = repos
+	ctx.Data["Page"] = pager
 	ctx.HTML(http.StatusOK, tplTeamRepositories)
 }
 
@@ -449,7 +443,7 @@ func SearchTeam(ctx *context.Context) {
 
 	shouldSeeAll, err := context.UserShouldSeeAllOrgTeams(ctx)
 	if err != nil {
-		ctx.ServerError("UserShouldSeeAllOrgTeams", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -494,13 +488,13 @@ func SearchTeam(ctx *context.Context) {
 // EditTeam render team edit page
 func EditTeam(ctx *context.Context) {
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Title"] = ctx.Org.Organization.FullName
 	ctx.Data["PageIsOrgTeams"] = true
 	if err := ctx.Org.Team.LoadUnits(ctx); err != nil {
-		ctx.ServerError("LoadUnits", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Team"] = ctx.Org.Team
@@ -510,17 +504,15 @@ func EditTeam(ctx *context.Context) {
 
 // EditTeamPost response for modify team information
 func EditTeamPost(ctx *context.Context) {
-	form := web.GetForm[*forms.CreateTeamForm](ctx)
+	form := context.GetFetchActionForm[*forms.CreateTeamForm](ctx)
+	if ctx.Written() {
+		return
+	}
 
 	t := ctx.Org.Team
 	teamPermission := perm.ParseAccessMode(form.Permission, perm.AccessModeNone, perm.AccessModeWrite, perm.AccessModeAdmin)
 	isIncludeAllChanged := false
 	includesAllRepositories := form.RepoAccess == "all"
-
-	ctx.Data["Title"] = ctx.Org.Organization.FullName
-	ctx.Data["PageIsOrgTeams"] = true
-	ctx.Data["Team"] = t
-	ctx.Data["Units"] = unit_model.Units
 
 	oldTeamAccessMode := t.AccessMode
 	if !t.IsOwnerTeam() {
@@ -542,29 +534,23 @@ func EditTeamPost(ctx *context.Context) {
 	if t.AccessMode == perm.AccessModeNone {
 		t.Units = paresFormTeamUnits(ctx.Org.Organization.ID, ctx.Req.Form)
 		if len(t.Units) == 0 {
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.team_no_units_error"), tplTeamNew, &form)
+			ctx.JSONError(ctx.Tr("form.team_no_units_error"))
 			return
 		}
-	}
-
-	if ctx.HasError() {
-		ctx.HTML(http.StatusOK, tplTeamNew)
-		return
 	}
 
 	isAuthChanged := oldTeamAccessMode != t.AccessMode || !maps.Equal(oldTeamUnitsMap, t.GetUnitsMap())
 	t.Description = form.Description
 	if err := org_service.UpdateTeam(ctx, t, isAuthChanged, isIncludeAllChanged); err != nil {
-		ctx.Data["Err_TeamName"] = true
 		switch {
 		case org_model.IsErrTeamAlreadyExist(err):
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.team_name_been_taken"), tplTeamNew, &form)
+			ctx.JSONErrorWithField(ctx.Tr("form.team_name_been_taken"), "TeamName")
 		default:
-			ctx.ServerError("UpdateTeam", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}
-	ctx.Redirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(t.LowerName))
+	ctx.JSONRedirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(t.LowerName))
 }
 
 // DeleteTeam response for the delete team request
@@ -584,11 +570,7 @@ func TeamInvite(ctx *context.Context) {
 	// TODO: to quickly debug the UI, can uncomment this (don't worry, it won't pass CI lint)
 	// invite, org, team, inviter, err = &org_model.TeamInvite{}, &org_model.Organization{}, &org_model.Team{}, ctx.Doer, nil
 	if err != nil {
-		if org_model.IsErrTeamInviteNotFound(err) {
-			ctx.NotFound(err)
-		} else {
-			ctx.ServerError("getTeamInviteFromContext", err)
-		}
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -605,16 +587,12 @@ func TeamInvite(ctx *context.Context) {
 func TeamInvitePost(ctx *context.Context) {
 	invite, org, team, _, err := getTeamInviteFromContext(ctx)
 	if err != nil {
-		if org_model.IsErrTeamInviteNotFound(err) {
-			ctx.NotFound(err)
-		} else {
-			ctx.ServerError("getTeamInviteFromContext", err)
-		}
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	if err := org_service.AddTeamMember(ctx, team, ctx.Doer); err != nil {
-		ctx.ServerError("AddTeamMember", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 

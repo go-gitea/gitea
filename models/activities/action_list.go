@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -162,12 +161,7 @@ func (actions ActionList) LoadIssues(ctx context.Context) error {
 	issueNum := 0
 	for _, action := range actions {
 		if action.IsIssueEvent() {
-			infos := action.GetIssueInfos()
-			if len(infos) == 0 {
-				continue
-			}
-			index, _ := strconv.ParseInt(infos[0], 10, 64)
-			if index > 0 {
+			if index := action.getIssueIndex(); index > 0 {
 				conditions = conditions.Or(builder.Eq{
 					"repo_id": action.RepoID,
 					"`index`": index,
@@ -209,31 +203,9 @@ func GetFeeds(ctx context.Context, opts GetFeedsOptions) (ActionList, int64, err
 		return nil, 0, errors.New("need at least one of these filters: RequestedUser, RequestedTeam, RequestedRepo")
 	}
 
-	var err error
-	var cond builder.Cond
-	// if the actor is the requested user or is an administrator, we can skip the ActivityQueryCondition
-	if opts.Actor != nil && opts.RequestedUser != nil && (opts.Actor.IsAdmin || opts.Actor.ID == opts.RequestedUser.ID) {
-		cond = builder.Eq{
-			"user_id": opts.RequestedUser.ID,
-		}.And(
-			FeedDateCond(opts),
-		)
-
-		if !opts.IncludeDeleted {
-			cond = cond.And(builder.Eq{"is_deleted": false})
-		}
-
-		if !opts.IncludePrivate {
-			cond = cond.And(builder.Eq{"is_private": false})
-		}
-		if opts.OnlyPerformedBy {
-			cond = cond.And(builder.Eq{"act_user_id": opts.RequestedUser.ID})
-		}
-	} else {
-		cond, err = ActivityQueryCondition(ctx, opts)
-		if err != nil {
-			return nil, 0, err
-		}
+	cond, err := ActivityQueryCondition(ctx, opts)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	actions := make([]*Action, 0, opts.PageSize)

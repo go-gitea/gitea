@@ -117,6 +117,7 @@ func LoadCommonSettings() {
 func loadCommonSettingsFrom(cfg ConfigProvider) error {
 	// a lot of logic depends on InstallLock value, so it must be loaded before any other settings
 	InstallLock = HasInstallLock(cfg)
+	applyDeprecatedKeys(cfg)
 
 	// WARNING: don't change the sequence except you know what you are doing.
 	loadRunModeFrom(cfg)
@@ -129,6 +130,7 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 
 	loadOAuth2From(cfg)
 	loadSecurityFrom(cfg)
+	loadEgressFrom(cfg)
 	if err := loadAttachmentFrom(cfg); err != nil {
 		return err
 	}
@@ -235,7 +237,8 @@ func LoadSettings() {
 	LoadQueueSettings()
 	loadProjectFrom(CfgProvider)
 	loadMimeTypeMapFrom(CfgProvider)
-	loadFederationFrom(CfgProvider)
+	removedSection(CfgProvider, "federation", "the unfinished federation feature has been removed")
+	loadTrustedX509From(CfgProvider)
 }
 
 // LoadSettingsForInstall initializes the settings for install
@@ -259,5 +262,5 @@ func PanicInDevOrTesting(msg string, a ...any) {
 	if !IsProd || IsInTesting {
 		panic(fmt.Sprintf(msg, a...))
 	}
-	log.ErrorWithSkip(1, msg, a...)
+	log.ErrorWithSkip(1, msg+", stack:\n%s", append(a, log.Stack(2))...)
 }

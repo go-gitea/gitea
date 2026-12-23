@@ -11,12 +11,8 @@ import (
 )
 
 func TestNewClient(t *testing.T) {
-	u, _ := url.Parse("file:///test")
+	u, _ := url.Parse("https://test.com/lfs")
 	c := newClient(u, nil)
-	assert.IsType(t, &FilesystemClient{}, c)
-
-	u, _ = url.Parse("https://test.com/lfs")
-	c = newClient(u, nil)
 	assert.IsType(t, &HTTPClient{}, c)
 }
 

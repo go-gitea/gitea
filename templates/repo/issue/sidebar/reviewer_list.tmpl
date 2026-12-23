@@ -7,9 +7,9 @@
 >
 	<input type="hidden" class="combo-value" name="reviewer_ids">{{/* match CreateIssueForm */}}
 	<div class="ui dropdown full-width {{if or (not $hasCandidates) (not $data.CanChooseReviewer)}}disabled{{end}}">
-		<a class="fixed-text muted">
+		<span class="interact-fg fixed-text">
 			<strong>{{ctx.Locale.Tr "repo.issues.review.reviewers"}}</strong> {{if $data.CanChooseReviewer}}{{svg "octicon-gear"}}{{end}}
-		</a>
+		</span>
 		<div class="menu flex-items-menu">
 			{{if $hasCandidates}}
 				<div class="ui icon search input">
@@ -91,7 +91,7 @@
 			<div class="item">
 				<div class="flex-text-inline tw-flex-1">
 					{{$originalURLHostname := $pageMeta.Repository.GetOriginalURLHostname}}
-					{{$originalURL := $pageMeta.Repository.OriginalURL}}
+					{{$originalURL := $pageMeta.Repository.SanitizedOriginalURL}}
 					<a class="muted flex-text-inline tw-gap-2" href="{{$originalURL}}" data-tooltip-content="{{ctx.Locale.Tr "repo.migrated_from_fake" $originalURLHostname}}">
 						{{svg (MigrationIcon $originalURLHostname) 20}} {{.OriginalAuthor}}
 					</a>
@@ -106,7 +106,7 @@
 	</div>
 
 	{{if $data.CurrentPullReviewers}}
-	<div class="ui small modal" id="issue-sidebar-dismiss-review-modal">
+	<dialog class="modal-dialog" id="issue-sidebar-dismiss-review-modal">
 		<div class="header">
 			{{ctx.Locale.Tr "repo.issues.dismiss_review"}}
 		</div>
@@ -126,6 +126,6 @@
 				</div>
 			</form>
 		</div>
-	</div>
+	</dialog>
 	{{end}}
 </div>

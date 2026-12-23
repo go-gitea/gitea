@@ -4,6 +4,7 @@
 package terraform
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	packages_model "gitea.dev/models/packages"
@@ -24,7 +26,9 @@ import (
 	packages_service "gitea.dev/services/packages"
 )
 
-var packageNameRegex = regexp.MustCompile(`\A[-_+.\w]+\z`)
+var packageNameRegex = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`\A[-_+.\w]+\z`)
+})
 
 const (
 	stateFilename = "tfstate"
@@ -81,7 +85,7 @@ func isValidPackageName(packageName string) bool {
 	if len(packageName) == 1 && !unicode.IsLetter(rune(packageName[0])) && !unicode.IsNumber(rune(packageName[0])) {
 		return false
 	}
-	return packageNameRegex.MatchString(packageName) && packageName != ".."
+	return packageNameRegex().MatchString(packageName) && packageName != ".."
 }
 
 // UploadState uploads the specific terraform package.
@@ -136,6 +140,15 @@ func UploadState(ctx *context.Context) {
 		return
 	}
 	defer buf.Close()
+
+	if err := packages_service.CheckSizeQuotaExceeded(ctx, ctx.Doer, ctx.Package.Owner, packages_model.TypeTerraformState, buf.Size()); err != nil {
+		if errors.Is(err, packages_service.ErrQuotaTypeSize) || errors.Is(err, packages_service.ErrQuotaTotalSize) {
+			apiError(ctx, http.StatusForbidden, err)
+		} else {
+			apiError(ctx, http.StatusInternalServerError, err)
+		}
+		return
+	}
 
 	state, err := terraform_module.ParseState(buf)
 	if err != nil {
@@ -257,29 +270,7 @@ func DeleteState(ctx *context.Context) {
 		return
 	}
 
-	pvs, _, err := packages_model.SearchVersions(ctx, &packages_model.PackageSearchOptions{
-		PackageID:  p.ID,
-		IsInternal: optional.None[bool](),
-	})
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
-
-	err = packages_model.DeleteAllProperties(ctx, packages_model.PropertyTypePackage, p.ID)
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
-
-	for _, pv := range pvs {
-		if err := packages_service.RemovePackageVersion(ctx, ctx.Doer, pv); err != nil {
-			apiError(ctx, http.StatusInternalServerError, err)
-			return
-		}
-	}
-
-	if err := packages_model.DeletePackageByID(ctx, p.ID); err != nil {
+	if err := packages_service.RemovePackage(ctx, ctx.Doer, p); err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
 		return
 	}
@@ -361,7 +352,11 @@ func UnlockState(ctx *context.Context) {
 		return
 	}
 
-	reqLockInfo, err := terraform_module.ParseLockInfo(ctx.Req.Body)
+	var reqLockInfo *terraform_module.LockInfo
+	body, err := io.ReadAll(io.LimitReader(ctx.Req.Body, terraform_module.MaxLockInfoSize+1))
+	if err == nil && len(body) > 0 { // terraform force-unlock sends no lock info
+		reqLockInfo, err = terraform_module.ParseLockInfo(bytes.NewReader(body))
+	}
 	if err != nil {
 		apiError(ctx, http.StatusBadRequest, err)
 		return
@@ -398,7 +393,7 @@ func UnlockState(ctx *context.Context) {
 	}
 
 	// Unlocking ID must be the same as locker one.
-	if existingLock.ID != reqLockInfo.ID {
+	if reqLockInfo != nil && existingLock.ID != reqLockInfo.ID {
 		apiError(ctx, http.StatusLocked, errors.New("lock ID mismatch"))
 		return
 	}

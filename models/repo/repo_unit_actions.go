@@ -6,6 +6,7 @@ package repo
 import (
 	"slices"
 
+	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/json"
@@ -29,6 +30,7 @@ func (ActionsTokenPermissionMode) EnumValues() []ActionsTokenPermissionMode {
 // ActionsTokenPermissions defines the permissions for different repository units
 type ActionsTokenPermissions struct {
 	UnitAccessModes map[unit.Type]perm.AccessMode `json:"unit_access_modes,omitempty"`
+	IDToken         bool                          `json:"id_token,omitempty"` // default modes never grant it, like on GitHub
 }
 
 var ActionsTokenUnitTypes = []unit.Type{
@@ -50,12 +52,19 @@ func MakeActionsTokenPermissions(unitAccessMode perm.AccessMode) (ret ActionsTok
 	return ret
 }
 
+func MakeWriteAllActionsTokenPermissions() ActionsTokenPermissions {
+	ret := MakeActionsTokenPermissions(perm.AccessModeWrite)
+	ret.IDToken = true
+	return ret
+}
+
 // ClampActionsTokenPermissions ensures that the given permissions don't exceed the maximum
 func ClampActionsTokenPermissions(p1, p2 ActionsTokenPermissions) (ret ActionsTokenPermissions) {
 	ret.UnitAccessModes = make(map[unit.Type]perm.AccessMode)
 	for _, ut := range ActionsTokenUnitTypes {
 		ret.UnitAccessModes[ut] = min(p1.UnitAccessModes[ut], p2.UnitAccessModes[ut])
 	}
+	ret.IDToken = p1.IDToken && p2.IDToken
 	return ret
 }
 
@@ -72,6 +81,7 @@ type ActionsConfig struct {
 	DisabledWorkflows []string
 	// DisabledScopedWorkflows maps a scoped workflow's source repository ID to the entry names opted out of in this repository.
 	DisabledScopedWorkflows map[int64][]string
+	PinnedWorkflows         map[int64][]string `json:"pinned_workflows,omitempty"` // by source repository ID, 0 for this repository's own workflows
 	// CollaborativeOwnerIDs is a list of owner IDs used to share actions from private repos.
 	// Only workflows from the private repos whose owners are in CollaborativeOwnerIDs can access the current repo's actions.
 	CollaborativeOwnerIDs []int64
@@ -123,6 +133,29 @@ func (cfg *ActionsConfig) EnableScopedWorkflow(sourceRepoID int64, workflowID st
 	cfg.DisabledScopedWorkflows[sourceRepoID] = workflowIDs
 }
 
+func (cfg *ActionsConfig) IsWorkflowPinned(sourceRepoID int64, workflowID string) bool {
+	return slices.Contains(cfg.PinnedWorkflows[sourceRepoID], workflowID)
+}
+
+func (cfg *ActionsConfig) PinWorkflow(sourceRepoID int64, workflowID string) {
+	if cfg.IsWorkflowPinned(sourceRepoID, workflowID) {
+		return
+	}
+	if cfg.PinnedWorkflows == nil {
+		cfg.PinnedWorkflows = make(map[int64][]string)
+	}
+	cfg.PinnedWorkflows[sourceRepoID] = append(cfg.PinnedWorkflows[sourceRepoID], workflowID)
+}
+
+func (cfg *ActionsConfig) UnpinWorkflow(sourceRepoID int64, workflowID string) {
+	workflowIDs := util.SliceRemoveAll(cfg.PinnedWorkflows[sourceRepoID], workflowID)
+	if len(workflowIDs) == 0 {
+		delete(cfg.PinnedWorkflows, sourceRepoID)
+		return
+	}
+	cfg.PinnedWorkflows[sourceRepoID] = workflowIDs
+}
+
 func (cfg *ActionsConfig) AddCollaborativeOwner(ownerID int64) {
 	if !slices.Contains(cfg.CollaborativeOwnerIDs, ownerID) {
 		cfg.CollaborativeOwnerIDs = append(cfg.CollaborativeOwnerIDs, ownerID)
@@ -156,7 +189,7 @@ func (cfg *ActionsConfig) GetMaxTokenPermissions() ActionsTokenPermissions {
 		return *cfg.MaxTokenPermissions
 	}
 	// Default max is write for everything
-	return MakeActionsTokenPermissions(perm.AccessModeWrite)
+	return MakeWriteAllActionsTokenPermissions()
 }
 
 // ClampPermissions ensures that the given permissions don't exceed the maximum
@@ -165,14 +198,12 @@ func (cfg *ActionsConfig) ClampPermissions(perms ActionsTokenPermissions) Action
 	return ClampActionsTokenPermissions(perms, maxPerms)
 }
 
-// FromDB fills up a ActionsConfig from serialized format.
 func (cfg *ActionsConfig) FromDB(bs []byte) error {
-	_ = json.UnmarshalHandleDoubleEncode(bs, &cfg)
+	db.UnmarshalFromDB(bs, cfg)
 	cfg.TokenPermissionMode, _ = util.EnumValue(cfg.TokenPermissionMode)
 	return nil
 }
 
-// ToDB exports a ActionsConfig to a serialized format.
 func (cfg *ActionsConfig) ToDB() ([]byte, error) {
 	return json.Marshal(cfg)
 }

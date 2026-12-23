@@ -15,22 +15,20 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	repo_service "gitea.dev/services/repository"
 
@@ -58,31 +56,29 @@ func CorsHandler() func(next http.Handler) http.Handler {
 
 // httpBase does the common work for git http services,
 // including early response, authentication, repository lookup and permission check.
-func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
+func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 	if ctx.FormString("go-get") == "1" {
 		context.EarlyResponseForGoGetMeta(ctx)
 		return nil
 	}
 
 	var serviceType string
-	var isPull, receivePack bool
-	switch util.OptionalArg(optGitService) {
+	switch gitService {
 	case "git-receive-pack":
 		serviceType = ServiceTypeReceivePack
-		receivePack = true
 	case "git-upload-pack":
 		serviceType = ServiceTypeUploadPack
-		isPull = true
 	case "git-upload-archive":
 		serviceType = ServiceTypeUploadArchive
-		isPull = true
 	case "":
-		isPull = ctx.Req.Method == http.MethodHead || ctx.Req.Method == http.MethodGet
+		ctx.PlainText(http.StatusBadRequest, "Git dumb HTTP is not supported. Use smart HTTP instead.")
+		return nil
 	default: // unknown service
 		ctx.Resp.WriteHeader(http.StatusBadRequest)
 		return nil
 	}
 
+	isPull := serviceType != ServiceTypeReceivePack
 	var accessMode perm.AccessMode
 	if isPull {
 		accessMode = perm.AccessModeRead
@@ -100,24 +96,37 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 	}
 
 	owner := ctx.ContextUser
-	if !owner.IsOrganization() && !owner.IsActive {
-		ctx.PlainText(http.StatusForbidden, "Repository cannot be accessed. You cannot push or open issues/pull-requests.")
-		return nil
-	}
-
 	repoExist := true
 	repo, err := repo_model.GetRepositoryByName(ctx, owner.ID, repoName)
 	if err != nil {
 		if !repo_model.IsErrRepoNotExist(err) {
-			ctx.ServerError("GetRepositoryByName", err)
+			ctx.ServerErrorAuto(err)
 			return nil
 		}
 
-		if redirectRepoID, err := repo_model.LookupRedirect(ctx, owner.ID, repoName); err == nil {
-			context.RedirectToRepo(ctx.Base, redirectRepoID)
+		// Serve renamed repositories in place because Git only follows redirects on its initial, unauthenticated request.
+		if redirectRepoID, err := context.LookupRedirectRepo(ctx, ctx.Doer, owner.ID, repoName); err == nil {
+			if repo, err = repo_model.GetRepositoryByID(ctx, redirectRepoID); err != nil {
+				ctx.ServerErrorAuto(err)
+				return nil
+			}
+			if err = repo.LoadOwner(ctx); err != nil {
+				ctx.ServerErrorAuto(err)
+				return nil
+			}
+			owner = repo.Owner
+		} else if repo_model.IsErrRedirectNotExist(err) {
+			repoExist = false
+		} else {
+			log.Error("Failed to resolve repository redirect for %s/%s: %v", owner.Name, repoName, err)
+			ctx.HTTPError(http.StatusInternalServerError)
 			return nil
 		}
-		repoExist = false
+	}
+
+	if !owner.IsOrganization() && !owner.IsActive {
+		ctx.PlainText(http.StatusForbidden, "Repository cannot be accessed. You cannot push or open issues/pull-requests.")
+		return nil
 	}
 
 	// Don't allow pushing if the repo is archived
@@ -137,7 +146,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 		if !canAnonymousPull && ctx.Doer == nil {
 			anonPerm, err := access_model.GetDoerRepoPermission(ctx, repo, nil)
 			if err != nil {
-				ctx.ServerError("GetDoerRepoPermission", err)
+				ctx.ServerErrorAuto(err)
 				return nil
 			}
 			canAnonymousPull = anonPerm.CanAccess(accessMode, unitType)
@@ -159,19 +168,19 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 			return nil
 		}
 
-		context.CheckRepoScopedToken(ctx, repo, auth_model.GetScopeLevelFromAccessMode(accessMode))
+		context.CheckRepoScopedToken(ctx, auth_model.GetScopeLevelFromAccessMode(accessMode))
 		if ctx.Written() {
 			return nil
 		}
 
-		if ctx.IsBasicAuth && ctx.Data["ApiTokenScope"] == nil && ctx.Doer.IsIndividual() {
+		if _, isToken := user_model.GetDoerTokenScope(ctx.Doer); ctx.IsBasicAuth && !isToken && ctx.Doer.IsIndividual() {
 			_, err = auth_model.GetTwoFactorByUID(ctx, ctx.Doer.ID)
 			if err == nil {
 				// TODO: This response should be changed to "invalid credentials" for security reasons once the expectation behind it (creating an app token to authenticate) is properly documented
 				ctx.PlainText(http.StatusUnauthorized, "Users with two-factor authentication enabled cannot perform HTTP/HTTPS operations via plain username and password. Please create and use a personal access token on the user settings page")
 				return nil
 			} else if !auth_model.IsErrTwoFactorNotEnrolled(err) {
-				ctx.ServerError("IsErrTwoFactorNotEnrolled", err)
+				ctx.ServerErrorAuto(err)
 				return nil
 			}
 		}
@@ -189,7 +198,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 
 			p, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
 			if err != nil {
-				ctx.ServerError("GetDoerRepoPermission", err)
+				ctx.ServerErrorAuto(err)
 				return nil
 			}
 
@@ -205,8 +214,13 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 		}
 	}
 
+	if repoExist && repo.IsBeingCreated() {
+		ctx.PlainText(http.StatusForbidden, "Repository is still being created, please retry later")
+		return nil
+	}
+
 	if !repoExist {
-		if !receivePack {
+		if isPull {
 			ctx.PlainText(http.StatusNotFound, "Repository not found")
 			return nil
 		}
@@ -246,7 +260,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 				ctx.PlainText(http.StatusForbidden, "repository wiki is disabled")
 				return nil
 			}
-			ctx.ServerError("GetUnit(UnitTypeWiki) for "+repo.FullName(), err)
+			ctx.ServerErrorAuto(err)
 			return nil
 		}
 	}
@@ -278,7 +292,7 @@ func dummyInfoRefs(ctx *context.Context) {
 			return
 		}
 
-		refs, _, err := gitcmd.NewCommand("receive-pack", "--stateless-rpc", "--advertise-refs", ".").
+		refs, _, err := gitcmd.NewCommand("receive-pack", "--http-backend-info-refs", ".").
 			WithDir(tmpEmptyRepoDir).
 			RunStdBytes(ctx)
 		if err != nil {
@@ -317,21 +331,6 @@ func setHeaderNoCache(ctx *context.Context) {
 	ctx.Resp.Header().Set("Expires", "Fri, 01 Jan 1980 00:00:00 GMT")
 	ctx.Resp.Header().Set("Pragma", "no-cache")
 	ctx.Resp.Header().Set("Cache-Control", "no-cache, max-age=0, must-revalidate")
-}
-
-func setHeaderCacheForever(ctx *context.Context) {
-	now := time.Now().Unix()
-	expires := now + 365*86400 // 365 days
-	ctx.Resp.Header().Set("Date", strconv.FormatInt(now, 10))
-	ctx.Resp.Header().Set("Expires", strconv.FormatInt(expires, 10))
-	ctx.Resp.Header().Set("Cache-Control", "public, max-age=31536000")
-}
-
-func (h *serviceHandler) sendFile(ctx *context.Context, contentType, file string) {
-	fs := gitrepo.RepoLocalFS(h.getStorageRepo())
-	ctx.Resp.Header().Set("Content-Type", contentType)
-	relPath := util.PathJoinRelX(file)
-	http.ServeFileFS(ctx.Resp, ctx.Req, fs, relPath)
 }
 
 // one or more key=value pairs separated by colons
@@ -457,7 +456,7 @@ func pktLineWriteFlush(w io.Writer) error {
 	return err
 }
 
-// GetInfoRefs implements Git dumb HTTP
+// GetInfoRefs advertises refs for Git smart HTTP
 // ref: https://git-scm.com/docs/gitprotocol-http , https://git-scm.com/docs/gitprotocol-v2
 func GetInfoRefs(ctx *context.Context) {
 	h := httpBase(ctx, ctx.FormString("service")) // git http protocol: "?service=git-<service>"
@@ -467,17 +466,6 @@ func GetInfoRefs(ctx *context.Context) {
 
 	repo := h.getStorageRepo()
 	setHeaderNoCache(ctx)
-
-	if h.serviceType == "" {
-		// it's said that some legacy git clients will send requests to "/info/refs" without "service" parameter,
-		// although there should be no such case client in the modern days. TODO: not quite sure why we need this UpdateServerInfo logic
-		if err := git.UpdateServerInfo(ctx, repo); err != nil {
-			ctx.ServerError("UpdateServerInfo", err)
-			return
-		}
-		h.sendFile(ctx, "text/plain; charset=utf-8", "info/refs")
-		return
-	}
 
 	gitCmdEnvs := prepareGitCmdEnvs(ctx, h)
 	cmd := prepareGitCmdWithAllowedService(h.serviceType, []string{ServiceTypeUploadPack, ServiceTypeReceivePack})
@@ -490,7 +478,7 @@ func GetInfoRefs(ctx *context.Context) {
 
 	repoExists, err := git.IsRepositoryExist(ctx, repo)
 	if err != nil {
-		ctx.ServerError("IsRepositoryExist", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -505,10 +493,10 @@ func GetInfoRefs(ctx *context.Context) {
 		return
 	}
 
-	cmd = cmd.AddArguments("--stateless-rpc", "--advertise-refs", ".").WithEnv(gitCmdEnvs)
+	cmd = cmd.AddArguments("--http-backend-info-refs", ".").WithEnv(gitCmdEnvs)
 	refs, _, err := cmd.WithRepo(repo).RunStdBytes(ctx)
 	if err != nil {
-		ctx.ServerError("RunGitServiceAdvertiseRefs", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -517,57 +505,4 @@ func GetInfoRefs(ctx *context.Context) {
 	_ = pktLineWriteText(ctx.Resp, "# service=git-"+h.serviceType)
 	_ = pktLineWriteFlush(ctx.Resp)
 	_, _ = ctx.Resp.Write(refs)
-}
-
-// GetTextFile implements Git dumb HTTP
-func GetTextFile(p string) func(*context.Context) {
-	return func(ctx *context.Context) {
-		h := httpBase(ctx)
-		if h != nil {
-			setHeaderNoCache(ctx)
-			file := ctx.PathParam("file")
-			if file != "" {
-				h.sendFile(ctx, "text/plain", "objects/info/"+file)
-			} else {
-				h.sendFile(ctx, "text/plain", p)
-			}
-		}
-	}
-}
-
-// GetInfoPacks implements Git dumb HTTP
-func GetInfoPacks(ctx *context.Context) {
-	h := httpBase(ctx)
-	if h != nil {
-		setHeaderCacheForever(ctx)
-		h.sendFile(ctx, "text/plain; charset=utf-8", "objects/info/packs")
-	}
-}
-
-// GetLooseObject implements Git dumb HTTP
-func GetLooseObject(ctx *context.Context) {
-	h := httpBase(ctx)
-	if h != nil {
-		setHeaderCacheForever(ctx)
-		h.sendFile(ctx, "application/x-git-loose-object", fmt.Sprintf("objects/%s/%s",
-			ctx.PathParam("head"), ctx.PathParam("hash")))
-	}
-}
-
-// GetPackFile implements Git dumb HTTP
-func GetPackFile(ctx *context.Context) {
-	h := httpBase(ctx)
-	if h != nil {
-		setHeaderCacheForever(ctx)
-		h.sendFile(ctx, "application/x-git-packed-objects", "objects/pack/pack-"+ctx.PathParam("file")+".pack")
-	}
-}
-
-// GetIdxFile implements Git dumb HTTP
-func GetIdxFile(ctx *context.Context) {
-	h := httpBase(ctx)
-	if h != nil {
-		setHeaderCacheForever(ctx)
-		h.sendFile(ctx, "application/x-git-packed-objects-toc", "objects/pack/pack-"+ctx.PathParam("file")+".idx")
-	}
 }

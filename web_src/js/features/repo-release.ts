@@ -1,11 +1,10 @@
 import {POST} from '../modules/fetch.ts';
 import {hideToastsAll, showErrorToast} from '../modules/toast.ts';
 import {getComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
-import {hideElem} from '../utils/dom.ts';
-import {fomanticQuery} from '../modules/fomantic/base.ts';
-import {hideFomanticModal, showFomanticModal} from '../modules/fomantic/modal.ts';
+import {createElementFromAttrs, hideElem} from '../utils/dom.ts';
+import {initDropdown} from '../modules/dropdown.ts';
+import {hideModal, showModal} from '../modules/modal.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
-import {htmlEscape} from '../utils/html.ts';
 import {compareVersions} from 'compare-versions';
 
 export function initRepoReleaseNew() {
@@ -84,16 +83,16 @@ function initGenerateReleaseNotes(elForm: HTMLFormElement) {
   const textMissingTag = buttonShowModal.getAttribute('data-text-missing-tag')!;
   const generateUrl = buttonShowModal.getAttribute('data-generate-url')!;
 
-  const elModal = document.querySelector('#generate-release-notes-modal')!;
+  const elModal = document.querySelector<HTMLDialogElement>('#generate-release-notes-modal')!;
+  const previousTagDropdown = initDropdown(elModal.querySelector('.ui.dropdown')!);
 
   const doSubmit = async (tagName: string) => {
-    const elPreviousTag = elModal.querySelector<HTMLSelectElement>('[name=previous_tag]')!;
     const comboEditor = getComboMarkdownEditor(elForm.querySelector<HTMLElement>('.combo-markdown-editor'))!;
 
     const form = new URLSearchParams();
     form.set('tag_name', tagName);
     form.set('tag_target', targetInput.value);
-    form.set('previous_tag', elPreviousTag.value);
+    form.set('previous_tag', previousTagDropdown.input!.value);
 
     elModal.classList.add('loading', 'disabled');
     try {
@@ -111,36 +110,27 @@ function initGenerateReleaseNotes(elForm: HTMLFormElement) {
       } else {
         comboEditor.value(data.content);
       }
+      hideModal(elModal);
+      comboEditor.focus();
     } finally {
       elModal.classList.remove('loading', 'disabled');
-      hideFomanticModal(elModal);
-      comboEditor.focus();
     }
   };
 
-  let inited = false;
   const doShowModal = () => {
-    hideToastsAll();
     const tagName = tagNameInput.value.trim();
     if (!tagName) {
+      hideToastsAll();
       showErrorToast(textMissingTag, {duration: 3000});
       tagNameInput.focus();
       return;
     }
 
     const existingTags = getReleaseFormExistingTags(elForm);
-    const $dropdown = fomanticQuery(elModal.querySelector('[name=previous_tag]')!);
-    if (!inited) {
-      inited = true;
-      const values = [];
-      for (const tagName of existingTags) {
-        values.push({name: htmlEscape(tagName), value: tagName}); // ATTENTION: dropdown takes the "name" input as raw HTML
-      }
-      $dropdown.dropdown('change values', values);
-    }
-    $dropdown.dropdown('set selected', guessPreviousReleaseTag(tagName, existingTags));
+    previousTagDropdown.setItems(existingTags.map((tagName) => createElementFromAttrs('div', {class: 'item', 'data-value': tagName}, tagName)));
+    previousTagDropdown.setValue(guessPreviousReleaseTag(tagName, existingTags));
 
-    showFomanticModal(elModal, {
+    showModal(elModal, {
       onApprove: () => {
         doSubmit(tagName); // don't await, need to return false to keep the modal
         return false;

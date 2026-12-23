@@ -26,22 +26,19 @@ func Packages(ctx *context.Context) {
 	ctx.Data["PageIsSettingsPackages"] = true
 
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	shared.SetPackagesContext(ctx, ctx.ContextUser)
-
-	ctx.HTML(http.StatusOK, tplSettingsPackages)
+	shared.RenderPackages(ctx, ctx.ContextUser, tplSettingsPackages)
 }
 
 func PackagesRuleAdd(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsOrgSettings"] = true
 	ctx.Data["PageIsSettingsPackages"] = true
 
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -51,22 +48,18 @@ func PackagesRuleAdd(ctx *context.Context) {
 }
 
 func PackagesRuleEdit(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsOrgSettings"] = true
 	ctx.Data["PageIsSettingsPackages"] = true
 
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	shared.SetRuleEditContext(ctx, ctx.ContextUser)
-
-	ctx.HTML(http.StatusOK, tplSettingsPackagesRuleEdit)
+	shared.RenderRuleEdit(ctx, ctx.ContextUser, tplSettingsPackagesRuleEdit)
 }
 
 func PackagesRuleAddPost(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsOrgSettings"] = true
 	ctx.Data["PageIsSettingsPackages"] = true
 
@@ -79,7 +72,6 @@ func PackagesRuleAddPost(ctx *context.Context) {
 }
 
 func PackagesRuleEditPost(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsOrgSettings"] = true
 	ctx.Data["PageIsSettingsPackages"] = true
 
@@ -92,18 +84,15 @@ func PackagesRuleEditPost(ctx *context.Context) {
 }
 
 func PackagesRulePreview(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsOrgSettings"] = true
 	ctx.Data["PageIsSettingsPackages"] = true
 
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	shared.SetRulePreviewContext(ctx, ctx.ContextUser)
-
-	ctx.HTML(http.StatusOK, tplSettingsPackagesRulePreview)
+	shared.RenderRulePreview(ctx, ctx.ContextUser, tplSettingsPackagesRulePreview)
 }
 
 func InitializeCargoIndex(ctx *context.Context) {

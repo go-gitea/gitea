@@ -49,6 +49,12 @@ func IsValidURL(uri string) bool {
 	return true
 }
 
+// IsValidLinkURL checks if URL is empty, absolute http(s) or scheme-less, the kinds safe to render as links
+func IsValidLinkURL(uri string) bool {
+	u, err := url.Parse(uri)
+	return err == nil && (u.Scheme == "" || (u.Scheme == "http" || u.Scheme == "https") && u.Host != "")
+}
+
 // IsValidSiteURL checks if URL is valid
 func IsValidSiteURL(uri string) bool {
 	u, err := url.ParseRequestURI(uri)

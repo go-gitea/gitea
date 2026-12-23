@@ -10,6 +10,7 @@ import (
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -33,10 +34,6 @@ func TestTeam_HasRepository(t *testing.T) {
 
 	test(2, 3, true)
 	test(2, 5, false)
-}
-
-func TestTeam_RemoveRepository(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
 
 	testSuccess := func(teamID, repoID int64) {
 		team := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: teamID})
@@ -52,19 +49,16 @@ func TestTeam_RemoveRepository(t *testing.T) {
 func TestDeleteOwnerRepositoriesDirectly(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-
-	assert.NoError(t, repo_service.DeleteOwnerRepositoriesDirectly(t.Context(), user))
-
 	t.Run("RejectedInTransaction", func(t *testing.T) {
-		unittest.PrepareTestEnv(t)
-
 		err := db.WithTx(t.Context(), func(ctx context.Context) error {
 			return repo_service.DeleteRepositoryDirectly(ctx, 1)
 		})
 		assert.ErrorContains(t, err, "must not be called within a transaction")
 		unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	})
+
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	assert.NoError(t, repo_service.DeleteOwnerRepositoriesDirectly(t.Context(), user))
 }
 
 func TestDeleteRepositoryDirectlyPurgesRepoScopedRows(t *testing.T) {
@@ -75,9 +69,12 @@ func TestDeleteRepositoryDirectlyPurgesRepoScopedRows(t *testing.T) {
 		&actions_model.ActionVariable{RepoID: 1, Name: "to_purge", Data: "value"},
 		&actions_model.ActionRunAttempt{RepoID: 1, RunID: unittest.NonexistentID, Attempt: 1},
 		&actions_model.ActionTasksVersion{RepoID: 1, Version: 1},
+		&actions_model.ActionRunnerAccess{GroupID: 1, RepoID: 1},
 		&git_model.RenamedBranch{RepoID: 1, From: "old-name", To: "new-name"},
 		&git_model.CommitStatusSummary{RepoID: 1, SHA: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", State: "success"},
 		&repo_model.RepoTransfer{RepoID: 1, DoerID: 2, RecipientID: 3},
+		&repo_model.ImmutableTag{RepoID: 1, TagName: "v1.0.0"},
+		&issues_model.Reaction{Type: "heart", UserID: 2, ReleaseID: 1},
 	))
 	unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatusIndex{RepoID: 1})
 
@@ -86,8 +83,11 @@ func TestDeleteRepositoryDirectlyPurgesRepoScopedRows(t *testing.T) {
 	unittest.AssertNotExistsBean(t, &actions_model.ActionVariable{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &actions_model.ActionRunAttempt{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &actions_model.ActionTasksVersion{RepoID: 1})
+	unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &git_model.RenamedBranch{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &git_model.CommitStatusSummary{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &git_model.CommitStatusIndex{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{RepoID: 1})
+	unittest.AssertCount(t, &repo_model.ImmutableTag{RepoID: 1}, 0)
+	unittest.AssertNotExistsBean(t, &issues_model.Reaction{ReleaseID: 1})
 }

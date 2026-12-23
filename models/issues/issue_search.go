@@ -31,7 +31,7 @@ type IssuesOptions struct { //nolint:revive // export stutter
 	AllPublic          bool    // include also all public repositories
 	RepoCond           builder.Cond
 	AssigneeID         string // "(none)" or "(any)" or a user ID
-	PosterID           string // "(none)" or "(any)" or a user ID
+	PosterID           string // a user ID
 	MentionedID        int64
 	ReviewRequestedID  int64
 	ReviewedID         int64
@@ -75,11 +75,11 @@ func applySorts(sess db.Session, sortType string, priorityRepoID int64) {
 	// Since this sortType is dynamically created, it has to be treated specially.
 	if after, ok := strings.CutPrefix(sortType, ScopeSortPrefix); ok {
 		scope := after
-		sess.Join("LEFT", "issue_label", "issue.id = issue_label.issue_id")
-		// "exclusive_order=0" means "no order is set", so exclude it from the JOIN criteria and then "LEFT JOIN" result is also null
-		sess.Join("LEFT", "label", "label.id = issue_label.label_id AND label.exclusive_order <> 0 AND label.name LIKE ?", scope+"/%")
-		// Use COALESCE to make sure we sort NULL last regardless of backend DB (2147483647 == max int)
-		sess.OrderBy("COALESCE(label.exclusive_order, 2147483647) ASC").Desc("issue.id")
+		// a subquery instead of a JOIN keeps one row per issue, "exclusive_order=0" means unset and COALESCE sorts it last on every DB
+		sess.OrderBy("COALESCE((SELECT MIN(label.exclusive_order) FROM issue_label"+
+			" INNER JOIN label ON label.id = issue_label.label_id"+
+			" WHERE issue_label.issue_id = issue.id AND label.exclusive_order <> 0 AND label.name LIKE ?), 2147483647) ASC", scope+"/%").
+			Desc("issue.id")
 		return
 	}
 
@@ -218,14 +218,22 @@ func applyRepoConditions(sess db.Session, opts *IssuesOptions) {
 		opts.RepoCond = builder.In("issue.repo_id", opts.RepoIDs)
 	}
 	if opts.AllPublic {
-		if opts.RepoCond == nil {
-			opts.RepoCond = builder.NewCond()
-		}
-		opts.RepoCond = opts.RepoCond.Or(builder.In("issue.repo_id", builder.Select("id").From("repository").Where(repo_model.PublicRepoUnderPublicOwnerCond())))
+		opts.RepoCond = builder.Or(opts.RepoCond, repo_model.PublicRepoUnderPublicOwnerCond())
 	}
 	if opts.RepoCond != nil {
 		sess.And(opts.RepoCond)
 	}
+}
+
+// ReadableUnitRepoCond limits issues to the repositories matching repoOpts whose repoOpts.UnitType is enabled and readable by the doer
+func ReadableUnitRepoCond(doer *user_model.User, repoOpts repo_model.SearchRepoOptions) builder.Cond {
+	cond := repo_model.SearchRepositoryCondition(repoOpts)
+	if user_model.DoerIsSiteAdminFullAccess(doer) {
+		cond = cond.And(repo_model.HasAnyEnabledUnit(repoOpts.UnitType))
+	} else {
+		cond = cond.And(repo_model.AccessibleRepositoryCondition(doer, repoOpts.UnitType))
+	}
+	return builder.In("issue.repo_id", builder.Select("id").From("repository").Where(cond))
 }
 
 func applyConditions(sess db.Session, opts *IssuesOptions) {
@@ -283,6 +291,7 @@ func applyConditions(sess db.Session, opts *IssuesOptions) {
 		sess.And(repo_model.UserOwnedRepoCond(opts.Owner.ID))
 	}
 
+	sess.And(repo_model.DoerTokenRepoCond(opts.Doer))
 	if opts.Doer != nil && !opts.Doer.IsAdmin {
 		sess.And(issuePullAccessibleRepoCond("issue.repo_id", opts.Doer.ID, opts.Owner, opts.Team, opts.IsPull.Value()))
 	}
@@ -369,24 +378,32 @@ func issuePullAccessibleRepoCond(repoIDstr string, userID int64, owner *user_mod
 	return cond
 }
 
+// ReadableRepoCond is an IssuesOptions.RepoCond selecting the issues and pull requests
+// whose repository unit doer can read, nil if doer can read all of them.
+func ReadableRepoCond(doer *user_model.User) builder.Cond {
+	if user_model.DoerIsSiteAdminFullAccess(doer) {
+		return nil
+	}
+	return builder.Or(
+		builder.Eq{"issue.is_pull": false}.And(repo_model.UnitReadableRepositoryCondition(doer, unit.TypeIssues)),
+		builder.Eq{"issue.is_pull": true}.And(repo_model.UnitReadableRepositoryCondition(doer, unit.TypePullRequests)),
+	)
+}
+
 func applyAssigneeCondition(sess db.Session, assigneeID string) {
 	// old logic: 0 is also treated as "not filtering assignee", because the "assignee" was read as FormInt64
 	if assigneeID == "(none)" {
 		sess.Where("issue.id NOT IN (SELECT issue_id FROM issue_assignees)")
 	} else if assigneeID == "(any)" {
 		sess.Where("issue.id IN (SELECT issue_id FROM issue_assignees)")
-	} else if assigneeIDInt64, _ := strconv.ParseInt(assigneeID, 10, 64); assigneeIDInt64 > 0 {
+	} else if assigneeIDInt64, _ := strconv.ParseInt(assigneeID, 10, 64); assigneeIDInt64 != 0 {
 		sess.Join("INNER", "issue_assignees", "issue.id = issue_assignees.issue_id").
 			And("issue_assignees.assignee_id = ?", assigneeIDInt64)
 	}
 }
 
 func applyPosterCondition(sess db.Session, posterID string) {
-	// Actually every issue has a poster.
-	// The "(none)" is for internal usage only: when doer tries to search non-existing user as poster, use "(none)" to return empty result.
-	if posterID == "(none)" {
-		sess.And("issue.poster_id=0")
-	} else if posterIDInt64, _ := strconv.ParseInt(posterID, 10, 64); posterIDInt64 > 0 {
+	if posterIDInt64, _ := strconv.ParseInt(posterID, 10, 64); posterIDInt64 != 0 {
 		sess.And("issue.poster_id=?", posterIDInt64)
 	}
 }
@@ -398,28 +415,13 @@ func applyMentionedCondition(sess db.Session, mentionedID int64) {
 }
 
 func applyReviewRequestedCondition(sess db.Session, reviewRequestedID int64) {
-	existInTeamQuery := builder.Select("team_user.team_id").
-		From("team_user").
-		Where(builder.Eq{"team_user.uid": reviewRequestedID})
-
-	// if the review is approved or rejected, it should not be shown in the review requested list
-	maxReview := builder.Select("MAX(r.id)").
-		From("review as r").
-		Where(builder.In("r.type", []ReviewType{ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest})).
-		GroupBy("r.issue_id, r.reviewer_id, r.reviewer_team_id")
-
-	subQuery := builder.Select("review.issue_id").
-		From("review").
-		Where(builder.And(
-			builder.Eq{"review.type": ReviewTypeRequest},
-			builder.Or(
-				builder.Eq{"review.reviewer_id": reviewRequestedID},
-				builder.In("review.reviewer_team_id", existInTeamQuery),
-			),
-			builder.In("review.id", maxReview),
-		))
-	sess.Where("issue.poster_id <> ?", reviewRequestedID).
-		And(builder.In("issue.id", subQuery))
+	notSuperseded := fmt.Sprintf("NOT EXISTS (SELECT 1 FROM review AS r WHERE r.issue_id = review.issue_id AND r.reviewer_id = review.reviewer_id AND r.reviewer_team_id = review.reviewer_team_id AND r.id > review.id AND r.type IN (%d, %d, %d))", ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest)
+	// joining a UNION lets the database start from the few requested issues, raw SQL because SQLite rejects the parentheses of builder.Union
+	requested := fmt.Sprintf("(SELECT review.issue_id FROM review WHERE review.type = %[1]d AND review.reviewer_id = ? AND %[2]s"+
+		" UNION SELECT review.issue_id FROM review INNER JOIN team_user ON team_user.team_id = review.reviewer_team_id"+
+		" WHERE review.reviewer_team_id > 0 AND review.type = %[1]d AND team_user.uid = ? AND %[2]s) review_requested", ReviewTypeRequest, notSuperseded)
+	sess.Join("INNER", requested, "review_requested.issue_id = issue.id", reviewRequestedID, reviewRequestedID).
+		And("issue.poster_id <> ?", reviewRequestedID)
 }
 
 func applyReviewedCondition(sess db.Session, reviewedID int64) {
@@ -477,7 +479,7 @@ func applySubscribedCondition(sess db.Session, subscriberID int64) {
 				Select("repo_id").
 				From("watch").
 				Where(builder.And(builder.Eq{"user_id": subscriberID},
-					builder.In("mode", repo_model.WatchModeNormal, repo_model.WatchModeAuto))),
+					builder.In("mode", repo_model.WatchModeNormal, repo_model.WatchModeAuto, repo_model.WatchModeCustom))),
 			),
 		),
 	)

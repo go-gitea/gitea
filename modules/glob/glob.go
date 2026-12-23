@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"gitea.dev/modules/util"
 )
@@ -17,6 +18,24 @@ import (
 
 type Glob interface {
 	Match(string) bool
+}
+
+type MatchBudget int
+
+const DefaultMatchBudget MatchBudget = 50_000_000
+
+// Charge returns false if the budget is used up, a nil budget is unlimited
+func (budget *MatchBudget) Charge(patternLength, inputLength int) bool {
+	if budget == nil {
+		return true
+	}
+	remaining := int(*budget)
+	if inputLength >= remaining || patternLength >= remaining/(inputLength+1) {
+		*budget = 0
+		return false
+	}
+	*budget -= MatchBudget((patternLength + 1) * (inputLength + 1))
+	return true
 }
 
 type globCompiler struct {
@@ -35,12 +54,24 @@ type globCompiler struct {
 	negativeFlip      bool
 }
 
+// writeLiteral escapes only ASCII punctuation, an escaped letter like \d is a regexp class
+func (g *globCompiler) writeLiteral(r rune) {
+	if r <= unicode.MaxASCII && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+		g.builder.WriteByte('\\')
+	}
+	g.builder.WriteRune(r)
+}
+
 // compileChars compiles character class patterns like [abc] or [!abc]
 func (g *globCompiler) compileChars() error {
 	g.builder.WriteByte('[')
 	if g.pos < len(g.globPattern) && g.globPattern[g.pos] == '!' {
 		g.pos++
 		g.builder.WriteByte('^')
+	}
+	if g.pos < len(g.globPattern) && g.globPattern[g.pos] == '^' {
+		g.pos++
+		g.builder.WriteString(`\^`) // a leading ^ is a literal in glob, not regexp negation
 	}
 
 	for g.pos < len(g.globPattern) {
@@ -56,8 +87,7 @@ func (g *globCompiler) compileChars() error {
 			if g.pos >= len(g.globPattern) {
 				return errors.New("unterminated character class escape")
 			}
-			g.builder.WriteByte('\\')
-			g.builder.WriteRune(g.globPattern[g.pos])
+			g.writeLiteral(g.globPattern[g.pos])
 			g.pos++
 		} else {
 			g.builder.WriteRune(c)
@@ -68,24 +98,26 @@ func (g *globCompiler) compileChars() error {
 }
 
 // compile compiles the glob pattern into a regular expression
-func (g *globCompiler) compile(subPattern bool) error {
+func (g *globCompiler) compile() error {
+	depth := 0
 	for g.pos < len(g.globPattern) {
 		c := g.globPattern[g.pos]
 		g.pos++
 
-		if subPattern && c == '}' {
+		if depth > 0 && c == '}' {
 			g.builder.WriteByte(')')
-			return nil
+			depth--
+			continue
 		}
 
 		switch c {
 		case '*':
 			if g.pos < len(g.globPattern) && g.globPattern[g.pos] == '*' {
 				var matchRightSep bool
+				var rightRune rune
 				if g.superWildcardRight {
 					// check "**/" pattern, then the wildcards should also match the right separator
 					// e.g.: "**/docs" should match "docs"
-					var rightRune rune
 					if g.pos+1 < len(g.globPattern) {
 						rightRune = g.globPattern[g.pos+1]
 					}
@@ -95,10 +127,13 @@ func (g *globCompiler) compile(subPattern bool) error {
 				}
 				if matchRightSep {
 					g.pos += 2
+					g.builder.WriteString("(?:.*") // only whole segments, "a/**/b" must not match "a/xb"
+					g.writeLiteral(rightRune)
+					g.builder.WriteString(")?")
 				} else {
 					g.pos++
+					g.builder.WriteString(".*") // match any sequence of characters
 				}
-				g.builder.WriteString(".*") // match any sequence of characters
 			} else {
 				g.builder.WriteString(g.nonSeparatorChars)
 				g.builder.WriteByte('*') // match any sequence of non-separator characters
@@ -122,11 +157,9 @@ func (g *globCompiler) compile(subPattern bool) error {
 			}
 		case '{':
 			g.builder.WriteByte('(')
-			if err := g.compile(true); err != nil {
-				return err
-			}
+			depth++
 		case ',':
-			if subPattern {
+			if depth > 0 {
 				g.builder.WriteByte('|')
 			} else {
 				g.builder.WriteByte(',')
@@ -135,8 +168,7 @@ func (g *globCompiler) compile(subPattern bool) error {
 			if g.pos >= len(g.globPattern) {
 				return errors.New("no character to escape")
 			}
-			g.builder.WriteByte('\\')
-			g.builder.WriteRune(g.globPattern[g.pos])
+			g.writeLiteral(g.globPattern[g.pos])
 			g.pos++
 		case '.', '^', '$', '(', ')', '|':
 			g.builder.WriteByte('\\')
@@ -150,6 +182,9 @@ func (g *globCompiler) compile(subPattern bool) error {
 }
 
 func initGlobCompiler(g *globCompiler, pattern string, separators []rune) (Glob, error) {
+	if g.supportNegative {
+		pattern, g.negativeFlip = strings.CutPrefix(pattern, "!")
+	}
 	g.globPattern = []rune(pattern)
 	g.separators = separators
 	g.builder = new(strings.Builder)
@@ -162,13 +197,8 @@ func initGlobCompiler(g *globCompiler, pattern string, separators []rune) (Glob,
 		g.nonSeparatorChars = "."
 	}
 
-	if g.supportNegative && len(g.globPattern) > 0 && g.globPattern[0] == '!' {
-		g.negativeFlip = true
-		g.pos++
-	}
-
 	g.builder.WriteByte('^')
-	if err := g.compile(false); err != nil {
+	if err := g.compile(); err != nil {
 		return nil, err
 	}
 	g.builder.WriteByte('$')
@@ -177,7 +207,7 @@ func initGlobCompiler(g *globCompiler, pattern string, separators []rune) (Glob,
 
 	regex, err := regexp.Compile(g.regexpPattern)
 	if err != nil {
-		return nil, fmt.Errorf("failed to compile regexp: %w", err)
+		return nil, fmt.Errorf("failed to compile glob regexp: %w", err)
 	}
 
 	g.regexp = regex
@@ -194,6 +224,14 @@ func (g *globCompiler) Match(s string) bool {
 
 func Compile(pattern string, separators ...rune) (Glob, error) {
 	return initGlobCompiler(&globCompiler{}, pattern, separators)
+}
+
+func CompileToRegexp(pattern string, separators ...rune) (*regexp.Regexp, error) {
+	compiler := &globCompiler{}
+	if _, err := initGlobCompiler(compiler, pattern, separators); err != nil {
+		return nil, err
+	}
+	return compiler.regexp, nil
 }
 
 func CompileWorkflow(pattern string) (Glob, error) {

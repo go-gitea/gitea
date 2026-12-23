@@ -1,42 +1,34 @@
-import {toggleElem, queryElems, isElemVisible} from '../utils/dom.ts';
+import {addDelegatedEventListener, createElementFromHTML, toggleElem, queryElems} from '../utils/dom.ts';
 import {html, htmlRaw} from '../utils/html.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
 import {createSortable} from '../modules/sortable.ts';
 import {DELETE, POST} from '../modules/fetch.ts';
-import {fomanticQuery} from '../modules/fomantic/base.ts';
+import {initDropdown} from '../modules/dropdown.ts';
 import {performFetchAction} from '../modules/fetch-action.ts';
+import {registerGlobalInitFunc} from '../modules/observer.ts';
 import type {SortableEvent} from 'sortablejs';
 
 type IssuePoster = {avatar_link: string, full_name: string, username: string};
-type ProcessedIssuePoster = {type: 'html', html: string};
 type IssuePosterResponse = {results: IssuePoster[]};
 
-function initRepoIssueListCheckboxes() {
-  const issueSelectAll = document.querySelector<HTMLInputElement>('.issue-checkbox-all');
-  if (!issueSelectAll) return; // logged out state
-  const issueCheckboxes = document.querySelectorAll<HTMLInputElement>('.issue-checkbox');
+function initRepoIssueListCheckboxes(issueSelectAll: HTMLInputElement) {
+  const container = issueSelectAll.closest('.page-content')!;
+  const issueCheckboxes = container.querySelectorAll<HTMLInputElement>('.issue-checkbox');
+  const issueFilters = container.querySelector<HTMLElement>('#issue-filters')!;
+  const issueActions = container.querySelector<HTMLElement>('#issue-actions')!;
 
   const syncIssueSelectionState = () => {
     const checkedCheckboxes = Array.from(issueCheckboxes).filter((el) => el.checked);
     const anyChecked = Boolean(checkedCheckboxes.length);
     const allChecked = anyChecked && checkedCheckboxes.length === issueCheckboxes.length;
 
-    if (allChecked) {
-      issueSelectAll.checked = true;
-      issueSelectAll.indeterminate = false;
-    } else if (anyChecked) {
-      issueSelectAll.checked = false;
-      issueSelectAll.indeterminate = true;
-    } else {
-      issueSelectAll.checked = false;
-      issueSelectAll.indeterminate = false;
-    }
+    issueSelectAll.checked = allChecked;
+    issueSelectAll.indeterminate = anyChecked && !allChecked;
     // if any issue is selected, show the action panel, otherwise show the filter panel
-    toggleElem('#issue-filters', !anyChecked);
-    toggleElem('#issue-actions', anyChecked);
+    toggleElem(issueFilters, !anyChecked);
+    toggleElem(issueActions, anyChecked);
     // there are two panels but only one select-all checkbox, so move the checkbox to the visible panel
-    const panels = document.querySelectorAll<HTMLElement>('#issue-filters, #issue-actions');
-    const visiblePanel = Array.from(panels).find((el) => isElemVisible(el))!;
+    const visiblePanel = anyChecked ? issueActions : issueFilters;
     const toolbarLeft = visiblePanel.querySelector('.issue-list-toolbar-left')!;
     toolbarLeft.prepend(issueSelectAll);
   };
@@ -52,15 +44,14 @@ function initRepoIssueListCheckboxes() {
     syncIssueSelectionState();
   });
 
-  queryElems(document, '.issue-action', (el) => el.addEventListener('click',
+  queryElems(container, '.issue-action', (el) => el.addEventListener('click',
     async (e: MouseEvent) => {
       e.preventDefault();
 
       const url = el.getAttribute('data-url')!;
       let action = el.getAttribute('data-action')!;
       const elementId = el.getAttribute('data-element-id')!;
-      const issueIDList: string[] = Array.from(document.querySelectorAll('.issue-checkbox:checked'), (el) => (el.getAttribute('data-issue-id')!));
-      const issueIDs = issueIDList.join(',');
+      const issueIDs = Array.from(container.querySelectorAll('.issue-checkbox:checked'), (el) => el.getAttribute('data-issue-id')!).join(',');
       if (!issueIDs) return;
 
       // for label toggle
@@ -82,29 +73,24 @@ function initRepoIssueListCheckboxes() {
   ));
 }
 
-function initDropdownUserRemoteSearch(el: Element) {
+function initDropdownUserRemoteSearch(el: HTMLElement) {
   let searchUrl = el.getAttribute('data-search-url');
   const actionJumpUrl = el.getAttribute('data-action-jump-url')!;
   let selectedUsername = el.getAttribute('data-selected-username') || '';
-  const $searchDropdown = fomanticQuery(el);
   const elMenu = el.querySelector('.menu')!;
   const elSearchInput = el.querySelector<HTMLInputElement>('.ui.search input')!;
   const elItemFromInput = el.querySelector('.menu > .item-from-input')!;
 
-  $searchDropdown.dropdown('setting', {
-    fullTextSearch: true,
-    selectOnKeydown: false,
-    action: (_text: string, value: string) => {
-      window.location.assign(actionJumpUrl.replace('{username}', () => encodeURIComponent(value)));
-    },
+  addDelegatedEventListener(elMenu, 'click', '.menu > .item', (item) => {
+    window.location.assign(actionJumpUrl.replace('{username}', () => encodeURIComponent(item.getAttribute('data-value')!)));
   });
 
   const selectUsername = (username: string) => {
     queryElems(elMenu, '.item.active, .item.selected', (el) => el.classList.remove('active', 'selected'));
-    elMenu.querySelector(`.item[data-value="${CSS.escape(username)}"]`)?.classList.add('selected');
+    elMenu.querySelector(`.item[data-value="${CSS.escape(username)}"]`)?.classList.add('active');
   };
 
-  const processedResults: ProcessedIssuePoster[] = []; // to be used by dropdown to generate menu items
+  const processedResults: Element[] = []; // to be used by dropdown to generate menu items
   const syncItemFromInput = () => {
     const inputVal = elSearchInput.value.trim();
     elItemFromInput.setAttribute('data-value', inputVal);
@@ -114,18 +100,20 @@ function initDropdownUserRemoteSearch(el: Element) {
     selectUsername(showItemFromInput ? inputVal : selectedUsername);
   };
 
-  elSearchInput.value = selectedUsername;
   if (!searchUrl) {
-    elSearchInput.addEventListener('input', syncItemFromInput);
+    elSearchInput.addEventListener('input', syncItemFromInput); // before the dropdown's listener filters the items
+    initDropdown(el, {onHide: syncItemFromInput});
+    syncItemFromInput();
     return;
   }
 
   if (!searchUrl.includes('?')) searchUrl += '?';
-  $searchDropdown.dropdown('setting', {
+  initDropdown(el, {
+    onHide: syncItemFromInput,
     onMenuUpdated: () => syncItemFromInput(),
-    apiSettings: {
+    remote: {
       url: `${searchUrl}&q={query}`,
-      onResponse(resp: IssuePosterResponse) {
+      items: (resp: IssuePosterResponse) => {
         // the content is provided by backend IssuePosters handler
         processedResults.length = 0;
         for (const item of resp.results) {
@@ -134,9 +122,9 @@ function initDropdownUserRemoteSearch(el: Element) {
           const htmlItemInner = html`<span class="username-display">${htmlRaw(htmlAvatar)}<span>${item.username}</span>${htmlRaw(htmlFullName)}</span>`;
           if (selectedUsername.toLowerCase() === item.username.toLowerCase()) selectedUsername = item.username;
           const htmlItem = html`<div class="item" data-value="${item.username}">${htmlRaw(htmlItemInner)}</div>`;
-          processedResults.push({type: 'html', html: htmlItem});
+          processedResults.push(createElementFromHTML(htmlItem));
         }
-        return {results: processedResults};
+        return processedResults;
       },
     },
   });
@@ -152,7 +140,7 @@ function initPinRemoveButton() {
       const response = await DELETE(el.getAttribute('data-unpin-url')!);
       if (response.ok) {
         // Delete the tooltip
-        el._tippy.destroy();
+        el._tippy?.destroy();
         // Remove the Card
         el.closest(`div.issue-card[data-issue-id="${CSS.escape(String(id))}"]`)!.remove();
       }
@@ -166,14 +154,7 @@ async function pinMoveEnd(e: SortableEvent) {
   await POST(url, {data: {id, position: e.newIndex! + 1}});
 }
 
-function initIssuePinSort() {
-  const pinDiv = document.querySelector<HTMLElement>('#issue-pins');
-
-  if (pinDiv === null) return;
-
-  // If the User is not a Repo Admin, we don't need to proceed
-  if (!pinDiv.hasAttribute('data-is-repo-admin')) return;
-
+function initIssuePinSort(pinDiv: HTMLElement) {
   initPinRemoveButton();
 
   // If only one issue pinned, we don't need to make this Sortable
@@ -190,12 +171,7 @@ function initIssuePinSort() {
 }
 
 export function initRepoIssueList() {
-  if (document.querySelector('.page-content.repository.issue-list, .page-content.repository.milestone-issue-list')) {
-    initRepoIssueListCheckboxes();
-    queryElems(document, '.ui.dropdown.user-remote-search', (el) => initDropdownUserRemoteSearch(el));
-    initIssuePinSort();
-  } else if (document.querySelector('.page-content.dashboard.issues')) {
-    // user or org home: issue list, pull request list
-    queryElems(document, '.ui.dropdown.user-remote-search', (el) => initDropdownUserRemoteSearch(el));
-  }
+  registerGlobalInitFunc('initRepoIssueListCheckboxes', initRepoIssueListCheckboxes);
+  registerGlobalInitFunc('initDropdownUserRemoteSearch', initDropdownUserRemoteSearch);
+  registerGlobalInitFunc('initIssuePinSort', initIssuePinSort);
 }

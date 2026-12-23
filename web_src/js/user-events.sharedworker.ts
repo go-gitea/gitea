@@ -76,6 +76,7 @@ class WsSource {
   failuresWithoutConnect: number;
   fallbackSignalled: boolean;
   closed: boolean;
+  subscriptions = new Map<string, Set<MessagePort>>();
 
   constructor(wsUrl: string, source: Source) {
     this.wsUrl = wsUrl;
@@ -96,9 +97,7 @@ class WsSource {
     this.ws.addEventListener('open', () => {
       this.reconnectDelay = 1000;
       this.failuresWithoutConnect = 0;
-      // Pushes fired while no client was subscribed (initial connect gap, or a
-      // reconnect window) are dropped server-side, so tell clients to reconcile
-      // their state from the server on every fresh connection.
+      for (const key of this.subscriptions.keys()) this.sendSubscription(key, true);
       this.source.notifyClientsUserEvent({eventType: 'worker-connected'});
     });
 
@@ -135,6 +134,26 @@ class WsSource {
       this.maybeSignalFallback();
       this.scheduleReconnect();
     });
+  }
+
+  sendSubscription(key: string, enabled: boolean) { // keep in sync with routers/web/websocket
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    this.ws.send(`client-subscribe\n${JSON.stringify({...JSON.parse(key), enabled})}`);
+  }
+
+  subscribe(port: MessagePort, eventType: string, params: Record<string, unknown>) {
+    const key = JSON.stringify({...params, topic: eventType});
+    this.subscriptions.set(key, (this.subscriptions.get(key) ?? new Set()).add(port));
+    this.sendSubscription(key, true); // per tab, so the server sends each tab the current event
+  }
+
+  unsubscribe(port: MessagePort) {
+    for (const [key, ports] of this.subscriptions) {
+      if (ports.delete(port) && !ports.size) {
+        this.subscriptions.delete(key);
+        this.sendSubscription(key, false);
+      }
+    }
   }
 
   maybeSignalFallback() {
@@ -191,6 +210,7 @@ const wsSourcesByUrl = new Map<string, WsSource>();
           const openWs = wsSourcesByUrl.get(url);
           if (openWs?.ws?.readyState === WebSocket.OPEN) {
             postUserEventMessage(port, {eventType: 'worker-connected'});
+            postUserEventMessage(port, {eventType: 'worker-attached'});
           }
           return;
         }
@@ -217,11 +237,15 @@ const wsSourcesByUrl = new Map<string, WsSource>();
         sourcesByUrl.set(url, source);
         sourcesByPort.set(port, source);
         wsSourcesByUrl.set(url, new WsSource(url, source));
+      } else if (event.data.type === 'subscribe') {
+        const source = sourcesByPort.get(port);
+        if (source) wsSourcesByUrl.get(source.url)!.subscribe(port, event.data.eventType, event.data.params);
       } else if (event.data.type === 'close') {
         logDebug('received control message close', event.data);
         const source = sourcesByPort.get(port);
         if (!source) return;
 
+        wsSourcesByUrl.get(source.url)!.unsubscribe(port);
         const count = source.deregister(port);
         sourcesByPort.delete(port);
         if (count === 0) {

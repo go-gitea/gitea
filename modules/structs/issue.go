@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"gitea.dev/modules/optional"
+
 	"go.yaml.in/yaml/v4"
 )
 
@@ -33,6 +35,7 @@ type PullRequestMeta struct {
 	HasMerged        bool       `json:"merged"`
 	Merged           *time.Time `json:"merged_at"`
 	IsWorkInProgress bool       `json:"draft"`
+	InMergeQueue     bool       `json:"in_merge_queue"`
 	HTMLURL          string     `json:"html_url"`
 }
 
@@ -47,20 +50,18 @@ type RepositoryMeta struct {
 // Issue represents an issue in a repository
 // swagger:model
 type Issue struct {
-	ID               int64         `json:"id"`
-	URL              string        `json:"url"`
-	HTMLURL          string        `json:"html_url"`
-	Index            int64         `json:"number"`
-	Poster           *User         `json:"user"`
-	OriginalAuthor   string        `json:"original_author"`
-	OriginalAuthorID int64         `json:"original_author_id"`
-	Title            string        `json:"title"`
-	Body             string        `json:"body"`
-	Ref              string        `json:"ref"`
-	Attachments      []*Attachment `json:"assets"`
-	Labels           []*Label      `json:"labels"`
-	Milestone        *Milestone    `json:"milestone"`
-	Projects         []*Project    `json:"projects"`
+	ID          int64         `json:"id"`
+	URL         string        `json:"url"`
+	HTMLURL     string        `json:"html_url"`
+	Index       int64         `json:"number"`
+	Poster      *User         `json:"user"`
+	Title       string        `json:"title"`
+	Body        string        `json:"body"`
+	Ref         string        `json:"ref"`
+	Attachments []*Attachment `json:"assets"`
+	Labels      []*Label      `json:"labels"`
+	Milestone   *Milestone    `json:"milestone"`
+	Projects    []*Project    `json:"projects"`
 	// deprecated
 	Assignee  *User     `json:"assignee"`
 	Assignees []*User   `json:"assignees"`
@@ -96,7 +97,7 @@ type CreateIssueOption struct {
 	Assignee  string   `json:"assignee"`
 	Assignees []string `json:"assignees"`
 	// swagger:strfmt date-time
-	Deadline *time.Time `json:"due_date"`
+	Deadline optional.Option[*string] `json:"due_date,omitzero"`
 	// milestone id
 	Milestone int64 `json:"milestone"`
 	// list of label ids
@@ -118,9 +119,10 @@ type EditIssueOption struct {
 	// list of project ids to set (replaces existing projects)
 	Projects *[]int64 `json:"projects"`
 	State    *string  `json:"state"`
+	// Deadline is the updated due date for the issue, use null or empty string to remove the deadline
 	// swagger:strfmt date-time
-	Deadline       *time.Time `json:"due_date"`
-	RemoveDeadline *bool      `json:"unset_due_date"`
+	Deadline       optional.Option[*string] `json:"due_date,omitzero"`
+	RemoveDeadline *bool                    `json:"unset_due_date"`
 	// The current version of the issue content to detect conflicts during editing
 	ContentVersion *int `json:"content_version"`
 }
@@ -130,10 +132,11 @@ type IssueAssigneesOption struct {
 	Assignees []string `json:"assignees"`
 }
 
-// EditDeadlineOption options for creating a deadline
+// EditDeadlineOption options for editing a deadline
 type EditDeadlineOption struct {
-	// required:true
-	Deadline *time.Time `json:"due_date"`
+	// Deadline is the updated due date for the issue or pull request, use null or empty string to remove the deadline
+	// swagger:strfmt date-time
+	Deadline optional.Option[*string] `json:"due_date,omitzero"`
 }
 
 // IssueDeadline represents an issue deadline

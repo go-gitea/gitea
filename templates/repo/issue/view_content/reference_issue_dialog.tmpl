@@ -1,4 +1,4 @@
-<div class="ui small modal" id="reference-issue-modal">
+<dialog class="modal-dialog" id="reference-issue-modal">
 	<div class="header">
 		{{ctx.Locale.Tr "repo.issues.context.reference_issue"}}
 	</div>
@@ -7,6 +7,7 @@
 			<div class="field">
 				<label><strong>{{ctx.Locale.Tr "repository"}}</strong></label>
 				<div class="ui search selection dropdown issue_reference_repository_search ellipsis-text-items">
+					<input type="hidden">
 					<div class="default text gt-ellipsis">{{.Repository.FullName}}</div>
 					<div class="menu"></div>
 				</div>
@@ -24,4 +25,4 @@
 			</div>
 		</form>
 	</div>
-</div>
+</dialog>

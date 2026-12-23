@@ -57,6 +57,7 @@ export type Issue = {
   pull_request?: {
     draft: boolean;
     merged: boolean;
+    in_merge_queue: boolean;
   },
   repository: {
     id: number,
@@ -65,15 +66,6 @@ export type Issue = {
     full_name: string,
   },
   labels: Array<Label>,
-};
-
-export type JQueryElem<T extends HTMLElement = HTMLElement> = ReturnType<typeof $<T>>;
-
-export type FomanticApiResponse<T> = {success: boolean, results: T[]};
-
-export type FomanticInitFunction = {
-  settings?: Record<string, any>,
-  (...args: any[]): any,
 };
 
 export type GitRefType = 'branch' | 'tag';
@@ -87,17 +79,19 @@ export type StopwatchData = {
   seconds: number,
 };
 
-// keep in sync with services/websocket/events.go
+// keep in sync with services/websocket
 export type ServerUserEventMessage =
   {eventType: 'notification-count', eventData: {count: number}} |
   {eventType: 'stopwatches', eventData: Array<StopwatchData>} |
+  {eventType: 'pull-head', eventData: {pullID: number, head: string}} |
   {eventType: 'logout'};
 
-export const serverUserEventTypes = ['notification-count', 'stopwatches', 'logout'] as const satisfies ReadonlyArray<ServerUserEventMessage['eventType']>;
+export const serverUserEventTypes = ['notification-count', 'stopwatches', 'pull-head', 'logout'] as const satisfies ReadonlyArray<ServerUserEventMessage['eventType']>;
 
 export type UserEventMessage = ServerUserEventMessage |
   {eventType: 'worker-unavailable'} |
-  {eventType: 'worker-connected'};
+  {eventType: 'worker-connected'} |
+  {eventType: 'worker-attached'}; // joined an open socket after its connect snapshot
 
 export type UserEventType = UserEventMessage['eventType'];
 
@@ -113,4 +107,4 @@ export type SharedWorkerControlMessage = {
   type: 'start',
   url: string,
   showDebugLog: boolean,
-} | {type: 'close'};
+} | {type: 'close'} | {type: 'subscribe', eventType: string, params: Record<string, unknown>};

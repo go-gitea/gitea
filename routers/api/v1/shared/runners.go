@@ -4,16 +4,15 @@
 package shared
 
 import (
-	"errors"
 	"net/http"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 )
@@ -25,14 +24,12 @@ type RegistrationToken struct {
 }
 
 func GetRegistrationToken(ctx *context.APIContext, ownerID, repoID int64) {
-	token, err := actions_model.GetLatestRunnerToken(ctx, ownerID, repoID)
-	if errors.Is(err, util.ErrNotExist) || (token != nil && !token.IsActive) {
-		token, err = actions_model.NewRunnerToken(ctx, ownerID, repoID)
-	}
+	token, err := actions_model.GetOrCreateActiveRunnerToken(ctx, ownerID, repoID)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	audit.RecordScopedByID(ctx, ownerID, repoID, audit.RunnerToken)
 
 	ctx.JSON(http.StatusOK, RegistrationToken{Token: token.Token})
 }
@@ -53,6 +50,10 @@ func ListRunners(ctx *context.APIContext, ownerID, repoID int64) {
 		ListOptions: utils.GetListOptions(ctx),
 	}
 	opts.IsDisabled = ctx.FormOptionalBool("disabled")
+	listRunners(ctx, opts)
+}
+
+func listRunners(ctx *context.APIContext, opts *actions_model.FindRunnerOptions) {
 	runners, total, err := db.FindAndCount[actions_model.ActionRunner](ctx, opts)
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -61,10 +62,11 @@ func ListRunners(ctx *context.APIContext, ownerID, repoID int64) {
 
 	res := new(api.ActionRunnersResponse)
 	res.TotalCount = total
+	ctx.SetTotalCountHeader(total)
 
 	res.Entries = make([]*api.ActionRunner, len(runners))
 	for i, runner := range runners {
-		res.Entries[i] = convert.ToActionRunner(ctx, runner)
+		res.Entries[i] = convert.ToActionRunner(runner)
 	}
 
 	ctx.JSON(http.StatusOK, &res)
@@ -102,7 +104,7 @@ func GetRunner(ctx *context.APIContext, ownerID, repoID, runnerID int64) {
 	if !ok {
 		return
 	}
-	ctx.JSON(http.StatusOK, convert.ToActionRunner(ctx, runner))
+	ctx.JSON(http.StatusOK, convert.ToActionRunner(runner))
 }
 
 // DeleteRunner deletes the runner for api route validated ownerID and repoID
@@ -117,11 +119,11 @@ func DeleteRunner(ctx *context.APIContext, ownerID, repoID, runnerID int64) {
 		return
 	}
 
-	err := actions_model.DeleteRunner(ctx, runner.ID)
-	if err != nil {
+	if err := actions_model.DeleteRunner(ctx, runner.ID); err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name, "runner_id", runner.ID)
 	ctx.Status(http.StatusNoContent)
 }
 
@@ -137,9 +139,13 @@ func UpdateRunner(ctx *context.APIContext, ownerID, repoID, runnerID int64) {
 		return
 	}
 
-	if err := actions_model.SetRunnerDisabled(ctx, runner, *form.Disabled); err != nil {
+	changed, err := actions_model.SetRunnerDisabled(ctx, runner, *form.Disabled)
+	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
+	}
+	if changed {
+		audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerToggle(*form.Disabled), "runner", runner.Name, "runner_id", runner.ID)
 	}
 
 	GetRunner(ctx, ownerID, repoID, runnerID)

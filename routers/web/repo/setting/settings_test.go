@@ -6,9 +6,12 @@ package setting
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 	"testing"
 
+	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
+	git_model "gitea.dev/models/git"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -18,7 +21,6 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
-	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
 	"gitea.dev/services/contexttest"
 	"gitea.dev/services/forms"
@@ -29,8 +31,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestDisableMergeQueueKeepsSettings(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx, _ := contexttest.MockContext(t, "POST /user2/repo1/settings/branches/edit")
+	contexttest.LoadRepo(t, ctx, 1)
+	rule := &git_model.ProtectedBranch{RepoID: 1, RuleName: "release"}
+	rule.RequireMergeQueue = true
+	rule.MergeQueue = git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())
+	rule.MergeQueue.MinEntriesToMerge = 2
+	require.NoError(t, db.Insert(ctx, rule))
+	contexttest.MockRequestPostForm(ctx.Req, url.Values{
+		"rule_id":                          {strconv.FormatInt(rule.ID, 10)},
+		"rule_name":                        {rule.RuleName},
+		"merge_queue_min_entries_to_merge": {"6"},
+	})
+	SettingsProtectedBranchPost(ctx)
+	saved := unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{ID: rule.ID})
+	assert.False(t, saved.RequireMergeQueue)
+	assert.Equal(t, rule.MergeQueue, saved.MergeQueue)
+}
+
 func TestAddDeployKey(t *testing.T) {
-	unittest.PrepareTestEnv(t)
+	assert.NoError(t, unittest.PrepareTestDatabase())
 	t.Run("ReadOnly", func(t *testing.T) {
 		const testKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICV0MGX/W9IvLA4FXpIuUcdDcbj5KX4syHgsTy7soVgf\n"
 		ctx, _ := contexttest.MockContext(t, "POST /user2/repo1/settings/keys")
@@ -52,128 +74,58 @@ func TestAddDeployKey(t *testing.T) {
 }
 
 func TestCollaborationPost(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-	ctx, _ := contexttest.MockContext(t, "user2/repo1/issues/labels")
-	contexttest.LoadUser(t, ctx, 2)
-	contexttest.LoadUser(t, ctx, 4)
-	contexttest.LoadRepo(t, ctx, 1)
+	for _, c := range []struct {
+		name, collaborator string
+		userID             int64
+	}{
+		{"AddCollaboratorTwice", "user4", 4},
+		{"InactiveUser", "user9", 9},
+		{"NonExistentUser", "user34", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			assert.NoError(t, unittest.PrepareTestDatabase())
+			ctx, _ := contexttest.MockContext(t, "user2/repo2/settings/collaboration")
+			contexttest.LoadUser(t, ctx, 2)
+			contexttest.LoadRepo(t, ctx, 2)
+			ctx.Req.Form.Set("collaborator", c.collaborator)
 
-	ctx.Req.Form.Set("collaborator", "user4")
+			CollaborationPost(ctx)
+			assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
 
-	u := &user_model.User{
-		LowerName: "user2",
-		Type:      user_model.UserTypeIndividual,
+			if c.userID == 4 {
+				exists, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, 4)
+				assert.NoError(t, err)
+				assert.True(t, exists)
+
+				// Try adding the same collaborator again
+				CollaborationPost(ctx)
+				assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
+			}
+			assert.NotEmpty(t, ctx.Flash.ErrorMsg)
+		})
 	}
 
-	re := &repo_model.Repository{
-		ID:    2,
-		Owner: u,
-	}
+	t.Run("HiddenUser", func(t *testing.T) {
+		require.NoError(t, unittest.PrepareTestDatabase())
+		ctx, _ := contexttest.MockContext(t, "user2/repo1/settings/collaboration")
+		contexttest.LoadUser(t, ctx, 2)
+		contexttest.LoadRepo(t, ctx, 1)
+		ctx.Req.Form.Set("collaborator", "user31")
+		CollaborationPost(ctx)
+		assert.Equal(t, string(ctx.Tr("form.user_not_exist")), ctx.Flash.ErrorMsg)
+		ctx.Req.Form.Set("uid", "31")
+		ChangeCollaborationAccessMode(ctx)
+		unittest.AssertNotExistsBean(t, &repo_model.Collaboration{RepoID: 1, UserID: 31})
 
-	repo := &context.Repository{
-		Owner:      u,
-		Repository: re,
-	}
-
-	ctx.Repo = repo
-
-	CollaborationPost(ctx)
-
-	assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
-
-	exists, err := repo_model.IsCollaborator(ctx, re.ID, 4)
-	assert.NoError(t, err)
-	assert.True(t, exists)
-}
-
-func TestCollaborationPost_InactiveUser(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-	ctx, _ := contexttest.MockContext(t, "user2/repo1/issues/labels")
-	contexttest.LoadUser(t, ctx, 2)
-	contexttest.LoadUser(t, ctx, 9)
-	contexttest.LoadRepo(t, ctx, 1)
-
-	ctx.Req.Form.Set("collaborator", "user9")
-
-	repo := &context.Repository{
-		Owner: &user_model.User{
-			LowerName: "user2",
-		},
-	}
-
-	ctx.Repo = repo
-
-	CollaborationPost(ctx)
-
-	assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
-	assert.NotEmpty(t, ctx.Flash.ErrorMsg)
-}
-
-func TestCollaborationPost_AddCollaboratorTwice(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-	ctx, _ := contexttest.MockContext(t, "user2/repo1/issues/labels")
-	contexttest.LoadUser(t, ctx, 2)
-	contexttest.LoadUser(t, ctx, 4)
-	contexttest.LoadRepo(t, ctx, 1)
-
-	ctx.Req.Form.Set("collaborator", "user4")
-
-	u := &user_model.User{
-		LowerName: "user2",
-		Type:      user_model.UserTypeIndividual,
-	}
-
-	re := &repo_model.Repository{
-		ID:    2,
-		Owner: u,
-	}
-
-	repo := &context.Repository{
-		Owner:      u,
-		Repository: re,
-	}
-
-	ctx.Repo = repo
-
-	CollaborationPost(ctx)
-
-	assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
-
-	exists, err := repo_model.IsCollaborator(ctx, re.ID, 4)
-	assert.NoError(t, err)
-	assert.True(t, exists)
-
-	// Try adding the same collaborator again
-	CollaborationPost(ctx)
-
-	assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
-	assert.NotEmpty(t, ctx.Flash.ErrorMsg)
-}
-
-func TestCollaborationPost_NonExistentUser(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-	ctx, _ := contexttest.MockContext(t, "user2/repo1/issues/labels")
-	contexttest.LoadUser(t, ctx, 2)
-	contexttest.LoadRepo(t, ctx, 1)
-
-	ctx.Req.Form.Set("collaborator", "user34")
-
-	repo := &context.Repository{
-		Owner: &user_model.User{
-			LowerName: "user2",
-		},
-	}
-
-	ctx.Repo = repo
-
-	CollaborationPost(ctx)
-
-	assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
-	assert.NotEmpty(t, ctx.Flash.ErrorMsg)
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 31})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, ctx.Repo.Repository, user, perm.AccessModeRead))
+		CollaborationPost(ctx)
+		assert.Equal(t, string(ctx.Tr("repo.settings.add_collaborator_duplicate")), ctx.Flash.ErrorMsg)
+	})
 }
 
 func TestAddTeamPost(t *testing.T) {
-	unittest.PrepareTestEnv(t)
+	assert.NoError(t, unittest.PrepareTestDatabase())
 	org := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 26})
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 43})
 	team := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 11})
@@ -219,7 +171,7 @@ func TestAddTeamPost(t *testing.T) {
 }
 
 func TestDeleteTeam(t *testing.T) {
-	unittest.PrepareTestEnv(t)
+	assert.NoError(t, unittest.PrepareTestDatabase())
 	ctx, _ := contexttest.MockContext(t, "org3/team1/repo3")
 
 	ctx.Req.Form.Set("id", "2")
@@ -240,7 +192,7 @@ func TestDeleteTeam(t *testing.T) {
 	assert.False(t, repo_service.HasRepository(t.Context(), team, repo.ID))
 }
 
-func TestHandleSettingsPostMirrorPreservesExistingUsername(t *testing.T) {
+func TestHandleSettingsPostMirror(t *testing.T) {
 	defer test.MockVariableValue(&setting.Mirror.Enabled, true)()
 
 	unittest.PrepareTestEnv(t)
@@ -249,35 +201,59 @@ func TestHandleSettingsPostMirrorPreservesExistingUsername(t *testing.T) {
 	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 5})
 	mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
 
-	require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, "https://existing-user:existing-password@example.com/user2/repo1.git"))
-
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	require.NoError(t, mirror_service.UpdateAddress(t.Context(), user, mirror, "https://existing-user:existing-password@example.com/user2/repo1.git"))
+	mirror.LFSEndpoint = "https://lfs-user:lfs-password@lfs.example.com/store"
+	require.NoError(t, repo_model.UpdateMirror(t.Context(), mirror))
 
-	ctx, _ := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
-	contexttest.LoadUser(t, ctx, user.ID)
-	contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
+	postMirrorSettings := func(form *forms.RepoSettingForm, expectedStatus int) string {
+		ctx, resp := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
+		contexttest.LoadUser(t, ctx, user.ID)
+		contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
+		ctx.Req.Form = url.Values{
+			"interval":            {"8h"},
+			"mirror_address":      {form.MirrorAddress},
+			"mirror_username":     {form.MirrorUsername},
+			"mirror_password":     {form.MirrorPassword},
+			"mirror_lfs_endpoint": {form.LFSEndpoint},
+		}
+		handleSettingsPostMirror(ctx)
+		require.Equal(t, expectedStatus, ctx.Resp.WrittenStatus(), resp.Body.String())
+		remoteURL, err := git.ParseRemoteAddressURL(t.Context(), mirrorRepo, mirror.GetRemoteName())
+		require.NoError(t, err)
+		return remoteURL.User.String()
+	}
 
-	web.SetForm(ctx, &forms.RepoSettingForm{
-		Interval:       "8h",
+	assert.Equal(t, "existing-user:existing-password", postMirrorSettings(&forms.RepoSettingForm{
+		MirrorAddress: "https://example.com/user2/private.git",
+		LFSEndpoint:   "https:///lfs",
+	}, http.StatusBadRequest))
+	assert.Equal(t, mirror.Interval, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).Interval)
+
+	assert.Equal(t, "existing-user:updated-password", postMirrorSettings(&forms.RepoSettingForm{
 		MirrorAddress:  "https://example.com/user2/repo1.git",
 		MirrorPassword: "updated-password",
-	})
-
-	handleSettingsPostMirror(ctx)
-
-	assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
-
+		LFSEndpoint:    "https://lfs.example.com/store",
+	}, http.StatusOK))
 	updatedMirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
 	assert.Equal(t, "https://example.com/user2/repo1.git", updatedMirror.RemoteAddress)
+	assert.Equal(t, mirror.LFSEndpoint, updatedMirror.LFSEndpoint)
+	assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).OriginalURL)
 
-	updatedRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
-	assert.Equal(t, "https://example.com/user2/repo1.git", updatedRepo.OriginalURL)
+	assert.Equal(t, "existing-user:", postMirrorSettings(&forms.RepoSettingForm{
+		MirrorAddress:  "https://example.com/user2/private.git",
+		MirrorUsername: "existing-user",
+	}, http.StatusOK))
+	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).LFSEndpoint)
 
-	remoteURL, err := git.ParseRemoteAddressURL(t.Context(), updatedRepo, updatedMirror.GetRemoteName())
+	_, err := user_model.CreateSSHKeypair(t.Context(), mirrorRepo.OwnerID)
 	require.NoError(t, err)
-	require.NotNil(t, remoteURL.User)
-	assert.Equal(t, "existing-user", remoteURL.User.Username())
-	password, ok := remoteURL.User.Password()
-	require.True(t, ok)
-	assert.Equal(t, "updated-password", password)
+	const sshAddr = "git@example.com:user2/repo1.git"
+	assert.Equal(t, "git", postMirrorSettings(&forms.RepoSettingForm{MirrorAddress: sshAddr}, http.StatusOK))
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).UseOwnerSSHKey)
+	require.NoError(t, repo_model.UnbindOwnerSSHKey(t.Context(), mirrorRepo.ID))
+	assert.Equal(t, "git", postMirrorSettings(&forms.RepoSettingForm{MirrorAddress: sshAddr}, http.StatusOK))
+	updatedMirror = unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
+	assert.Equal(t, sshAddr, updatedMirror.RemoteAddress)
+	assert.True(t, updatedMirror.UseOwnerSSHKey)
 }

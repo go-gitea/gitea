@@ -4,9 +4,12 @@
 package asymkey
 
 import (
+	"errors"
 	"fmt"
 
 	"gitea.dev/modules/util"
+
+	pgperrors "github.com/ProtonMail/go-crypto/openpgp/errors"
 )
 
 // ErrKeyUnableVerify represents a "KeyUnableVerify" kind of error.
@@ -120,6 +123,15 @@ func (err ErrGPGInvalidTokenSignature) Error() string {
 	return "the provided signature does not sign the token with the provided key"
 }
 
+func (err ErrGPGInvalidTokenSignature) Unwrap() error {
+	return err.Wrapped
+}
+
+func GetGPGUnsupportedSignatureFeature(err error) (string, bool) {
+	feature, ok := errors.AsType[pgperrors.UnsupportedError](err)
+	return string(feature), ok
+}
+
 // ErrGPGKeyParsing represents a "ErrGPGKeyParsing" kind of error.
 type ErrGPGKeyParsing struct {
 	ParseError error
@@ -178,7 +190,7 @@ type ErrGPGKeyIDAlreadyUsed struct {
 	KeyID string
 }
 
-// IsErrGPGKeyIDAlreadyUsed checks if an error is a ErrKeyNameAlreadyUsed.
+// IsErrGPGKeyIDAlreadyUsed checks if an error is a ErrGPGKeyIDAlreadyUsed.
 func IsErrGPGKeyIDAlreadyUsed(err error) bool {
 	_, ok := err.(ErrGPGKeyIDAlreadyUsed)
 	return ok

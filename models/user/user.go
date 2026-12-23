@@ -14,6 +14,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +23,6 @@ import (
 
 	"gitea.dev/models/auth"
 	"gitea.dev/models/db"
-	"gitea.dev/modules/auth/openid"
 	"gitea.dev/modules/auth/password/hash"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
@@ -68,13 +68,20 @@ const (
 	UserTypeRemoteUser // 5
 )
 
+// AdminListedUserTypes HINT: USER-TYPE-GLOSSARY: administrators list every user type except organizations
+var AdminListedUserTypes = []UserType{UserTypeIndividual, UserTypeUserReserved, UserTypeBot, UserTypeRemoteUser}
+
 // DisplayName returns the English name of the user type for logs and the CLI, the UI translates "concept_user_*" instead
 func (t UserType) DisplayName() string {
 	switch t {
 	case UserTypeOrganization, UserTypeOrganizationReserved:
 		return "Organization"
+	case UserTypeUserReserved:
+		return "Reserved"
 	case UserTypeBot:
 		return "Bot"
+	case UserTypeRemoteUser:
+		return "Remote"
 	default:
 		return "User"
 	}
@@ -138,7 +145,6 @@ type User struct {
 	IsRestricted bool `xorm:"NOT NULL DEFAULT false"`
 
 	AllowGitHook            bool
-	AllowImportLocal        bool // Allow migrate repository by local path
 	AllowCreateOrganization bool `xorm:"DEFAULT true"`
 
 	// true: the user is not allowed to log in Web UI. Git/SSH access could still be allowed (please refer to Git/SSH access related code/documents)
@@ -175,7 +181,8 @@ type User struct {
 	// When the user model is used as a doer (all existing code does so), the doer can have extra details.
 	// * Actions task doer needs to bind to the task
 	// * Deploy-key doer needs to bind to the key
-	ExtDoerData ExtDoerData `xorm:"-"`
+	// * API token doer needs to bind to the token and its scope
+	ExtDoerData ExtDoerData `xorm:"-" json:"-"`
 }
 
 // Meta defines the meta information of a user, to be stored in the K/V table
@@ -250,10 +257,10 @@ func (u *User) GetEmail() string {
 	return u.Email
 }
 
-// GetAllUsers returns a slice of all individual users found in DB.
-func GetAllUsers(ctx context.Context) ([]*User, error) {
-	users := make([]*User, 0)
-	return users, db.GetEngine(ctx).OrderBy("id").Where("type = ?", UserTypeIndividual).Find(&users)
+// GetAllUsersForAdminListing returns a slice of all users of AdminListedUserTypes found in DB.
+func GetAllUsersForAdminListing(ctx context.Context) (users []*User, err error) {
+	err = db.GetEngine(ctx).OrderBy("id").In("type", AdminListedUserTypes).Find(&users)
+	return users, err
 }
 
 // IsLocal returns true if user login type is LoginPlain.
@@ -306,20 +313,12 @@ func (u *User) CanEditGitHook() bool {
 	return !setting.DisableGitHooks && (u.IsAdmin || u.AllowGitHook)
 }
 
-// CanForkRepoIn ONLY checks repository count limit
+// CanForkRepoIn checks the repository limit and excludes system users.
 func (u *User) CanForkRepoIn(owner *User) bool {
 	if setting.Repository.AllowForkWithoutMaximumLimit {
-		return true
+		return u.ID > 0 && owner.ID > 0
 	}
 	return u.CanCreateRepoIn(owner)
-}
-
-// CanImportLocal returns true if user can migrate repository by local path.
-func (u *User) CanImportLocal() bool {
-	if !setting.ImportLocalPaths || u == nil {
-		return false
-	}
-	return u.IsAdmin || u.AllowImportLocal
 }
 
 // DashboardLink returns the user dashboard page link.
@@ -358,20 +357,8 @@ func GetUserFollowers(ctx context.Context, u, viewer *User, listOptions db.ListO
 		Select("`user`.*").
 		Join("LEFT", "follow", "`user`.id=follow.user_id").
 		Where("follow.follow_id=?", u.ID).
-		And("`user`.type=?", UserTypeIndividual).
-		And(isUserVisibleToViewerCond(viewer))
-
-	if listOptions.Page > 0 {
-		db.SetSessionPagination(sess, &listOptions)
-
-		users := make([]*User, 0, listOptions.PageSize)
-		count, err := sess.FindAndCount(&users)
-		return users, count, err
-	}
-
-	users := make([]*User, 0, 8)
-	count, err := sess.FindAndCount(&users)
-	return users, count, err
+		And("`user`.type=?", UserTypeIndividual)
+	return FindVisibleUsers(sess, viewer, listOptions)
 }
 
 // GetUserFollowing returns range of user's following.
@@ -380,18 +367,20 @@ func GetUserFollowing(ctx context.Context, u, viewer *User, listOptions db.ListO
 		Select("`user`.*").
 		Join("LEFT", "follow", "`user`.id=follow.follow_id").
 		Where("follow.user_id=?", u.ID).
-		And("`user`.type IN (?, ?)", UserTypeIndividual, UserTypeOrganization).
-		And(isUserVisibleToViewerCond(viewer))
+		And("`user`.type IN (?, ?)", UserTypeIndividual, UserTypeOrganization)
+	return FindVisibleUsers(sess, viewer, listOptions)
+}
 
-	if listOptions.Page > 0 {
-		db.SetSessionPagination(sess, &listOptions)
-
-		users := make([]*User, 0, listOptions.PageSize)
-		count, err := sess.FindAndCount(&users)
-		return users, count, err
+// FindVisibleUsers returns the users matched by sess that the viewer can see, and their total count.
+func FindVisibleUsers(sess db.Session, viewer *User, opts db.ListOptions) ([]*User, int64, error) {
+	sess.And(isUserVisibleToViewerCond(viewer)).Asc("`user`.id")
+	capacity := 8
+	if opts.Page > 0 {
+		db.SetSessionPagination(sess, &opts)
+		capacity = opts.PageSize
 	}
 
-	users := make([]*User, 0, 8)
+	users := make([]*User, 0, capacity)
 	count, err := sess.FindAndCount(&users)
 	return users, count, err
 }
@@ -440,14 +429,21 @@ func (u *User) IsIndividual() bool {
 	return u.ID > 0 && u.Type == UserTypeIndividual
 }
 
+// IsFollowable returns whether other users can follow this user (individuals, bots and organizations)
+func (u *User) IsFollowable() bool {
+	if u.ID <= 0 {
+		return false
+	}
+	switch u.Type {
+	case UserTypeIndividual, UserTypeBot, UserTypeOrganization:
+		return true
+	}
+	return false
+}
+
 // IsTypeBot returns whether the user is of type bot
 func (u *User) IsTypeBot() bool {
 	return u.Type == UserTypeBot
-}
-
-// IsTokenAccessAllowed returns whether the user is an individual or a bot (which allows for token access)
-func (u *User) IsTokenAccessAllowed() bool {
-	return u.Type == UserTypeIndividual || u.Type == UserTypeBot
 }
 
 // EmailTo returns a string suitable to be put into a e-mail `To:` header.
@@ -469,6 +465,7 @@ func (u *User) EmailTo() string {
 }
 
 // TODO: DefaultShowFullName causes messy logic, there are already too many methods to display a user's "display name", need to refactor them
+// Search this TODO to see more details
 // * user.Name / user.FullName: directly used in templates
 // * user.DisplayName(): always show FullName if it's not empty, otherwise show Name
 // * user.GetDisplayName(): show FullName if it's not empty and DefaultShowFullName is set, otherwise show Name
@@ -491,6 +488,14 @@ func (u *User) GetDisplayName() string {
 		if fullName != "" {
 			return fullName
 		}
+	}
+	return u.Name
+}
+
+// DisplayNameWithFullName returns the username, full name is included if it is not empty
+func (u *User) DisplayNameWithFullName() string {
+	if fullName := strings.TrimSpace(u.FullName); fullName != "" {
+		return fmt.Sprintf("%s (%s)", u.Name, fullName)
 	}
 	return u.Name
 }
@@ -560,13 +565,13 @@ func GetUserSalt() (string, error) {
 }
 
 type globalVarsStruct struct {
-	customCharsReplacement *strings.Replacer
-	removeCharsRE          *regexp.Regexp
-	transformDiacritics    transform.Transformer
-	replaceCharsHyphenRE   *regexp.Regexp
-	emailToReplacer        *strings.Replacer
-	systemUserNewFuncs     map[int64]func() *User
-	systemUserNameIdMap    map[string]int64
+	customCharsReplacement   *strings.Replacer
+	removeCharsRE            *regexp.Regexp
+	transformDiacritics      transform.Transformer
+	replaceCharsHyphenRE     *regexp.Regexp
+	emailToReplacer          *strings.Replacer
+	systemUserNewFuncs       map[int64]func() *User
+	systemUserLowerNameIdMap map[string]int64
 }
 
 var globalVars = sync.OnceValue(func() *globalVarsStruct {
@@ -592,11 +597,11 @@ var globalVars = sync.OnceValue(func() *globalVarsStruct {
 
 	userFuncs := []func() *User{NewGhostUser, NewActionsUser, NewDeployKeyUser, NewCliUser, NewAuthSourceUser}
 	ret.systemUserNewFuncs = map[int64]func() *User{}
-	ret.systemUserNameIdMap = map[string]int64{}
+	ret.systemUserLowerNameIdMap = map[string]int64{}
 	for _, fn := range userFuncs {
 		u := fn()
 		ret.systemUserNewFuncs[u.ID] = fn
-		ret.systemUserNameIdMap[u.LowerName] = u.ID
+		ret.systemUserLowerNameIdMap[u.LowerName] = u.ID
 	}
 	return ret
 })
@@ -655,7 +660,7 @@ var (
 	}
 
 	// These names are reserved for user accounts: user's keys, user's rss feed, user's avatar, etc.
-	// DO NOT add any new stuff! The paths with these names are processed by `/{username}` handler (UsernameSubRoute) manually.
+	// HINT: OWNER-NAME-RESERVED-EXT: DO NOT add any new stuff! The paths with these names are processed by UsernamePreRoute handler manually.
 	reservedUserPatterns = []string{"*.keys", "*.gpg", "*.rss", "*.atom", "*.png"}
 )
 
@@ -699,6 +704,7 @@ func createUser(ctx context.Context, u *User, meta *Meta, createdByAdmin bool, o
 
 	// set system defaults
 	u.KeepEmailPrivate = setting.Service.DefaultKeepEmailPrivate
+	u.KeepActivityPrivate = setting.Service.ForceUserActivityVisibility == "private"
 	u.Visibility = setting.Service.DefaultUserVisibilityMode
 	u.AllowCreateOrganization = setting.Service.DefaultAllowCreateOrganization && !setting.Admin.DisableRegularOrgCreation
 	u.EmailNotificationsPreference = setting.Admin.DefaultEmailNotification
@@ -814,10 +820,7 @@ func createUser(ctx context.Context, u *User, meta *Meta, createdByAdmin bool, o
 			}
 
 			// trim user agent string to a reasonable length, if necessary
-			userAgent := strings.TrimSpace(meta.InitialUserAgent)
-			if len(userAgent) > 255 {
-				userAgent = userAgent[:255]
-			}
+			userAgent := util.TruncateRunes(strings.TrimSpace(meta.InitialUserAgent), 255)
 			if err = SetUserSetting(ctx, u.ID, SignupUserAgent, userAgent); err != nil {
 				return err
 			}
@@ -859,9 +862,8 @@ func IsLastAdminUser(ctx context.Context, user *User) bool {
 
 // CountUserFilter represent optional filters for CountUsers
 type CountUserFilter struct {
-	LastLoginSince *int64
-	IsAdmin        optional.Option[bool]
-	IsActive       optional.Option[bool]
+	IsAdmin  optional.Option[bool]
+	IsActive optional.Option[bool]
 }
 
 // HasUsers checks whether there are any users in the database, or only one user exists.
@@ -889,10 +891,6 @@ func countUsers(ctx context.Context, opts *CountUserFilter) int64 {
 	cond = cond.And(builder.Eq{"type": UserTypeIndividual})
 
 	if opts != nil {
-		if opts.LastLoginSince != nil {
-			cond = cond.And(builder.Gte{"last_login_unix": *opts.LastLoginSince})
-		}
-
 		if opts.IsAdmin.Has() {
 			cond = cond.And(builder.Eq{"is_admin": opts.IsAdmin.Value()})
 		}
@@ -941,6 +939,13 @@ type TimeLimitCodeOptions struct {
 	NewEmail string
 }
 
+func (opts *TimeLimitCodeOptions) liveMinutes() int {
+	if opts.Purpose == TimeLimitCodeResetPassword {
+		return setting.Service.ResetPwdCodeLives
+	}
+	return setting.Service.ActiveCodeLives
+}
+
 func makeTimeLimitCodeHashData(opts *TimeLimitCodeOptions, u *User) string {
 	return fmt.Sprintf("%s|%d|%s|%s|%s|%s", opts.Purpose, u.ID, strings.ToLower(util.IfZero(opts.NewEmail, u.Email)), u.LowerName, u.Passwd, u.Rands)
 }
@@ -949,7 +954,7 @@ func makeTimeLimitCodeHashData(opts *TimeLimitCodeOptions, u *User) string {
 // TODO: need to use cache or db to store it to make sure a code can only be consumed once
 func GenerateUserTimeLimitCode(opts *TimeLimitCodeOptions, u *User) string {
 	data := makeTimeLimitCodeHashData(opts, u)
-	code := base.CreateTimeLimitCode(data, setting.Service.ActiveCodeLives, time.Now(), nil)
+	code := base.CreateTimeLimitCode(data, opts.liveMinutes(), time.Now(), nil)
 	code += hex.EncodeToString([]byte(u.LowerName)) // Add tail hex username
 	return code
 }
@@ -960,7 +965,7 @@ func VerifyUserTimeLimitCode(ctx context.Context, opts *TimeLimitCodeOptions, co
 		// time limit code
 		prefix := code[:base.TimeLimitCodeLength]
 		data := makeTimeLimitCodeHashData(opts, user)
-		if base.VerifyTimeLimitCode(time.Now(), data, setting.Service.ActiveCodeLives, prefix) {
+		if base.VerifyTimeLimitCode(time.Now(), data, opts.liveMinutes(), prefix) {
 			return user
 		}
 	}
@@ -1001,6 +1006,13 @@ func UpdateUserColsNoAutoTime(ctx context.Context, u *User, cols ...string) erro
 	return err
 }
 
+// UpdateAllUsersKeepActivityPrivate sets the activity visibility of all users, organizations excluded
+func UpdateAllUsersKeepActivityPrivate(ctx context.Context, keepActivityPrivate bool) error {
+	_, err := db.GetEngine(ctx).Where(builder.Neq{"keep_activity_private": keepActivityPrivate, "type": UserTypeOrganization}).
+		Cols("keep_activity_private").NoAutoTime().Update(&User{KeepActivityPrivate: keepActivityPrivate})
+	return err
+}
+
 // GetInactiveUsers gets all inactive users
 func GetInactiveUsers(ctx context.Context, olderThan time.Duration) ([]*User, error) {
 	cond := builder.And(
@@ -1021,10 +1033,19 @@ func GetInactiveUsers(ctx context.Context, olderThan time.Duration) ([]*User, er
 		Find(&users)
 }
 
-// GetUserByID returns the user object by given ID if exists.
+// GetUserByID returns the user object by given ID if exists. TODO: for most cases, this function should be avoided.
+// Use correct GetXxxUser functions instead to handle user types & states correctly.
 func GetUserByID(ctx context.Context, id int64) (*User, error) {
-	u := new(User)
-	has, err := db.GetEngine(ctx).ID(id).Get(u)
+	return getUserByIDAndTypes(ctx, id)
+}
+
+func getUserByIDAndTypes(ctx context.Context, id int64, types ...UserType) (*User, error) {
+	u := &User{}
+	sess := db.GetEngine(ctx).ID(id)
+	if len(types) > 0 {
+		sess = sess.In("`type`", types)
+	}
+	has, err := sess.Get(u)
 	if err != nil {
 		return nil, err
 	} else if !has {
@@ -1033,7 +1054,8 @@ func GetUserByID(ctx context.Context, id int64) (*User, error) {
 	return u, nil
 }
 
-// GetUserByIDs returns the user objects by given IDs if exists.
+// GetUserByIDs returns the user objects by given IDs if exists. TODO: for most cases, this function should be avoided.
+// Use correct GetXxxUser functions instead to handle user types & states correctly.
 func GetUserByIDs(ctx context.Context, ids []int64) ([]*User, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -1045,6 +1067,14 @@ func GetUserByIDs(ctx context.Context, ids []int64) ([]*User, error) {
 		Find(&users)
 	return users, err
 }
+
+// HINT: USER-TYPE-GLOSSARY: Glossaries for XxxUser:
+// * Possible: The user may or may not exist in the database, but we can still return a valid user object (e.g. Ghost user) for the given ID.
+// * Individual: The user is a real person, not an organization or a bot.
+// * Doer: The user is the one performing an action (individual, bot or system)
+// * Valid: The user is an active and existing user and not prohibited from signing in
+// * Real: The user is an existing one and not a system user
+// * System: Negative ID (e.g. Ghost, Actions, DeployKey, etc.) and not a real person, Ghost is not included if there is no "Possible" keyword
 
 // GetPossibleUserByID returns the possible user and its ID. If the user doesn't exist, it returns Ghost user
 func GetPossibleUserByID(ctx context.Context, id int64) (_ int64, u *User, err error) {
@@ -1080,6 +1110,23 @@ func GetPossibleUserByIDs(ctx context.Context, ids []int64) ([]*User, error) {
 	}
 	users = append(users, res...)
 	return users, nil
+}
+
+func GetValidDoerUserByID(ctx context.Context, id int64) (*User, error) {
+	u, err := GetUserByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !u.IsIndividual() && !u.IsTypeBot() {
+		return nil, util.NewNotExistErrorf("user %d is not a doer", id)
+	}
+	if !u.IsActive {
+		return nil, util.NewPermissionDeniedErrorf("user %d is inactive", id)
+	}
+	if u.ProhibitLogin {
+		return nil, util.NewPermissionDeniedErrorf("user %d is prohibited from login", id)
+	}
+	return u, nil
 }
 
 func getUserByNameWithTypes(ctx context.Context, name string, types ...UserType) (*User, error) {
@@ -1148,20 +1195,63 @@ func GetMailableUsersByIDs(ctx context.Context, ids []int64, isMention bool) ([]
 		Find(&ous)
 }
 
-// GetUserIDsByNames returns a slice of ids corresponds to names.
-func GetUserIDsByNames(ctx context.Context, names []string, ignoreNonExistent bool) ([]int64, error) {
-	ids := make([]int64, 0, len(names))
-	for _, name := range names {
-		u, err := GetUserByName(ctx, name)
-		if err != nil {
-			if ignoreNonExistent {
-				continue
-			}
-			return nil, err
-		}
+func getDoerUserIDsByNames(ctx context.Context, names []string, allowSystemDoer bool) ([]int64, error) {
+	users, err := getDoerUsersByNames(ctx, names, allowSystemDoer)
+	ids := make([]int64, 0, len(users))
+	for _, u := range users {
 		ids = append(ids, u.ID)
 	}
-	return ids, nil
+	return ids, err
+}
+
+func getDoerUsersByNames(ctx context.Context, names []string, allowSystemDoer bool) ([]*User, error) {
+	namesLower := make([]string, 0, len(names))
+	namesMap := make(map[string]*User, len(names))
+	for _, name := range names {
+		nameLower := strings.ToLower(name)
+		namesLower = append(namesLower, nameLower)
+		namesMap[nameLower] = nil
+		if allowSystemDoer {
+			if id, ok := globalVars().systemUserLowerNameIdMap[nameLower]; ok && id != GhostUserID {
+				namesMap[nameLower] = globalVars().systemUserNewFuncs[id]()
+			}
+		}
+	}
+
+	var dbUsers []*User
+	err := db.GetEngine(ctx).In("lower_name", namesLower).Where("`type` IN (?,?)", UserTypeIndividual, UserTypeBot).Find(&dbUsers)
+	if err != nil {
+		return nil, err
+	}
+	for _, user := range dbUsers {
+		namesMap[user.LowerName] = user
+	}
+
+	users := make([]*User, 0, len(names))
+	var errFinal error
+	for _, nameLower := range namesLower {
+		u := namesMap[nameLower]
+		if u == nil {
+			errFinal = ErrUserNotExist{Name: nameLower}
+			continue
+		}
+		users = append(users, u)
+	}
+	return users, errFinal
+}
+
+func GetRealDoerUsersByNames(ctx context.Context, names []string) ([]*User, error) {
+	return getDoerUsersByNames(ctx, names, false)
+}
+
+func GetDoerUserIDsByNamesWithSystem(ctx context.Context, names []string) ([]int64, error) {
+	return getDoerUserIDsByNames(ctx, names, true)
+}
+
+// GetRealDoerUserIDsByNames returns a slice of ids corresponds to names.
+// It always returns found user IDs even if some names are not found, but returns an error if any name is not found.
+func GetRealDoerUserIDsByNames(ctx context.Context, names []string) ([]int64, error) {
+	return getDoerUserIDsByNames(ctx, names, false)
 }
 
 // GetUsersBySource returns a list of Users for a login source
@@ -1201,6 +1291,9 @@ func GetUsersByEmails(ctx context.Context, emails []string) (*EmailUserMap, erro
 	noReplyAddressSuffix := "@" + strings.ToLower(setting.Service.NoReplyAddress)
 	for _, email := range emails {
 		emailLower := strings.ToLower(email)
+		if emailLower == "" {
+			continue // a commit without an author email names no user
+		}
 		needCheckEmails.Add(emailLower)
 		if localPart, ok := strings.CutSuffix(emailLower, noReplyAddressSuffix); ok {
 			name, id := parseLocalPartToNameID(localPart)
@@ -1213,10 +1306,12 @@ func GetUsersByEmails(ctx context.Context, emails []string) (*EmailUserMap, erro
 	}
 
 	emailAddresses := make([]*EmailAddress, 0, len(needCheckEmails))
-	if err := db.GetEngine(ctx).In("lower_email", needCheckEmails.Values()).
-		And("is_activated=?", true).
-		Find(&emailAddresses); err != nil {
-		return nil, err
+	for chunk := range slices.Chunk(needCheckEmails.Values(), db.DefaultMaxInSize) {
+		if err := db.GetEngine(ctx).In("lower_email", chunk).
+			And("is_activated=?", true).
+			Find(&emailAddresses); err != nil {
+			return nil, err
+		}
 	}
 	userIDs := make(container.Set[int64])
 	for _, email := range emailAddresses {
@@ -1238,16 +1333,12 @@ func GetUsersByEmails(ctx context.Context, emails []string) (*EmailUserMap, erro
 		}
 	}
 
-	usersByIDs := make(map[int64]*User)
-	if len(needCheckUserIDs) > 0 || len(needCheckUserNames) > 0 {
-		cond := builder.NewCond()
-		if len(needCheckUserIDs) > 0 {
-			cond = cond.Or(builder.In("id", needCheckUserIDs.Values()))
-		}
-		if len(needCheckUserNames) > 0 {
-			cond = cond.Or(builder.In("lower_name", needCheckUserNames.Values()))
-		}
-		if err := db.GetEngine(ctx).Where(cond).Find(&usersByIDs); err != nil {
+	usersByIDs, err := GetUsersMapByIDs(ctx, needCheckUserIDs.Values())
+	if err != nil {
+		return nil, err
+	}
+	for chunk := range slices.Chunk(needCheckUserNames.Values(), db.DefaultMaxInSize) {
+		if err := db.GetEngine(ctx).In("lower_name", chunk).Find(&usersByIDs); err != nil {
 			return nil, err
 		}
 	}
@@ -1270,7 +1361,7 @@ func GetUsersByEmails(ctx context.Context, emails []string) (*EmailUserMap, erro
 		name, id := parseLocalPartToNameID(localPart)
 		if user, ok := usersByIDs[id]; ok {
 			results[emailLower] = user
-		} else if user, ok := usersByName[name]; ok {
+		} else if user, ok := usersByName[name]; id == 0 && ok {
 			results[emailLower] = user
 		}
 	}
@@ -1291,32 +1382,39 @@ func parseLocalPartToNameID(localPart string) (string, int64) {
 	return name, id
 }
 
-// GetUserByEmail returns the user object by given e-mail if exists.
 func GetUserByEmail(ctx context.Context, email string) (*User, error) {
-	if len(email) == 0 {
-		return nil, ErrUserNotExist{Name: email}
-	}
+	return getUserByEmailAndTypes(ctx, email, UserTypeIndividual, UserTypeBot)
+}
 
+func getUserByEmailAndTypes(ctx context.Context, email string, types ...UserType) (*User, error) {
+	if email == "" {
+		return nil, ErrUserNotExist{}
+	}
 	email = strings.ToLower(email)
-	// Otherwise, check in alternative list for activated email addresses
+
+	// check in activated email addresses
 	emailAddress, has, err := db.Get[EmailAddress](ctx, builder.Eq{"lower_email": email, "is_activated": true})
 	if err != nil {
 		return nil, err
 	}
 	if has {
-		return GetUserByID(ctx, emailAddress.UID)
+		return getUserByIDAndTypes(ctx, emailAddress.UID, types...)
 	}
 
-	// Finally, if email address is the protected email address:
+	// if email address is the protected email address:
 	if localPart, ok := strings.CutSuffix(email, strings.ToLower("@"+setting.Service.NoReplyAddress)); ok {
 		name, id := parseLocalPartToNameID(localPart)
 		if id != 0 {
-			return GetUserByID(ctx, id)
+			return getUserByIDAndTypes(ctx, id, types...)
 		}
-		return GetIndividualUserByName(ctx, name)
+		return getUserByNameWithTypes(ctx, name, types...)
 	}
 
 	return nil, ErrUserNotExist{Name: email}
+}
+
+func GetIndividualUserByEmail(ctx context.Context, email string) (*User, error) {
+	return getUserByEmailAndTypes(ctx, email, UserTypeIndividual)
 }
 
 func GetIndividualUserByPrimaryEmail(ctx context.Context, email string) (*User, error) {
@@ -1344,32 +1442,6 @@ func GetIndividualUserByLoginSource(ctx context.Context, loginType auth.Type, lo
 	return user, has, err
 }
 
-// GetUserByOpenID returns the user object by given OpenID if exists.
-func GetUserByOpenID(ctx context.Context, uri string) (*User, error) {
-	if len(uri) == 0 {
-		return nil, ErrUserNotExist{Name: uri}
-	}
-
-	uri, err := openid.Normalize(uri)
-	if err != nil {
-		return nil, err
-	}
-
-	log.Trace("Normalized OpenID URI: " + uri)
-
-	// Otherwise, check in openid table
-	oid := &UserOpenID{}
-	has, err := db.GetEngine(ctx).Where("uri=?", uri).Get(oid)
-	if err != nil {
-		return nil, err
-	}
-	if has {
-		return GetUserByID(ctx, oid.UID)
-	}
-
-	return nil, ErrUserNotExist{Name: uri}
-}
-
 // GetAdminUser returns the first administrator
 func GetAdminUser(ctx context.Context) (*User, error) {
 	var admin User
@@ -1387,21 +1459,24 @@ func GetAdminUser(ctx context.Context) (*User, error) {
 }
 
 func isUserVisibleToViewerCond(viewer *User) builder.Cond {
-	if viewer != nil && viewer.IsAdmin {
+	if DoerIsSiteAdminFullAccess(viewer) {
 		return builder.NewCond()
 	}
 
-	if viewer == nil || viewer.IsRestricted {
-		return builder.Eq{
-			"`user`.visibility": structs.VisibleTypePublic,
-		}
+	public := builder.Eq{"`user`.visibility": structs.VisibleTypePublic}
+	if !DoerCanViewPrivate(viewer) {
+		return public
+	}
+	self := builder.Eq{"`user`.id": viewer.ID}
+	if viewer.IsRestricted {
+		return public.Or(self)
 	}
 
 	return builder.Neq{
 		"`user`.visibility": structs.VisibleTypePrivate,
 	}.Or(
 		// viewer self
-		builder.Eq{"`user`.id": viewer.ID},
+		self,
 		// viewer's following
 		builder.In("`user`.id",
 			builder.
@@ -1411,20 +1486,23 @@ func isUserVisibleToViewerCond(viewer *User) builder.Cond {
 		// viewer's org user
 		builder.In("`user`.id",
 			builder.
-				Select("`team_user`.uid").
-				From("team_user").
-				Join("INNER", "`team_user` AS t2", "`team_user`.org_id = `t2`.org_id").
+				Select("`org_user`.uid").
+				From("org_user").
+				Join("INNER", "`org_user` AS t2", "`org_user`.org_id = `t2`.org_id").
 				Where(builder.Eq{"`t2`.uid": viewer.ID})),
 		// viewer's org
 		builder.In("`user`.id",
 			builder.
-				Select("`team_user`.org_id").
-				From("team_user").
-				Where(builder.Eq{"`team_user`.uid": viewer.ID})))
+				Select("`org_user`.org_id").
+				From("org_user").
+				Where(builder.Eq{"`org_user`.uid": viewer.ID})))
 }
 
 // IsUserVisibleToViewer check if viewer is able to see user profile
 func IsUserVisibleToViewer(ctx context.Context, u, viewer *User) bool {
+	if !DoerTokenAllowsOwner(viewer, u) {
+		return false
+	}
 	if viewer != nil && (viewer.IsAdmin || viewer.ID == u.ID) {
 		return true
 	}

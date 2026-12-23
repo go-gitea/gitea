@@ -5,17 +5,18 @@ package db
 
 import (
 	"context"
+	"math"
+	"slices"
 
 	"gitea.dev/modules/setting"
 
 	"xorm.io/builder"
 )
 
-const (
-	// DefaultMaxInSize represents default variables number on IN () in SQL
-	DefaultMaxInSize     = 50
-	defaultFindSliceSize = 10
-)
+// DefaultMaxInSize represents default variables number on IN () in SQL, it is a variable so tests can mock it
+var DefaultMaxInSize = 50
+
+const defaultFindSliceSize = 10
 
 // Paginator is the base for different ListOptions types
 type Paginator interface {
@@ -67,9 +68,7 @@ func (opts *ListOptions) SetDefaultValues() {
 	if opts.PageSize > setting.API.MaxResponseItems {
 		opts.PageSize = setting.API.MaxResponseItems
 	}
-	if opts.Page <= 0 {
-		opts.Page = 1
-	}
+	opts.Page = min(max(opts.Page, 1), math.MaxInt/max(opts.PageSize, 1))
 }
 
 func (opts ListOptions) ToConds() builder.Cond {
@@ -197,4 +196,19 @@ func FindAndCount[T any](ctx context.Context, opts FindOptions) ([]*T, int64, er
 		return nil, 0, err
 	}
 	return objects, cnt, nil
+}
+
+func QueryAndProcessByChunk[IN, OUT any](in []IN, fnIn func(chunk []IN) ([]OUT, error), fnOut func(out OUT) error) error {
+	for chunkIn := range slices.Chunk(in, DefaultMaxInSize) {
+		chunkOut, err := fnIn(chunkIn)
+		if err != nil {
+			return err
+		}
+		for _, out := range chunkOut {
+			if err := fnOut(out); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

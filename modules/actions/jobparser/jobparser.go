@@ -95,7 +95,6 @@ func Parse(content []byte, options ...ParseOption) ([]*SingleWorkflow, error) {
 		}
 		results[id] = &JobResult{
 			Needs:   job.Needs(),
-			Result:  pc.jobResults[id],
 			Outputs: nil, // resolved at expansion time, not at plan time
 		}
 	}
@@ -129,7 +128,7 @@ func Parse(content []byte, options ...ParseOption) ([]*SingleWorkflow, error) {
 			// Keep accepting empty exclude mappings for workflow compatibility, although GitHub rejects them.
 			matrixes, err := (&model.Job{Strategy: job.Strategy.actStrategy()}).MatrixCombinations()
 			if err != nil {
-				return nil, fmt.Errorf("getMatrixes: %w", err)
+				return nil, fmt.Errorf("Parse: %w", err)
 			}
 			if combos, err = buildMatrixCombos(id, job, matrixes, pc.gitContext, results, pc.vars, pc.inputs); err != nil {
 				return nil, err
@@ -138,7 +137,7 @@ func Parse(content []byte, options ...ParseOption) ([]*SingleWorkflow, error) {
 		for _, combo := range combos {
 			swf := workflow.CloneHeader()
 			if err := swf.SetJob(id, combo); err != nil {
-				return nil, fmt.Errorf("SetJob: %w", err)
+				return nil, fmt.Errorf("Parse: %w", err)
 			}
 			ret = append(ret, swf)
 		}
@@ -148,14 +147,9 @@ func Parse(content []byte, options ...ParseOption) ([]*SingleWorkflow, error) {
 
 // CloneHeader returns a copy of w with its workflow-global fields but no jobs.
 func (w *SingleWorkflow) CloneHeader() *SingleWorkflow {
-	return &SingleWorkflow{
-		Name:           w.Name,
-		RawOn:          w.RawOn,
-		Env:            w.Env,
-		Defaults:       w.Defaults,
-		RawPermissions: w.RawPermissions,
-		RunName:        w.RunName,
-	}
+	header := new(*w)
+	header.RawJobs = yaml.Node{}
+	return header
 }
 
 // ExpandMatrixWithNeeds returns one Job per combination of job's matrix, resolved against the
@@ -170,7 +164,7 @@ func ExpandMatrixWithNeeds(jobID string, job *Job, gitCtx *model.GithubContext, 
 	}
 	matrixes, err := (&model.Job{Strategy: job.Strategy.actStrategy()}).MatrixCombinations()
 	if err != nil {
-		return nil, fmt.Errorf("getMatrixes: %w", err)
+		return nil, fmt.Errorf("ExpandMatrixWithNeeds: %w", err)
 	}
 	if len(matrixes) > maxCombinations {
 		return nil, fmt.Errorf("matrix expands to %d combinations, exceeding the limit of %d", len(matrixes), maxCombinations)
@@ -244,18 +238,13 @@ func buildMatrixCombos(jobID string, src *Job, matrixes []model.MatrixCombinatio
 			return nil, fmt.Errorf("interpolate name for job %q: %w", jobID, err)
 		}
 		if gitCtx != nil { // callers without one don't read runs-on
-			rawRunsOn := model.CloneYamlNode(src.RawRunsOn)
-			if err := evaluator.EvaluateYamlNode(&rawRunsOn); err != nil {
+			combo.RawRunsOn = model.CloneYamlNode(src.RawRunsOn)
+			if err := evaluator.EvaluateYamlNode(&combo.RawRunsOn); err != nil {
 				return nil, fmt.Errorf("interpolate runs-on for job %q: %w", jobID, err)
 			}
-			if rawRunsOn.Kind != 0 && runsOnProblem(&rawRunsOn) != "" {
-				combo.RawRunsOn = rawRunsOn
-			} else {
-				runsOn := model.RunsOnFromNode(rawRunsOn)
-				for i := range runsOn {
-					runsOn[i] = escapeExpressions(runsOn[i])
-				}
-				combo.RawRunsOn = model.RunsOnNode(runsOn, "")
+			if combo.RunsOnProblem() == "" {
+				combo.RawRunsOn = model.RunsOnNode(model.RunsOnLabelsFromNode(combo.RawRunsOn), model.RunsOnGroupFromNode(combo.RawRunsOn))
+				replaceScalars(&combo.RawRunsOn, escapeExpressions)
 			}
 		}
 		if err := evaluator.EvaluateYamlNode(&combo.RawContinueOnError); err != nil {
@@ -293,7 +282,6 @@ func WithInputs(inputs map[string]any) ParseOption {
 }
 
 type parseContext struct {
-	jobResults map[string]string
 	gitContext *model.GithubContext
 	vars       map[string]string
 	inputs     map[string]any

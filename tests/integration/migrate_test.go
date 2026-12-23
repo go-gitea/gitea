@@ -19,7 +19,6 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -28,34 +27,18 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
-	"gitea.dev/services/migrations"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestMigrateLocalPath(t *testing.T) {
+func TestMigrateUpdateCommentsMigrationsByType(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
-	defer test.MockVariableValue(&setting.ImportLocalPaths, true)()
-
-	adminUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user1"})
-
-	basePath := t.TempDir()
-
-	lowercasePath := filepath.Join(basePath, "lowercase")
-	err := os.Mkdir(lowercasePath, 0o700)
-	assert.NoError(t, err)
-
-	err = migrations.IsMigrateURLAllowed(lowercasePath, adminUser)
-	assert.NoError(t, err, "case lowercase path")
-
-	mixedcasePath := filepath.Join(basePath, "mIxeDCaSe")
-	err = os.Mkdir(mixedcasePath, 0o700)
-	assert.NoError(t, err)
-
-	err = migrations.IsMigrateURLAllowed(mixedcasePath, adminUser)
-	assert.NoError(t, err, "case mixedcase path")
+	t.Run("UpdateCommentsMigrationsByType", func(t *testing.T) {
+		err := issues_model.UpdateCommentsMigrationsByType(t.Context(), structs.GithubService, "1", 1)
+		assert.NoError(t, err)
+	})
 }
 
 func TestMigrateGiteaForm(t *testing.T) {
@@ -67,7 +50,7 @@ func TestMigrateGiteaForm(t *testing.T) {
 		repoName := "repo1"
 		repoOwner := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: ownerName})
 		session := loginUser(t, ownerName)
-		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeReadMisc)
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeReadMisc, auth_model.AccessTokenScopeReadIssue)
 
 		// Step 0: verify the repo is available
 		req := NewRequestf(t, "GET", "/%s/%s", ownerName, repoName)
@@ -99,15 +82,8 @@ func TestMigrateGiteaForm(t *testing.T) {
 		loc := *test.ParseJSONRedirect(resp.Body.Bytes()).Redirect
 		assert.Equal(t, fmt.Sprintf("/%s/%s", ownerName, migratedRepoName), loc)
 		// Step 6: check the repo was created
-		unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{Name: migratedRepoName})
+		assert.Equal(t, repo_model.RepositoryReady, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{Name: migratedRepoName}).Status)
 	})
-}
-
-func Test_UpdateCommentsMigrationsByType(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
-
-	err := issues_model.UpdateCommentsMigrationsByType(t.Context(), structs.GithubService, "1", 1)
-	assert.NoError(t, err)
 }
 
 // setupGiteaMockServer creates a mock HTTP server that replays API responses from fixture files.
@@ -229,9 +205,10 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 
 	repoName := "migrated-from-mock-gitea"
 	cloneAddr := mockServer.URL + "/gitea/test_repo.git"
+	paddedCredentialAddr := " " + strings.Replace(cloneAddr, "://", "://clone-user:clone-password@", 1)
 
 	req := NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &structs.MigrateRepoOptions{
-		CloneAddr:    cloneAddr,
+		CloneAddr:    paddedCredentialAddr,
 		RepoOwnerID:  owner.ID,
 		RepoName:     repoName,
 		Service:      structs.GiteaService.Name(),
@@ -248,6 +225,20 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	assert.Equal(t, owner.ID, migratedRepo.OwnerID)
 	assert.Equal(t, structs.GiteaService, migratedRepo.OriginalServiceType)
 	assert.Equal(t, cloneAddr, migratedRepo.OriginalURL)
+
+	migratedRepo.OriginalURL = paddedCredentialAddr
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))
+	issueURL := migratedRepo.Link() + "/issues/4"
+	resp := MakeRequest(t, NewRequest(t, "GET", issueURL), http.StatusOK)
+	assert.NotContains(t, resp.Body.String(), "clone-password")
+	link := NewHTMLParser(t, resp.Body).Find(".issue-content-comment .migrate a")
+	assert.Equal(t, cloneAddr, link.AttrOr("href", ""))
+	assert.Equal(t, mockServer.Listener.Addr().String(), link.Text())
+
+	migratedRepo.OriginalURL = "git@example.com:owner/repo.git"
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))
+	resp = MakeRequest(t, NewRequest(t, "GET", issueURL), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), ".migrate a", 0)
 
 	issueCount := unittest.GetCount(t,
 		&issues_model.Issue{RepoID: migratedRepo.ID},
@@ -338,13 +329,7 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 
 	branches, _, err := gitRepo.GetBranchNames(t.Context(), 0, 0)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"6543-patch-1", "master", "6543-forks/add-xkcd-2199"}, branches) // last branch comes from the pull request
-
-	branchNames, err := git_model.FindBranchNames(t.Context(), git_model.FindBranchOptions{
-		RepoID: migratedRepo.ID,
-	})
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"6543-patch-1", "master", "6543-forks/add-xkcd-2199"}, branchNames)
+	assert.ElementsMatch(t, []string{"6543-patch-1", "master"}, branches)
 
 	tags, _, err := gitRepo.GetTagInfos(t.Context(), 0, 0)
 	require.NoError(t, err)
