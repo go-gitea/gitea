@@ -374,17 +374,9 @@ func RegenerateBotToken(ctx *context.Context) {
 }
 
 func BotSSHKeysPost(ctx *context.Context) {
-	u := getTargetBot(ctx)
-	if u == nil {
-		return
+	if u := getTargetBot(ctx); u != nil {
+		user_setting.SSHKeysPost(ctx, u, setting.AppSubURL+"/-/admin/users/"+strconv.FormatInt(u.ID, 10))
 	}
-	link := setting.AppSubURL + "/-/admin/users/" + strconv.FormatInt(u.ID, 10)
-	if ctx.HasError() {
-		ctx.Flash.Error(ctx.GetErrMsg())
-		ctx.Redirect(link)
-		return
-	}
-	user_setting.SSHKeysPost(ctx, u, link)
 }
 
 func DeleteBotSSHKey(ctx *context.Context) {

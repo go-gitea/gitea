@@ -48,10 +48,7 @@
 	</div>
 	<div class="flex-divided-list items-with-main">
 		<div class="item">
-			<p>
-				{{ctx.Locale.Tr "settings.gpg_desc"}}<br>
-				{{ctx.Locale.Tr "settings.gpg_helper" "https://docs.github.com/en/free-pro-team@latest/github/authenticating-to-github/about-commit-signature-verification#gpg-commit-signature-verification"}}
-			</p>
+			{{ctx.Locale.Tr "settings.gpg_desc"}}
 		</div>
 		{{range .GPGKeys}}
 			<div class="item">

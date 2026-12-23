@@ -8,6 +8,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"net/url"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	audit_model "gitea.dev/models/audit"
@@ -51,6 +52,14 @@ func Keys(ctx *context.Context) {
 func KeysPost(ctx *context.Context) {
 	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action cannot just show a JSON error: GPG errors must reveal signing instructions and a signature input.
 	form := web.GetForm[*forms.AddKeyForm](ctx)
+	if form.Type == "ssh" || form.Type == "verify_ssh" {
+		if user_model.IsFeatureDisabledWithLoginType(ctx.Doer, setting.UserFeatureManageSSHKeys) {
+			ctx.NotFound()
+			return
+		}
+		SSHKeysPost(ctx, ctx.Doer, setting.AppSubURL+"/user/settings/keys")
+		return
+	}
 	ctx.Data["PageIsSettingsKeys"] = true
 	ctx.Data["BuiltinSSH"] = setting.SSH.StartBuiltinServer
 	ctx.Data["AllowPrincipals"] = setting.SSH.AuthorizedPrincipalsEnabled
@@ -197,65 +206,37 @@ func KeysPost(ctx *context.Context) {
 		}
 		ctx.Flash.Success(ctx.Tr("settings.verify_gpg_key_success", keyID))
 		ctx.Redirect(setting.AppSubURL + "/user/settings/keys")
-	case "ssh", "verify_ssh":
-		if user_model.IsFeatureDisabledWithLoginType(ctx.Doer, setting.UserFeatureManageSSHKeys) {
-			ctx.NotFound()
-			return
-		}
-		SSHKeysPost(ctx, ctx.Doer, setting.AppSubURL+"/user/settings/keys")
 	default:
 		ctx.Flash.Warning("Function not implemented")
 		ctx.Redirect(setting.AppSubURL + "/user/settings/keys")
 	}
 }
 
-// renderSSHKeyError keeps the input in the forms of the user settings, the admin page of a bot only shows the error
-func renderSSHKeyError(ctx *context.Context, owner *user_model.User, link string, msg template.HTML, errField string) {
-	if owner.IsTypeBot() {
-		ctx.Flash.Error(msg)
-		ctx.Redirect(link)
-		return
-	}
-	loadKeysData(ctx)
-	if ctx.Written() {
-		return
-	}
-	ctx.Data[errField] = true
-	form := web.GetForm[*forms.AddKeyForm](ctx)
-	ctx.RenderWithErrDeprecated(msg, tplSettingsKeys, &form)
-}
-
-// SSHKeysPost handles the forms of user/settings/keys_ssh.tmpl, link is the page to return to
 func SSHKeysPost(ctx *context.Context, owner *user_model.User, link string) {
+	if ctx.HasError() {
+		ctx.JSONError(ctx.GetErrMsg())
+		return
+	}
 	form := web.GetForm[*forms.AddKeyForm](ctx)
 	switch form.Type {
 	case "ssh":
 		content, err := asymkey_model.CheckPublicKeyString(form.Content)
 		if err != nil {
-			if db.IsErrSSHDisabled(err) {
-				ctx.Flash.Info(ctx.Tr("settings.ssh_disabled"))
-			} else if asymkey_model.IsErrKeyUnableVerify(err) {
-				ctx.Flash.Info(ctx.Tr("form.unable_verify_ssh_key"))
-			} else if err == asymkey_model.ErrKeyIsPrivate {
-				ctx.Flash.Error(ctx.Tr("form.must_use_public_key"))
+			if err == asymkey_model.ErrKeyIsPrivate {
+				ctx.JSONErrorWithField(ctx.Tr("form.must_use_public_key"), "content")
 			} else {
-				ctx.Flash.Error(ctx.Tr("form.invalid_ssh_key", err.Error()))
+				ctx.JSONErrorWithField(ctx.Tr("form.invalid_ssh_key", err.Error()), "content")
 			}
-			ctx.Redirect(link)
 			return
 		}
 
 		key, err := asymkey_model.AddPublicKey(ctx, owner.ID, form.Title, content, 0, false)
 		if err != nil {
-			ctx.Data["HasSSHError"] = true
 			switch {
 			case asymkey_model.IsErrKeyAlreadyExist(err):
-				renderSSHKeyError(ctx, owner, link, ctx.Tr("settings.ssh_key_been_used"), "Err_Content")
+				ctx.JSONErrorWithField(ctx.Tr("settings.ssh_key_been_used"), "content")
 			case asymkey_model.IsErrKeyNameAlreadyUsed(err):
-				renderSSHKeyError(ctx, owner, link, ctx.Tr("settings.ssh_key_name_used"), "Err_Title")
-			case asymkey_model.IsErrKeyUnableVerify(err):
-				ctx.Flash.Info(ctx.Tr("form.unable_verify_ssh_key"))
-				ctx.Redirect(link)
+				ctx.JSONErrorWithField(ctx.Tr("settings.ssh_key_name_used"), "title")
 			default:
 				ctx.ServerErrorAuto(err)
 			}
@@ -265,7 +246,7 @@ func SSHKeysPost(ctx *context.Context, owner *user_model.User, link string) {
 		audit.Record(ctx, audit_model.UserKeySSHAdd, owner, "fingerprint", key.Fingerprint)
 
 		ctx.Flash.Success(ctx.Tr("settings.add_key_success", form.Title))
-		ctx.Redirect(link)
+		ctx.JSONRedirect(link)
 	case "verify_ssh":
 		token := asymkey_model.VerificationToken(owner, 1)
 		lastToken := asymkey_model.VerificationToken(owner, 0)
@@ -275,23 +256,19 @@ func SSHKeysPost(ctx *context.Context, owner *user_model.User, link string) {
 			fingerprint, err = asymkey_model.VerifySSHKey(ctx, owner.ID, form.Fingerprint, lastToken, form.Signature)
 		}
 		if err != nil {
-			ctx.Data["HasSSHVerifyError"] = true
-			var errInvalidTokenSignature asymkey_model.ErrSSHInvalidTokenSignature
-			switch {
-			case errors.As(err, &errInvalidTokenSignature):
-				ctx.Data["Fingerprint"] = errInvalidTokenSignature.Fingerprint
-				renderSSHKeyError(ctx, owner, link, ctx.Tr("settings.ssh_invalid_token_signature"), "Err_Signature")
-			default:
+			if asymkey_model.IsErrSSHInvalidTokenSignature(err) {
+				ctx.Flash.Error(ctx.Tr("settings.ssh_invalid_token_signature"))
+				ctx.JSONRedirect(link + "?verify_ssh=" + url.QueryEscape(form.Fingerprint)) // reload to get a fresh token
+			} else {
 				ctx.ServerErrorAuto(err)
 			}
 			return
 		}
 		ctx.Flash.Success(ctx.Tr("settings.verify_ssh_key_success", fingerprint))
-		ctx.Redirect(link)
+		ctx.JSONRedirect(link)
 
 	default:
-		ctx.Flash.Warning("Function not implemented")
-		ctx.Redirect(link)
+		ctx.JSONError("Function not implemented")
 	}
 }
 
@@ -350,40 +327,37 @@ func DeleteKey(ctx *context.Context) {
 	ctx.JSONRedirect(setting.AppSubURL + "/user/settings/keys")
 }
 
-// LoadSSHKeysData prepares user/settings/keys_ssh.tmpl, its forms and buttons post to keysLink
-func LoadSSHKeysData(ctx *context.Context, owner *user_model.User, keysLink string) {
+// LoadSSHKeysData prepares user/settings/keys_ssh.tmpl, which posts to keysLink
+func LoadSSHKeysData(ctx *context.Context, owner *user_model.User, keysLink string) []*asymkey_model.PublicKey {
 	keys, err := db.Find[asymkey_model.PublicKey](ctx, asymkey_model.FindPublicKeyOptions{
 		OwnerID:    owner.ID,
 		NotKeytype: asymkey_model.KeyTypePrincipal,
 	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return
+		return nil
 	}
 	ctx.Data["Keys"] = keys
-
-	externalKeys := make([]bool, len(keys))
-	if !owner.IsTypeBot() { // bots are local and can't sign in, so no source syncs their keys
-		if externalKeys, err = asymkey_model.PublicKeysAreExternallyManaged(ctx, keys); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-	}
-	ctx.Data["ExternalKeys"] = externalKeys
-
 	ctx.Data["SSHKeysLink"] = keysLink
-	ctx.Data["SSHKeysOwnerIsBot"] = owner.IsTypeBot()
 	ctx.Data["DisableSSH"] = setting.SSH.Disabled
 	ctx.Data["TokenToSign"] = asymkey_model.VerificationToken(owner, 1)
 	ctx.Data["VerifyingFingerprint"] = ctx.FormString("verify_ssh")
+	return keys
 }
 
 func loadKeysData(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("settings.ssh_gpg_keys")
-	LoadSSHKeysData(ctx, ctx.Doer, ctx.Link)
+	keys := LoadSSHKeysData(ctx, ctx.Doer, ctx.Link)
 	if ctx.Written() {
 		return
 	}
+
+	externalKeys, err := asymkey_model.PublicKeysAreExternallyManaged(ctx, keys)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["ExternalKeys"] = externalKeys
 
 	gpgkeys, err := db.Find[asymkey_model.GPGKey](ctx, asymkey_model.FindGPGKeyOptions{
 		ListOptions: db.ListOptionsAll,
