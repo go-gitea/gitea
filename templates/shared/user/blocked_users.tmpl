@@ -39,11 +39,11 @@
 					{{end}}
 				</div>
 				<div class="item-trailing">
-					<button type="button" class="ui compact mini button show-modal" data-modal="#block-user-note-modal" data-modal-modal-blockee="{{.Blockee.Name}}" data-modal-modal-note="{{.Note}}">{{ctx.Locale.Tr "user.block.note.edit"}}</button>
+					<button type="button" class="ui tiny button show-modal" data-modal="#block-user-note-modal" data-modal-modal-blockee="{{.Blockee.Name}}" data-modal-modal-note="{{.Note}}">{{ctx.Locale.Tr "user.block.note.edit"}}</button>
 					<form class="form-fetch-action" action="{{$.Link}}" method="post">
 						<input type="hidden" name="action" value="unblock">
 						<input type="hidden" name="blockee" value="{{.Blockee.Name}}">
-						<button type="submit" class="ui compact mini button">{{ctx.Locale.Tr "user.block.unblock"}}</button>
+						<button type="submit" class="ui tiny button">{{ctx.Locale.Tr "user.block.unblock"}}</button>
 					</form>
 				</div>
 			</div>

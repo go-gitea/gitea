@@ -148,7 +148,7 @@ watch([searchQuery, filteredFiles], async () => {
 
 <template>
   <div>
-    <div class="ui small input global-shortcut-wrapper">
+    <div class="ui input global-shortcut-wrapper">
       <input
         ref="searchInput" :placeholder="placeholder" autocomplete="off"
         role="combobox" aria-autocomplete="list" :aria-expanded="searchQuery ? 'true' : 'false'"
@@ -205,7 +205,7 @@ watch([searchQuery, filteredFiles], async () => {
 
 .file-search-results .item {
   align-items: flex-start;
-  padding: 0.5rem 0.75rem;
+  padding: 6px var(--control-padding);
   cursor: pointer;
   border-bottom: 1px solid var(--color-secondary);
 }

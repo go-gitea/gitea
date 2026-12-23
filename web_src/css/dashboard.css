@@ -4,21 +4,11 @@
   min-width: 200px;
 }
 
-.dashboard.issues .filter.menu {
-  width: initial;
-}
-
 .dashboard.issues .filter.menu .item {
   text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-
-@media (max-width: 767.98px) {
-  .dashboard.issues .filter.menu {
-    width: 100%;
-  }
 }
 
 .dashboard .dashboard-repos,
@@ -27,23 +17,18 @@
 }
 
 .dashboard .secondary-nav {
-  padding: 1px 12px; /* match .overflow-menu-items in height */
+  padding: 4px 12px; /* match .overflow-menu-items in height */
 }
 
 .dashboard-navbar-links.ui.menu {
   flex: 1;
   min-width: 0;
+  margin: 0;
 }
 
 .dashboard-navbar-links .overflow-menu-items,
 .dashboard-navbar > .right.menu {
   gap: 5px;
-}
-
-.dashboard-navbar-links.ui.menu .overflow-menu-items > .item,
-.dashboard-navbar.ui.menu > .right.menu .dropdown.item {
-  min-height: 30px;
-  padding: 3px 10px;
 }
 
 .dashboard-context.ui.secondary.menu {

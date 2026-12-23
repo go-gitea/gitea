@@ -22,7 +22,7 @@
 				"OpenMilestones" .OpenMilestones
 				"ClosedMilestones" .ClosedMilestones
 			}}
-			<div class="item ui dropdown jump">
+			<div class="item ui dropdown">
 				<span class="text">{{ctx.Locale.Tr "repo.issues.filter_state"}}</span>
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 				<div class="menu">
@@ -32,7 +32,7 @@
 				</div>
 			</div>
 		</div>
-		<div class="ui compact mini menu">
+		<div class="ui compact menu">
 			<a class="item" href="{{.Link}}/workflows">
 				{{svg "octicon-workflow"}}
 				{{ctx.Locale.Tr "projects.workflows"}}

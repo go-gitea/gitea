@@ -56,10 +56,6 @@
   max-width: 820px;
 }
 
-.comment-code-cloud .comments .comment {
-  padding: 0;
-}
-
 .comment-code-cloud .editor-statusbar {
   display: none;
 }
@@ -133,7 +129,6 @@
 
 .ui.button.review-box-button {
   position: relative;
-  padding-right: 0.5em !important; /* override .repository .diff-detail-box .ui.button */
 }
 
 .review-box-button .review-comments-counter {

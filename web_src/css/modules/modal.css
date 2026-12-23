@@ -106,10 +106,6 @@
 }
 
 .modal-dialog .actions > .ui.button {
-  display: inline-flex;
-  gap: var(--gap-inline);
-  align-items: center;
-  padding-inline: 10px 12px;
   margin-left: 0.75em;
   margin-right: 0;
 }

@@ -4,7 +4,7 @@ import {copyToClipboardWithFeedback} from '../modules/clipboard.ts';
 
 export function makeCodeCopyButton(attrs: Record<string, string> = {}): HTMLButtonElement {
   const btn = createElementFromAttrs<HTMLButtonElement>('button', {
-    class: 'ui compact icon button code-copy auto-hide-control',
+    class: 'ui icon button code-copy auto-hide-control',
     type: 'button',
     ...attrs,
   });

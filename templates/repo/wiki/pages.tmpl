@@ -6,8 +6,8 @@
 			<span>{{ctx.Locale.Tr "repo.wiki.pages"}}{{if .WikiDirectory}} / {{.WikiDirectory}}{{end}}</span>
 			<span>
 				{{if .CanWriteWiki}}
-					<button type="button" class="ui small button show-modal" data-modal="#wiki-new-directory-modal">{{ctx.Locale.Tr "repo.wiki.new_directory"}}</button>
-					<a class="ui small primary button" href="{{.RepoLink}}/wiki/{{.WikiDirectoryWebLink}}?action=_new">{{ctx.Locale.Tr "repo.wiki.new_page_button"}}</a>
+					<button type="button" class="ui button show-modal" data-modal="#wiki-new-directory-modal">{{ctx.Locale.Tr "repo.wiki.new_directory"}}</button>
+					<a class="ui primary button" href="{{.RepoLink}}/wiki/{{.WikiDirectoryWebLink}}?action=_new">{{ctx.Locale.Tr "repo.wiki.new_page_button"}}</a>
 				{{end}}
 			</span>
 		</h2>

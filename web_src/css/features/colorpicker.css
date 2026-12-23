@@ -36,13 +36,6 @@
   gap: 0.125em;
 }
 
-.color-picker-combo .precolors .generate-random-color {
-  padding: 0;
-  width: 30px;
-  height: 30px;
-  min-height: 0;
-}
-
 .color-picker-combo .precolors .color {
   border: none;
   border-radius: 0;

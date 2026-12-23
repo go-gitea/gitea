@@ -96,20 +96,15 @@
   }
 }
 
-/* make all issue filter dropdown (user dashboard, repo issue list) menus popup leftward, to avoid go out the viewport (right side) */
 .list-header-filters .ui.dropdown .menu {
   max-height: 500px;
+  min-width: 0;
   max-width: 300px;
   overflow-x: hidden;
-  right: 0;
-  left: auto;
 }
 
-/* the label-filter is the first dropdown, it shouldn't be shown leftward, otherwise it may go out the viewport (left side) */
 .list-header-filters .ui.dropdown.label-filter .menu {
   min-width: max-content;
-  right: unset;
-  left: 0;
 }
 
 /* For the secondary pointing menu, respect its own border-bottom */
@@ -152,7 +147,7 @@
 }
 
 .non-diff-file-content .header .file-actions .btn {
-  padding: 8px;
+  padding: 6px;
 }
 
 .non-diff-file-content .plain-text {
@@ -182,12 +177,9 @@
   width: 100%;
 }
 
-.repo-editor-header input {
-  vertical-align: middle !important;
-  width: auto !important;
-  height: 30px !important;
-  padding: 5px 8px !important;
-  margin-right: 5px !important;
+.repo-editor-header #file-name {
+  width: auto;
+  margin-right: 5px;
 }
 
 .repository.file.editor .commit-form-wrapper {
@@ -279,12 +271,13 @@
 
 .repository.view.issue .issue-title-buttons {
   display: flex;
+  align-items: center;
   gap: 0.5em;
+  height: 36px; /* one line of the title */
 }
 
 .repository.view.issue .issue-title-buttons > .ui.button {
   margin: 0;
-  height: 35px;
 }
 
 .repository.view.issue .issue-title {
@@ -317,29 +310,24 @@
 
 .repository.view.issue .issue-title .ui.input {
   width: 100%;
-  height: 35px;
 }
 
 .repository.view.issue .issue-title .ui.input input {
   font-size: 1.5em;
-  padding: 2px .5rem;
+  padding-block: 2px;
 }
 
 .issue-title .index {
   color: var(--color-text-light-2);
 }
 
-.issue-state-label {
-  display: inline-flex !important;
-  align-items: center !important;
-  font-size: 14px !important;
-  padding: 7px 10px !important;
-  border-radius: var(--border-radius-medium) !important;
+.ui.label.issue-state-label {
   flex-shrink: 0;
-}
-
-.issue-state-label .svg {
-  margin-right: 4px;
+  gap: var(--gap-block);
+  min-height: var(--control-height);
+  padding-inline: var(--control-padding);
+  font-size: 14px;
+  border-radius: var(--border-radius-medium);
 }
 
 .repository.view.issue .pull-desc code {
@@ -353,13 +341,8 @@
 }
 
 .repository.view.issue .pull.tabular.menu {
-  margin-bottom: 0;
   overflow-x: auto;
   overflow-y: hidden;
-}
-
-.repository.view.issue .pull.tabular.menu .svg {
-  margin-right: 5px;
 }
 
 .repository.view.issue .comment-list {
@@ -663,7 +646,6 @@
 
 .repository.commits .header .search input {
   font-weight: var(--font-weight-normal);
-  padding: 5px 10px;
 }
 
 .repository #commits-table td:not(.message) {
@@ -801,15 +783,8 @@
   justify-content: end;
 }
 
-.diff-detail-actions > *,
-.diff-detail-actions .button {
-  margin-left: 0 !important;
-  margin-right: 0 !important;
-}
-
-.repository .diff-detail-box .ui.button {
-  padding: 0 12px;
-  height: 30px;
+.diff-detail-actions .ui.button {
+  margin: 0;
 }
 
 .repository .diff-file-box .header {
@@ -930,7 +905,7 @@
 
 .repository .repository-summary .sub-menu .item {
   flex: 1;
-  height: 33px; /* match search bar height, need to be improved in the future to use some consistent methods */
+  height: calc(var(--control-height) - 2px); /* without the borders of the segments */
   line-height: var(--line-height-default);
   display: flex;
   align-items: center;
@@ -945,33 +920,16 @@
 }
 
 #cite-repo-modal .citation.button {
-  font-size: 13px;
-  padding: 7.5px 5px;
   border-right: none;
 }
 
 #cite-repo-modal input {
   border-radius: 0;
-  padding: 5px 10px;
-  font-size: 1.2em;
-  line-height: 1.4;
   flex: 1;
 }
 
 #cite-repo-modal .citation-file-link {
   border-left: none;
-}
-
-#cite-repo-modal .action.input > :first-child {
-  border-radius: var(--border-radius) 0 0 var(--border-radius) !important;
-}
-
-#cite-repo-modal .action.input > :last-child {
-  border-radius: 0 var(--border-radius) var(--border-radius) 0 !important;
-}
-
-#cite-repo-modal .icon.button {
-  padding: 0 10px;
 }
 
 .user-cards > ul {
@@ -1156,19 +1114,6 @@
 .repo-view-container .ui.button.repo-view-file-tree-toggle {
   flex-shrink: 0;
   margin: 0;
-  min-height: 30px;
-}
-
-.repo-view-container .ui.button.repo-view-file-tree-toggle {
-  padding: 0 6px;
-}
-
-.repo-button-row .repo-file-search-container .ui.input {
-  height: 30px;
-}
-
-.repo-button-row .ui.dropdown > .menu {
-  margin-top: 4px;
 }
 
 tbody.commit-list {
@@ -1250,8 +1195,6 @@ tbody.commit-list {
 #new-dependency-drop-list.ui.selection.dropdown {
   min-width: 0;
   width: 100%;
-  border-radius: var(--border-radius) 0 0 var(--border-radius);
-  border-right: 0;
   white-space: nowrap;
 }
 
@@ -1384,12 +1327,6 @@ tbody.commit-list {
   gap: 0.5em;
 }
 
-/* fomantic's last-child selector does not work with hidden last child */
-.ui.buttons .unescape-button {
-  border-top-right-radius: 0.28571429rem;
-  border-bottom-right-radius: 0.28571429rem;
-}
-
 .webhook-info {
   padding: 7px 12px;
   margin: 10px 0;
@@ -1435,13 +1372,6 @@ tbody.commit-list {
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-}
-
-.diff-file-header .button {
-  padding: 0 12px;
-  flex: 0 0 auto;
-  margin-right: 0;
-  height: 30px;
 }
 
 @media (max-width: 767.98px) {
@@ -1577,7 +1507,6 @@ tbody.commit-list {
   margin: 0;
   gap: 0;
   white-space: normal;
-  line-height: var(--line-height-default);
 }
 
 .migrate-entry-content {
@@ -1671,54 +1600,17 @@ tbody.commit-list {
   max-height: 200px;
 }
 
-.branch-selector-dropdown {
-  max-width: 100%;
-}
-
-.ui.dropdown.branch-selector-dropdown > .menu {
-  margin-top: 4px;
-}
-
 .ui.dropdown.branch-selector-dropdown > .menu > .scrolling.menu {
   max-width: min(400px, 90vw);
   border-top: none;
-  padding-bottom: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-inline);
-}
-
-.ui.dropdown.branch-selector-dropdown .menu .item {
-  min-height: 30px;
-  padding: 0 10px !important;
-  display: flex;
-  align-items: center;
-  gap: var(--gap-inline);
 }
 
 .branch-selector-dropdown .ui.button.branch-dropdown-button {
-  margin: 0;
   max-width: 340px;
-  padding: 0 0.5em 0 0.75em;
-}
-
-/* FIXME: These media selectors are not ideal (just keep them from old code).
-    There are many different pages, some need the max-width while some others don't,
-    they should be tested and improved in the future. */
-@media (min-width: 768px) and (max-width: 1235px) {
-  .branch-selector-dropdown .branch-dropdown-button {
-    max-width: 301px;
-  }
-}
-
-@media (max-width: 767.98px) {
-  .branch-selector-dropdown .branch-dropdown-button {
-    max-width: 165px;
-  }
 }
 
 .branch-selector-dropdown .branch-tag-tab {
-  padding: 0 10px;
+  padding: 0 var(--control-padding-tiny);
 }
 
 .branch-selector-dropdown .branch-tag-item {

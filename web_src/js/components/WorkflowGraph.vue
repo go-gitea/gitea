@@ -257,16 +257,16 @@ function onNodeClick(job: GraphNode | ActionsJob, event: MouseEvent) {
         <button
           type="button"
           @click="zoomIn"
-          class="ui compact tiny icon button"
+          class="ui tiny icon button"
           :disabled="!canZoomIn"
           :title="canZoomIn ? locale.graphZoomIn : locale.graphZoomMax"
         >
           <SvgIcon name="octicon-zoom-in" :size="12"/>
         </button>
-        <button type="button" @click="resetView" class="ui compact tiny icon button" :title="locale.graphResetView">
+        <button type="button" @click="resetView" class="ui tiny icon button" :title="locale.graphResetView">
           <SvgIcon name="octicon-sync" :size="12"/>
         </button>
-        <button type="button" @click="zoomOut" class="ui compact tiny icon button" :title="locale.graphZoomOut">
+        <button type="button" @click="zoomOut" class="ui tiny icon button" :title="locale.graphZoomOut">
           <SvgIcon name="octicon-zoom-out" :size="12"/>
         </button>
       </div>

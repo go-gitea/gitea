@@ -2,8 +2,8 @@
 	<span>{{DateUtils.AbsoluteLong .DateFrom}} - {{DateUtils.AbsoluteLong .DateUntil}}</span>
 	<!-- Period -->
 	<div>
-		<div class="ui floating dropdown">
-			<div class="ui basic compact button">
+		<div class="ui dropdown">
+			<div class="ui basic button">
 				{{ctx.Locale.Tr "repo.activity.period.filter_label"}} <strong>{{.PeriodText}}</strong>
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 			</div>
@@ -17,7 +17,7 @@
 				<a class="{{if eq .Period "yearly"}}active {{end}}item" href="{{$.RepoLink}}/activity/yearly">{{ctx.Locale.Tr "repo.activity.period.yearly"}}</a>
 			</div>
 		</div>
-		<a href="{{$.RepoLink}}/graph" class="ui basic compact button">
+		<a href="{{$.RepoLink}}/graph" class="ui basic button">
 			{{svg "octicon-git-branch"}}
 			{{ctx.Locale.Tr "repo.commit_graph"}}
 		</a>

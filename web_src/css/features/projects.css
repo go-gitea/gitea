@@ -14,6 +14,11 @@
   flex-wrap: wrap;
 }
 
+.project-header .ui.compact.menu {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .project-header h2 {
   white-space: nowrap;
   margin: 0;

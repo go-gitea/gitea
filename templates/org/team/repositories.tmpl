@@ -44,7 +44,7 @@
 								</div>
 								<div class="item-trailing">
 									{{if $canAddRemove}}
-										<button type="button" class="ui red small button link-action" data-url="{{$.OrgLink}}/teams/{{$.Team.LowerName | PathEscape}}/action/repo/remove?repoid={{.ID}}">{{ctx.Locale.Tr "remove"}}</button>
+										<button type="button" class="ui red button link-action" data-url="{{$.OrgLink}}/teams/{{$.Team.LowerName | PathEscape}}/action/repo/remove?repoid={{.ID}}">{{ctx.Locale.Tr "remove"}}</button>
 									{{end}}
 								</div>
 							</div>

@@ -50,20 +50,20 @@
 				{{/* right part */}}
 				<div class="flex-text-block tw-flex-wrap">
 					{{if $.CanUserAcceptOrRejectTransfer}}
-						<button type="button" class="ui compact small basic primary button link-action" data-url="{{$.RepoLink}}/action/accept_transfer"
+						<button type="button" class="ui tiny basic primary button link-action" data-url="{{$.RepoLink}}/action/accept_transfer"
 							data-tooltip-content="{{ctx.Locale.Tr "repo.transfer.accept_desc" $.RepoTransfer.Recipient.GetDisplayName}}"
 						>{{ctx.Locale.Tr "repo.transfer.accept"}}</button>
-						<button type="button" class="ui compact small basic red button link-action" data-url="{{$.RepoLink}}/action/reject_transfer"
+						<button type="button" class="ui tiny basic red button link-action" data-url="{{$.RepoLink}}/action/reject_transfer"
 							data-tooltip-content="{{ctx.Locale.Tr "repo.transfer.reject_desc" $.RepoTransfer.Recipient.GetDisplayName}}"
 						>{{ctx.Locale.Tr "repo.transfer.reject"}}</button>
 					{{else if $.RepoTransfer}}
 						<div data-tooltip-content="{{ctx.Locale.Tr "repo.transfer.is_transferring_prompt" $.RepoTransfer.Recipient.GetDisplayName}}">
-							<button type="button" class="ui compact small basic red button" disabled>{{ctx.Locale.Tr "repo.transfer.is_transferring"}}</button>
+							<button type="button" class="ui tiny basic red button" disabled>{{ctx.Locale.Tr "repo.transfer.is_transferring"}}</button>
 						</div>
 					{{end}}
 					{{if $.EnableFeed}}
 					{{/* An extra div-element is not necessary here, as this button does not secretly contain two buttons. */}}
-					<a class="ui compact small basic button" href="{{$.RepoLink}}.rss" data-tooltip-content="{{ctx.Locale.Tr "rss_feed"}}">
+					<a class="ui tiny basic icon button" href="{{$.RepoLink}}.rss" data-tooltip-content="{{ctx.Locale.Tr "rss_feed"}}">
 						{{svg "octicon-rss" 16}}
 					</a>
 					{{end}}

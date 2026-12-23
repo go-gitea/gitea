@@ -407,7 +407,7 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
         <!-- <div v-else class="is-loading loading-icon-2px tw-min-h-16"/> -->
       </div>
       <div v-else class="ui attached segment repos-search">
-        <div class="ui small fluid action left icon input">
+        <div class="ui fluid action left icon input">
           <input type="search" spellcheck="false" maxlength="255" @input="changeReposFilter(reposFilter)" v-model="searchQuery" ref="elSearch" @keydown="reposFilterKeyControl" :placeholder="textSearchRepos">
           <i class="icon loading-icon-3px" :class="{'is-loading': isLoading}"><svg-icon name="octicon-search" :size="16"/></i>
           <div class="ui dropdown icon button" :title="textFilter">
@@ -557,7 +557,7 @@ ul li:not(:last-child) {
   border-bottom-width: 0 !important;
 }
 
-.repos-filter .item {
+.repos-filter .overflow-menu-items > .item {
   padding-left: 6px !important;
   padding-right: 6px !important;
 }

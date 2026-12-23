@@ -85,7 +85,7 @@ const clear = () => { model.value = [] };
       <div class="tw-hidden">
         <div ref="elMenu">
           <div v-if="multiple" class="tw-px-2 tw-pt-1 tw-pb-2">
-            <div class="ui small fluid icon input">
+            <div class="ui fluid icon input">
               <i class="icon"><SvgIcon name="octicon-search"/></i>
               <input
                 ref="elFilter" v-model="filter" type="text" :placeholder="filterText" :aria-label="filterText"

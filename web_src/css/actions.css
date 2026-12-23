@@ -83,7 +83,6 @@
 .repository.actions .ui.vertical.menu details.scoped-workflow-group > summary {
   justify-content: flex-start;
   gap: var(--gap-block);
-  padding: 0.92857143em 1.14285714em;
 }
 .repository.actions .ui.vertical.menu details.scoped-workflow-group > summary::after {
   order: 1;
@@ -156,10 +155,9 @@
 }
 
 .action-info-summary .ui.button {
-  margin: 0;
   white-space: nowrap;
 }
 
 .ui.vertical.menu .artifact-preview-item {
-  padding-left: calc(1em + var(--depth, 0) * 1.25em);
+  padding-left: calc(var(--control-padding) + var(--depth, 0) * 1.25em);
 }

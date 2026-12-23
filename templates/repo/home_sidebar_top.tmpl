@@ -1,6 +1,6 @@
 <div class="repo-home-sidebar-top flex-relaxed-list">
 	<form class="ignore-dirty tw-flex" action="{{.RepoLink}}/search" method="get">
-		<div class="ui small action input tw-flex tw-flex-1">
+		<div class="ui action input tw-flex tw-flex-1">
 			<div class="ui input tw-flex tw-flex-1 global-shortcut-wrapper">
 				<input name="q" size="10" placeholder="{{ctx.Locale.Tr "search.code_kind"}}">
 				<kbd data-global-init="onGlobalShortcut" data-shortcut-keys="s">S</kbd>
@@ -30,7 +30,7 @@
 		{{if and .Permission.IsAdmin (not .Repository.IsArchived)}}
 			<button type="button" id="manage_topic" class="btn interact-fg tw-text-12">{{ctx.Locale.Tr "repo.topic.manage_topics"}}</button>
 			<div class="ui form tw-hidden tw-my-2" id="topic_edit">
-				<div class="ui fluid multiple search selection dropdown tw-flex-wrap tw-flex-1">
+				<div class="ui fluid multiple search selection dropdown tw-flex-1">
 					<input type="hidden" name="topics" value="{{range $i, $v := .Topics}}{{.Name}}{{if Eval $i "+" 1 "<" (len $.Topics)}},{{end}}{{end}}">
 					{{range .Topics}}
 						{{/* keep the same layout as Fomantic UI generated labels */}}

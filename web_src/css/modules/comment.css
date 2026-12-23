@@ -16,11 +16,7 @@
 .ui.comments .comment {
   display: flex;
   position: relative;
-  background: none;
   margin: 3px 0 0;
-  padding: 0.5em 0 0;
-  border: none;
-  border-top: none;
 }
 
 .edit-content-zone .comment {
@@ -29,7 +25,6 @@
 
 .ui.comments .comment:first-child {
   margin-top: 0;
-  padding-top: 0;
 }
 
 .ui.comments .comment > .content {

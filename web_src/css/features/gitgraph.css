@@ -4,12 +4,6 @@
   min-height: 350px;
 }
 
-#git-graph-container h2 {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
 #git-graph-container #flow-select-refs-dropdown {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -19,8 +13,6 @@
 
 #git-graph-container #flow-select-refs-dropdown .ui.label {
   max-width: 180px;
-  display: inline-flex !important;
-  align-items: center;
 }
 
 #git-graph-container li {

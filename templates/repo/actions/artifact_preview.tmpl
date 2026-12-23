@@ -14,7 +14,7 @@
 			</a>
 			<div class="action-info-summary">
 				<h2 class="action-info-summary-title-text">{{ctx.Locale.Tr "preview"}}: {{$data.ArtifactName}}</h2>
-				<a class="ui small compact button" href="{{$data.DownloadURL}}">
+				<a class="ui tiny button" href="{{$data.DownloadURL}}">
 					{{svg "octicon-download"}}
 					{{ctx.Locale.Tr "repo.download_file"}}
 				</a>
@@ -22,7 +22,7 @@
 		</div>
 		<div class="flex-container">
 			<div class="flex-container-nav">
-				<div class="ui fluid vertical menu">
+				<div class="ui vertical menu">
 					<div class="header item">{{ctx.Locale.Tr "files"}}</div>
 					{{range $file := $data.PreviewFiles}}
 						{{if $file.Link}}

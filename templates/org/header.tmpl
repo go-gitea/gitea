@@ -9,8 +9,8 @@
 			</div>
 			<div class="flex-text-block">
 				{{if .EnableFeed}}
-					<a class="ui basic label button" href="{{.Org.HomeLink}}.rss" data-tooltip-content="{{ctx.Locale.Tr "rss_feed"}}">
-						{{svg "octicon-rss" 24}}
+					<a class="ui basic icon button" href="{{.Org.HomeLink}}.rss" data-tooltip-content="{{ctx.Locale.Tr "rss_feed"}}">
+						{{svg "octicon-rss"}}
 					</a>
 				{{end}}
 				{{if .IsSigned}}

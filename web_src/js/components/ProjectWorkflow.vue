@@ -49,7 +49,7 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState));
 <template>
   <div class="flex-container">
     <div class="flex-container-nav">
-      <nav class="ui fluid vertical menu" :aria-label="locale.defaultWorkflows">
+      <nav class="ui vertical menu" :aria-label="locale.defaultWorkflows">
         <div class="header item">{{ locale.defaultWorkflows }}</div>
         <a
           v-for="row in store.rows"

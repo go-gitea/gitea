@@ -81,19 +81,18 @@
 }
 
 /* the inner "theme-menu-item" carries the tooltip, so it gets the padding instead of the "item" */
-.page-footer .menu.theme-menu > .item {
-  padding: 0 !important;
+.page-footer .ui.dropdown .theme-menu > .item {
+  padding: 0;
 }
 
 .page-footer .menu.theme-menu > .item > .theme-menu-item {
-  padding: 11px 16px;
+  padding: 6px var(--control-padding-tiny);
 }
 
 .page-footer .ui.dropdown .menu.language-menu,
 .page-footer .ui.dropdown .menu.theme-menu {
   max-height: min(500px, calc(100vh - 60px));
   overflow-y: auto;
-  margin-bottom: 10px;
 }
 
 @media (max-width: 880px) {

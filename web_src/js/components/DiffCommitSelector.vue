@@ -226,10 +226,10 @@ function commitClickedShift(commit: Commit) {
 }
 </script>
 <template>
-  <div class="ui scrolling dropdown custom diff-commit-selector" ref="elRoot">
+  <div class="ui dropdown custom diff-commit-selector" ref="elRoot">
     <button
       ref="elExpandBtn"
-      class="ui tiny basic button"
+      class="ui tiny basic icon button"
       @click.stop="toggleMenu()"
       :data-tooltip-content="locale.filter_changes_by_commit"
       aria-haspopup="true"
@@ -303,9 +303,8 @@ function commitClickedShift(commit: Commit) {
 </template>
 <style scoped>
   .ui.dropdown.diff-commit-selector .menu {
-    margin-top: 0.25em;
     padding: 0;
-    overflow-x: hidden;
+    overflow: hidden auto;
     max-height: 450px;
   }
 
@@ -317,18 +316,17 @@ function commitClickedShift(commit: Commit) {
   .ui.dropdown.diff-commit-selector .menu > .item,
   .ui.dropdown.diff-commit-selector .menu > .info {
     display: flex;
-    flex-direction: row;
     line-height: 1.4;
     gap: 0.25em;
     width: auto;
     margin: 0;
-    padding: 7px 14px !important;
+    padding: 6px var(--control-padding);
     border-radius: 0;
   }
 
   .ui.dropdown.diff-commit-selector .menu > .item:not(:first-child),
   .ui.dropdown.diff-commit-selector .menu > .info:not(:first-child) {
-    border-top: 1px solid var(--color-secondary) !important;
+    border-top: 1px solid var(--color-secondary);
   }
 
   .ui.dropdown.diff-commit-selector .menu > .item:focus {

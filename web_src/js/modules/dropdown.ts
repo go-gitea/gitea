@@ -164,7 +164,6 @@ export class Dropdown {
     this.el.classList.remove('active', 'visible', 'keyboard-nav');
     this.menu.classList.remove('visible');
     if (this.autoDirection) this.el.classList.remove('upward');
-    if (this.autoLeftward) this.menu.classList.remove('left'); // ".ui.menu .left.menu" would show it
     this.focusable.setAttribute('aria-expanded', 'false');
     this.highlight(null);
     this.el._tippy?.enable();

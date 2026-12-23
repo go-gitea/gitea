@@ -216,7 +216,7 @@ async function loadTabItems() {
 </script>
 <template>
   <div class="ui dropdown custom branch-selector-dropdown" ref="elDropdown">
-    <div tabindex="0" class="ui compact button branch-dropdown-button" @click="menuVisible = !menuVisible">
+    <div tabindex="0" class="ui button branch-dropdown-button" @click="menuVisible = !menuVisible">
       <span class="flex-text-block gt-ellipsis">
         <template v-if="dropdownFixedText">{{ dropdownFixedText }}</template>
         <template v-else>
