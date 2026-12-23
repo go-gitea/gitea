@@ -24,10 +24,11 @@ var Mirror = struct {
 	DefaultInterval: 8 * time.Hour,
 }
 
+var defaultMirror = Mirror
+
 func loadMirrorFrom(rootCfg ConfigProvider) {
-	if err := rootCfg.Section("mirror").MapTo(&Mirror); err != nil {
-		log.Fatal("Failed to map Mirror settings: %v", err)
-	}
+	Mirror = defaultMirror
+	mustMapSetting(rootCfg, "mirror", &Mirror)
 
 	if !Mirror.Enabled {
 		Mirror.DisableNewPull = true
@@ -35,11 +36,11 @@ func loadMirrorFrom(rootCfg ConfigProvider) {
 	}
 
 	if Mirror.MinInterval.Minutes() < 1 {
-		log.Warn("Mirror.MinInterval is too low, set to 1 minute")
+		LogStartupProblem(1, log.WARN, "Mirror.MinInterval is too low, set to 1 minute")
 		Mirror.MinInterval = 1 * time.Minute
 	}
 	if Mirror.DefaultInterval < Mirror.MinInterval {
 		Mirror.DefaultInterval = max(time.Hour*8, Mirror.MinInterval)
-		log.Warn("Mirror.DefaultInterval is less than Mirror.MinInterval, set to %s", Mirror.DefaultInterval.String())
+		LogStartupProblem(1, log.WARN, "Mirror.DefaultInterval is less than Mirror.MinInterval, set to %s", Mirror.DefaultInterval.String())
 	}
 }

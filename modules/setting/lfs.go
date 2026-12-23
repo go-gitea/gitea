@@ -3,12 +3,7 @@
 
 package setting
 
-import (
-	"fmt"
-	"time"
-
-	"gitea.dev/modules/generate"
-)
+import "time"
 
 // LFS represents the server-side configuration for Git LFS.
 // Ideally these options should be in a section like "[lfs_server]",
@@ -18,25 +13,37 @@ var LFS = struct {
 	StartServer    bool          `ini:"LFS_START_SERVER"`
 	AllowPureSSH   bool          `ini:"LFS_ALLOW_PURE_SSH"`
 	JWTSecretBytes []byte        `ini:"-"`
-	HTTPAuthExpiry time.Duration `ini:"LFS_HTTP_AUTH_EXPIRY"`
+	HTTPAuthExpiry time.Duration `ini:"LFS_HTTP_AUTH_EXPIRY" zero:"allowed"`
 	MaxFileSize    int64         `ini:"LFS_MAX_FILE_SIZE"`
 	LocksPagingNum int           `ini:"LFS_LOCKS_PAGING_NUM"`
 	MaxBatchSize   int           `ini:"LFS_MAX_BATCH_SIZE"`
 
-	Storage *Storage
-}{}
+	Storage *Storage `ini:"-"`
+}{
+	HTTPAuthExpiry: 24 * time.Hour,
+	LocksPagingNum: 50,
+}
 
 // LFSClient represents configuration for Gitea's LFS clients, for example: mirroring upstream Git LFS
 var LFSClient = struct {
 	BatchSize                 int `ini:"BATCH_SIZE"`
 	BatchOperationConcurrency int `ini:"BATCH_OPERATION_CONCURRENCY"`
-}{}
+}{
+	BatchSize:                 20,
+	BatchOperationConcurrency: 8, // match the default git-lfs's `lfs.concurrenttransfers` https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-config.adoc#upload-and-download-transfer-settings
+}
+
+var defaultLFS = LFS
+
+var defaultLFSClient = LFSClient
 
 func loadLFSFrom(rootCfg ConfigProvider) error {
+	LFSClient = defaultLFSClient
+	LFS = defaultLFS
 	mustMapSetting(rootCfg, "lfs_client", &LFSClient)
 
 	mustMapSetting(rootCfg, "server", &LFS)
-	sec := rootCfg.Section("server")
+	declareOptions(rootCfg.Section("server"), "LFS_JWT_SECRET", "LFS_JWT_SECRET_URI")
 
 	lfsSec, _ := rootCfg.GetSection("lfs")
 
@@ -48,39 +55,15 @@ func loadLFSFrom(rootCfg ConfigProvider) error {
 
 	// Rest of LFS service settings
 	if LFS.LocksPagingNum < 1 {
-		LFS.LocksPagingNum = 50
+		LFS.LocksPagingNum = defaultLFS.LocksPagingNum
 	}
 
 	if LFSClient.BatchSize < 1 {
-		LFSClient.BatchSize = 20
+		LFSClient.BatchSize = defaultLFSClient.BatchSize
 	}
 
 	if LFSClient.BatchOperationConcurrency < 1 {
-		// match the default git-lfs's `lfs.concurrenttransfers` https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-config.adoc#upload-and-download-transfer-settings
-		LFSClient.BatchOperationConcurrency = 8
-	}
-
-	LFS.HTTPAuthExpiry = sec.Key("LFS_HTTP_AUTH_EXPIRY").MustDuration(24 * time.Hour)
-
-	if !LFS.StartServer || !InstallLock {
-		return nil
-	}
-
-	jwtSecretBase64 := loadSecret(rootCfg.Section("server"), "LFS_JWT_SECRET_URI", "LFS_JWT_SECRET")
-	LFS.JWTSecretBytes, err = generate.DecodeJwtSecretBase64(jwtSecretBase64)
-	if err != nil {
-		LFS.JWTSecretBytes, jwtSecretBase64 = generate.NewJwtSecretWithBase64()
-
-		// Save secret
-		saveCfg, err := rootCfg.PrepareSaving()
-		if err != nil {
-			return fmt.Errorf("error saving JWT Secret for custom config: %v", err)
-		}
-		rootCfg.Section("server").Key("LFS_JWT_SECRET").SetValue(jwtSecretBase64)
-		saveCfg.Section("server").Key("LFS_JWT_SECRET").SetValue(jwtSecretBase64)
-		if err := saveCfg.Save(); err != nil {
-			return fmt.Errorf("error saving JWT Secret for custom config: %v", err)
-		}
+		LFSClient.BatchOperationConcurrency = defaultLFSClient.BatchOperationConcurrency
 	}
 
 	return nil

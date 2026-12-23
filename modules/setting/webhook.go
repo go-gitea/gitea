@@ -14,10 +14,10 @@ var Webhook = struct {
 	QueueLength    int
 	DeliverTimeout int
 	SkipTLSVerify  bool
-	Types          []string
+	Types          []string `ini:"-"`
 	PagingNum      int
 	ProxyURL       string
-	ProxyURLFixed  *url.URL
+	ProxyURLFixed  *url.URL `ini:"-"`
 	ProxyHosts     []string
 }{
 	QueueLength:    1000,
@@ -28,22 +28,18 @@ var Webhook = struct {
 	ProxyHosts:     []string{},
 }
 
-func loadWebhookFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("webhook")
-	Webhook.QueueLength = sec.Key("QUEUE_LENGTH").MustInt(1000)
-	Webhook.DeliverTimeout = sec.Key("DELIVER_TIMEOUT").MustInt(5)
-	Webhook.SkipTLSVerify = sec.Key("SKIP_TLS_VERIFY").MustBool()
+var defaultWebhook = Webhook
 
+func loadWebhookFrom(rootCfg ConfigProvider) {
+	Webhook = defaultWebhook
+	mustMapSetting(rootCfg, "webhook", &Webhook)
 	Webhook.Types = []string{"gitea", "gogs", "slack", "discord", "dingtalk", "telegram", "msteams", "feishu", "matrix", "wechatwork", "packagist"}
-	Webhook.PagingNum = sec.Key("PAGING_NUM").MustInt(10)
-	Webhook.ProxyURL = sec.Key("PROXY_URL").MustString("")
 	if Webhook.ProxyURL != "" {
 		var err error
 		Webhook.ProxyURLFixed, err = url.Parse(Webhook.ProxyURL)
 		if err != nil {
-			log.Error("Webhook PROXY_URL is not valid")
+			LogStartupProblem(1, log.ERROR, "Webhook PROXY_URL is not valid")
 			Webhook.ProxyURL = ""
 		}
 	}
-	Webhook.ProxyHosts = sec.Key("PROXY_HOSTS").Strings(",")
 }

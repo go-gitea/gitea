@@ -4,7 +4,7 @@
 package setting
 
 type AttachmentSettingType struct {
-	Storage      *Storage
+	Storage      *Storage `ini:"-"`
 	AllowedTypes string
 	MaxSize      int64
 	MaxFiles     int
@@ -20,16 +20,8 @@ func loadAttachmentFrom(rootCfg ConfigProvider) (err error) {
 		MaxFiles:     5,
 		Enabled:      true,
 	}
+	mustMapSetting(rootCfg, "attachment", &Attachment)
 	sec, _ := rootCfg.GetSection("attachment")
-	if sec == nil {
-		Attachment.Storage, err = getStorage(rootCfg, "attachments", "", nil)
-		return err
-	}
-
-	Attachment.AllowedTypes = sec.Key("ALLOWED_TYPES").MustString(Attachment.AllowedTypes)
-	Attachment.MaxSize = sec.Key("MAX_SIZE").MustInt64(Attachment.MaxSize)
-	Attachment.MaxFiles = sec.Key("MAX_FILES").MustInt(Attachment.MaxFiles)
-	Attachment.Enabled = sec.Key("ENABLED").MustBool(Attachment.Enabled)
 	Attachment.Storage, err = getStorage(rootCfg, "attachments", "", sec)
 	return err
 }

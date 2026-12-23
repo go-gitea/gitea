@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -302,7 +301,7 @@ func SubmitInstall(ctx *context.Context) {
 	restartServer(ctx)
 }
 
-func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallForm) setting.ConfigProvider {
+func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallForm) setting.ConfigFile {
 	// Some logic also depends on the config values, so EnvironmentToConfig should also be applied first.
 	// EnvironmentToConfig is applied on each start up, so it also must override the "install form", so it must be applied after (twice).
 	cfg, err := setting.NewConfigProviderFromFile(setting.CustomConf)
@@ -331,10 +330,6 @@ func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallF
 	cfg.Section("server").Key("ROOT_URL").SetValue(form.AppURL)
 	cfg.Section("server").Key("APP_DATA_PATH").SetValue(form.AppDataPath)
 	cfg.Section("server").Key("LFS_START_SERVER").SetValue("true")
-	if !cfg.Section("server").HasKey("LFS_JWT_SECRET_URI") {
-		_, lfsJwtSecret := generate.NewJwtSecretWithBase64()
-		cfg.Section("server").Key("LFS_JWT_SECRET").SetValue(lfsJwtSecret)
-	}
 
 	if form.SSHPort == 0 {
 		cfg.Section("server").Key("DISABLE_SSH").SetValue("true")
@@ -372,24 +367,6 @@ func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallF
 
 	cfg.Section("repository.signing").Key("DEFAULT_TRUST_MODEL").SetValue("committer")
 
-	// the internal token could be read from INTERNAL_TOKEN or INTERNAL_TOKEN_URI (the file is guaranteed to be non-empty)
-	// if there is no InternalToken, generate one and save to security.INTERNAL_TOKEN
-	if setting.InternalToken == "" {
-		var internalToken string
-		if internalToken, err = generate.NewInternalToken(); err != nil {
-			ctx.RenderWithErrDeprecated(ctx.Tr("install.internal_token_failed", err), tplInstall, form)
-			return nil
-		}
-		cfg.Section("security").Key("INTERNAL_TOKEN").SetValue(internalToken)
-	}
-
-	// FIXME: at the moment, no matter oauth2 is enabled or not, it must generate a "oauth2 JWT_SECRET"
-	// see the "loadOAuth2From" in "setting/oauth2.go"
-	if !cfg.Section("oauth2").HasKey("JWT_SECRET") && !cfg.Section("oauth2").HasKey("JWT_SECRET_URI") {
-		_, jwtSecretBase64 := generate.NewJwtSecretWithBase64()
-		cfg.Section("oauth2").Key("JWT_SECRET").SetValue(jwtSecretBase64)
-	}
-
 	// if there is already a SECRET_KEY, we should not overwrite it, otherwise the encrypted data will not be able to be decrypted
 	if setting.SecretKey == "" {
 		var secretKey string
@@ -401,24 +378,10 @@ func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallF
 	}
 
 	setting.EnvironmentToConfig(cfg, envs)
-	fillInstallConfigCleanUp(cfg)
 	return cfg
 }
 
-func fillInstallConfigCleanUp(cfg setting.ConfigProvider) {
-	// this is just a quick patch to avoid generating a corrupted ini file,
-	// if there would be no bug for ini handling (e.g.: we write our package), this patch is not needed.
-	re := regexp.MustCompile(`[\x00-\x1F\x7F]`)
-	for _, sec := range cfg.Sections() {
-		for _, key := range sec.Keys() {
-			s := key.String()
-			s = re.ReplaceAllString(s, " ")
-			key.SetValue(s)
-		}
-	}
-}
-
-func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigProvider, form *forms.InstallForm) bool {
+func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigFile, form *forms.InstallForm) bool {
 	log.Info("Save settings to custom config file %s", setting.CustomConf)
 
 	err := os.MkdirAll(filepath.Dir(setting.CustomConf), os.ModePerm)
@@ -439,6 +402,9 @@ func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigProvider, form *
 	setting.InitCfgProvider(setting.CustomConf)
 	setting.LoadCommonSettings()
 	setting.MustInstalled()
+	if err := setting.EnsureSecrets(); err != nil {
+		log.Fatal("Unable to initialize the secrets: %v", err)
+	}
 	setting.LoadDBSetting()
 	if err := common.InitDBEngine(ctx); err != nil {
 		log.Fatal("ORM engine initialization failed: %v", err)

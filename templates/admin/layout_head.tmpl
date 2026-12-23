@@ -4,6 +4,12 @@
 		{{template "admin/navbar" ctx.RootData}}
 		<div class="flex-container-main">
 			{{template "base/alert" ctx.RootData}}
+			{{$startupProblemCount := ctx.RootData.StartupProblemCount}}
+			{{if $startupProblemCount}}
+			<div class="ui warning message flash-message tw-text-center">
+				<a href="{{AppSubUrl}}/-/admin/self_check">{{ctx.Locale.TrN $startupProblemCount "admin.self_check.startup_problems_1" "admin.self_check.startup_problems_n" $startupProblemCount}}</a>
+			</div>
+			{{end}}
 			{{/* block: admin-setting-content */}}
 
 {{if false}}{{/* to make html structure "likely" complete to prevent IDE warnings */}}

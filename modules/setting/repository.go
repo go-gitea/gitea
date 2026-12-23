@@ -35,6 +35,25 @@ const (
 // ItemsPerPage maximum items per page in forks, watchers and stars of a repo
 const ItemsPerPage = 40
 
+type repositoryPullRequestSettings struct {
+	WorkInProgressPrefixes                   []string
+	CloseKeywords                            []string
+	ReopenKeywords                           []string
+	DefaultMergeStyle                        string `enum:"merge,rebase,rebase-merge,squash,fast-forward-only,manually-merged"`
+	DefaultMergeMessageCommitsLimit          int
+	DefaultMergeMessageSize                  int
+	DefaultMergeMessageAllAuthors            bool
+	DefaultMergeMessageMaxApprovers          int
+	DefaultMergeMessageOfficialApproversOnly bool
+	DefaultSquashMergeMessage                string
+	AddCoCommitterTrailers                   bool
+	RetargetChildrenOnMerge                  bool
+	DelayCheckForInactiveDays                int
+	DefaultDeleteBranchAfterMerge            bool
+	DefaultTitleSource                       string `enum:"first-commit,auto,branch-name"`
+	MergeQueueBranchPrefix                   string
+}
+
 // Repository settings
 var (
 	Repository = struct {
@@ -44,13 +63,12 @@ var (
 		ForcePrivate                            bool
 		DefaultPrivate                          string
 		DefaultPushCreatePrivate                bool
-		MaxCreationLimit                        int
 		UserMaxCreationLimit                    int
 		OrgMaxCreationLimit                     int
 		PreferredLicenses                       []string
 		DisableHTTPGit                          bool
 		AccessControlAllowOrigin                string
-		UseCompatSSHURI                         bool
+		UseCompatSSHURI                         bool `ini:"USE_COMPAT_SSH_URI"`
 		GoGetCloneURLProtocol                   string
 		DefaultCloseIssuesViaCommitsInAnyBranch bool
 		EnablePushCreateUser                    bool
@@ -64,7 +82,7 @@ var (
 		DisableMigrations                       bool
 		DisableStars                            bool `ini:"DISABLE_STARS"`
 		DefaultBranch                           string
-		DefaultObjectFormat                     string
+		DefaultObjectFormat                     string `enum:"sha1,sha256"`
 		DisableDownloadSourceArchives           bool
 		AllowForkWithoutMaximumLimit            bool
 		AllowForkIntoSameOwner                  bool
@@ -83,24 +101,7 @@ var (
 		} `ini:"-"`
 
 		// Pull request settings
-		PullRequest struct {
-			WorkInProgressPrefixes                   []string
-			CloseKeywords                            []string
-			ReopenKeywords                           []string
-			DefaultMergeStyle                        string
-			DefaultMergeMessageCommitsLimit          int
-			DefaultMergeMessageSize                  int
-			DefaultMergeMessageAllAuthors            bool
-			DefaultMergeMessageMaxApprovers          int
-			DefaultMergeMessageOfficialApproversOnly bool
-			DefaultSquashMergeMessage                string
-			AddCoCommitterTrailers                   bool
-			RetargetChildrenOnMerge                  bool
-			DelayCheckForInactiveDays                int
-			DefaultDeleteBranchAfterMerge            bool
-			DefaultTitleSource                       string
-			MergeQueueBranchPrefix                   string
-		} `ini:"repository.pull-request"`
+		PullRequest repositoryPullRequestSettings `ini:"repository.pull-request"`
 
 		// Issue Setting
 		Issue struct {
@@ -135,7 +136,6 @@ var (
 		ForcePrivate:                            false,
 		DefaultPrivate:                          RepoCreatingLastUserVisibility,
 		DefaultPushCreatePrivate:                true,
-		MaxCreationLimit:                        -1,
 		UserMaxCreationLimit:                    -1,
 		OrgMaxCreationLimit:                     -1,
 		PreferredLicenses:                       []string{"Apache License 2.0", "MIT License"},
@@ -178,24 +178,7 @@ var (
 		},
 
 		// Pull request settings
-		PullRequest: struct {
-			WorkInProgressPrefixes                   []string
-			CloseKeywords                            []string
-			ReopenKeywords                           []string
-			DefaultMergeStyle                        string
-			DefaultMergeMessageCommitsLimit          int
-			DefaultMergeMessageSize                  int
-			DefaultMergeMessageAllAuthors            bool
-			DefaultMergeMessageMaxApprovers          int
-			DefaultMergeMessageOfficialApproversOnly bool
-			DefaultSquashMergeMessage                string
-			AddCoCommitterTrailers                   bool
-			RetargetChildrenOnMerge                  bool
-			DelayCheckForInactiveDays                int
-			DefaultDeleteBranchAfterMerge            bool
-			DefaultTitleSource                       string
-			MergeQueueBranchPrefix                   string
-		}{
+		PullRequest: repositoryPullRequestSettings{
 			WorkInProgressPrefixes: []string{"WIP:", "[WIP]"},
 			// Same as GitHub. See
 			// https://help.github.com/articles/closing-issues-via-commit-messages
@@ -357,20 +340,21 @@ func loadTrustedX509From(rootCfg ConfigProvider) {
 	}
 }
 
+var defaultRepository = Repository
+
 func loadRepositoryFrom(rootCfg ConfigProvider) {
-	var err error
+	Repository = defaultRepository
 	// Determine and create root git repository path.
-	sec := rootCfg.Section("repository")
-	Repository.DisableHTTPGit = sec.Key("DISABLE_HTTP_GIT").MustBool()
-	Repository.UseCompatSSHURI = sec.Key("USE_COMPAT_SSH_URI").MustBool()
-	Repository.GoGetCloneURLProtocol = sec.Key("GO_GET_CLONE_URL_PROTOCOL").String()
 	// MAX_CREATION_LIMIT is a shortcut that sets the default for the two per-type limits below.
 	// USER_/ORG_MAX_CREATION_LIMIT take precedence when explicitly set.
-	Repository.MaxCreationLimit = sec.Key("MAX_CREATION_LIMIT").MustInt(-1)                                   // FIXME: INI-MUST-SIDE-EFFECT
-	Repository.UserMaxCreationLimit = sec.Key("USER_MAX_CREATION_LIMIT").MustInt(Repository.MaxCreationLimit) // FIXME: INI-MUST-SIDE-EFFECT
-	Repository.OrgMaxCreationLimit = sec.Key("ORG_MAX_CREATION_LIMIT").MustInt(Repository.MaxCreationLimit)   // FIXME: INI-MUST-SIDE-EFFECT
-	Repository.DefaultBranch = sec.Key("DEFAULT_BRANCH").MustString(Repository.DefaultBranch)
-	RepoRootPath = sec.Key("ROOT").MustString(filepath.Join(AppDataPath, "gitea-repositories"))
+	opts := struct {
+		Root, ScriptType string
+		MaxCreationLimit int
+	}{filepath.Join(AppDataPath, "gitea-repositories"), "bash", -1}
+	mustMapSetting(rootCfg, "repository", &opts)
+	Repository.UserMaxCreationLimit = opts.MaxCreationLimit
+	Repository.OrgMaxCreationLimit = opts.MaxCreationLimit
+	RepoRootPath, ScriptType = opts.Root, opts.ScriptType
 	if !filepath.IsAbs(RepoRootPath) {
 		RepoRootPath = filepath.Join(AppWorkPath, RepoRootPath)
 	} else {
@@ -383,34 +367,20 @@ func loadRepositoryFrom(rootCfg ConfigProvider) {
 	for _, charset := range Repository.DetectedCharsetsOrder {
 		defaultDetectedCharsetsOrder = append(defaultDetectedCharsetsOrder, strings.ToLower(strings.TrimSpace(charset)))
 	}
-	ScriptType = sec.Key("SCRIPT_TYPE").MustString("bash")
 
 	if _, err := exec.LookPath(ScriptType); err != nil {
 		log.Warn("SCRIPT_TYPE %q is not on the current PATH. Are you sure that this is the correct SCRIPT_TYPE?", ScriptType)
 	}
 
-	if err = sec.MapTo(&Repository); err != nil {
-		log.Fatal("Failed to map Repository settings: %v", err)
-	} else if err = rootCfg.Section("repository.editor").MapTo(&Repository.Editor); err != nil {
-		log.Fatal("Failed to map Repository.Editor settings: %v", err)
-	} else if err = rootCfg.Section("repository.upload").MapTo(&Repository.Upload); err != nil {
-		log.Fatal("Failed to map Repository.Upload settings: %v", err)
-	} else if err = rootCfg.Section("repository.pull-request").MapTo(&Repository.PullRequest); err != nil {
-		log.Fatal("Failed to map Repository.PullRequest settings: %v", err)
-	}
+	mustMapSetting(rootCfg, "repository", &Repository)
+	mustMapSetting(rootCfg, "repository.editor", &Repository.Editor)
+	mustMapSetting(rootCfg, "repository.upload", &Repository.Upload)
+	mustMapSetting(rootCfg, "repository.pull-request", &Repository.PullRequest)
 
 	if !slices.Contains([]string{"BLANK", "COMMIT_MESSAGES", "PR_BODY"}, Repository.PullRequest.DefaultSquashMergeMessage) { // uppercase unlike other config values, to match GitHub's squash_merge_commit_message which the API also uses
 		log.Fatal("Invalid repository.pull-request.DEFAULT_SQUASH_MERGE_MESSAGE: %s", Repository.PullRequest.DefaultSquashMergeMessage)
 	}
 	Repository.PullRequest.MergeQueueBranchPrefix = strings.Trim(Repository.PullRequest.MergeQueueBranchPrefix, "/") + "/" // validated in mergequeue.Init
-
-	if !rootCfg.Section("packages").Key("ENABLED").MustBool(Packages.Enabled) {
-		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.packages")
-	}
-
-	if !rootCfg.Section("actions").Key("ENABLED").MustBool(Actions.Enabled) {
-		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.actions")
-	}
 
 	// Handle default trustmodel settings
 	Repository.Signing.DefaultTrustModel = strings.ToLower(strings.TrimSpace(Repository.Signing.DefaultTrustModel))

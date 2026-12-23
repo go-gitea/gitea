@@ -6,7 +6,7 @@ package setting
 // API settings
 var API = struct {
 	EnableSwagger          bool
-	SwaggerURL             string
+	SwaggerURL             string `ini:"-"`
 	MaxResponseItems       int
 	DefaultPagingNum       int
 	DefaultGitTreesPerPage int
@@ -22,7 +22,10 @@ var API = struct {
 	DefaultMaxResponseSize: 104857600,
 }
 
+var defaultAPI = API
+
 func loadAPIFrom(rootCfg ConfigProvider) {
+	API = defaultAPI
 	mustMapSetting(rootCfg, "api", &API)
 	API.SwaggerURL = AppURL + "api/swagger"
 }

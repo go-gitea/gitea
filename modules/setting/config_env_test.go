@@ -5,6 +5,7 @@ package setting
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -114,22 +115,20 @@ key = old
 func TestEnvironmentToConfigSubSecKey(t *testing.T) {
 	// the INI package has a quirk: by default, the keys are inherited.
 	// when maintaining the keys, the newly added sub key should not be affected by the parent key.
-	cfg, err := NewConfigProviderFromData(`
-[sec]
-key = some
-`)
+	tmpFile := filepath.Join(t.TempDir(), "test-sub-sec-key.ini")
+	assert.NoError(t, os.WriteFile(tmpFile, []byte("\n[sec]\nkey = some\n"), 0o600))
+	cfg, err := NewConfigProviderFromFile(tmpFile)
 	assert.NoError(t, err)
 
 	changed := EnvironmentToConfig(cfg, []string{"GITEA__sec_0X2E_sub__key=some"})
 	assert.True(t, changed)
 
-	tmpFile := t.TempDir() + "/test-sub-sec-key.ini"
-	defer os.Remove(tmpFile)
 	err = cfg.SaveTo(tmpFile)
 	assert.NoError(t, err)
 	bs, err := os.ReadFile(tmpFile)
 	assert.NoError(t, err)
-	assert.Equal(t, `[sec]
+	assert.Equal(t, `
+[sec]
 key = some
 
 [sec.sub]

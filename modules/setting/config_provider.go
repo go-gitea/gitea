@@ -10,12 +10,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
+	"sync"
 
+	"gitea.dev/modules/ini" //nolint:depguard // wrapper for this package
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
-
-	"gopkg.in/ini.v1" //nolint:depguard // wrapper for this package
 )
 
 type ConfigKey interface {
@@ -27,28 +26,20 @@ type ConfigKey interface {
 
 	String() string
 	Strings(delim string) []string
-	Bool() (bool, error)
-
-	// FIXME: INI-MUST-SIDE-EFFECT: ini package's In/MustXxx functions have bad side-effects:
-	// they will change the origin config content and write the key with default value if the key didn't exist.
-	// Need to completely refactor the ini package to remove this side-effect.
-
-	In(defaultVal string, candidates []string) string
 
 	MustString(defaultVal string) string
 	MustBool(defaultVal ...bool) bool
 	MustInt(defaultVal ...int) int
-	MustInt64(defaultVal ...int64) int64
-	MustDuration(defaultVal ...time.Duration) time.Duration
 }
 
 type ConfigSection interface {
 	Name() string
-	MapTo(any) error
+	MapTo(any)
 	HasKey(key string) bool
 	NewKey(name, value string) (ConfigKey, error)
 	Key(key string) ConfigKey
 	DeleteKey(key string)
+	OwnKey(key string) ConfigKey
 	Keys() []ConfigKey
 	ChildSections() []ConfigSection
 }
@@ -60,70 +51,120 @@ type ConfigProvider interface {
 	NewSection(name string) (ConfigSection, error)
 	GetSection(name string) (ConfigSection, error)
 	DeleteSection(name string)
+	IsLoadedFromEmpty() bool
+}
+
+// ConfigFile can be saved. The CfgProvider can't, because loading the settings changes some of its values, see SaveConfigOptions
+type ConfigFile interface {
+	ConfigProvider
 	Save() error
 	SaveTo(filename string) error
-
-	DisableSaving()
-	PrepareSaving() (ConfigProvider, error)
-	IsLoadedFromEmpty() bool
 }
 
 type iniConfigProvider struct {
 	file string
 	ini  *ini.File
 
-	disableSaving   bool // disable the "Save" method because the config options could be polluted
-	loadedFromEmpty bool // whether the file has not existed previously
+	loadedFromEmpty bool     // whether the file has not existed previously
+	reported        sync.Map // names of the options which have been reported as invalid
+	options         sync.Map // optionName => default value (string or nil) of the options Gitea knows
 }
 
+// iniConfigSection doesn't need to exist in the file, it is created by the first write
 type iniConfigSection struct {
-	sec *ini.Section
+	cfg  *iniConfigProvider
+	name string
 }
 
 type iniConfigKey struct {
-	key *ini.Key
+	sec  *iniConfigSection
+	name string
 }
 
 func (k *iniConfigKey) internal() {}
 
-func (k *iniConfigKey) Name() string { return k.key.Name() }
+func (k *iniConfigKey) find() *ini.Key { return k.sec.cfg.ini.Lookup(k.sec.name, k.name) }
 
-func (k *iniConfigKey) Value() string { return k.key.Value() }
+func (k *iniConfigKey) Name() string { return k.name }
 
-func (k *iniConfigKey) SetValue(v string) { k.key.SetValue(v) }
-
-func (k *iniConfigKey) String() string { return k.key.String() }
-
-func (k *iniConfigKey) Strings(delim string) []string { return k.key.Strings(delim) }
-
-func (k *iniConfigKey) Bool() (bool, error) { return k.key.Bool() }
-
-func (k *iniConfigKey) MustString(defaultVal string) string { return k.key.MustString(defaultVal) }
-
-func (k *iniConfigKey) MustBool(defaultVal ...bool) bool { return k.key.MustBool(defaultVal...) }
-
-func (k *iniConfigKey) MustInt(defaultVal ...int) int { return k.key.MustInt(defaultVal...) }
-
-func (k *iniConfigKey) MustInt64(defaultVal ...int64) int64 { return k.key.MustInt64(defaultVal...) }
-
-func (k *iniConfigKey) In(defaultVal string, candidates []string) string {
-	return k.key.In(defaultVal, candidates)
+func (k *iniConfigKey) Value() string {
+	if key := k.find(); key != nil {
+		return key.Value()
+	}
+	return ""
 }
 
-func (k *iniConfigKey) MustDuration(defaultVal ...time.Duration) time.Duration {
-	s := k.String()
-	v, err := strconv.ParseInt(s, 10, 64)
+func (k *iniConfigKey) SetValue(v string) {
+	if _, err := k.sec.NewKey(k.name, v); err != nil {
+		log.Error("Unable to set config option [%s].%s: %v", k.sec.name, k.name, err)
+	}
+}
+
+func (k *iniConfigKey) String() string {
+	if key := k.find(); key != nil {
+		return key.String()
+	}
+	return ""
+}
+
+func (k *iniConfigKey) Strings(delim string) []string {
+	if key := k.find(); key != nil {
+		return key.Strings(delim)
+	}
+	return []string{}
+}
+
+func (k *iniConfigKey) MustString(defaultVal string) string {
+	if val := k.String(); val != "" {
+		return val
+	}
+	k.setReferenceDefault(defaultVal)
+	return defaultVal
+}
+
+func (k *iniConfigKey) MustBool(defaultVal ...bool) bool {
+	return mustParse(k, parseConfigBool, defaultVal)
+}
+
+func (k *iniConfigKey) MustInt(defaultVal ...int) int {
+	return mustParse(k, func(s string) (int, error) {
+		v, err := parseConfigInt(s)
+		return int(v), err
+	}, defaultVal)
+}
+
+// mustParse returns the default value if the key has no valid value, references to the key use the default value, too
+func mustParse[T any](k *iniConfigKey, parse func(string) (T, error), defaultVal []T) T {
+	val, err := parse(k.String())
 	if err == nil {
-		d := time.Duration(v) * time.Second
-		k.key.SetValue(d.String())
-		return d
+		return val
 	}
-	d, err := time.ParseDuration(s)
-	if err != nil {
-		d = util.OptionalArg(defaultVal)
+	val = util.OptionalArg(defaultVal)
+	k.reportInvalid(err.Error(), val)
+	if len(defaultVal) > 0 {
+		k.setReferenceDefault(fmt.Sprint(val))
 	}
-	k.key.SetValue(d.String())
-	return d
+	return val
+}
+
+// reportInvalid reports each option only once, some are read multiple times or by multiple subsections
+func (k *iniConfigKey) reportInvalid(reason string, usedValue any) {
+	key := k.find()
+	if key == nil || key.String() == "" {
+		return
+	}
+	name := optionName{key.Section().Name(), key.Name()}
+	if _, reported := k.sec.cfg.reported.LoadOrStore(name, true); !reported {
+		LogStartupProblem(1, log.ERROR, "Invalid config option `%s`: %q %s, using %q instead", name, key.String(), reason, fmt.Sprint(usedValue))
+	}
+}
+
+func (k *iniConfigKey) setReferenceDefault(val string) {
+	section := k.sec.name
+	if key := k.find(); key != nil {
+		section = key.Section().Name()
+	}
+	k.sec.cfg.ini.SetReferenceDefault(section, k.name, val)
 }
 
 var (
@@ -132,7 +173,7 @@ var (
 	_ ConfigKey      = (*iniConfigKey)(nil)
 )
 
-// ConfigSectionKey only searches the keys in the given section, but it is O(n).
+// ConfigSectionKey only searches the keys in the given section.
 // ini package has a special behavior:  with "[sec] a=1" and an empty "[sec.sub]",
 // then in "[sec.sub]", Key()/HasKey() can always see "a=1" because it always tries parent sections.
 // It returns nil if the key doesn't exist.
@@ -140,12 +181,7 @@ func ConfigSectionKey(sec ConfigSection, key string) ConfigKey {
 	if sec == nil {
 		return nil
 	}
-	for _, k := range sec.Keys() {
-		if k.Name() == key {
-			return k
-		}
-	}
-	return nil
+	return sec.OwnKey(key)
 }
 
 func ConfigSectionKeyString(sec ConfigSection, key string, def ...string) string {
@@ -162,7 +198,11 @@ func ConfigSectionKeyString(sec ConfigSection, key string, def ...string) string
 func ConfigSectionKeyBool(sec ConfigSection, key string, def ...bool) bool {
 	k := ConfigSectionKey(sec, key)
 	if k != nil && k.String() != "" {
-		b, _ := strconv.ParseBool(k.String())
+		b, err := strconv.ParseBool(k.String())
+		if iniKey, ok := k.(*iniConfigKey); ok && err != nil {
+			// values like "yes" never worked here, accepting them now could disable a protection by an upgrade
+			iniKey.reportInvalid(`must be "true" or "false"`, false)
+		}
 		return b
 	}
 	if len(def) > 0 {
@@ -171,158 +211,147 @@ func ConfigSectionKeyBool(sec ConfigSection, key string, def ...bool) bool {
 	return false
 }
 
-// ConfigInheritedKey works like ini.Section.Key(), but it always returns a new key instance, it is O(n) because NewKey is O(n)
-// and the returned key is safe to be used with "MustXxx", it doesn't change the parent's values.
-// Otherwise, ini.Section.Key().MustXxx would pollute the parent section's keys.
-// It never returns nil.
-func ConfigInheritedKey(sec ConfigSection, key string) ConfigKey {
-	k := sec.Key(key)
-	if k != nil && k.String() != "" {
-		newKey, _ := sec.NewKey(k.Name(), k.String())
-		return newKey
+// setKeyDefault sets the value of a missing or empty key, for options which are also read later through a subsection or another loader
+func setKeyDefault(sec ConfigSection, key, def string) {
+	if k := sec.Key(key); k.String() == "" {
+		k.SetValue(def)
 	}
-	newKey, _ := sec.NewKey(key, "")
-	return newKey
-}
-
-func ConfigInheritedKeyString(sec ConfigSection, key string, def ...string) string {
-	k := sec.Key(key)
-	if k != nil && k.String() != "" {
-		return k.String()
-	}
-	if len(def) > 0 {
-		return def[0]
-	}
-	return ""
 }
 
 func (s *iniConfigSection) Name() string {
-	return s.sec.Name()
-}
-
-func (s *iniConfigSection) MapTo(v any) error {
-	return s.sec.MapTo(v)
+	return s.name
 }
 
 func (s *iniConfigSection) HasKey(key string) bool {
-	return s.sec.HasKey(key)
+	s.cfg.registerOption(s.name, key, "", false)
+	return s.cfg.ini.Lookup(s.name, key) != nil
 }
 
 func (s *iniConfigSection) NewKey(name, value string) (ConfigKey, error) {
-	k, err := s.sec.NewKey(name, value)
+	sec, err := s.cfg.ini.AddSection(s.name)
 	if err != nil {
 		return nil, err
 	}
-	return &iniConfigKey{k}, nil
+	if err := sec.SetKey(name, value); err != nil {
+		return nil, err
+	}
+	return s.Key(name), nil
 }
 
 func (s *iniConfigSection) Key(key string) ConfigKey {
-	return &iniConfigKey{s.sec.Key(key)}
+	s.cfg.registerOption(s.name, key, "", false)
+	return &iniConfigKey{sec: s, name: key}
 }
 
+// OwnKey returns nil if the key isn't in this section, parent sections are ignored
+func (s *iniConfigSection) OwnKey(key string) ConfigKey {
+	s.cfg.registerOption(s.name, key, "", false)
+	if sec := s.cfg.ini.Section(s.name); sec != nil && sec.Key(key) != nil {
+		return s.Key(key)
+	}
+	return nil
+}
+
+// Keys returns the keys of the section, any key is valid in a section which is read this way
 func (s *iniConfigSection) Keys() (keys []ConfigKey) {
-	for _, k := range s.sec.Keys() {
-		keys = append(keys, &iniConfigKey{k})
+	if sec := s.cfg.ini.Section(s.name); sec != nil {
+		for _, k := range sec.Keys() {
+			keys = append(keys, s.Key(k.Name()))
+		}
 	}
 	return keys
 }
 
 func (s *iniConfigSection) DeleteKey(key string) {
-	s.sec.DeleteKey(key)
+	if sec := s.cfg.ini.Section(s.name); sec != nil {
+		sec.DeleteKey(key)
+	}
 }
 
 func (s *iniConfigSection) ChildSections() (sections []ConfigSection) {
-	for _, s := range s.sec.ChildSections() {
-		sections = append(sections, &iniConfigSection{s})
+	for _, sec := range s.cfg.ini.Sections() {
+		if strings.HasPrefix(sec.Name(), s.name+".") {
+			sections = append(sections, &iniConfigSection{cfg: s.cfg, name: sec.Name()})
+		}
 	}
 	return sections
 }
 
-func configProviderLoadOptions() ini.LoadOptions {
-	return ini.LoadOptions{
-		KeyValueDelimiterOnWrite: " = ",
-		IgnoreContinuation:       true,
-	}
-}
-
 // NewConfigProviderFromData this function is mainly for testing purpose
 func NewConfigProviderFromData(configContent string) (ConfigProvider, error) {
-	cfg, err := ini.LoadSources(configProviderLoadOptions(), strings.NewReader(configContent))
+	cfg, err := parseConfig(configContent)
 	if err != nil {
 		return nil, err
 	}
-	cfg.NameMapper = ini.SnackCase
-	return &iniConfigProvider{
-		ini:             cfg,
-		loadedFromEmpty: true,
-	}, nil
+	return &iniConfigProvider{ini: cfg, loadedFromEmpty: true}, nil
+}
+
+func parseConfig(content string) (*ini.File, error) {
+	cfg, err := ini.Parse(content)
+	if err != nil {
+		return nil, err
+	}
+	for _, sec := range cfg.Sections() {
+		for _, key := range sec.Keys() {
+			if _, err := key.Expand(); err != nil {
+				return nil, fmt.Errorf("line %d: %w", key.Line(), err)
+			}
+		}
+	}
+	return cfg, nil
 }
 
 // NewConfigProviderFromFile load configuration from file.
 // NOTE: do not print any log except error.
-func NewConfigProviderFromFile(file string) (ConfigProvider, error) {
-	cfg := ini.Empty(configProviderLoadOptions())
+func NewConfigProviderFromFile(file string) (ConfigFile, error) {
+	var content []byte
 	loadedFromEmpty := true
-
 	if file != "" {
-		isExist, err := util.IsExist(file)
-		if err != nil {
-			return nil, fmt.Errorf("unable to check if %q exists: %v", file, err)
+		var err error
+		content, err = os.ReadFile(file)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("failed to load config file %q: %w", file, err)
 		}
-		if isExist {
-			if err = cfg.Append(file); err != nil {
-				return nil, fmt.Errorf("failed to load config file %q: %v", file, err)
-			}
-			loadedFromEmpty = false
-		}
+		loadedFromEmpty = err != nil
 	}
-
-	cfg.NameMapper = ini.SnackCase
-	return &iniConfigProvider{
-		file:            file,
-		ini:             cfg,
-		loadedFromEmpty: loadedFromEmpty,
-	}, nil
+	cfg, err := parseConfig(string(content))
+	if err != nil {
+		return nil, fmt.Errorf("failed to load config file %q: %w", file, err)
+	}
+	return &iniConfigProvider{file: file, ini: cfg, loadedFromEmpty: loadedFromEmpty}, nil
 }
 
 func (p *iniConfigProvider) Section(section string) ConfigSection {
-	return &iniConfigSection{sec: p.ini.Section(section)}
+	return &iniConfigSection{cfg: p, name: util.IfZero(section, ini.DefaultSection)}
 }
 
 func (p *iniConfigProvider) Sections() (sections []ConfigSection) {
 	for _, s := range p.ini.Sections() {
-		sections = append(sections, &iniConfigSection{s})
+		sections = append(sections, p.Section(s.Name()))
 	}
 	return sections
 }
 
 func (p *iniConfigProvider) NewSection(name string) (ConfigSection, error) {
-	sec, err := p.ini.NewSection(name)
-	if err != nil {
+	if _, err := p.ini.AddSection(name); err != nil {
 		return nil, err
 	}
-	return &iniConfigSection{sec: sec}, nil
+	return p.Section(name), nil
 }
 
 func (p *iniConfigProvider) GetSection(name string) (ConfigSection, error) {
-	sec, err := p.ini.GetSection(name)
-	if err != nil {
-		return nil, err
+	if p.ini.Section(name) == nil {
+		return nil, fmt.Errorf("section %q does not exist", name)
 	}
-	return &iniConfigSection{sec: sec}, nil
+	return p.Section(name), nil
 }
 
 func (p *iniConfigProvider) DeleteSection(name string) {
 	p.ini.DeleteSection(name)
 }
 
-var errDisableSaving = errors.New("this config can't be saved, developers should prepare a new config to save")
-
 // Save saves the content into file
 func (p *iniConfigProvider) Save() error {
-	if p.disableSaving {
-		return errDisableSaving
-	}
 	filename := p.file
 	if filename == "" {
 		return errors.New("config file path must not be empty")
@@ -332,8 +361,8 @@ func (p *iniConfigProvider) Save() error {
 			return fmt.Errorf("failed to create %q: %v", filename, err)
 		}
 	}
-	if err := p.ini.SaveTo(filename); err != nil {
-		return fmt.Errorf("failed to save %q: %v", filename, err)
+	if err := p.SaveTo(filename); err != nil {
+		return fmt.Errorf("failed to save %q: %w", filename, err)
 	}
 
 	// Change permissions to be more restrictive
@@ -351,67 +380,63 @@ func (p *iniConfigProvider) Save() error {
 }
 
 func (p *iniConfigProvider) SaveTo(filename string) error {
-	if p.disableSaving {
-		return errDisableSaving
+	content, err := p.ini.Encode()
+	if err != nil {
+		return err
 	}
-	return p.ini.SaveTo(filename)
-}
-
-// DisableSaving disables the saving function, use PrepareSaving to get clear config options.
-func (p *iniConfigProvider) DisableSaving() {
-	p.disableSaving = true
-}
-
-// PrepareSaving loads the ini from file again to get clear config options.
-// Otherwise, the "MustXxx" calls would have polluted the current config provider,
-// it makes the "Save" outputs a lot of garbage options
-// After the INI package gets refactored, no "MustXxx" pollution, this workaround can be dropped.
-func (p *iniConfigProvider) PrepareSaving() (ConfigProvider, error) {
-	if p.file == "" {
-		return nil, errors.New("no config file to save")
-	}
-	return NewConfigProviderFromFile(p.file)
+	return os.WriteFile(filename, []byte(content), 0o666)
 }
 
 func (p *iniConfigProvider) IsLoadedFromEmpty() bool {
 	return p.loadedFromEmpty
 }
 
-func mustMapSetting(rootCfg ConfigProvider, sectionName string, setting any) {
-	if err := rootCfg.Section(sectionName).MapTo(setting); err != nil {
-		log.Fatal("Failed to map %s settings: %v", sectionName, err)
+// checkCutOffValues reports values like "PASSWD = ab#cd", the value itself might be a secret
+func (p *iniConfigProvider) checkCutOffValues() {
+	for _, sec := range p.ini.Sections() {
+		for _, key := range sec.Keys() {
+			if key.IsCutOff() {
+				LogStartupProblem(1, log.WARN, "The value of config option `[%s].%s` ends before the \"#\" or \";\" in line %d, put it in backticks if it is not a comment", sec.Name(), key.Name(), key.Line())
+			}
+		}
 	}
 }
 
-// StartupProblems contains the messages for various startup problems, including: setting option, file/folder, etc
-var StartupProblems []string
+func mustMapSetting(rootCfg ConfigProvider, sectionName string, setting any) {
+	rootCfg.Section(sectionName).MapTo(setting)
+}
+
+type StartupProblem struct {
+	Level   log.Level
+	Message string
+}
+
+// StartupProblems contains various startup problems, including: setting option, file/folder, etc
+var StartupProblems []StartupProblem
 
 func LogStartupProblem(skip int, level log.Level, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	log.Log(skip+1, level, "%s", msg)
-	StartupProblems = append(StartupProblems, msg)
+	StartupProblems = append(StartupProblems, StartupProblem{level, msg})
 }
 
 func deprecatedSetting(rootCfg ConfigProvider, oldSection, oldKey, newSection, newKey string) {
 	if rootCfg.Section(oldSection).HasKey(oldKey) {
-		LogStartupProblem(1, log.ERROR, "Deprecation: config option `[%s].%s` present, please use `[%s].%s` instead", oldSection, oldKey, newSection, newKey)
+		LogStartupProblem(1, log.WARN, "Deprecation: config option `[%s].%s` present, please use `[%s].%s` instead", oldSection, oldKey, newSection, newKey)
 	}
 }
 
-// deprecatedSettingDB add a hint that the configuration has been moved to database but still kept in app.ini
+// deprecatedSettingDB adds a hint that the option has been moved to the database, app.ini is only its fallback
 func deprecatedSettingDB(rootCfg ConfigProvider, oldSection, oldKey string) {
 	if rootCfg.Section(oldSection).HasKey(oldKey) {
-		LogStartupProblem(1, log.ERROR, "Deprecation: config option `[%s].%s` present but it won't take effect because it has been moved to admin panel -> config setting", oldSection, oldKey)
+		LogStartupProblem(1, log.WARN, "Deprecation: config option `[%s].%s` present but it only takes effect until the option is saved in admin panel -> config setting", oldSection, oldKey)
 	}
 }
 
 // removedSection warns that a whole config section no longer has any effect
 func removedSection(rootCfg ConfigProvider, section, reason string) {
-	if _, err := rootCfg.GetSection(section); err == nil { // also catches a section whose keys are all commented out
+	if sec, err := rootCfg.GetSection(section); err == nil { // also catches a section whose keys are all commented out
+		sec.Keys() // declares them, otherwise they would also be reported as unknown
 		LogStartupProblem(1, log.ERROR, "Removed: config section `[%s]` present but it won't take effect because %s, please remove it from app.ini", section, reason)
 	}
-}
-
-func init() {
-	ini.PrettyFormat = false
 }

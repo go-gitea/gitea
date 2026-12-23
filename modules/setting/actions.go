@@ -25,16 +25,16 @@ const (
 var (
 	Actions = struct {
 		Enabled               bool
-		LogStorage            *Storage          // how the created logs should be stored
+		LogStorage            *Storage          `ini:"-"` // how the created logs should be stored
 		LogRetentionDays      int64             `ini:"LOG_RETENTION_DAYS"`
 		LogCompression        logCompression    `ini:"LOG_COMPRESSION"`
-		ArtifactStorage       *Storage          // how the created artifacts should be stored
+		ArtifactStorage       *Storage          `ini:"-"` // how the created artifacts should be stored
 		ArtifactRetentionDays int64             `ini:"ARTIFACT_RETENTION_DAYS"`
 		RunRetentionDays      int64             `ini:"RUN_RETENTION_DAYS"`
 		DefaultActionsURL     defaultActionsURL `ini:"DEFAULT_ACTIONS_URL"`
-		ZombieTaskTimeout     time.Duration     `ini:"ZOMBIE_TASK_TIMEOUT"`
-		EndlessTaskTimeout    time.Duration     `ini:"ENDLESS_TASK_TIMEOUT"`
-		AbandonedJobTimeout   time.Duration     `ini:"ABANDONED_JOB_TIMEOUT"`
+		ZombieTaskTimeout     time.Duration     `ini:"ZOMBIE_TASK_TIMEOUT" zero:"allowed"`
+		EndlessTaskTimeout    time.Duration     `ini:"ENDLESS_TASK_TIMEOUT" zero:"allowed"`
+		AbandonedJobTimeout   time.Duration     `ini:"ABANDONED_JOB_TIMEOUT" zero:"allowed"`
 		SkipWorkflowStrings   []string          `ini:"SKIP_WORKFLOW_STRINGS"`
 		WorkflowDirs          []string          `ini:"WORKFLOW_DIRS"`
 		ScopedWorkflowDirs    []string          `ini:"SCOPED_WORKFLOW_DIRS"`
@@ -57,6 +57,9 @@ var (
 		LogRetentionDays:       defaultLogRetentionDays,
 		ArtifactRetentionDays:  defaultArtifactRetentionDays,
 		RunRetentionDays:       defaultRunRetentionDays,
+		ZombieTaskTimeout:      10 * time.Minute,
+		EndlessTaskTimeout:     3 * time.Hour,
+		AbandonedJobTimeout:    24 * time.Hour,
 	}
 )
 
@@ -97,17 +100,20 @@ func (c logCompression) IsZstd() bool {
 	return c == "" || string(c) == "zstd"
 }
 
+var defaultActions = Actions
+
 func loadActionsFrom(rootCfg ConfigProvider) error {
+	Actions = defaultActions
 	sec := rootCfg.Section("actions")
-	err := sec.MapTo(&Actions)
-	if err != nil {
-		return fmt.Errorf("failed to map Actions settings: %v", err)
+	sec.MapTo(&Actions)
+	if !Actions.Enabled {
+		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.actions")
 	}
 
 	if urls := string(Actions.DefaultActionsURL); urls != defaultActionsURLGitHub && urls != defaultActionsURLSelf {
 		url, _, _ := strings.Cut(urls, ",")
 		if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
-			log.Error("[actions] DEFAULT_ACTIONS_URL does not support %q as custom URL any longer, fallback to %q",
+			LogStartupProblem(1, log.ERROR, "[actions] DEFAULT_ACTIONS_URL does not support %q as custom URL any longer, fallback to %q",
 				urls,
 				defaultActionsURLGitHub,
 			)
@@ -118,6 +124,7 @@ func loadActionsFrom(rootCfg ConfigProvider) error {
 	}
 
 	// don't support to read configuration from [actions]
+	var err error
 	Actions.LogStorage, err = getStorage(rootCfg, "actions_log", "", nil)
 	if err != nil {
 		return err
@@ -129,10 +136,6 @@ func loadActionsFrom(rootCfg ConfigProvider) error {
 	if err != nil {
 		return err
 	}
-
-	Actions.ZombieTaskTimeout = sec.Key("ZOMBIE_TASK_TIMEOUT").MustDuration(10 * time.Minute)
-	Actions.EndlessTaskTimeout = sec.Key("ENDLESS_TASK_TIMEOUT").MustDuration(3 * time.Hour)
-	Actions.AbandonedJobTimeout = sec.Key("ABANDONED_JOB_TIMEOUT").MustDuration(24 * time.Hour)
 
 	if !Actions.LogCompression.IsValid() {
 		return fmt.Errorf("invalid [actions] LOG_COMPRESSION: %q", Actions.LogCompression)

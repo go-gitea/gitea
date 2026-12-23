@@ -7,14 +7,13 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
 )
 
 // QueueSettings represent the settings for a queue from the ini
 type QueueSettings struct {
-	Name string // not an INI option, it is the name for [queue.the-name] section
+	Name string `ini:"-"` // not an INI option, it is the name for [queue.the-name] section
 
 	Type    string
 	Datadir string
@@ -27,8 +26,8 @@ type QueueSettings struct {
 	MaxWorkers  int
 }
 
-func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error) {
-	queueSettingsDefault := QueueSettings{
+func defaultQueueSettings() QueueSettings {
+	return QueueSettings{
 		Type:    "level",         // dummy, channel, level, redis
 		Datadir: "queues/common", // relative to AppDataPath
 		Length:  100000,          // queue length before a channel queue will block
@@ -36,38 +35,20 @@ func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error
 		QueueName:   "_queue",
 		SetName:     "_unique",
 		BatchLength: 20,
-		MaxWorkers:  runtime.NumCPU() / 2,
+		MaxWorkers:  min(max(runtime.NumCPU()/2, 1), 10),
 	}
-	if queueSettingsDefault.MaxWorkers < 1 {
-		queueSettingsDefault.MaxWorkers = 1
-	}
-	if queueSettingsDefault.MaxWorkers > 10 {
-		queueSettingsDefault.MaxWorkers = 10
-	}
+}
 
-	// deep copy default settings
-	cfg := QueueSettings{}
-	if cfgBs, err := json.Marshal(queueSettingsDefault); err != nil {
-		return cfg, err
-	} else if err = json.Unmarshal(cfgBs, &cfg); err != nil {
-		return cfg, err
-	}
-
+func GetQueueSettings(rootCfg ConfigProvider, name string) QueueSettings {
+	queueSettingsDefault := defaultQueueSettings()
+	cfg := queueSettingsDefault
 	cfg.Name = name
 	if sec, err := rootCfg.GetSection("queue"); err == nil {
-		if err = sec.MapTo(&cfg); err != nil {
-			log.Error("Failed to map queue common config for %q: %v", name, err)
-			return cfg, nil
-		}
+		sec.MapTo(&cfg)
 	}
 	if sec, err := rootCfg.GetSection("queue." + name); err == nil {
-		if err = sec.MapTo(&cfg); err != nil {
-			log.Error("Failed to map queue spec config for %q: %v", name, err)
-			return cfg, nil
-		}
-		if sec.HasKey("CONN_STR") {
-			cfg.ConnStr = sec.Key("CONN_STR").String()
-		}
+		sec.MapTo(&cfg)
+		cfg.ConnStr = sec.Key("CONN_STR").String() // an empty value overrides the one of [queue]
 	}
 
 	if cfg.Datadir == "" {
@@ -94,7 +75,7 @@ func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error
 		cfg.BatchLength = queueSettingsDefault.BatchLength
 	}
 
-	return cfg, nil
+	return cfg
 }
 
 func LoadQueueSettings() {
@@ -106,7 +87,7 @@ func loadQueueFrom(rootCfg ConfigProvider) {
 	handleOldLengthConfiguration := func(rootCfg ConfigProvider, newQueueName, oldSection, oldKey string) {
 		if rootCfg.Section(oldSection).HasKey(oldKey) {
 			hasOld = true
-			log.Error("Removed queue option: `[%s].%s`. Use new options in `[queue.%s]`", oldSection, oldKey, newQueueName)
+			LogStartupProblem(1, log.ERROR, "Removed queue option: `[%s].%s`. Use new options in `[queue.%s]`", oldSection, oldKey, newQueueName)
 		}
 	}
 	handleOldLengthConfiguration(rootCfg, "issue_indexer", "indexer", "ISSUE_INDEXER_QUEUE_TYPE")

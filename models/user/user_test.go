@@ -654,7 +654,6 @@ func TestGetInactiveUsers(t *testing.T) {
 }
 
 func TestCanCreateRepo(t *testing.T) {
-	defer test.MockVariableValue(&setting.Repository.MaxCreationLimit)()
 	defer test.MockVariableValue(&setting.Repository.UserMaxCreationLimit)()
 	defer test.MockVariableValue(&setting.Repository.OrgMaxCreationLimit)()
 	const noLimit = -1

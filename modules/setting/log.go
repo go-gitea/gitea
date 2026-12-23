@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
 )
 
@@ -19,7 +20,7 @@ type LogGlobalConfig struct {
 
 	Mode               string
 	Level              log.Level
-	StacktraceLogLevel log.Level
+	StacktraceLogLevel log.Level `ini:"STACKTRACE_LEVEL"`
 	BufferLen          int
 
 	EnableSSHLog bool
@@ -33,72 +34,64 @@ var Log LogGlobalConfig
 const accessLogTemplateDefault = `{{.Ctx.RemoteHost}} - {{.Identity}} {{.Start.Format "[02/Jan/2006:15:04:05 -0700]" }} "{{.Ctx.Req.Method}} {{.Ctx.Req.URL.RequestURI}} {{.Ctx.Req.Proto}}" {{.ResponseWriter.Status}} {{.ResponseWriter.Size}} "{{.Ctx.Req.Referer}}" "{{.Ctx.Req.UserAgent}}"`
 
 func loadLogGlobalFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("log")
-
-	Log.Level = log.LevelFromString(sec.Key("LEVEL").MustString(log.INFO.String()))
-	Log.StacktraceLogLevel = log.LevelFromString(sec.Key("STACKTRACE_LEVEL").MustString(log.NONE.String()))
-	Log.BufferLen = sec.Key("BUFFER_LEN").MustInt(10000)
-	Log.Mode = sec.Key("MODE").MustString("console")
-
-	Log.RootPath = sec.Key("ROOT_PATH").MustString(filepath.Join(AppWorkPath, "log"))
+	Log = LogGlobalConfig{
+		RootPath:           filepath.Join(AppWorkPath, "log"),
+		Mode:               "console",
+		Level:              log.INFO,
+		StacktraceLogLevel: log.NONE,
+		BufferLen:          10000,
+		AccessLogTemplate:  accessLogTemplateDefault,
+	}
+	mustMapSetting(rootCfg, "log", &Log)
 	if !filepath.IsAbs(Log.RootPath) {
 		Log.RootPath = filepath.Join(AppWorkPath, Log.RootPath)
 	}
 	Log.RootPath = util.FilePathJoinAbs(Log.RootPath)
-
-	Log.EnableSSHLog = sec.Key("ENABLE_SSH_LOG").MustBool(false)
-
-	Log.AccessLogTemplate = sec.Key("ACCESS_LOG_TEMPLATE").MustString(accessLogTemplateDefault)
-	Log.RequestIDHeaders = sec.Key("REQUEST_ID_HEADERS").Strings(",")
 }
 
-func prepareLoggerConfig(rootCfg ConfigProvider) {
+// loadLoggerMode returns the names of the writers, "," means those of [log].MODE, a disabled logger keeps its writers
+func loadLoggerMode(rootCfg ConfigProvider, loggerName string) (mode string, disabled bool) {
 	sec := rootCfg.Section("log")
+	modeKey := "logger." + loggerName + ".MODE"
+	mode, exists := sec.Key(modeKey).String(), sec.HasKey(modeKey)
 
-	if !sec.HasKey("logger.default.MODE") {
-		sec.Key("logger.default.MODE").MustString(",") // FIXME: INI-MUST-SIDE-EFFECT
+	old, hasOld := map[string]struct {
+		modeKey, switchKey string
+		disabledValue      bool
+	}{
+		"access": {"ACCESS", "ENABLE_ACCESS_LOG", false},
+		"router": {"ROUTER", "DISABLE_ROUTER_LOG", true},
+		"xorm":   {"XORM", "ENABLE_XORM_LOG", false},
+	}[loggerName]
+	if hasOld {
+		deprecatedSetting(rootCfg, "log", old.modeKey, "log", modeKey)
+		deprecatedSetting(rootCfg, "log", old.switchKey, "log", modeKey)
+		mode = util.IfZero(mode, sec.Key(old.modeKey).String())
+		if sec.HasKey(old.switchKey) && sec.Key(old.switchKey).MustBool() == old.disabledValue {
+			return "", true
+		}
 	}
+	if mode == "" && !exists && loggerName != "access" {
+		mode = ","
+	}
+	return mode, mode == "" && exists
+}
 
-	deprecatedSetting(rootCfg, "log", "ACCESS", "log", "logger.access.MODE")
-	deprecatedSetting(rootCfg, "log", "ENABLE_ACCESS_LOG", "log", "logger.access.MODE")
-	if val := sec.Key("ACCESS").String(); val != "" {
-		sec.Key("logger.access.MODE").MustString(val) // FIXME: INI-MUST-SIDE-EFFECT
-	}
-	if sec.HasKey("ENABLE_ACCESS_LOG") && !sec.Key("ENABLE_ACCESS_LOG").MustBool() {
-		sec.Key("logger.access.MODE").SetValue("")
-	}
+var loggerNames = []string{log.DEFAULT, "access", "router", "xorm"}
 
-	deprecatedSetting(rootCfg, "log", "ROUTER", "log", "logger.router.MODE")
-	deprecatedSetting(rootCfg, "log", "DISABLE_ROUTER_LOG", "log", "logger.router.MODE")
-	if val := sec.Key("ROUTER").String(); val != "" {
-		sec.Key("logger.router.MODE").MustString(val) // FIXME: INI-MUST-SIDE-EFFECT
+// validateLogSettings reports the problems of all loggers and writers without creating them
+func validateLogSettings(rootCfg ConfigProvider) {
+	loadLogGlobalFrom(rootCfg)
+	for _, name := range loggerNames {
+		loadLoggerMode(rootCfg, name)
 	}
-	if !sec.HasKey("logger.router.MODE") {
-		// Use the default logger.
-		sec.Key("logger.router.MODE").MustString(",") // FIXME: INI-MUST-SIDE-EFFECT
-	}
-	if sec.HasKey("DISABLE_ROUTER_LOG") && sec.Key("DISABLE_ROUTER_LOG").MustBool() {
-		sec.Key("logger.router.MODE").SetValue("")
-	}
-
-	deprecatedSetting(rootCfg, "log", "XORM", "log", "logger.xorm.MODE")
-	deprecatedSetting(rootCfg, "log", "ENABLE_XORM_LOG", "log", "logger.xorm.MODE")
-	if val := sec.Key("XORM").String(); val != "" {
-		sec.Key("logger.xorm.MODE").MustString(val) // FIXME: INI-MUST-SIDE-EFFECT
-	}
-	if !sec.HasKey("logger.xorm.MODE") {
-		// Use the default logger.
-		sec.Key("logger.xorm.MODE").MustString(",") // FIXME: INI-MUST-SIDE-EFFECT
-	}
-	if sec.HasKey("ENABLE_XORM_LOG") && !sec.Key("ENABLE_XORM_LOG").MustBool() {
-		sec.Key("logger.xorm.MODE").SetValue("")
+	for _, sec := range rootCfg.Section("log").ChildSections() {
+		opts := defaultLogWriterOptions()
+		sec.MapTo(&opts)
 	}
 }
 
-func LogPrepareFilenameForWriter(fileName, defaultFileName string) string {
-	if fileName == "" {
-		fileName = defaultFileName
-	}
+func LogPrepareFilenameForWriter(fileName string) string {
 	if !filepath.IsAbs(fileName) {
 		fileName = filepath.Join(Log.RootPath, fileName)
 	} else {
@@ -110,60 +103,98 @@ func LogPrepareFilenameForWriter(fileName, defaultFileName string) string {
 	return fileName
 }
 
+type logWriterOptions struct {
+	Level           log.Level
+	StacktraceLevel log.Level
+	Prefix          string
+	Expression      string
+	Flags           string
+
+	// console
+	Stderr   bool
+	Colorize optional.Option[bool]
+
+	// file
+	FileName         string
+	LogRotate        bool
+	MaxSizeShift     int
+	DailyRotate      bool
+	MaxDays          int
+	Compress         bool
+	CompressionLevel int
+
+	// conn
+	ReconnectOnMsg bool
+	Reconnect      bool
+	Protocol       string `enum:"tcp,unix,udp"`
+	Addr           string
+}
+
+func defaultLogWriterOptions() logWriterOptions {
+	return logWriterOptions{
+		Level:            Log.Level,
+		StacktraceLevel:  Log.StacktraceLogLevel,
+		Flags:            "stdflags",
+		FileName:         "gitea.log",
+		LogRotate:        true,
+		MaxSizeShift:     28,
+		DailyRotate:      true,
+		MaxDays:          7,
+		Compress:         true,
+		CompressionLevel: -1,
+		Protocol:         "tcp",
+		Addr:             ":7020",
+	}
+}
+
 func loadLogModeByName(rootCfg ConfigProvider, loggerName, modeName string) (writerName, writerType string, writerMode log.WriterMode, err error) {
 	sec := rootCfg.Section("log." + modeName)
 
-	writerMode = log.WriterMode{}
+	writerMode = log.WriterMode{BufferLen: Log.BufferLen}
 	writerType = ConfigSectionKeyString(sec, "MODE")
 	if writerType == "" {
 		writerType = modeName
 	}
 
 	writerName = modeName
-	defaultFlags := "stdflags"
-	defaultFilaName := "gitea.log"
+	opts := defaultLogWriterOptions()
 	if loggerName == "access" {
 		// "access" logger is special, by default it doesn't have output flags, so it also needs a new writer name to avoid conflicting with other writers.
 		// so "access" logger's writer name is usually "file.access" or "console.access"
 		writerName += ".access"
-		defaultFlags = "none"
-		defaultFilaName = "access.log"
+		opts.Flags = "none"
+		opts.FileName = "access.log"
 	}
 
-	writerMode.Level = log.LevelFromString(ConfigInheritedKeyString(sec, "LEVEL", Log.Level.String()))
-	writerMode.StacktraceLevel = log.LevelFromString(ConfigInheritedKeyString(sec, "STACKTRACE_LEVEL", Log.StacktraceLogLevel.String()))
-	writerMode.Prefix = ConfigInheritedKeyString(sec, "PREFIX")
-	writerMode.Expression = ConfigInheritedKeyString(sec, "EXPRESSION")
-	writerMode.Flags = log.FlagsFromString(ConfigInheritedKeyString(sec, "FLAGS", defaultFlags))
+	sec.MapTo(&opts)
+	writerMode.Level = opts.Level
+	writerMode.StacktraceLevel = opts.StacktraceLevel
+	writerMode.Prefix = opts.Prefix
+	writerMode.Expression = opts.Expression
+	writerMode.Flags = log.FlagsFromString(opts.Flags)
 
 	switch writerType {
 	case "console":
-		useStderr := ConfigInheritedKey(sec, "STDERR").MustBool(false)
-		defaultCanColor := log.CanColorStdout
-		if useStderr {
-			defaultCanColor = log.CanColorStderr
-		}
-		writerOption := log.WriterConsoleOption{Stderr: useStderr}
-		writerMode.Colorize = ConfigInheritedKey(sec, "COLORIZE").MustBool(defaultCanColor)
-		writerMode.WriterOption = writerOption
+		writerMode.Colorize = opts.Colorize.ValueOrDefault(util.Iif(opts.Stderr, log.CanColorStderr, log.CanColorStdout))
+		writerMode.WriterOption = log.WriterConsoleOption{Stderr: opts.Stderr}
 	case "file":
-		fileName := LogPrepareFilenameForWriter(ConfigInheritedKey(sec, "FILE_NAME").String(), defaultFilaName)
+		fileName := LogPrepareFilenameForWriter(opts.FileName)
 		writerOption := log.WriterFileOption{}
 		writerOption.FileName = fileName + filenameSuffix // FIXME: the suffix doesn't seem right, see its related comments
-		writerOption.LogRotate = ConfigInheritedKey(sec, "LOG_ROTATE").MustBool(true)
-		writerOption.MaxSize = 1 << uint(ConfigInheritedKey(sec, "MAX_SIZE_SHIFT").MustInt(28))
-		writerOption.DailyRotate = ConfigInheritedKey(sec, "DAILY_ROTATE").MustBool(true)
-		writerOption.MaxDays = ConfigInheritedKey(sec, "MAX_DAYS").MustInt(7)
-		writerOption.Compress = ConfigInheritedKey(sec, "COMPRESS").MustBool(true)
-		writerOption.CompressionLevel = ConfigInheritedKey(sec, "COMPRESSION_LEVEL").MustInt(-1)
+		writerOption.LogRotate = opts.LogRotate
+		writerOption.MaxSize = 1 << uint(opts.MaxSizeShift)
+		writerOption.DailyRotate = opts.DailyRotate
+		writerOption.MaxDays = opts.MaxDays
+		writerOption.Compress = opts.Compress
+		writerOption.CompressionLevel = opts.CompressionLevel
 		writerMode.WriterOption = writerOption
 	case "conn":
-		writerOption := log.WriterConnOption{}
-		writerOption.ReconnectOnMsg = ConfigInheritedKey(sec, "RECONNECT_ON_MSG").MustBool()
-		writerOption.Reconnect = ConfigInheritedKey(sec, "RECONNECT").MustBool()
-		writerOption.Protocol = ConfigInheritedKey(sec, "PROTOCOL").In("tcp", []string{"tcp", "unix", "udp"})
-		writerOption.Addr = ConfigInheritedKey(sec, "ADDR").MustString(":7020")
-		writerMode.WriterOption = writerOption
+		writerMode.WriterOption = log.WriterConnOption{
+			ReconnectOnMsg: opts.ReconnectOnMsg,
+			Reconnect:      opts.Reconnect,
+			Protocol:       opts.Protocol,
+			Addr:           opts.Addr,
+		}
 	default:
 		if !log.HasEventWriter(writerType) {
 			return "", "", writerMode, fmt.Errorf("invalid log writer type (mode): %s, maybe it needs something like 'MODE=file' in [log.%s] section", writerType, modeName)
@@ -206,24 +237,16 @@ func DisableLoggerInit() {
 
 func initManagedLoggers(manager *log.LoggerManager, cfg ConfigProvider) {
 	loadLogGlobalFrom(cfg)
-	prepareLoggerConfig(cfg)
-
-	initLoggerByName(manager, cfg, log.DEFAULT) // default
-	initLoggerByName(manager, cfg, "access")
-	initLoggerByName(manager, cfg, "router")
-	initLoggerByName(manager, cfg, "xorm")
+	for _, name := range loggerNames {
+		initLoggerByName(manager, cfg, name)
+	}
 }
 
 func initLoggerByName(manager *log.LoggerManager, rootCfg ConfigProvider, loggerName string) {
-	sec := rootCfg.Section("log")
-	keyPrefix := "logger." + loggerName
-
-	disabled := sec.HasKey(keyPrefix+".MODE") && sec.Key(keyPrefix+".MODE").String() == ""
+	modeVal, disabled := loadLoggerMode(rootCfg, loggerName)
 	if disabled {
 		return
 	}
-
-	modeVal := sec.Key(keyPrefix + ".MODE").String()
 	if modeVal == "," {
 		modeVal = Log.Mode
 	}
@@ -239,9 +262,6 @@ func initLoggerByName(manager *log.LoggerManager, rootCfg ConfigProvider, logger
 		if err != nil {
 			log.FallbackErrorf("Failed to load writer mode %q for logger %s: %v", modeName, loggerName, err)
 			continue
-		}
-		if writerMode.BufferLen == 0 {
-			writerMode.BufferLen = Log.BufferLen
 		}
 		eventWriter := manager.GetSharedWriter(writerName)
 		if eventWriter == nil {

@@ -6,6 +6,7 @@ package setting
 import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/nosql"
+	"gitea.dev/modules/util"
 )
 
 // GlobalLock represents configuration of global lock
@@ -16,13 +17,15 @@ var GlobalLock = struct {
 	ServiceType: "memory",
 }
 
+var defaultGlobalLock = GlobalLock
+
 func loadGlobalLockFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("global_lock")
-	GlobalLock.ServiceType = sec.Key("SERVICE_TYPE").MustString("memory")
+	GlobalLock = defaultGlobalLock
+	mustMapSetting(rootCfg, "global_lock", &GlobalLock)
 	switch GlobalLock.ServiceType {
 	case "memory":
 	case "redis":
-		connStr := sec.Key("SERVICE_CONN_STR").MustString(Redis.ConnStr)
+		connStr := util.IfZero(GlobalLock.ServiceConnStr, Redis.ConnStr)
 		if connStr == "" {
 			log.Fatal("SERVICE_CONN_STR is empty for redis")
 		}

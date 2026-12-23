@@ -14,10 +14,7 @@ import (
 )
 
 func egressSectionDefined(rootCfg ConfigProvider) bool {
-	sec, err := rootCfg.GetSection("egress")
-	if err != nil {
-		return false
-	}
+	sec := rootCfg.Section("egress")
 	return ConfigSectionKey(sec, "MODE") != nil || len(sec.ChildSections()) > 0
 }
 
@@ -44,7 +41,7 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 		case egressDefined:
 			conflicts = append(conflicts, fmt.Sprintf("[%s] %s (use %s)", k.section, k.key, k.replacement))
 		default:
-			LogStartupProblem(1, log.ERROR, "[%s] %s is deprecated, use %s instead", k.section, k.key, k.replacement)
+			LogStartupProblem(1, log.WARN, "[%s] %s is deprecated, use %s instead", k.section, k.key, k.replacement)
 		}
 	}
 	if egressDefined {

@@ -23,10 +23,7 @@ func TestManager(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		qs, err := setting.GetQueueSettings(cfgProvider, name)
-		if err != nil {
-			return nil, err
-		}
+		qs := setting.GetQueueSettings(cfgProvider, name)
 		return newWorkerPoolQueueForTest(name, qs, func(s ...int) (unhandled []int) { return nil }, false)
 	}
 

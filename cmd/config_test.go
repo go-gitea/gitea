@@ -5,7 +5,11 @@ package cmd
 
 import (
 	"os"
+	"strings"
 	"testing"
+
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/require"
 )
@@ -46,8 +50,9 @@ k3=v3
 		// "k3" isn't in new config because it isn't in the old config
 		// [env] is applied from environment variable
 		data, _ := os.ReadFile(configNew)
-		require.Equal(t, `[sec]
-k1 = v1
+		require.Equal(t, `
+[sec]
+k1=v1
 
 [env]
 KeY = val
@@ -74,12 +79,53 @@ KeY = val
 		require.NoError(t, err)
 
 		data, _ := os.ReadFile(configOld)
-		require.Equal(t, `[sec]
-k1 = v1
-k2 = v2
+		require.Equal(t, `
+[sec]
+k1=v1
+k2=v2
 
 [env]
 KeY = val
 `, string(data))
 	})
+}
+
+func TestConfigValidate(t *testing.T) {
+	validate := func(content string, args ...string) (string, error) {
+		conf := t.TempDir() + "/app.ini"
+		require.NoError(t, os.WriteFile(conf, []byte(content), 0o600))
+		defer test.MockVariableValue(&setting.StartupProblems, nil)()
+		defer test.MockVariableValue(&setting.InstallLock, false)()
+		var out strings.Builder
+		app := NewMainApp(AppVersion{})
+		app.Writer = &out
+		err := app.Run(t.Context(), append([]string{"./gitea", "--config", conf, "config", "validate"}, args...))
+		saved, _ := os.ReadFile(conf)
+		require.Equal(t, content, string(saved))
+		return out.String(), err
+	}
+
+	out, err := validate("[service]\nDISABLE_REGISTRATION = ture\n")
+	require.ErrorContains(t, err, "has 1 errors and 0 warnings")
+	require.Contains(t, out, "error: Invalid config option `[service].DISABLE_REGISTRATION`: \"ture\"")
+
+	out, err = validate("[audit]\nRECORD_OUTPUT = databse\n")
+	require.ErrorContains(t, err, "has 1 errors and 0 warnings")
+	require.Contains(t, out, "error: Invalid [audit].RECORD_OUTPUT")
+
+	deprecated := "[server]\nLFS_CONTENT_PATH = x\n"
+	out, err = validate(deprecated)
+	require.NoError(t, err)
+	require.Contains(t, out, "warn: Deprecation: config option `[server].LFS_CONTENT_PATH`")
+	_, err = validate(deprecated, "--strict")
+	require.ErrorContains(t, err, "has 0 errors and 1 warnings")
+
+	out, err = validate("[service]\nDISABLE_REGISTRATOIN = true\nHTTP_PORT = 1\n[cron.update_mirrors]\nSCHEDUEL = @daily\n")
+	require.NoError(t, err)
+	require.Contains(t, out, "warn: Unknown config option `[service].DISABLE_REGISTRATOIN` in line 2")
+	require.Contains(t, out, "did you mean `[server].HTTP_PORT`?")
+	require.Contains(t, out, "warn: Unknown config option `[cron.update_mirrors].SCHEDUEL`")
+
+	_, err = validate("[server]\nLFS_START_SERVER = true\n[security]\nINSTALL_LOCK = true\n")
+	require.NoError(t, err)
 }

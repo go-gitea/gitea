@@ -16,12 +16,15 @@ var Camo = struct {
 	Always    bool
 }{}
 
+var defaultCamo = Camo
+
 func loadCamoFrom(rootCfg ConfigProvider) {
+	Camo = defaultCamo
 	mustMapSetting(rootCfg, "camo", &Camo)
 	if Camo.Enabled {
-		oldValue := rootCfg.Section("camo").Key("ALLWAYS").MustString("")
+		oldValue := rootCfg.Section("camo").Key("ALLWAYS").String()
 		if oldValue != "" {
-			log.Warn("camo.ALLWAYS is deprecated, use camo.ALWAYS instead")
+			LogStartupProblem(1, log.WARN, "camo.ALLWAYS is deprecated, use camo.ALWAYS instead")
 			Camo.Always, _ = strconv.ParseBool(oldValue)
 		}
 

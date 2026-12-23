@@ -168,7 +168,7 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 // problem: a proxy is a legitimate setup.
 func egressProxyWarning(rootCfg ConfigProvider) string {
 	var sources []string
-	if ConfigSectionKeyBool(rootCfg.Section("proxy"), "PROXY_ENABLED", false) {
+	if rootCfg.Section("proxy").Key("PROXY_ENABLED").MustBool() {
 		sources = append(sources, "[proxy] PROXY_ENABLED")
 	}
 	if ConfigSectionKeyString(rootCfg.Section("webhook"), "PROXY_URL") != "" {

@@ -17,34 +17,46 @@ var (
 	DatabaseTypeNames = map[string]string{"mysql": "MySQL", "postgres": "PostgreSQL", "mssql": "MSSQL", DatabaseTypeSQLite3: "SQLite3"}
 
 	// Database holds the database settings
-	Database = struct {
-		Type    DatabaseType
-		Host    string
-		Name    string
-		User    string
-		Passwd  string
-		Schema  string
-		SSLMode string
-		Path    string
+	Database = defaultDatabaseSettings()
+)
 
-		SQLiteBusyTimeout int
-		SQLiteJournalMode string
+type databaseSettings struct {
+	Type    DatabaseType `ini:"DB_TYPE"`
+	Host    string
+	Name    string
+	User    string
+	Passwd  string
+	Schema  string
+	SSLMode string
+	Path    string
 
-		LogSQL             bool
-		CharsetCollation   string
-		DBConnectRetries   int
-		DBConnectBackoff   time.Duration
-		MaxIdleConns       int
-		MaxOpenConns       int
-		ConnMaxLifetime    time.Duration
-		IterateBufferSize  int
-		AutoMigration      bool
-		SlowQueryThreshold time.Duration
-	}{
+	SQLiteBusyTimeout int    `ini:"SQLITE_TIMEOUT"`
+	SQLiteJournalMode string `ini:"SQLITE_JOURNAL_MODE"`
+
+	LogSQL             bool
+	CharsetCollation   string
+	DBConnectRetries   int           `ini:"DB_RETRIES"`
+	DBConnectBackoff   time.Duration `ini:"DB_RETRY_BACKOFF" zero:"allowed"`
+	MaxIdleConns       int
+	MaxOpenConns       int
+	ConnMaxLifetime    time.Duration `zero:"allowed"`
+	IterateBufferSize  int
+	AutoMigration      bool
+	SlowQueryThreshold time.Duration `zero:"allowed"`
+}
+
+func defaultDatabaseSettings() databaseSettings {
+	return databaseSettings{
+		SSLMode:            "disable",
+		SQLiteBusyTimeout:  DefaultSQLiteBusyTimeout,
+		DBConnectRetries:   10,
+		DBConnectBackoff:   3 * time.Second,
+		MaxIdleConns:       2,
 		IterateBufferSize:  50,
+		AutoMigration:      true,
 		SlowQueryThreshold: 5 * time.Second,
 	}
-)
+}
 
 // LoadDBSetting loads the database settings
 func LoadDBSetting() {
@@ -52,42 +64,18 @@ func LoadDBSetting() {
 }
 
 func loadDBSetting(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("database")
-	Database.Type = DatabaseType(sec.Key("DB_TYPE").String())
+	Database = defaultDatabaseSettings()
+	Database.Path = filepath.Join(AppDataPath, "gitea.db")
+	if DatabaseType(rootCfg.Section("database").Key("DB_TYPE").String()).IsMySQL() {
+		Database.ConnMaxLifetime = 3 * time.Second
+	}
+	mustMapSetting(rootCfg, "database", &Database)
 
-	Database.Host = sec.Key("HOST").String()
-	Database.Name = sec.Key("NAME").String()
-	Database.User = sec.Key("USER").String()
-	Database.Passwd = sec.Key("PASSWD").String()
-
-	Database.Schema = sec.Key("SCHEMA").String()
-	Database.SSLMode = sec.Key("SSL_MODE").MustString("disable")
-	Database.CharsetCollation = sec.Key("CHARSET_COLLATION").String()
-
-	Database.Path = sec.Key("PATH").MustString(filepath.Join(AppDataPath, "gitea.db"))
-
-	Database.SQLiteBusyTimeout = sec.Key("SQLITE_TIMEOUT").MustInt(DefaultSQLiteBusyTimeout)
 	// mattn driver isn't really affected by this timeout, but other drivers are affected
 	// the default value was 500 (0.5s), to avoid breaking existing users, make sure the timeout is long enough (at least, 5 seconds)
 	if Database.SQLiteBusyTimeout < 5000 {
 		Database.SQLiteBusyTimeout = DefaultSQLiteBusyTimeout
 	}
-	Database.SQLiteJournalMode = sec.Key("SQLITE_JOURNAL_MODE").MustString("")
-
-	Database.MaxIdleConns = sec.Key("MAX_IDLE_CONNS").MustInt(2)
-	if Database.Type.IsMySQL() {
-		Database.ConnMaxLifetime = sec.Key("CONN_MAX_LIFETIME").MustDuration(3 * time.Second)
-	} else {
-		Database.ConnMaxLifetime = sec.Key("CONN_MAX_LIFETIME").MustDuration(0)
-	}
-	Database.MaxOpenConns = sec.Key("MAX_OPEN_CONNS").MustInt(0)
-
-	Database.IterateBufferSize = sec.Key("ITERATE_BUFFER_SIZE").MustInt(50)
-	Database.LogSQL = sec.Key("LOG_SQL").MustBool(false)
-	Database.DBConnectRetries = sec.Key("DB_RETRIES").MustInt(10)
-	Database.DBConnectBackoff = sec.Key("DB_RETRY_BACKOFF").MustDuration(3 * time.Second)
-	Database.AutoMigration = sec.Key("AUTO_MIGRATION").MustBool(true)
-	Database.SlowQueryThreshold = sec.Key("SLOW_QUERY_THRESHOLD").MustDuration(Database.SlowQueryThreshold)
 }
 
 // DatabaseType FIXME: it is also used directly with "schemas.DBType", so the names must be consistent

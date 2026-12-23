@@ -3,6 +3,8 @@
 
 package setting
 
+import "strconv"
+
 // DEPRECATED should not be removed because users maybe upgrade from lower version to the latest version
 // if these are removed, the warning will not be shown
 // - will need to set default for [queue.task] LENGTH to 1000 though
@@ -16,11 +18,12 @@ func loadTaskFrom(rootCfg ConfigProvider) {
 
 	switch taskSec.Key("QUEUE_TYPE").MustString("channel") {
 	case "channel":
-		queueTaskSec.Key("TYPE").MustString("persistable-channel")                            // FIXME: INI-MUST-SIDE-EFFECT
-		queueTaskSec.Key("CONN_STR").MustString(taskSec.Key("QUEUE_CONN_STR").MustString("")) // FIXME: INI-MUST-SIDE-EFFECT
+		setKeyDefault(queueTaskSec, "TYPE", "persistable-channel")
+		setKeyDefault(queueTaskSec, "CONN_STR", taskSec.Key("QUEUE_CONN_STR").String())
 	case "redis":
-		queueTaskSec.Key("TYPE").MustString("redis")                                                                   // FIXME: INI-MUST-SIDE-EFFECT
-		queueTaskSec.Key("CONN_STR").MustString(taskSec.Key("QUEUE_CONN_STR").MustString("addrs=127.0.0.1:6379 db=0")) // FIXME: INI-MUST-SIDE-EFFECT
+		setKeyDefault(queueTaskSec, "TYPE", "redis")
+		setKeyDefault(queueTaskSec, "CONN_STR", taskSec.Key("QUEUE_CONN_STR").MustString("addrs=127.0.0.1:6379 db=0"))
 	}
-	queueTaskSec.Key("LENGTH").MustInt(taskSec.Key("QUEUE_LENGTH").MustInt(1000)) // FIXME: INI-MUST-SIDE-EFFECT
+	length := queueTaskSec.Key("LENGTH").MustInt(taskSec.Key("QUEUE_LENGTH").MustInt(1000))
+	queueTaskSec.Key("LENGTH").SetValue(strconv.Itoa(length))
 }

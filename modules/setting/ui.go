@@ -27,8 +27,8 @@ var UI = struct {
 	ShowUserEmail           bool
 	DefaultTheme            string
 	Themes                  []string
-	FileIconTheme           string
-	FolderIconTheme         string
+	FileIconTheme           string `enum:"basic,material"`
+	FolderIconTheme         string `enum:"basic,material"`
 	Reactions               []string
 	ReleaseReactions        []string
 	ReactionsLookup         container.Set[string] `ini:"-"`
@@ -38,7 +38,7 @@ var UI = struct {
 	EnabledEmojis           []string
 	EnabledEmojisSet        container.Set[string] `ini:"-"`
 	SearchRepoDescription   bool
-	OnlyShowRelevantRepos   bool
+	OnlyShowRelevantRepos   bool   // false by default for private/enterprise instances, many of their repositories have no "description/topic", users just want to search by name
 	ExploreDefaultSort      string `ini:"EXPLORE_PAGING_DEFAULT_SORT"`
 	PreferredTimestampTense string
 
@@ -96,6 +96,8 @@ var UI = struct {
 	CodeCommentLines:        4,
 	ReactionMaxUserNum:      10,
 	MaxDisplayFileSize:      8388608,
+	ShowUserEmail:           true,
+	SearchRepoDescription:   true,
 	DefaultTheme:            `gitea-auto`,
 	FileIconTheme:           `material`,
 	FolderIconTheme:         `basic`,
@@ -158,20 +160,15 @@ var UI = struct {
 	},
 }
 
+var defaultUI = UI
+
 func loadUIFrom(rootCfg ConfigProvider) {
+	UI = defaultUI
 	mustMapSetting(rootCfg, "ui", &UI)
-	sec := rootCfg.Section("ui")
-	UI.ShowUserEmail = sec.Key("SHOW_USER_EMAIL").MustBool(true)
-	UI.DefaultShowFullName = sec.Key("DEFAULT_SHOW_FULL_NAME").MustBool(false)
-	UI.SearchRepoDescription = sec.Key("SEARCH_REPO_DESCRIPTION").MustBool(true)
 
 	if UI.PreferredTimestampTense != "mixed" && UI.PreferredTimestampTense != "absolute" {
 		log.Fatal("ui.PREFERRED_TIMESTAMP_TENSE must be either 'mixed' or 'absolute'")
 	}
-
-	// OnlyShowRelevantRepos=false is important for many private/enterprise instances,
-	// because many private repositories do not have "description/topic", users just want to search by their names.
-	UI.OnlyShowRelevantRepos = sec.Key("ONLY_SHOW_RELEVANT_REPOS").MustBool(false)
 
 	UI.ReactionsLookup = container.SetOf(UI.Reactions...)
 	UI.ReleaseReactionsLookup = container.SetOf(UI.ReleaseReactions...)

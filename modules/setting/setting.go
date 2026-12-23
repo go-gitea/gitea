@@ -94,11 +94,14 @@ func PrepareAppDataPath() error {
 }
 
 func InitCfgProvider(file string) {
+	StartupProblems = nil
 	var err error
 	if CfgProvider, err = NewConfigProviderFromFile(file); err != nil {
 		log.Fatal("Unable to init config provider from %q: %v", file, err)
 	}
-	CfgProvider.DisableSaving() // do not allow saving the CfgProvider into file, it will be polluted by the "MustXxx" calls
+	if p, ok := CfgProvider.(*iniConfigProvider); ok {
+		p.checkCutOffValues()
+	}
 }
 
 func MustInstalled() {
@@ -163,6 +166,7 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 	loadRedisFrom(cfg)
 	loadGlobalLockFrom(cfg)
 	loadOtherFrom(cfg)
+	loadSecretsFrom(cfg)
 	return nil
 }
 
@@ -220,7 +224,20 @@ func mustCurrentRunUserMatch(rootCfg ConfigProvider) {
 // LoadSettings initializes the settings for normal start up
 func LoadSettings() {
 	initAllLoggers()
+	loadSettings()
+}
 
+// ValidateSettings loads the settings like at startup without writing anything, a fatal problem exits the process
+func ValidateSettings() {
+	LoadCommonSettings()
+	validateLogSettings(CfgProvider)
+	loadSettings()
+	for _, sec := range CfgProvider.Section("queue").ChildSections() {
+		_ = GetQueueSettings(CfgProvider, strings.TrimPrefix(sec.Name(), "queue."))
+	}
+}
+
+func loadSettings() {
 	loadDBSetting(CfgProvider)
 	loadServiceFrom(CfgProvider)
 	loadOAuth2ClientFrom(CfgProvider)
@@ -239,6 +256,9 @@ func LoadSettings() {
 	loadMimeTypeMapFrom(CfgProvider)
 	removedSection(CfgProvider, "federation", "the unfinished federation feature has been removed")
 	loadTrustedX509From(CfgProvider)
+	if p, ok := CfgProvider.(*iniConfigProvider); ok {
+		p.reportUnknownOptions()
+	}
 }
 
 // LoadSettingsForInstall initializes the settings for install

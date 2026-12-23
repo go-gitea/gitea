@@ -56,12 +56,7 @@ var (
 )
 
 func loadI18nFrom(rootCfg ConfigProvider) {
-	Langs = rootCfg.Section("i18n").Key("LANGS").Strings(",")
-	if len(Langs) == 0 {
-		Langs = defaultI18nLangs()
-	}
-	Names = rootCfg.Section("i18n").Key("NAMES").Strings(",")
-	if len(Names) == 0 {
-		Names = defaultI18nNames()
-	}
+	opts := struct{ Langs, Names []string }{defaultI18nLangs(), defaultI18nNames()}
+	mustMapSetting(rootCfg, "i18n", &opts)
+	Langs, Names = opts.Langs, opts.Names
 }

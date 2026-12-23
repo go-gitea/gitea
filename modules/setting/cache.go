@@ -7,14 +7,14 @@ import (
 	"math"
 	"time"
 
-	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 )
 
 // Cache represents cache settings
 type Cache struct {
-	Adapter  string
+	Adapter  string        `enum:"memory,redis,memcache,twoqueue"`
 	Interval int           // GC
-	Conn     string        `ini:"-"`
+	Conn     string        `ini:"HOST"`
 	TTL      time.Duration `ini:"ITEM_TTL"`
 }
 
@@ -38,23 +38,19 @@ var CacheService = struct {
 	},
 }
 
-func loadCacheFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("cache")
-	if err := sec.MapTo(&CacheService); err != nil {
-		log.Fatal("Failed to map Cache settings: %v", err)
-	}
+var defaultCacheService = CacheService
 
-	CacheService.Adapter = sec.Key("ADAPTER").In("memory", []string{"memory", "redis", "memcache", "twoqueue"})
+func loadCacheFrom(rootCfg ConfigProvider) {
+	CacheService = defaultCacheService
+	mustMapSetting(rootCfg, "cache", &CacheService)
+
 	switch CacheService.Adapter {
 	case "memory":
-	case "memcache":
-		CacheService.Conn = sec.Key("HOST").String()
+		CacheService.Conn = ""
 	case "redis":
-		CacheService.Conn = sec.Key("HOST").MustString(Redis.ConnStr)
+		CacheService.Conn = util.IfZero(CacheService.Conn, Redis.ConnStr)
 	case "twoqueue":
-		CacheService.Conn = sec.Key("HOST").MustString("50000")
-	default:
-		log.Fatal("Unknown cache adapter: %s", CacheService.Adapter)
+		CacheService.Conn = util.IfZero(CacheService.Conn, "50000")
 	}
 }
 

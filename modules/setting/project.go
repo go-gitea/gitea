@@ -14,6 +14,9 @@ var (
 	}
 )
 
+var defaultProject = Project
+
 func loadProjectFrom(rootCfg ConfigProvider) {
+	Project = defaultProject
 	mustMapSetting(rootCfg, "project", &Project)
 }
