@@ -134,6 +134,7 @@ func (g *GiteaLocalUploader) CreateRepo(ctx context.Context, repo *base.Reposito
 		Wiki:           opts.Wiki,
 		Releases:       opts.Releases, // if didn't get releases, then sync them from tags
 		MirrorInterval: opts.MirrorInterval,
+		UseOwnerSSHKey: opts.UseOwnerSSHKey,
 	}, getMigrationHTTPClient().Transport)
 
 	g.sameApp = strings.HasPrefix(repo.OriginalURL, setting.AppURL)
@@ -288,7 +289,6 @@ func (g *GiteaLocalUploader) CreateReleases(ctx context.Context, releases ...*ba
 		rel := repo_model.Release{
 			RepoID:        g.repo.ID,
 			TagName:       release.TagName,
-			LowerTagName:  strings.ToLower(release.TagName),
 			Target:        release.TargetCommitish,
 			Title:         release.Name,
 			Note:          release.Body,

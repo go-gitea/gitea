@@ -49,6 +49,7 @@ import (
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
 	commitstatus_service "gitea.dev/services/repository/commitstatus"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -893,7 +894,7 @@ func TestPullAutoMergeAfterCommitStatusSucceed(t *testing.T) {
 		addToQueuePullChan := make(chan automergequeue.AutoMergeItem, 1)
 		resetAutoMergeQueueMock := test.MockVariableValue(&automergequeue.AddToQueue, func(item automergequeue.AutoMergeItem) { addToQueuePullChan <- item })
 
-		assert.NoError(t, automerge.ScheduleAutoMerge(t.Context(), user1, pr, repo_model.MergeStyleMerge, "auto merge test", false))
+		assert.NoError(t, automerge.ScheduleAutoMerge(t.Context(), user1, pr, repo_model.MergeStyleMerge, "", "auto merge test", false))
 		// and the pr should be added to automergequeue, in case it is already "mergeable"
 		select {
 		case <-addToQueuePullChan:
@@ -902,7 +903,7 @@ func TestPullAutoMergeAfterCommitStatusSucceed(t *testing.T) {
 		}
 		resetAutoMergeQueueMock()
 
-		assert.Error(t, automerge.ScheduleAutoMerge(t.Context(), user1, pr, repo_model.MergeStyleMerge, "auto merge test", false))
+		assert.Error(t, automerge.ScheduleAutoMerge(t.Context(), user1, pr, repo_model.MergeStyleMerge, "", "auto merge test", false))
 
 		// reload pr again
 		pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
@@ -969,9 +970,9 @@ func TestPullAutoMergeAfterCommitStatusSucceedAndApproval(t *testing.T) {
 		htmlDoc := NewHTMLParser(t, baseSession.MakeRequest(t, NewRequestf(t, "GET", "/user2/repo1/pulls/%d", pr.Index), http.StatusOK).Body)
 		assert.Equal(t, 1, htmlDoc.Find(`.pull-merge-box .merge-box-detail:contains("At least 1 approving review is required by reviewers with write access.")`).Length())
 
-		assert.NoError(t, automerge.ScheduleAutoMerge(t.Context(), baseUser, pr, repo_model.MergeStyleMerge, "auto merge test", false))
+		assert.NoError(t, automerge.ScheduleAutoMerge(t.Context(), baseUser, pr, repo_model.MergeStyleMerge, "", "auto merge test", false))
 
-		assert.Error(t, automerge.ScheduleAutoMerge(t.Context(), baseUser, pr, repo_model.MergeStyleMerge, "auto merge test", false))
+		assert.Error(t, automerge.ScheduleAutoMerge(t.Context(), baseUser, pr, repo_model.MergeStyleMerge, "", "auto merge test", false))
 
 		// reload pr again
 		pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
@@ -1059,7 +1060,7 @@ func TestPullAutoMergeAfterReviewRequestRemoved(t *testing.T) {
 			require.NoError(t, pr.Issue.LoadRepo(t.Context()))
 
 			tc.block(pr)
-			require.NoError(t, automerge.ScheduleAutoMerge(t.Context(), user2, pr, repo_model.MergeStyleMerge, "auto merge test", false))
+			require.NoError(t, automerge.ScheduleAutoMerge(t.Context(), user2, pr, repo_model.MergeStyleMerge, "", "auto merge test", false))
 			require.NoError(t, automergequeue.AutoMergeQueue.FlushWithContext(t.Context(), 5*time.Second))
 			assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged, tc.branch)
 
@@ -1109,7 +1110,7 @@ func createAutoMergePull(t *testing.T, user *user_model.User, repo *repo_model.R
 	require.NoError(t, err)
 	runner.fetchTask(t) // the pull_request run of the first commit, still running when feature changes
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: apiPull.ID})
-	require.NoError(t, automerge.ScheduleAutoMerge(t.Context(), user, pr, repo_model.MergeStyleMerge, "auto merge test", false))
+	require.NoError(t, automerge.ScheduleAutoMerge(t.Context(), user, pr, repo_model.MergeStyleMerge, "", "auto merge test", false))
 	return pr
 }
 
@@ -1258,9 +1259,9 @@ func TestPullAutoMergeAfterCommitStatusSucceedAndApprovalForAgitFlow(t *testing.
 		session.MakeRequest(t, req, http.StatusOK)
 
 		user1 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
-		assert.NoError(t, automerge.ScheduleAutoMerge(t.Context(), user1, pr, repo_model.MergeStyleMerge, "auto merge test", false))
+		assert.NoError(t, automerge.ScheduleAutoMerge(t.Context(), user1, pr, repo_model.MergeStyleMerge, "", "auto merge test", false))
 
-		assert.Error(t, automerge.ScheduleAutoMerge(t.Context(), user1, pr, repo_model.MergeStyleMerge, "auto merge test", false))
+		assert.Error(t, automerge.ScheduleAutoMerge(t.Context(), user1, pr, repo_model.MergeStyleMerge, "", "auto merge test", false))
 
 		// reload pr again
 		pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
@@ -1585,7 +1586,7 @@ Co-authored-by: user4 <user4@example.com>
 				repo_model.SquashMergeMessageBlank:  "",
 				repo_model.SquashMergeMessagePRBody: "PR description",
 			} {
-				prUnit.PullRequestsConfig().DefaultSquashMergeMessage = style
+				repo.MustGetUnit(t.Context(), unit_model.TypePullRequests).PullRequestsConfig().DefaultSquashMergeMessage = style
 				msg, err := pull_service.GetSquashMergeCommitMessages(t.Context(), pullRequest)
 				require.NoError(t, err)
 				assert.Equal(t, expected, msg, style)
@@ -1607,4 +1608,19 @@ Co-authored-by: user4 <user4@example.com>
 			assert.Contains(t, commit.CommitMessage.MessageRaw, "\nReviewed-on: ")
 		})
 	})
+}
+
+func TestPullMergeFailureMessageVisibility(t *testing.T) {
+	defer tests.PrintCurrentTest(t)()
+	prepareMergeQueueRepo(t)
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Comment{
+		Type: issues_model.CommentTypePRUnScheduledToAutoMerge, IssueID: 3, PosterID: 2, Content: "push_rejected",
+		CommentMetaData: &issues_model.CommentMetaData{MergeFailureMessage: "output of the declining hook"},
+	}))
+
+	merger := loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3"), http.StatusOK)
+	assert.Contains(t, merger.Body.String(), "output of the declining hook")
+	anonymous := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3"), http.StatusOK)
+	assert.Contains(t, anonymous.Body.String(), "Merge was rejected by a Git hook")
+	assert.NotContains(t, anonymous.Body.String(), "output of the declining hook")
 }

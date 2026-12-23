@@ -12,10 +12,8 @@ import (
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
-	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/setting"
 	actions_web "gitea.dev/routers/web/repo/actions"
 
 	"github.com/stretchr/testify/assert"
@@ -218,10 +216,10 @@ func testActionsRouteForLegacyIndexBasedURL(t *testing.T) {
 	}
 	targetAmbiguousLegacyJob := ambiguousLegacyJobs[int(ambiguousIDJob.ID)]
 
-	insertBeansWithExplicitIDs(t, "action_run",
+	unittest.InsertBeansWithExplicitIDs(t, "action_run",
 		smallIDRun, otherSmallRun, normalRun, ambiguousIDRun, ambiguousLegacyRun, collisionRun, jobSmallerThanRunRun,
 	)
-	insertBeansWithExplicitIDs(t, "action_run_job",
+	unittest.InsertBeansWithExplicitIDs(t, "action_run_job",
 		smallIDJob, otherSmallJob, normalRunJob, ambiguousIDJob, collisionJobIdx0, collisionJobIdx1,
 		ambiguousLegacyJobIdx0, ambiguousLegacyJobIdx1, ambiguousLegacyJobIdx2, ambiguousLegacyJobIdx3, ambiguousLegacyJobIdx4, ambiguousLegacyJobIdx5,
 		jobSmallerThanRunJob,
@@ -311,22 +309,4 @@ func testActionsRouteForLegacyIndexBasedURL(t *testing.T) {
 		req = NewRequest(t, "GET", fmt.Sprintf("/%s/%s/actions/runs/%d/jobs/0", user2.Name, repo.Name, 999999))
 		user2Session.MakeRequest(t, req, http.StatusNotFound)
 	})
-}
-
-func insertBeansWithExplicitIDs(t *testing.T, table string, beans ...any) {
-	t.Helper()
-	ctx, committer, err := db.TxContext(t.Context())
-	require.NoError(t, err)
-	defer committer.Close()
-
-	if setting.Database.Type.IsMSSQL() {
-		_, err = db.Exec(ctx, fmt.Sprintf("SET IDENTITY_INSERT [%s] ON", table))
-		require.NoError(t, err)
-		defer func() {
-			_, err = db.Exec(ctx, fmt.Sprintf("SET IDENTITY_INSERT [%s] OFF", table))
-			require.NoError(t, err)
-		}()
-	}
-	require.NoError(t, db.Insert(ctx, beans...))
-	require.NoError(t, committer.Commit())
 }

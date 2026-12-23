@@ -100,10 +100,11 @@ type RepoSettingForm struct {
 	// Advanced settings
 	EnableCode bool
 
-	EnableWiki         bool
-	EnableExternalWiki bool
-	DefaultWikiBranch  string
-	ExternalWikiURL    string
+	EnableWiki          bool
+	EnableExternalWiki  bool
+	DefaultWikiBranch   string
+	WikiFileTitleFormat string
+	ExternalWikiURL     string
 
 	EnableInternalTracker                 bool
 	EnableExternalTracker                 bool
@@ -116,7 +117,8 @@ type RepoSettingForm struct {
 	EnableProjects bool
 	ProjectsMode   string
 
-	EnableReleases bool
+	EnableReleases          bool
+	EnableImmutableReleases bool
 
 	EnablePackages bool
 
@@ -427,9 +429,9 @@ type InitializeLabelsForm struct {
 // swagger:model MergePullRequestOption
 type MergePullRequestForm struct {
 	middleware.FormDefaultValidator
-	// required: true
+	// The merge style, defaults to the default merge style of the repository
 	// enum: ["merge","rebase","rebase-merge","squash","fast-forward-only","manually-merged"]
-	Do                string `json:"do" binding:"Required;In(merge,rebase,rebase-merge,squash,fast-forward-only,manually-merged)"`
+	Do                string `json:"do" binding:"In(merge,rebase,rebase-merge,squash,fast-forward-only,manually-merged)"`
 	MergeTitleField   string `json:"merge_title_field,omitempty"`
 	MergeMessageField string `json:"merge_message_field,omitempty"`
 	MergeCommitID     string `json:"merge_commit_id,omitempty"` // only used for manually-merged
@@ -576,13 +578,6 @@ type EditReleaseForm struct {
 	Prerelease bool   `form:"prerelease"`
 	MakeLatest bool   `form:"make_latest"`
 	Files      []string
-}
-
-type WikiEditForm struct {
-	middleware.FormDefaultValidator
-	Title   string `binding:"TrimSpace;Required"`
-	Content string
-	Message string
 }
 
 // AddTimeManuallyForm form that adds spent time manually.

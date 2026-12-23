@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/perm"
@@ -25,12 +24,10 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	repo_service "gitea.dev/services/repository"
 
@@ -58,31 +55,29 @@ func CorsHandler() func(next http.Handler) http.Handler {
 
 // httpBase does the common work for git http services,
 // including early response, authentication, repository lookup and permission check.
-func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
+func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 	if ctx.FormString("go-get") == "1" {
 		context.EarlyResponseForGoGetMeta(ctx)
 		return nil
 	}
 
 	var serviceType string
-	var isPull, receivePack bool
-	switch util.OptionalArg(optGitService) {
+	switch gitService {
 	case "git-receive-pack":
 		serviceType = ServiceTypeReceivePack
-		receivePack = true
 	case "git-upload-pack":
 		serviceType = ServiceTypeUploadPack
-		isPull = true
 	case "git-upload-archive":
 		serviceType = ServiceTypeUploadArchive
-		isPull = true
 	case "":
-		isPull = ctx.Req.Method == http.MethodHead || ctx.Req.Method == http.MethodGet
+		ctx.PlainText(http.StatusBadRequest, "Git dumb HTTP is not supported. Use smart HTTP instead.")
+		return nil
 	default: // unknown service
 		ctx.Resp.WriteHeader(http.StatusBadRequest)
 		return nil
 	}
 
+	isPull := serviceType != ServiceTypeReceivePack
 	var accessMode perm.AccessMode
 	if isPull {
 		accessMode = perm.AccessModeRead
@@ -218,7 +213,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 	}
 
 	if !repoExist {
-		if !receivePack {
+		if isPull {
 			ctx.PlainText(http.StatusNotFound, "Repository not found")
 			return nil
 		}
@@ -329,21 +324,6 @@ func setHeaderNoCache(ctx *context.Context) {
 	ctx.Resp.Header().Set("Expires", "Fri, 01 Jan 1980 00:00:00 GMT")
 	ctx.Resp.Header().Set("Pragma", "no-cache")
 	ctx.Resp.Header().Set("Cache-Control", "no-cache, max-age=0, must-revalidate")
-}
-
-func setHeaderCacheForever(ctx *context.Context) {
-	now := time.Now().Unix()
-	expires := now + 365*86400 // 365 days
-	ctx.Resp.Header().Set("Date", strconv.FormatInt(now, 10))
-	ctx.Resp.Header().Set("Expires", strconv.FormatInt(expires, 10))
-	ctx.Resp.Header().Set("Cache-Control", "public, max-age=31536000")
-}
-
-func (h *serviceHandler) sendFile(ctx *context.Context, contentType, file string) {
-	fs := gitrepo.RepoLocalFS(h.getStorageRepo())
-	ctx.Resp.Header().Set("Content-Type", contentType)
-	relPath := util.PathJoinRelX(file)
-	http.ServeFileFS(ctx.Resp, ctx.Req, fs, relPath)
 }
 
 // one or more key=value pairs separated by colons
@@ -469,7 +449,7 @@ func pktLineWriteFlush(w io.Writer) error {
 	return err
 }
 
-// GetInfoRefs implements Git dumb HTTP
+// GetInfoRefs advertises refs for Git smart HTTP
 // ref: https://git-scm.com/docs/gitprotocol-http , https://git-scm.com/docs/gitprotocol-v2
 func GetInfoRefs(ctx *context.Context) {
 	h := httpBase(ctx, ctx.FormString("service")) // git http protocol: "?service=git-<service>"
@@ -479,17 +459,6 @@ func GetInfoRefs(ctx *context.Context) {
 
 	repo := h.getStorageRepo()
 	setHeaderNoCache(ctx)
-
-	if h.serviceType == "" {
-		// it's said that some legacy git clients will send requests to "/info/refs" without "service" parameter,
-		// although there should be no such case client in the modern days. TODO: not quite sure why we need this UpdateServerInfo logic
-		if err := git.UpdateServerInfo(ctx, repo); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		h.sendFile(ctx, "text/plain; charset=utf-8", "info/refs")
-		return
-	}
 
 	gitCmdEnvs := prepareGitCmdEnvs(ctx, h)
 	cmd := prepareGitCmdWithAllowedService(h.serviceType, []string{ServiceTypeUploadPack, ServiceTypeReceivePack})
@@ -529,57 +498,4 @@ func GetInfoRefs(ctx *context.Context) {
 	_ = pktLineWriteText(ctx.Resp, "# service=git-"+h.serviceType)
 	_ = pktLineWriteFlush(ctx.Resp)
 	_, _ = ctx.Resp.Write(refs)
-}
-
-// GetTextFile implements Git dumb HTTP
-func GetTextFile(p string) func(*context.Context) {
-	return func(ctx *context.Context) {
-		h := httpBase(ctx)
-		if h != nil {
-			setHeaderNoCache(ctx)
-			file := ctx.PathParam("file")
-			if file != "" {
-				h.sendFile(ctx, "text/plain", "objects/info/"+file)
-			} else {
-				h.sendFile(ctx, "text/plain", p)
-			}
-		}
-	}
-}
-
-// GetInfoPacks implements Git dumb HTTP
-func GetInfoPacks(ctx *context.Context) {
-	h := httpBase(ctx)
-	if h != nil {
-		setHeaderCacheForever(ctx)
-		h.sendFile(ctx, "text/plain; charset=utf-8", "objects/info/packs")
-	}
-}
-
-// GetLooseObject implements Git dumb HTTP
-func GetLooseObject(ctx *context.Context) {
-	h := httpBase(ctx)
-	if h != nil {
-		setHeaderCacheForever(ctx)
-		h.sendFile(ctx, "application/x-git-loose-object", fmt.Sprintf("objects/%s/%s",
-			ctx.PathParam("head"), ctx.PathParam("hash")))
-	}
-}
-
-// GetPackFile implements Git dumb HTTP
-func GetPackFile(ctx *context.Context) {
-	h := httpBase(ctx)
-	if h != nil {
-		setHeaderCacheForever(ctx)
-		h.sendFile(ctx, "application/x-git-packed-objects", "objects/pack/pack-"+ctx.PathParam("file")+".pack")
-	}
-}
-
-// GetIdxFile implements Git dumb HTTP
-func GetIdxFile(ctx *context.Context) {
-	h := httpBase(ctx)
-	if h != nil {
-		setHeaderCacheForever(ctx)
-		h.sendFile(ctx, "application/x-git-packed-objects-toc", "objects/pack/pack-"+ctx.PathParam("file")+".idx")
-	}
 }

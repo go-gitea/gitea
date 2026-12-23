@@ -165,8 +165,8 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 				testURL.User = url.UserPassword("gitea-actions", task.Token)
 
 				t.Run("ReadGitContent", func(t *testing.T) {
-					testURL.Path = "/user5/repo4.git/HEAD"
-					resp := MakeRequest(t, NewRequest(t, "GET", testURL.String()), NoExpectedStatus)
+					testURL.Path = "/user5/repo4.git/info/refs"
+					resp := MakeRequest(t, NewRequest(t, "GET", testURL.String()+"?service=git-upload-pack"), NoExpectedStatus)
 					assertRespCodeForSuccess(t, resp, tt.expectGitAccess != perm.AccessModeNone)
 
 					testURL.Path = "/user5/repo4.git/info/lfs/locks"

@@ -226,11 +226,11 @@ func PrepareCommitFormOptions(ctx *Context, doer *user_model.User, targetRepo *r
 		}
 	}
 
-	targetGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, targetRepo)
+	targetGitRepo, err := git.OpenRepositoryFromContext(ctx, targetRepo)
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer targetGitRepo.Close()
 
 	willSign, signKey, _, err := asymkey_service.SignCRUDAction(ctx, doer, targetGitRepo, refName.String())
 	wontSignReason := ""
@@ -539,17 +539,6 @@ type repoAssignmentPrepareDataStruct struct {
 	repo      *repo_model.Repository
 }
 
-func repoAssignmentPreCheck(ctx *Context) {
-	if ctx.Data["Repository"] != nil {
-		setting.PanicInDevOrTesting("RepoAssignment should not be executed twice")
-	}
-	if ctx.Repo.GitRepo != nil {
-		setting.PanicInDevOrTesting("RepoAssignment: GitRepo should be nil")
-		_ = ctx.Repo.GitRepo.Close()
-		ctx.Repo.GitRepo = nil
-	}
-}
-
 func repoAssignmentPrepareData(ctx *Context) *repoAssignmentPrepareDataStruct {
 	// HINT: here it doesn't handle ".wiki" extension, it is handled in repoAssignmentAutoRedirectWiki, need to be refactored in the future
 	userName := ctx.PathParam("username")
@@ -668,8 +657,7 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 		return
 	}
 	ctx.Data["NumReleases"], err = db.Count[repo_model.Release](ctx, repo_model.FindReleasesOptions{
-		// only show draft releases for users who can write, read-only users shouldn't see draft releases.
-		IncludeDrafts: ctx.Repo.Permission.CanWrite(unit_model.TypeReleases),
+		IncludeDrafts: CanAccessReleaseDraft(ctx.Doer, ctx.Repo.Permission),
 		RepoID:        ctx.Repo.Repository.ID,
 	})
 	if err != nil {
@@ -677,14 +665,18 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 		return
 	}
 
-	ctx.Data["Title"] = repo.Owner.Name + "/" + repo.Name
-	ctx.Data["PageTitleCommon"] = repo.Name + " - " + setting.AppName
+	if ctx.Data["Repository"] != nil {
+		setting.PanicInDevOrTesting(`ctx.Data["Repository"] is already set`)
+	}
 	ctx.Data["Repository"] = repo
 	ctx.Data["Owner"] = ctx.Repo.Repository.Owner
 	ctx.Data["CanWriteCode"] = ctx.Repo.Permission.CanWrite(unit_model.TypeCode)
 	ctx.Data["CanWriteIssues"] = ctx.Repo.Permission.CanWrite(unit_model.TypeIssues)
 	ctx.Data["CanWritePulls"] = ctx.Repo.Permission.CanWrite(unit_model.TypePullRequests)
 	ctx.Data["CanWriteActions"] = ctx.Repo.Permission.CanWrite(unit_model.TypeActions)
+
+	ctx.Data["Title"] = repo.Owner.Name + "/" + repo.Name
+	ctx.Data["PageTitleCommon"] = repo.Name + " - " + setting.AppName
 
 	canSignedUserFork, err := repo_module.CanUserForkRepo(ctx, ctx.Doer, ctx.Repo.Repository)
 	if err != nil {
@@ -755,7 +747,10 @@ func repoAssignmentAutoRedirectNotReady(ctx *Context, data *repoAssignmentPrepar
 func repoAssignmentPrepareGitRepo(ctx *Context, data *repoAssignmentPrepareDataStruct) {
 	var err error
 	repo := data.repo
-	ctx.Repo.GitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, repo)
+	if ctx.Repo.GitRepo != nil {
+		setting.PanicInDevOrTesting("ctx.Repo.GitRepo is already set")
+	}
+	ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
 		if strings.Contains(err.Error(), "repository does not exist") || strings.Contains(err.Error(), "no such file or directory") {
 			// A repository that is still being created (migrated or forked) does not have its
@@ -841,8 +836,6 @@ func repoAssignmentPrepareRepoTransfer(ctx *Context, data *repoAssignmentPrepare
 
 // RepoAssignment returns a middleware to handle repository assignment
 func RepoAssignment(ctx *Context) {
-	repoAssignmentPreCheck(ctx)
-
 	prepareData := repoAssignmentPrepareData(ctx)
 	funcs := []func(ctx *Context, data *repoAssignmentPrepareDataStruct){
 		repoAssignmentPrepareOwner,

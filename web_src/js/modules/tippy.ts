@@ -306,7 +306,7 @@ export function showTemporaryTooltip(target: Element, content: Content): void {
     },
   });
 
-  // on elements where the tooltip is re-located like "Copy Link" inside fomantic dropdowns, tippy.js gets
+  // on elements where the tooltip is re-located like "Copy Link" inside dropdowns, tippy.js gets
   // no `mouseout` event and the tooltip stays visible, hide it with timeout.
   if (!popupTippyId) {
     setTimeout(() => {
