@@ -119,7 +119,7 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "Token A", before.Name)
 
-		regenerated, err := auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID)
+		regenerated, err := auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID, 0)
 		assert.NoError(t, err)
 		assert.Equal(t, before.ID, regenerated.ID)
 		assert.Equal(t, before.Name, regenerated.Name)
@@ -138,12 +138,12 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		assert.Equal(t, before.UpdatedUnix, found.UpdatedUnix)
 
 		// wrong owner
-		_, err = auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID+1)
+		_, err = auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID+1, 0)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, util.ErrNotExist)
 
 		// nonexistent token
-		_, err = auth_model.RegenerateAccessToken(t.Context(), 100, 100)
+		_, err = auth_model.RegenerateAccessToken(t.Context(), 100, 100, 0)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, util.ErrNotExist)
 	})
@@ -175,6 +175,14 @@ func TestAccessTokenExpiry(t *testing.T) {
 	timeutil.MockSet(time.Unix(1000001, 0))
 	_, err = auth_model.GetAccessTokenBySHA(t.Context(), token.Token)
 	assert.ErrorIs(t, err, util.ErrNotExist)
+
+	for _, expiresUnix := range []timeutil.TimeStamp{now + 100, 0} {
+		regenerated, err := auth_model.RegenerateAccessToken(t.Context(), token.ID, token.UID, expiresUnix)
+		assert.NoError(t, err)
+		found, err := auth_model.GetAccessTokenBySHA(t.Context(), regenerated.Token)
+		assert.NoError(t, err)
+		assert.Equal(t, expiresUnix, found.ExpiresUnix)
+	}
 }
 
 func TestTouchAccessToken(t *testing.T) {

@@ -199,7 +199,11 @@ func ApplicationsRegenerateToken(ctx *context.Context) {
 
 // RegenerateAccessToken regenerates an access token belonging to owner
 func RegenerateAccessToken(ctx *context.Context, owner *user_model.User) {
-	t, err := auth_model.RegenerateAccessToken(ctx, ctx.FormInt64("id"), owner.ID)
+	expiresUnix, ok := parseAccessTokenExpires(ctx, ctx.FormString("expires"))
+	if !ok {
+		return
+	}
+	t, err := auth_model.RegenerateAccessToken(ctx, ctx.FormInt64("id"), owner.ID, expiresUnix)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

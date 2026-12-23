@@ -69,8 +69,8 @@ func NewAccessToken(ctx context.Context, t *AccessToken) error {
 	return err
 }
 
-// RegenerateAccessToken regenerates the token value of an existing access token owned by userID, keeping its name and scope.
-func RegenerateAccessToken(ctx context.Context, id, userID int64) (*AccessToken, error) {
+// RegenerateAccessToken regenerates the token value of an existing access token owned by userID and sets its expiry, keeping its name and scope.
+func RegenerateAccessToken(ctx context.Context, id, userID int64, expiresUnix timeutil.TimeStamp) (*AccessToken, error) {
 	t := &AccessToken{}
 	has, err := db.GetEngine(ctx).Where("id=? AND uid=?", id, userID).Get(t)
 	if err != nil {
@@ -80,7 +80,8 @@ func RegenerateAccessToken(ctx context.Context, id, userID int64) (*AccessToken,
 	}
 
 	t.setNewTokenValue()
-	if _, err := db.GetEngine(ctx).ID(t.ID).Cols("token_hash", "token_salt", "token_last_eight").NoAutoTime().Update(t); err != nil {
+	t.ExpiresUnix = expiresUnix
+	if _, err := db.GetEngine(ctx).ID(t.ID).Cols("token_hash", "token_salt", "token_last_eight", "expires_unix").NoAutoTime().Update(t); err != nil {
 		return nil, err
 	}
 	return t, nil

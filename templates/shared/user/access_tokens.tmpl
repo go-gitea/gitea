@@ -48,7 +48,10 @@
 						</div>
 					</div>
 					<div class="item-trailing">
-						<button type="button" class="ui tiny button link-action" data-modal-confirm="#regenerate-token" data-url="{{$.Link}}/regenerate?id={{$token.ID}}">
+						<button type="button" class="ui tiny button show-modal" data-modal="#regenerate-token"
+							data-modal-form.url="{{$.Link}}/regenerate?id={{$token.ID}}"
+							data-modal-expires="{{if $token.ExpiresUnix}}{{$token.ExpiresUnix.FormatDate}}{{end}}"
+						>
 							{{svg "octicon-sync"}}
 							{{ctx.Locale.Tr "settings.regenerate_token"}}
 						</button>
@@ -119,8 +122,15 @@
 	<div class="header">
 		{{ctx.Locale.Tr "settings.access_token_regeneration"}}
 	</div>
-	<div class="content">
-		<p>{{ctx.Locale.Tr "settings.access_token_regeneration_desc"}}</p>
-	</div>
-	{{template "base/modal_actions_confirm"}}
+	<form class="ui form form-fetch-action" method="post">
+		<div class="content">
+			<p>{{ctx.Locale.Tr "settings.access_token_regeneration_desc"}}</p>
+			<div class="field">
+				<label>{{ctx.Locale.Tr "settings.token_expires"}}</label>
+				<input type="date" name="expires" class="tw-w-auto">
+				<p class="help tw-block">{{ctx.Locale.Tr "settings.token_expires_desc"}}</p>
+			</div>
+		</div>
+		{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm")}}
+	</form>
 </dialog>
