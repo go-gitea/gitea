@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"testing"
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
@@ -25,6 +28,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIRepoFixtureReads(t *testing.T) {
@@ -59,6 +63,7 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 
 				apiRepos := DecodeJSON(t, resp, []*api.Repository{})
 				assert.Len(t, apiRepos, tc.count)
+				assert.Equal(t, strconv.Itoa(tc.count), resp.Header().Get("X-Total-Count"))
 				privateCount := 0
 				for _, repo := range apiRepos {
 					assert.Equal(t, targetUser.ID, repo.Owner.ID)
@@ -69,6 +74,26 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 				assert.Equal(t, tc.privateCount, privateCount)
 			})
 		}
+	})
+
+	t.Run("PrivateUserReposAsReadCollaborator", func(t *testing.T) {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 33})
+		collaborator := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeRead))
+		require.NoError(t, db.Insert(t.Context(), &user_model.Follow{UserID: repo.OwnerID, FollowID: collaborator.ID})) // makes the owner visible
+		setOwnerVisibility := func(visibility api.VisibleType) {
+			require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: repo.OwnerID, Visibility: visibility}, "visibility"))
+		}
+		setOwnerVisibility(api.VisibleTypePrivate)
+		defer setOwnerVisibility(api.VisibleTypePublic)
+
+		token := getUserToken(t, collaborator.Name, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadRepository)
+		resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user2/repos").AddTokenAuth(token), http.StatusOK)
+		apiRepos := DecodeJSON(t, resp, []*api.Repository{})
+		if assert.Len(t, apiRepos, 1) {
+			assert.Equal(t, repo.ID, apiRepos[0].ID)
+		}
+		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
 	})
 
 	t.Run("SearchRepo", func(t *testing.T) {
@@ -329,6 +354,7 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 
 				apiRepos := DecodeJSON(t, resp, []*api.Repository{})
 				assert.Len(t, apiRepos, tc.count)
+				assert.Equal(t, strconv.Itoa(tc.count), resp.Header().Get("X-Total-Count"))
 				privateCount := 0
 				for _, repo := range apiRepos {
 					assert.Equal(t, targetOrg.ID, repo.Owner.ID)

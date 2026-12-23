@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -187,6 +188,11 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 					req = NewRequestWithJSON(t, "POST", testURL.String(), lfs.BatchRequest{Operation: "upload"}).SetHeader("Accept", lfs.MediaType)
 					resp = MakeRequest(t, req, NoExpectedStatus)
 					assertRespCodeForSuccess(t, resp, tt.expectGitAccess == perm.AccessModeWrite)
+				})
+
+				t.Run("ListOwnRepo", func(t *testing.T) {
+					resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user5/repos").AddTokenAuth(task.Token), http.StatusOK)
+					assert.Equal(t, tt.expectGitAccess != perm.AccessModeNone, strings.Contains(resp.Body.String(), repo.FullName()))
 				})
 
 				t.Run("NoOtherPermissions", func(t *testing.T) {

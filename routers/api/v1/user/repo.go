@@ -9,23 +9,34 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
+
+	"xorm.io/builder"
 )
 
 // listUserRepos - List the repositories owned by the given user.
 func listUserRepos(ctx *context.APIContext, u *user_model.User, private bool) {
-	opts := utils.GetListOptions(ctx)
-
-	repos, count, err := repo_model.GetUserRepositories(ctx, repo_model.SearchRepoOptions{
+	opts := repo_model.SearchRepoOptions{
 		OwnerID:     u.ID,
+		Collaborate: optional.Some(false),
 		Actor:       ctx.Doer,
 		Private:     private,
-		ListOptions: opts,
+		ListOptions: utils.GetListOptions(ctx),
 		OrderBy:     "id ASC",
-	})
+	}
+	ownerCond := builder.Eq{"owner_id": u.ID}
+	cond := repo_model.SearchRepositoryCondition(opts)
+	if _, isJob := user_model.GetActionsUserTaskID(ctx.Doer); isJob {
+		cond = ownerCond // SQL can't tell which private repositories a job token can read
+	} else if ctx.IsSigned {
+		// read collaborators of a public repository have no access record, which matters if its owner is private
+		cond = cond.Or(ownerCond.And(repo_model.UserCollaborationRepoCond("id", ctx.Doer.ID), repo_model.DoerTokenRepoCond(ctx.Doer)))
+	}
+	repos, count, err := repo_model.SearchRepositoryByCondition(ctx, opts, cond, false)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
