@@ -6,17 +6,14 @@ package integration
 import (
 	"fmt"
 	"net/http"
-	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 	"gitea.dev/tests"
 
@@ -149,32 +146,20 @@ func TestBlockUser(t *testing.T) {
 			})
 
 			t.Run("HiddenUser", func(t *testing.T) {
-				request := func(method, name string, status int) string {
-					return MakeRequest(t, NewRequest(t, method, blocksURL+"/"+name).AddTokenAuth(blockerToken), status).Body.String()
-				}
-				for _, method := range []string{"GET", "PUT", "DELETE"} {
-					assert.Equal(t, request(method, "nonexistent-user", http.StatusNotFound), request(method, "user31", http.StatusNotFound), method)
-				}
-
+				_, err := db.GetEngine(t.Context()).ID(31).Cols("full_name", "location").Update(&user_model.User{FullName: "Hidden Name", Location: "Hidden Place"})
+				require.NoError(t, err)
 				session := loginUser(t, util.Iif(blocker.name == "User", blocker.username, "user2"))
-				webRequest := func(action, name string, status int) string {
-					req := NewRequestWithValues(t, "POST", webURL, map[string]string{"action": action, "blockee": name, "note": "note"})
-					return strings.ReplaceAll(test.ParseJSONError(session.MakeRequest(t, req, status).Body.Bytes()).ErrorMessage, name, "")
-				}
-				for _, action := range []string{"block", "unblock", "note"} {
-					assert.Equal(t, webRequest(action, "nonexistent-user", http.StatusNotFound), webRequest(action, "user31", http.StatusNotFound), action)
-				}
+				session.MakeRequest(t, NewRequestWithValues(t, "POST", webURL, map[string]string{"action": "block", "blockee": "user31"}), http.StatusOK)
+				defer MakeRequest(t, NewRequest(t, "DELETE", blocksURL+"/user31").AddTokenAuth(blockerToken), http.StatusNoContent)
 
-				// a blocked user who became hidden can still be edited and unblocked
-				blocking := &user_model.Blocking{BlockerID: blocker.id, BlockeeID: 31}
-				require.NoError(t, db.Insert(t.Context(), blocking))
-				request("GET", "user31", http.StatusNoContent)
-				webRequest("note", "user31", http.StatusOK)
-				assert.Equal(t, "note", unittest.AssertExistsAndLoadBean(t, &user_model.Blocking{ID: blocking.ID}).Note)
-				request("DELETE", "user31", http.StatusNoContent)
-				require.NoError(t, db.Insert(t.Context(), &user_model.Blocking{BlockerID: blocker.id, BlockeeID: 31}))
-				webRequest("unblock", "user31", http.StatusOK)
-				request("GET", "user31", http.StatusNotFound)
+				// the lists only show the name of a user the doer can't see
+				resp := MakeRequest(t, NewRequest(t, "GET", blocksURL).AddTokenAuth(blockerToken), http.StatusOK)
+				assert.Contains(t, DecodeJSON(t, resp, []api.User{}), api.User{ID: 31, UserName: "user31"})
+				page := session.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusOK).Body.String()
+				assert.Contains(t, page, `value="user31"`)
+				assert.Contains(t, page, `href="/user10"`)
+				assert.NotContains(t, page, `href="/user31"`)
+				assert.NotContains(t, page, "Hidden Name")
 			})
 
 			t.Run("Unblock", func(t *testing.T) {

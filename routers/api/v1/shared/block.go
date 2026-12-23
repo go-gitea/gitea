@@ -34,7 +34,11 @@ func ListBlocks(ctx *context.APIContext, blocker *user_model.User) {
 
 	users := make([]*api.User, 0, len(blocks))
 	for _, b := range blocks {
-		users = append(users, convert.ToUser(ctx, b.Blockee, blocker))
+		if user_model.IsUserVisibleToViewer(ctx, b.Blockee, ctx.Doer) {
+			users = append(users, convert.ToUser(ctx, b.Blockee, blocker))
+		} else {
+			users = append(users, &api.User{ID: b.Blockee.ID, UserName: b.Blockee.Name})
+		}
 	}
 
 	ctx.SetLinkHeader(total, listOptions.PageSize)
@@ -42,23 +46,14 @@ func ListBlocks(ctx *context.APIContext, blocker *user_model.User) {
 	ctx.JSON(http.StatusOK, &users)
 }
 
-func getBlockee(ctx *context.APIContext, blocker *user_model.User) *user_model.User {
-	blockee, err := user_service.GetBlockeeByName(ctx, ctx.Doer, blocker, ctx.PathParam("username"))
-	if user_model.IsErrUserNotExist(err) {
-		ctx.APIErrorAuto(util.NewNotExistErrorf("user not found"))
-	} else if err != nil {
-		ctx.APIErrorInternal(err)
-	}
-	return blockee
-}
-
 func CheckUserBlock(ctx *context.APIContext, blocker *user_model.User) {
-	blockee := getBlockee(ctx, blocker)
-	if ctx.Written() {
+	blockee, err := user_model.GetUserByName(ctx, ctx.PathParam("username"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
 		return
 	}
 
-	_, err := user_model.GetBlocking(ctx, blocker.ID, blockee.ID)
+	_, err = user_model.GetBlocking(ctx, blocker.ID, blockee.ID)
 	if errors.Is(err, util.ErrNotExist) {
 		ctx.Status(http.StatusNotFound)
 	} else if err == nil {
@@ -69,8 +64,9 @@ func CheckUserBlock(ctx *context.APIContext, blocker *user_model.User) {
 }
 
 func BlockUser(ctx *context.APIContext, blocker *user_model.User) {
-	blockee := getBlockee(ctx, blocker)
-	if ctx.Written() {
+	blockee, err := user_model.GetUserByName(ctx, ctx.PathParam("username"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
 		return
 	}
 
@@ -87,8 +83,9 @@ func BlockUser(ctx *context.APIContext, blocker *user_model.User) {
 }
 
 func UnblockUser(ctx *context.APIContext, doer, blocker *user_model.User) {
-	blockee := getBlockee(ctx, blocker)
-	if ctx.Written() {
+	blockee, err := user_model.GetUserByName(ctx, ctx.PathParam("username"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
 		return
 	}
 
