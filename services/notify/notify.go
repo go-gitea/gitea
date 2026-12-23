@@ -10,19 +10,21 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	packages_model "gitea.dev/models/packages"
+	project_model "gitea.dev/models/project"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/repository"
+	api "gitea.dev/modules/structs"
 )
 
 var notifiers []Notifier
 
 func recoverPanic() {
-	if err := recover(); err != nil {
-		log.Error("PANIC while notifying: %v\n%s", err, log.Stack(2))
-	}
+	_ = panicx.GuardRecovered(recover(), "panic when notifying")
 }
 
 // RegisterNotifier providers method to receive notify messages
@@ -120,6 +122,22 @@ func MergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_mod
 	}
 }
 
+func PullRequestMergeQueueChanged(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, action api.HookIssueAction, reason issues_model.MergeQueueRemovalReason) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.PullRequestMergeQueueChanged(ctx, doer, pr, action, reason)
+	}
+}
+
+func MergeGroupChanged(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, action api.HookMergeGroupAction, reason string) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.MergeGroupChanged(ctx, doer, repo, entry, action, reason)
+	}
+}
+
 // AutoMergePullRequest notifies merge pull request to notifiers
 func AutoMergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
 	defer recoverPanic()
@@ -181,11 +199,11 @@ func PullRequestCodeComment(ctx context.Context, pr *issues_model.PullRequest, c
 }
 
 // PullRequestChangeTargetBranch notifies when a pull request's target branch was changed
-func PullRequestChangeTargetBranch(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldBranch string) {
+func PullRequestChangeTargetBranch(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldBranch, oldSHA string) {
 	defer recoverPanic()
 
 	for _, notifier := range notifiers {
-		notifier.PullRequestChangeTargetBranch(ctx, doer, pr, oldBranch)
+		notifier.PullRequestChangeTargetBranch(ctx, doer, pr, oldBranch, oldSHA)
 	}
 }
 
@@ -234,7 +252,7 @@ func DeleteComment(ctx context.Context, doer *user_model.User, c *issues_model.C
 }
 
 // NewRelease notifies new release to notifiers
-func NewRelease(ctx context.Context, rel *repo_model.Release) {
+func NewRelease(ctx context.Context, doer *user_model.User, rel *repo_model.Release) {
 	defer recoverPanic()
 
 	if err := rel.LoadAttributes(ctx); err != nil {
@@ -242,16 +260,16 @@ func NewRelease(ctx context.Context, rel *repo_model.Release) {
 		return
 	}
 	for _, notifier := range notifiers {
-		notifier.NewRelease(ctx, rel)
+		notifier.NewRelease(ctx, doer, rel)
 	}
 }
 
 // UpdateRelease notifies update release to notifiers
-func UpdateRelease(ctx context.Context, doer *user_model.User, rel *repo_model.Release) {
+func UpdateRelease(ctx context.Context, doer *user_model.User, rel, oldRelease *repo_model.Release) {
 	defer recoverPanic()
 
 	for _, notifier := range notifiers {
-		notifier.UpdateRelease(ctx, doer, rel)
+		notifier.UpdateRelease(ctx, doer, rel, oldRelease)
 	}
 }
 
@@ -338,21 +356,28 @@ func IssueChangeLabels(ctx context.Context, doer *user_model.User, issue *issues
 	}
 }
 
+func IssueChangeProjects(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, addedProjectIDs, removedProjectIDs []int64) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.IssueChangeProjects(ctx, doer, issue, addedProjectIDs, removedProjectIDs)
+	}
+}
+
+func IssueChangeProjectColumn(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, oldColumnID int64, newColumn *project_model.Column) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.IssueChangeProjectColumn(ctx, doer, issue, oldColumnID, newColumn)
+	}
+}
+
 // CreateRepository notifies create repository to notifiers
 func CreateRepository(ctx context.Context, doer, u *user_model.User, repo *repo_model.Repository) {
 	defer recoverPanic()
 
 	for _, notifier := range notifiers {
 		notifier.CreateRepository(ctx, doer, u, repo)
-	}
-}
-
-// AdoptRepository notifies the adoption of a repository to notifiers
-func AdoptRepository(ctx context.Context, doer, u *user_model.User, repo *repo_model.Repository) {
-	defer recoverPanic()
-
-	for _, notifier := range notifiers {
-		notifier.AdoptRepository(ctx, doer, u, repo)
 	}
 }
 
@@ -366,11 +391,11 @@ func MigrateRepository(ctx context.Context, doer, u *user_model.User, repo *repo
 }
 
 // TransferRepository notifies create repository to notifiers
-func TransferRepository(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldOwnerName string) {
+func TransferRepository(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldOwner *user_model.User) {
 	defer recoverPanic()
 
 	for _, notifier := range notifiers {
-		notifier.TransferRepository(ctx, doer, repo, oldOwnerName)
+		notifier.TransferRepository(ctx, doer, repo, oldOwner)
 	}
 }
 

@@ -38,8 +38,8 @@ func editorHandleFileOperationErrorRender(ctx *context_service.Context, message,
 }
 
 func editorHandleFileOperationError(ctx *context_service.Context, targetBranchName string, err error) {
-	if errAs := util.ErrorAsTranslatable(err); errAs != nil {
-		ctx.JSONError(errAs.Translate(ctx.Locale))
+	if htmlMsg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+		ctx.JSONError(htmlMsg)
 	} else if errAs, ok := errorAs[git.ErrNotExist](err); ok {
 		ctx.JSONError(ctx.Tr("repo.editor.file_modifying_no_longer_exists", errAs.RelPath))
 	} else if errAs, ok := errorAs[git_model.ErrLFSFileLocked](err); ok {
@@ -75,6 +75,8 @@ func editorHandleFileOperationError(ctx *context_service.Context, targetBranchNa
 		}
 	} else if errors.Is(err, util.ErrNotExist) {
 		ctx.JSONError(ctx.Tr("error.not_found"))
+	} else if errors.Is(err, util.ErrContentTooLarge) {
+		ctx.JSONError(err.Error())
 	} else {
 		setting.PanicInDevOrTesting("unclear err %T: %v", err, err)
 		editorHandleFileOperationErrorRender(ctx, ctx.Locale.TrString("repo.editor.failed_to_commit"), ctx.Locale.TrString("repo.editor.failed_to_commit_summary"), err.Error())

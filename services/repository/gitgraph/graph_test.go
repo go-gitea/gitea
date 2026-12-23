@@ -13,7 +13,12 @@ import (
 	"gitea.dev/modules/git"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestMain(m *testing.M) {
+	git.RunGitTests(m)
+}
 
 func BenchmarkGetCommitGraph(b *testing.B) {
 	currentRepo, err := git.OpenRepositoryLocal(b.Context(), ".")
@@ -32,6 +37,20 @@ func BenchmarkGetCommitGraph(b *testing.B) {
 			b.Error("Should get 100 log lines.")
 		}
 	}
+}
+
+func TestGetCommitGraphFilesAreLiteral(t *testing.T) {
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
+		{Ref: "refs/heads/main", Files: []git.FastImportFile{{Path: "a.txt", Content: "a\n"}}},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	graph, err := GetCommitGraph(t.Context(), gitRepo, 1, 0, false, nil, []string{"*.txt"})
+	require.NoError(t, err)
+	assert.Empty(t, graph.Commits)
 }
 
 func BenchmarkParseCommitString(b *testing.B) {
@@ -114,22 +133,25 @@ func TestReleaseUnusedColors(t *testing.T) {
 		parser.firstAvailable = testcase.firstAvailable
 		parser.firstInUse = testcase.firstInUse
 		parser.releaseUnusedColors()
+		reportColorError := func(format string, color int) {
+			t.Errorf(format,
+				testcase.availableColors,
+				testcase.oldColors,
+				testcase.firstAvailable,
+				testcase.firstInUse,
+				parser.availableColors,
+				parser.oldColors,
+				parser.firstAvailable,
+				parser.firstInUse,
+				color)
+		}
 
 		if parser.firstAvailable == -1 {
 			// All in use
 			for _, color := range parser.availableColors {
 				found := slices.Contains(parser.oldColors, color)
 				if !found {
-					t.Errorf("In testcase:\n%d\t%d\t%d %d =>\n%d\t%d\t%d %d: %d should be available but is not",
-						testcase.availableColors,
-						testcase.oldColors,
-						testcase.firstAvailable,
-						testcase.firstInUse,
-						parser.availableColors,
-						parser.oldColors,
-						parser.firstAvailable,
-						parser.firstInUse,
-						color)
+					reportColorError("In testcase:\n%d\t%d\t%d %d =>\n%d\t%d\t%d %d: %d should be available but is not", color)
 				}
 			}
 		} else if parser.firstInUse != -1 {
@@ -138,48 +160,21 @@ func TestReleaseUnusedColors(t *testing.T) {
 				color := parser.availableColors[i]
 				found := slices.Contains(parser.oldColors, color)
 				if !found {
-					t.Errorf("In testcase:\n%d\t%d\t%d %d =>\n%d\t%d\t%d %d: %d should be available but is not",
-						testcase.availableColors,
-						testcase.oldColors,
-						testcase.firstAvailable,
-						testcase.firstInUse,
-						parser.availableColors,
-						parser.oldColors,
-						parser.firstAvailable,
-						parser.firstInUse,
-						color)
+					reportColorError("In testcase:\n%d\t%d\t%d %d =>\n%d\t%d\t%d %d: %d should be available but is not", color)
 				}
 			}
 			for i := parser.firstAvailable; i != parser.firstInUse; i = (i + 1) % len(parser.availableColors) {
 				color := parser.availableColors[i]
 				found := slices.Contains(parser.oldColors, color)
 				if found {
-					t.Errorf("In testcase:\n%d\t%d\t%d %d =>\n%d\t%d\t%d %d: %d should not be available but is",
-						testcase.availableColors,
-						testcase.oldColors,
-						testcase.firstAvailable,
-						testcase.firstInUse,
-						parser.availableColors,
-						parser.oldColors,
-						parser.firstAvailable,
-						parser.firstInUse,
-						color)
+					reportColorError("In testcase:\n%d\t%d\t%d %d =>\n%d\t%d\t%d %d: %d should not be available but is", color)
 				}
 			}
 		} else {
 			// None in use
 			for _, color := range parser.oldColors {
 				if color != 0 {
-					t.Errorf("In testcase:\n%d\t%d\t%d %d =>\n%d\t%d\t%d %d: %d should not be available but is",
-						testcase.availableColors,
-						testcase.oldColors,
-						testcase.firstAvailable,
-						testcase.firstInUse,
-						parser.availableColors,
-						parser.oldColors,
-						parser.firstAvailable,
-						parser.firstInUse,
-						color)
+					reportColorError("In testcase:\n%d\t%d\t%d %d =>\n%d\t%d\t%d %d: %d should not be available but is", color)
 				}
 			}
 		}

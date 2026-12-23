@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
@@ -25,6 +27,7 @@ import (
 	issue_service "gitea.dev/services/issue"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
+	release_service "gitea.dev/services/release"
 )
 
 // pushQueue represents a queue to handle update pull request tests
@@ -253,17 +256,9 @@ func getCompareURL(ctx context.Context, repo *repo_model.Repository, gitRepo *gi
 }
 
 func pushNewBranch(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, pusher *user_model.User, opts *repo_module.PushUpdateOptions, newCommit *git.Commit) ([]*git.Commit, error) {
-	if repo.IsEmpty { // Change default branch and empty status only if pushed ref is non-empty branch.
-		repo.DefaultBranch = opts.RefName()
-		repo.IsEmpty = false
-		if repo.DefaultBranch != setting.Repository.DefaultBranch {
-			if err := git.SetDefaultBranch(ctx, repo, repo.DefaultBranch); err != nil {
-				return nil, err
-			}
-		}
-		// Update the is empty and default_branch columns
-		if err := repo_model.UpdateRepositoryColsWithAutoTime(ctx, repo, "default_branch", "is_empty"); err != nil {
-			return nil, fmt.Errorf("UpdateRepositoryCols: %w", err)
+	if repo.IsEmpty {
+		if err := SyncBranchesToDB(ctx, repo, pusher.ID, gitRepo, []string{opts.RefName()}); err != nil {
+			return nil, fmt.Errorf("pushNewBranch: %w", err)
 		}
 	}
 
@@ -298,7 +293,6 @@ func pushUpdateBranch(ctx context.Context, repo *repo_model.Repository, gitRepo 
 		OldCommitID: opts.OldCommitID,
 		NewCommitID: opts.NewCommitID,
 	})
-	git.RemoveCommitsCountCache(repo, opts.RefFullName)
 	return l, nil
 }
 
@@ -323,10 +317,16 @@ func PushUpdateAddDeleteTags(ctx context.Context, repo *repo_model.Repository, g
 
 // pushUpdateAddTags updates a number of add tags
 func pushUpdateAddTags(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, pusher *user_model.User, tags []string) error {
-	if len(tags) == 0 {
-		return nil
+	// chunk to stay within the DB's max query parameters (e.g. 2100 for MSSQL)
+	for chunk := range slices.Chunk(tags, db.DefaultMaxInSize) {
+		if err := pushUpdateAddTagsChunk(ctx, repo, gitRepo, pusher, chunk); err != nil {
+			return err
+		}
 	}
+	return nil
+}
 
+func pushUpdateAddTagsChunk(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, pusher *user_model.User, tags []string) error {
 	releases, err := db.Find[repo_model.Release](ctx, repo_model.FindReleasesOptions{
 		RepoID:        repo.ID,
 		TagNames:      tags,
@@ -337,19 +337,25 @@ func pushUpdateAddTags(ctx context.Context, repo *repo_model.Repository, gitRepo
 		return fmt.Errorf("db.Find[repo_model.Release]: %w", err)
 	}
 	relMap := make(map[string]*repo_model.Release)
+	lowerTagNames := make(container.Set[string], len(releases))
 	for _, rel := range releases {
-		relMap[rel.LowerTagName] = rel
+		relMap[rel.TagName] = rel
+		lowerTagNames.Add(strings.ToLower(rel.TagName))
 	}
 
-	lowerTags := make([]string, 0, len(tags))
-	for _, tag := range tags {
-		lowerTags = append(lowerTags, strings.ToLower(tag))
-	}
+	newReleases := make([]*repo_model.Release, 0, len(tags)-len(relMap))
 
-	newReleases := make([]*repo_model.Release, 0, len(lowerTags)-len(relMap))
+	for _, tagName := range tags {
+		rel, has := relMap[tagName]
+		if !has {
+			if taken, err := repo_model.IsTagNameTakenByCaseVariant(ctx, repo, lowerTagNames, tagName); err != nil {
+				return err
+			} else if taken {
+				continue
+			}
+		}
 
-	for i, lowerTag := range lowerTags {
-		tag, err := gitRepo.GetTag(ctx, tags[i])
+		tag, err := gitRepo.GetTag(ctx, tagName)
 		if err != nil {
 			return fmt.Errorf("GetTag: %w", err)
 		}
@@ -364,14 +370,12 @@ func pushUpdateAddTags(ctx context.Context, repo *repo_model.Repository, gitRepo
 			publishedUnix = timeutil.TimeStamp(tag.Tagger.When.Unix())
 		}
 
-		rel, has := relMap[lowerTag]
 		title, note := git.SplitCommitTitleBody(tag.MessageUTF8(), 255)
 		if !has {
 			rel = &repo_model.Release{
 				RepoID:        repo.ID,
 				Title:         title,
-				TagName:       tags[i],
-				LowerTagName:  lowerTag,
+				TagName:       tagName,
 				Target:        "",
 				Sha1:          commit.ID.String(),
 				NumCommits:    -1, // the commits count will be updated when the UI needs it
@@ -386,21 +390,28 @@ func pushUpdateAddTags(ctx context.Context, repo *repo_model.Repository, gitRepo
 
 			newReleases = append(newReleases, rel)
 		} else {
+			wasLatestCandidate := rel.CanBeLatest()
 			rel.Sha1 = commit.ID.String()
 			rel.CreatedUnix = createdUnix
 			if rel.IsTag {
 				rel.Title = title
 				rel.Note = note
 				rel.PublishedUnix = publishedUnix
-			} else {
+				rel.PublisherID = pusher.ID
+			} else if !rel.IsDraft || !repo.IsImmutableReleasesEnabled(ctx) { // with immutability a tag push does not publish a draft, like on GitHub
 				rel.IsDraft = false
 				if rel.PublishedUnix.IsZero() {
 					rel.PublishedUnix = timeutil.TimeStampNow()
 				}
+				rel.PublisherID = pusher.ID
 			}
-			rel.PublisherID = pusher.ID
-			if err = repo_model.UpdateRelease(ctx, rel); err != nil {
+			if updated, err := db.GetEngine(ctx).ID(rel.ID).Where("is_immutable = ?", false).AllCols().Update(rel); err != nil {
 				return fmt.Errorf("Update: %w", err)
+			} else if updated == 0 { // a concurrent publish locked it after it was read
+				continue
+			}
+			if err = release_service.UpdateLatestRelease(ctx, repo, rel, wasLatestCandidate, ""); err != nil {
+				return fmt.Errorf("pushUpdateAddTags: %w", err)
 			}
 		}
 	}

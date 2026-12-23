@@ -27,6 +27,7 @@ const (
 
 // VerifyCaptcha returns whether the captcha is solved or disabled, otherwise it renders tpl with an error
 func VerifyCaptcha(ctx *Context, tpl templates.TplName, form any) bool {
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs CAPTCHA refresh support before callers can stop re-rendering on verification failure.
 	if !setting.Service.EnableCaptcha {
 		return true
 	}
@@ -45,7 +46,7 @@ func VerifyCaptcha(ctx *Context, tpl templates.TplName, form any) bool {
 	case setting.CfTurnstile:
 		valid, err = turnstile.Verify(ctx, ctx.Req.Form.Get(cfTurnstileResponseField))
 	default:
-		ctx.ServerError("Unknown Captcha Type", fmt.Errorf("unknown Captcha Type: %s", setting.Service.CaptchaType))
+		ctx.ServerErrorAuto(fmt.Errorf("unknown Captcha Type: %s", setting.Service.CaptchaType))
 		return false
 	}
 	if err != nil {

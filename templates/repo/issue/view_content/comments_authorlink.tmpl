@@ -3,9 +3,14 @@
 		{{svg (MigrationIcon ctx.RootData.Repository.GetOriginalURLHostname)}}
 		{{.comment.OriginalAuthor}}
 	</span>
-	{{if ctx.RootData.Repository.OriginalURL}}
-		<span class="migrate">({{ctx.Locale.Tr "repo.migrated_from" ctx.RootData.Repository.OriginalURL ctx.RootData.Repository.GetOriginalURLHostname}})</span>
+	{{if ctx.RootData.Repository.SanitizedOriginalURL}}
+		<span class="migrate">({{ctx.Locale.Tr "repo.migrated_from" ctx.RootData.Repository.SanitizedOriginalURL ctx.RootData.Repository.GetOriginalURLHostname}})</span>
 	{{end}}
 {{else}}
-	{{template "shared/user/authorlink" .comment.Poster}}
+	{{$specialDoerHtml := .comment.MetaSpecialDoerTr ctx.Locale}}
+	{{if $specialDoerHtml}}
+		{{$specialDoerHtml}}
+	{{else}}
+		{{template "shared/user/authorlink" .comment.Poster}}
+	{{end}}
 {{end}}

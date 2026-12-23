@@ -56,7 +56,10 @@ func TestMain(m *testing.M) {
 	setting.Markdown.RenderOptionsComment.ShortIssuePattern = true
 	markup.Init(&markup.RenderHelperFuncs{
 		IsUsernameMentionable: func(ctx context.Context, username string) bool {
-			return username == "mention-user"
+			return username == "mention-user" || username == "current-user"
+		},
+		IsCurrentUsername: func(_ctx context.Context, username string) bool {
+			return username == "current-user"
 		},
 	})
 	os.Exit(m.Run())
@@ -77,42 +80,24 @@ func TestRenderRepoComment(t *testing.T) {
 	}
 	t.Run("RenderCommitBody", func(t *testing.T) {
 		defer test.MockVariableValue(&markup.RenderBehaviorForTesting.DisableAdditionalAttributes, true)()
-		type args struct {
-			msg string
-		}
 		tests := []struct {
 			name string
-			args args
-			want template.HTML
+			msg  string
 		}{
-			{
-				name: "multiple lines",
-				args: args{
-					msg: "first line\nsecond line",
-				},
-				want: "second line",
-			},
-			{
-				name: "multiple lines with leading newlines",
-				args: args{
-					msg: "\n\n\n\nfirst line\nsecond line",
-				},
-				want: "second line",
-			},
-			{
-				name: "multiple lines with trailing newlines",
-				args: args{
-					msg: "first line\nsecond line\n\n\n",
-				},
-				want: "second line",
-			},
+			{"multiple lines", "first line\nsecond line"},
+			{"multiple lines with leading newlines", "\n\n\n\nfirst line\nsecond line"},
+			{"multiple lines with trailing newlines", "first line\nsecond line\n\n\n"},
 		}
 		ut := newTestRenderUtils(t)
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				assert.Equalf(t, tt.want, ut.RenderCommitBody(tt.args.msg, mockRepo), "RenderCommitBody(%v, %v)", tt.args.msg, nil)
+				assert.Equalf(t, template.HTML("second line"), ut.RenderCommitBody(tt.msg, mockRepo), "RenderCommitBody(%v, %v)", tt.msg, nil)
 			})
 		}
+		longBody := strings.Repeat("界", (CommitMessageBodyDisplayLimit-len("…"))/len("界"))
+		assert.EqualValues(t, longBody+"…", ut.RenderCommitBody("subject\n"+longBody+"界界", mockRepo))
+		prefix := strings.Repeat("a", 4088)
+		assert.EqualValues(t, prefix+"…", ut.RenderCommitFoldedBody("subject\n"+prefix+" #40795 follow-up", mockRepo))
 
 		expected := `/just/a/path.bin
 <a href="https://example.com/file.bin">https://example.com/file.bin</a>
@@ -124,26 +109,32 @@ func TestRenderRepoComment(t *testing.T) {
 ![remote image](<a href="https://example.com/image.jpg">https://example.com/image.jpg</a>)
 [[local image|image.jpg]]
 [[remote link|<a href="https://example.com/image.jpg">https://example.com/image.jpg</a>]]
-<a href="http://localhost:3000/user/repo/compare/88fc37a3c0a4dda553bdcfc80c178a58247f42fb...12fc37a3c0a4dda553bdcfc80c178a58247f42fb#hash" class="compare"><code>88fc37a3c0...12fc37a3c0 (hash)</code></a>
+<a href="http://localhost:3000/user/repo/compare/88fc37a3c0a4dda553bdcfc80c178a58247f42fb...12fc37a3c0a4dda553bdcfc80c178a58247f42fb#hash" class="commit">user/repo@<code>88fc37a3c0...12fc37a3c0</code>#hash</a>
 com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb...12fc37a3c0a4dda553bdcfc80c178a58247f42fb pare
-<a href="http://localhost:3000/user/repo/commit/88fc37a3c0a4dda553bdcfc80c178a58247f42fb" class="commit"><code>88fc37a3c0</code></a>
+<a href="http://localhost:3000/user/repo/commit/88fc37a3c0a4dda553bdcfc80c178a58247f42fb" class="commit">user/repo@<code>88fc37a3c0</code></a>
 com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb mit
 <span class="emoji" data-alias="+1">👍</span>
 <a href="mailto:mail@domain.com">mail@domain.com</a>
-<a href="/mention-user">@mention-user</a> test
+<a href="/mention-user" class="user-mention">@mention-user</a> test
 <a href="/user13/repo11/issues/123" class="ref-issue">#123</a>
   space`
 		assert.Equal(t, expected, string(newTestRenderUtils(t).RenderCommitBody(testInput(), mockRepo)))
 	})
 
 	t.Run("RenderCommitMessage", func(t *testing.T) {
-		expected := `space <a href="/mention-user" data-markdown-generated-content="">@mention-user</a>`
-		assert.EqualValues(t, expected, newTestRenderUtils(t).RenderCommitMessage(testInput(), mockRepo))
+		ut := newTestRenderUtils(t)
+		expected := `space <a href="/mention-user" data-markdown-generated-content="" class="user-mention">@mention-user</a>`
+		assert.EqualValues(t, expected, ut.RenderCommitMessage(testInput(), mockRepo))
+		assert.EqualValues(t, strings.Repeat("界", 248)+"…", ut.RenderCommitMessage(strings.Repeat("界", 251)+"\nbody", mockRepo))
+		assert.Equal(t, "?", ut.CommitDisplayTitle(strings.Repeat("\xe0", 600)))
 	})
 
 	t.Run("RenderCommitMessageLinkSubject", func(t *testing.T) {
-		expected := `<span class="title-full-link-hover"><a href="https://example.com/link" class="muted title-full-link">space </a><a href="/mention-user" data-markdown-generated-content="">@mention-user</a></span>`
-		assert.EqualValues(t, expected, newTestRenderUtils(t).RenderCommitMessageLinkSubject(testInput(), "https://example.com/link", mockRepo))
+		ut := newTestRenderUtils(t)
+		expected := `<span class="title-full-link-hover"><a href="https://example.com/link" class="muted title-full-link">space </a><a href="/mention-user" data-markdown-generated-content="" class="user-mention">@mention-user</a></span>`
+		assert.EqualValues(t, expected, ut.RenderCommitMessageLinkSubject(testInput(), "https://example.com/link", mockRepo))
+		prefix := strings.Repeat("界", 246)
+		assert.Contains(t, ut.RenderCommitMessageLinkSubject(prefix+" #40795 follow-up", "/commit", mockRepo), prefix+"…")
 	})
 
 	t.Run("RenderCommitMessageLinkSubjectURLOnly", func(t *testing.T) {
@@ -156,6 +147,23 @@ com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb mit
 		// a URL embedded in larger subject text still becomes its own link
 		expected := `<span class="title-full-link-hover"><a href="https://example.com/link" class="muted title-full-link">see </a><a href="https://example.com/x" data-markdown-generated-content="">https://example.com/x</a><a href="https://example.com/link" class="muted title-full-link"> here</a></span>`
 		assert.EqualValues(t, expected, newTestRenderUtils(t).RenderCommitMessageLinkSubject("see https://example.com/x here", "https://example.com/link", mockRepo))
+	})
+
+	t.Run("RenderCommitMessageLinkSubjectEmoji", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.UI.CustomEmojisMap, map[string]string{"custom-emoji": ":custom-emoji:"})()
+		for _, tt := range []struct {
+			name, subject, content string
+		}{
+			{"native", "Bug ❌ Feature ✅", `Bug <span class="emoji" data-alias="x">❌</span> Feature <span class="emoji" data-alias="white_check_mark">✅</span>`},
+			{"shortcode", "Ship :+1: today", `Ship <span class="emoji" data-alias="+1">👍</span> today`},
+			{"emoji only", "👍", `<span class="emoji" data-alias="+1">👍</span>`},
+			{"custom", "Ship :custom-emoji:", `Ship <span class="emoji"><img alt=":custom-emoji:" src="/assets/img/emoji/custom-emoji.png"/></span>`},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				expected := `<span class="title-full-link-hover"><a href="https://example.com/link" class="muted title-full-link">` + tt.content + `</a></span>`
+				assert.EqualValues(t, expected, newTestRenderUtils(t).RenderCommitMessageLinkSubject(tt.subject, "https://example.com/link", mockRepo))
+			})
+		}
 	})
 
 	t.Run("RenderIssueTitle", func(t *testing.T) {
@@ -220,7 +228,7 @@ func TestRenderIssueTitleCodeSpan(t *testing.T) {
 
 func TestRenderMarkdownToHtml(t *testing.T) {
 	defer test.MockVariableValue(&markup.RenderBehaviorForTesting.DisableAdditionalAttributes, true)()
-	expected := `<p>space <a href="/mention-user" rel="nofollow">@mention-user</a><br/>
+	expected := `<p>space <a href="/mention-user" class="user-mention" rel="nofollow">@mention-user</a><br/>
 /just/a/path.bin
 <a href="https://example.com/file.bin" rel="nofollow">https://example.com/file.bin</a>
 <a href="/file.bin" rel="nofollow">local link</a>
@@ -231,19 +239,18 @@ func TestRenderMarkdownToHtml(t *testing.T) {
 <a href="https://example.com/image.jpg" target="_blank" rel="nofollow noopener"><img src="https://example.com/image.jpg" alt="remote image"/></a>
 <a href="/image.jpg" rel="nofollow"><img src="/image.jpg" title="local image" alt="local image"/></a>
 <a href="https://example.com/image.jpg" rel="nofollow"><img src="https://example.com/image.jpg" title="remote link" alt="remote link"/></a>
-<a href="http://localhost:3000/user/repo/compare/88fc37a3c0a4dda553bdcfc80c178a58247f42fb...12fc37a3c0a4dda553bdcfc80c178a58247f42fb#hash" rel="nofollow"><code>88fc37a3c0...12fc37a3c0 (hash)</code></a>
+<a href="http://localhost:3000/user/repo/compare/88fc37a3c0a4dda553bdcfc80c178a58247f42fb...12fc37a3c0a4dda553bdcfc80c178a58247f42fb#hash" rel="nofollow">user/repo@<code>88fc37a3c0...12fc37a3c0</code>#hash</a>
 com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb...12fc37a3c0a4dda553bdcfc80c178a58247f42fb pare
-<a href="http://localhost:3000/user/repo/commit/88fc37a3c0a4dda553bdcfc80c178a58247f42fb" rel="nofollow"><code>88fc37a3c0</code></a>
+<a href="http://localhost:3000/user/repo/commit/88fc37a3c0a4dda553bdcfc80c178a58247f42fb" rel="nofollow">user/repo@<code>88fc37a3c0</code></a>
 com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb mit
 <span class="emoji" data-alias="+1">👍</span>
 <a href="mailto:mail@domain.com" rel="nofollow">mail@domain.com</a>
-<a href="/mention-user" rel="nofollow">@mention-user</a> test
+<a href="/mention-user" class="user-mention" rel="nofollow">@mention-user</a> test
 #123
 space</p>
 `
 	assert.Equal(t, expected, string(newTestRenderUtils(t).MarkdownToHtml(testInput())))
 
-	defer test.MockVariableValue(&setting.Markdown.MathCodeBlockOptions, setting.MarkdownMathCodeBlockOptions{ParseBlockDollar: true})()
 	for _, tc := range []struct {
 		name     string
 		input    string
@@ -280,8 +287,8 @@ func TestRenderPackageMarkdown(t *testing.T) {
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
 	})
 
-	t.Run("LinkedRepoWithEmptyDirectory", func(t *testing.T) {
-		rendered := ut.RenderPackageMarkdown("[docs](docs/getting-started.md)", mockRepo, "")
+	t.Run("OversizedDirectory", func(t *testing.T) {
+		rendered := ut.RenderPackageMarkdown("[docs](docs/getting-started.md)", mockRepo, strings.Repeat("é", 128))
 		expected := `<div class="markup markdown"><p><a href="/user13/repo11/src/branch/main/docs/getting-started.md" rel="nofollow">docs</a></p>
 </div>`
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
@@ -292,6 +299,10 @@ func TestRenderPackageMarkdown(t *testing.T) {
 		expected := `<div class="markup markdown"><p><a href="/docs/getting-started.md" rel="nofollow">docs</a></p>
 </div>`
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
+	})
+
+	t.Run("Truncated", func(t *testing.T) {
+		assert.NotContains(t, string(ut.RenderPackageMarkdown(strings.Repeat("a", 1024*1024)+"tail", nil)), "tail")
 	})
 }
 
@@ -320,8 +331,8 @@ func TestRenderLabels(t *testing.T) {
 
 func TestUserMention(t *testing.T) {
 	defer test.MockVariableValue(&markup.RenderBehaviorForTesting.DisableAdditionalAttributes, true)()
-	rendered := newTestRenderUtils(t).MarkdownToHtml("@no-such-user @mention-user @mention-user")
-	assert.Equal(t, `<p>@no-such-user <a href="/mention-user" rel="nofollow">@mention-user</a> <a href="/mention-user" rel="nofollow">@mention-user</a></p>`, strings.TrimSpace(string(rendered)))
+	rendered := newTestRenderUtils(t).MarkdownToHtml("@no-such-user @mention-user @mention-user @current-user")
+	assert.Equal(t, `<p>@no-such-user <a href="/mention-user" class="user-mention" rel="nofollow">@mention-user</a> <a href="/mention-user" class="user-mention" rel="nofollow">@mention-user</a> <a href="/current-user" class="user-mention current-user" rel="nofollow">@current-user</a></p>`, strings.TrimSpace(string(rendered)))
 }
 
 func TestAvatarStack(t *testing.T) {

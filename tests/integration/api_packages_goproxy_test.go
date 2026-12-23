@@ -98,52 +98,70 @@ func TestPackageGo(t *testing.T) {
 	t.Run("Info", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
-		req := NewRequest(t, "GET", fmt.Sprintf("%s/%s/@v/%s.info", url, packageName, packageVersion))
-		resp := MakeRequest(t, req, http.StatusOK)
-
 		type Info struct {
 			Version string    `json:"Version"`
 			Time    time.Time `json:"Time"`
 		}
 
-		info := DecodeJSON(t, resp, &Info{})
+		for _, infoRequest := range []struct {
+			path, version string
+		}{
+			{"@v/" + packageVersion + ".info", packageVersion},
+			{"@v/latest.info", packageVersion2},
+			{"@latest", packageVersion2},
+		} {
+			req := NewRequest(t, "GET", fmt.Sprintf("%s/%s/%s", url, packageName, infoRequest.path))
+			resp := MakeRequest(t, req, http.StatusOK)
 
-		assert.Equal(t, packageVersion, info.Version)
-
-		req = NewRequest(t, "GET", fmt.Sprintf("%s/%s/@v/latest.info", url, packageName))
-		resp = MakeRequest(t, req, http.StatusOK)
-
-		info = DecodeJSON(t, resp, &Info{})
-		assert.Equal(t, packageVersion2, info.Version)
-
-		req = NewRequest(t, "GET", fmt.Sprintf("%s/%s/@latest", url, packageName))
-		resp = MakeRequest(t, req, http.StatusOK)
-
-		info = DecodeJSON(t, resp, &Info{})
-		assert.Equal(t, packageVersion2, info.Version)
+			info := DecodeJSON(t, resp, &Info{})
+			assert.Equal(t, infoRequest.version, info.Version)
+		}
 	})
 
 	t.Run("GoMod", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
-		req := NewRequest(t, "GET", fmt.Sprintf("%s/%s/@v/%s.mod", url, packageName, packageVersion))
-		resp := MakeRequest(t, req, http.StatusOK)
+		for _, version := range []string{packageVersion, "latest"} {
+			req := NewRequest(t, "GET", fmt.Sprintf("%s/%s/@v/%s.mod", url, packageName, version))
+			resp := MakeRequest(t, req, http.StatusOK)
 
-		assert.Equal(t, goModContent, resp.Body.String())
-
-		req = NewRequest(t, "GET", fmt.Sprintf("%s/%s/@v/latest.mod", url, packageName))
-		resp = MakeRequest(t, req, http.StatusOK)
-
-		assert.Equal(t, goModContent, resp.Body.String())
+			assert.Equal(t, goModContent, resp.Body.String())
+		}
 	})
 
 	t.Run("Download", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
-		req := NewRequest(t, "GET", fmt.Sprintf("%s/%s/@v/%s.zip", url, packageName, packageVersion))
-		MakeRequest(t, req, http.StatusOK)
+		for _, version := range []string{packageVersion, "latest"} {
+			req := NewRequest(t, "GET", fmt.Sprintf("%s/%s/@v/%s.zip", url, packageName, version))
+			MakeRequest(t, req, http.StatusOK)
+		}
+	})
 
-		req = NewRequest(t, "GET", fmt.Sprintf("%s/%s/@v/latest.zip", url, packageName))
-		MakeRequest(t, req, http.StatusOK)
+	t.Run("CaseEncoding", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		name, version := "gitea.com/JohnDoe/Lib", "v1.0.0-RC1"
+		goMod := "module " + name
+		content := test.WriteZipArchive(map[string]string{name + "@" + version + "/go.mod": goMod}).Bytes()
+		req := NewRequestWithBody(t, "PUT", url+"/upload", bytes.NewReader(content)).AddBasicAuth(user.Name)
+		MakeRequest(t, req, http.StatusCreated)
+
+		base := url + "/gitea.com/!john!doe/!lib"
+		resp := MakeRequest(t, NewRequest(t, "GET", base+"/@v/list"), http.StatusOK)
+		assert.Equal(t, version+"\n", resp.Body.String())
+
+		for _, path := range []string{"/@v/v1.0.0-!r!c1.info", "/@latest"} {
+			resp = MakeRequest(t, NewRequest(t, "GET", base+path), http.StatusOK)
+			assert.Equal(t, version, DecodeJSON(t, resp, &struct{ Version string }{}).Version)
+		}
+
+		resp = MakeRequest(t, NewRequest(t, "GET", base+"/@v/v1.0.0-!r!c1.mod"), http.StatusOK)
+		assert.Equal(t, goMod, resp.Body.String())
+
+		resp = MakeRequest(t, NewRequest(t, "GET", base+"/@v/v1.0.0-!r!c1.zip"), http.StatusOK)
+		assert.Equal(t, content, resp.Body.Bytes())
+
+		MakeRequest(t, NewRequest(t, "GET", url+"/"+name+"/@v/"+version+".info"), http.StatusOK)
 	})
 }
