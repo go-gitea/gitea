@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -31,14 +32,15 @@ import (
 // but it's a repo level token, not an org/user level token.
 // To avoid this, make it clear with {OwnerID: 0, RepoID: 1} for repo level tokens.
 type ActionRunnerToken struct {
-	ID       int64
-	Token    string                 `xorm:"UNIQUE"`
-	OwnerID  int64                  `xorm:"index"`
-	Owner    *user_model.User       `xorm:"-"`
-	RepoID   int64                  `xorm:"index"`
-	Repo     *repo_model.Repository `xorm:"-"`
-	GroupID  int64                  `xorm:"NOT NULL DEFAULT 0"` // runners registered with the token join this group
-	IsActive bool                   // true means it can be used
+	ID        int64
+	Token     string                 `xorm:"UNIQUE"`                                // use TokenHash for lookups
+	TokenHash string                 `xorm:"VARCHAR(64) INDEX NOT NULL DEFAULT ''"` // sha256 of token
+	OwnerID   int64                  `xorm:"index"`
+	Owner     *user_model.User       `xorm:"-"`
+	RepoID    int64                  `xorm:"index"`
+	Repo      *repo_model.Repository `xorm:"-"`
+	GroupID   int64                  `xorm:"NOT NULL DEFAULT 0"` // runners registered with the token join this group
+	IsActive  bool                   // true means it can be used
 
 	Created timeutil.TimeStamp `xorm:"created"`
 	Updated timeutil.TimeStamp `xorm:"updated"`
@@ -52,7 +54,7 @@ func init() {
 // GetRunnerToken returns a action runner via token
 func GetRunnerToken(ctx context.Context, token string) (*ActionRunnerToken, error) {
 	var runnerToken ActionRunnerToken
-	has, err := db.GetEngine(ctx).Where("token=?", token).Get(&runnerToken)
+	has, err := db.GetEngine(ctx).Where("token_hash=?", base.EncodeSha256(token)).Get(&runnerToken)
 	if err != nil {
 		return nil, err
 	} else if !has {
@@ -84,6 +86,7 @@ func NewRunnerGroupToken(ctx context.Context, group *ActionRunnerGroup) (*Action
 
 func newRunnerToken(ctx context.Context, runnerToken *ActionRunnerToken) (*ActionRunnerToken, error) {
 	runnerToken.IsActive = true
+	runnerToken.TokenHash = base.EncodeSha256(runnerToken.Token)
 	return runnerToken, db.WithTx(ctx, func(ctx context.Context) error {
 		if _, err := db.GetEngine(ctx).Where(runnerToken.scopeCond()).Cols("is_active").Update(&ActionRunnerToken{
 			IsActive: false,

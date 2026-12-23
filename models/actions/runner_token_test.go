@@ -6,6 +6,7 @@ package actions
 import (
 	"testing"
 
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/util"
 
@@ -28,6 +29,21 @@ func TestNewRunnerToken(t *testing.T) {
 	expectedToken, err := GetLatestRunnerToken(t.Context(), 1, 0)
 	assert.NoError(t, err)
 	assert.Equal(t, expectedToken, token)
+}
+
+func TestGetRunnerToken(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	token, err := NewRunnerToken(t.Context(), 1, 0)
+	require.NoError(t, err)
+	found, err := GetRunnerToken(t.Context(), token.Token)
+	require.NoError(t, err)
+	assert.Equal(t, token.ID, found.ID)
+
+	// the plaintext column must not take part in the lookup
+	_, err = db.GetEngine(t.Context()).ID(token.ID).Cols("token_hash").Update(&ActionRunnerToken{})
+	require.NoError(t, err)
+	_, err = GetRunnerToken(t.Context(), token.Token)
+	assert.ErrorIs(t, err, util.ErrNotExist)
 }
 
 func TestRunnerGroupToken(t *testing.T) {
