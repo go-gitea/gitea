@@ -72,11 +72,7 @@
 					<label for="name">{{ctx.Locale.Tr "settings.token_name"}}</label>
 					<input id="name" name="name" required maxlength="255">
 				</div>
-				<div class="field">
-					<label>{{ctx.Locale.Tr "settings.token_expires"}}</label>
-					<input type="date" name="expires" class="tw-w-auto">
-					<p class="help tw-block">{{ctx.Locale.Tr "settings.token_expires_desc"}}</p>
-				</div>
+				{{template "shared/user/access_token_expires"}}
 				<div class="field">
 					<div class="tw-my-2">{{ctx.Locale.Tr "settings.repo_and_org_access"}}</div>
 					<label class="gt-checkbox">
@@ -118,19 +114,17 @@
 	{{template "base/modal_actions_confirm"}}
 </dialog>
 
-<dialog class="modal-dialog" id="regenerate-token">
-	<div class="header">
-		{{ctx.Locale.Tr "settings.access_token_regeneration"}}
-	</div>
-	<form class="ui form form-fetch-action" method="post">
-		<div class="content">
-			<p>{{ctx.Locale.Tr "settings.access_token_regeneration_desc"}}</p>
-			<div class="field">
-				<label>{{ctx.Locale.Tr "settings.token_expires"}}</label>
-				<input type="date" name="expires" class="tw-w-auto">
-				<p class="help tw-block">{{ctx.Locale.Tr "settings.token_expires_desc"}}</p>
-			</div>
+<template id="regenerate-token">
+	<dialog class="modal-dialog">
+		<div class="header">
+			{{ctx.Locale.Tr "settings.access_token_regeneration"}}
 		</div>
-		{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm")}}
-	</form>
-</dialog>
+		<form class="ui form form-fetch-action" method="post">
+			<div class="content">
+				<p>{{ctx.Locale.Tr "settings.access_token_regeneration_desc"}}</p>
+				{{template "shared/user/access_token_expires"}}
+			</div>
+			{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm")}}
+		</form>
+	</dialog>
+</template>

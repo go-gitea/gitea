@@ -8,7 +8,9 @@ test('dropdown-select', () => {
     <option value="false" selected>false</option>
   </select>`);
   document.body.append(select);
+  select.focus();
   const dropdown = initDropdown(select);
+  expect(document.activeElement).toBe(dropdown.focusable);
   expect(dropdown.el.matches('.ui.selection.dropdown')).toBe(true);
   expect(dropdown.items().map((item) => item.textContent)).toEqual(['1', 'false']);
   expect(dropdown.text!.textContent).toEqual('false');
