@@ -24,21 +24,20 @@ import (
 
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/gothic"
-	"github.com/markbates/goth/providers/gitea"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"xorm.io/builder"
 )
 
-func addOAuth2Source(t *testing.T, authName string, cfg oauth2.Source) {
+func addOAuth2Source(t *testing.T, authName string, cfg oauth2.Source) *auth_model.Source {
 	cfg.Provider = util.IfZero(cfg.Provider, "gitea")
-	err := auth_model.CreateSource(t.Context(), &auth_model.Source{
+	source := &auth_model.Source{
 		Type:     auth_model.OAuth2,
 		Name:     authName,
 		IsActive: true,
 		Cfg:      &cfg,
-	})
-	require.NoError(t, err)
+	}
+	require.NoError(t, auth_model.CreateSource(t.Context(), source))
+	return source
 }
 
 func TestWebAuthUserLogin(t *testing.T) {
@@ -73,7 +72,7 @@ func TestWebAuthOAuth2(t *testing.T) {
 	defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
 
 	_ = oauth2.Init(t.Context())
-	addOAuth2Source(t, "dummy+auth's source", oauth2.Source{})
+	authSource := addOAuth2Source(t, "dummy+auth's source", oauth2.Source{})
 
 	t.Run("OAuth2MissingField", func(t *testing.T) {
 		defer test.MockVariableValue(&gothic.CompleteUserAuth, func(res http.ResponseWriter, req *http.Request) (goth.User, error) {
@@ -92,65 +91,30 @@ func TestWebAuthOAuth2(t *testing.T) {
 		assert.Equal(t, template.HTML("auth.oauth_callback_unable_auto_reg:dummy+auth&#39;s source,email"), ctx.Data["AutoRegistrationFailedPrompt"])
 	})
 
-	t.Run("OAuth2CallbackError", func(t *testing.T) {
+	testCallbackError := func(t *testing.T, isSigned bool, expectedRedirect string) {
 		mockOpt := contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid")}
 		ctx, resp := contexttest.MockContext(t, "/user/oauth2/...../callback", mockOpt)
 		ctx.SetPathParamRaw("provider", "dummy+auth%27s%20source")
+		ctx.IsSigned = isSigned
 		SignInOAuthCallback(ctx)
 		assert.Equal(t, http.StatusSeeOther, resp.Code)
-		assert.Equal(t, "/user/login", test.RedirectURL(resp))
+		assert.Equal(t, expectedRedirect, test.RedirectURL(resp))
 		assert.Contains(t, ctx.Flash.ErrorMsg, "auth.oauth.signin.error.general")
+	}
+
+	t.Run("OAuth2CallbackError", func(t *testing.T) {
+		testCallbackError(t, true, "/user/login")
 	})
 
-	t.Run("OAuth2EmptyUserID", func(t *testing.T) {
-		// https://github.com/go-gitea/gitea/issues/34704
-		profileServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte(`{"UserId":"someone-else"}`))
-		}))
-		defer profileServer.Close()
-		zeroIDUser, err := gitea.NewCustomisedURL("", "", "", "", "", profileServer.URL).FetchUser(&gitea.Session{AccessToken: "dummy-token"})
-		require.NoError(t, err)
-		require.Equal(t, "0", zeroIDUser.UserID)
-
-		authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), "dummy+auth's source")
-		require.NoError(t, err)
-		linkedUser := &user_model.User{Name: "empty-uid-linked", LowerName: "empty-uid-linked", Email: "empty-uid-linked@example.com", IsActive: true}
-		require.NoError(t, db.Insert(t.Context(), linkedUser))
-
-		callback := func(t *testing.T, doer *user_model.User) {
-			mockOpt := contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid-empty-uid")}
-			ctx, resp := contexttest.MockContext(t, "/user/oauth2/..../callback?code=dummy-code", mockOpt)
-			ctx.SetPathParamRaw("provider", "dummy+auth%27s%20source")
-			ctx.Doer, ctx.IsSigned = doer, doer != nil
-			SignInOAuthCallback(ctx)
-			assert.Equal(t, http.StatusSeeOther, resp.Code)
-			assert.Equal(t, "/user/login", test.RedirectURL(resp))
-			assert.Contains(t, ctx.Flash.ErrorMsg, "auth.oauth.signin.error.general")
-			assert.Nil(t, ctx.Session.Get(session.KeyUID))
-		}
-
-		for name, gothUser := range map[string]goth.User{
-			"Empty": {Provider: "dummy+auth's source", Email: "someone-else@example.com"},
-			"Zero":  zeroIDUser,
-		} {
-			t.Run(name, func(t *testing.T) {
-				defer test.MockVariableValue(&gothic.CompleteUserAuth, func(res http.ResponseWriter, req *http.Request) (goth.User, error) {
-					return gothUser, nil
-				})()
-
-				// a signed-in user must not be able to link an external account without an ID
-				callback(t, &user_model.User{ID: 4, Name: "user4"})
-				has, err := db.Exist[user_model.ExternalLoginUser](t.Context(), builder.Eq{"login_source_id": authSource.ID})
-				require.NoError(t, err)
-				assert.False(t, has)
-
-				// a link created by an older Gitea must not be used to sign in
-				require.NoError(t, db.Insert(t.Context(), &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: linkedUser.ID, LoginSourceID: authSource.ID}))
-				defer func() {
-					require.NoError(t, user_model.RemoveExternalLoginByExternalID(t.Context(), authSource.ID, gothUser.UserID))
-				}()
-				callback(t, nil)
-			})
+	t.Run("OAuth2MissingUserIDIgnoresExistingLink", func(t *testing.T) {
+		var userID string
+		defer test.MockVariableValue(&gothic.CompleteUserAuth, func(res http.ResponseWriter, req *http.Request) (goth.User, error) {
+			return goth.User{UserID: userID}, nil
+		})()
+		for _, userID = range []string{"", "0"} {
+			require.NoError(t, db.Insert(t.Context(), &user_model.ExternalLoginUser{ExternalID: userID, UserID: 2, LoginSourceID: authSource.ID}))
+			testCallbackError(t, false, "/user/login")
+			testCallbackError(t, true, "/user/settings/security")
 		}
 	})
 
@@ -170,6 +134,11 @@ func TestWebAuthOAuth2(t *testing.T) {
 		}
 		testSignIn(t, "/user/login", http.StatusSeeOther, "/user/oauth2/dummy+auth%27s%20source")
 		testSignIn(t, "/user/login?redirect_to=/", http.StatusSeeOther, "/user/oauth2/dummy+auth%27s%20source?redirect_to=%2F")
+
+		ctx, resp := contexttest.MockContext(t, "/user/login")
+		ctx.Flash.Error("dummy-error", true)
+		SignIn(ctx)
+		assert.Equal(t, http.StatusOK, resp.Code)
 
 		*enablePassword, *enablePasskey = true, false
 		testSignIn(t, "/user/login", http.StatusOK, "")

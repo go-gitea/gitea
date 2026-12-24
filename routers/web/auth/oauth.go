@@ -25,6 +25,7 @@ import (
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
 	source_service "gitea.dev/services/auth/source"
 	"gitea.dev/services/auth/source/oauth2"
@@ -118,7 +119,8 @@ func SignInOAuthCallback(ctx *context.Context) {
 			default:
 				ctx.Flash.Error(ctx.Tr("auth.oauth.signin.error.general", callbackErr.Description))
 			}
-			ctx.Redirect(setting.AppSubURL + "/user/login")
+			isLinkingFailed := ctx.IsSigned && callbackErr.Code == "missing_user_id" // other errors also occur when another tab completed the sign-in
+			ctx.Redirect(setting.AppSubURL + util.Iif(isLinkingFailed, "/user/settings/security", "/user/login"))
 			return
 		}
 		if err, ok := err.(*go_oauth2.RetrieveError); ok {
@@ -144,9 +146,6 @@ func SignInOAuthCallback(ctx *context.Context) {
 		} else if !setting.Service.AllowOnlyInternalRegistration && setting.OAuth2Client.EnableAutoRegistration {
 			// create new user with details from oauth2 provider
 			var missingFields []string
-			if gothUser.UserID == "" {
-				missingFields = append(missingFields, "sub")
-			}
 			if gothUser.Email == "" {
 				missingFields = append(missingFields, "email")
 			}
@@ -161,7 +160,7 @@ func SignInOAuthCallback(ctx *context.Context) {
 					missingFields = append(missingFields, "nickname")
 				case setting.OAuth2UsernamePreferredUsername:
 					missingFields = append(missingFields, "preferred_username")
-				} // else: "UserID" and "Email" have been handled above separately
+				} // else: "Email" has been handled above, "UserID" is never empty
 			}
 			if len(missingFields) > 0 {
 				log.Error(`OAuth2 auto registration (ENABLE_AUTO_REGISTRATION) is enabled but OAuth2 provider %q doesn't return required fields: %s. `+
@@ -496,9 +495,7 @@ func oAuth2UserLoginCallback(ctx *context.Context, authSource *auth.Source, requ
 		}
 	}
 
-	// Without a user ID, all external users would match the same local user.
-	// goth providers with numeric IDs (GitHub, GitLab, Gitea) report a missing ID as "0".
-	if gothUser.UserID == "" || gothUser.UserID == "0" {
+	if gothUser.UserID == "" || gothUser.UserID == "0" { // goth's GitHub, GitLab and Gitea providers report a missing ID as "0"
 		return nil, goth.User{}, errCallback{Code: "missing_user_id", Description: fmt.Sprintf("OAuth2 provider %q didn't return a user ID", authSource.Name)}
 	}
 
