@@ -5,6 +5,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"time"
@@ -70,9 +71,10 @@ func ToAPIPayloadCommit(ctx context.Context, emailUsers map[string]*user_model.U
 	}
 
 	fileStatus, err := git.GetCommitFileStatus(ctx, repo, commit.Sha1)
-	if err != nil {
+	if err != nil && !errors.Is(err, git.ErrTooManyChangedFiles) {
 		return nil, fmt.Errorf("FileStatus [commit_sha1: %s]: %w", commit.Sha1, err)
 	}
+	// a truncated list still goes into the webhook payload, the git layer logged the truncation
 
 	return &api.PayloadCommit{
 		ID:      commit.Sha1,
