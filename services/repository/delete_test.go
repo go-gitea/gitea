@@ -34,10 +34,6 @@ func TestTeam_HasRepository(t *testing.T) {
 
 	test(2, 3, true)
 	test(2, 5, false)
-}
-
-func TestTeam_RemoveRepository(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
 
 	testSuccess := func(teamID, repoID int64) {
 		team := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: teamID})
@@ -73,9 +69,11 @@ func TestDeleteRepositoryDirectlyPurgesRepoScopedRows(t *testing.T) {
 		&actions_model.ActionVariable{RepoID: 1, Name: "to_purge", Data: "value"},
 		&actions_model.ActionRunAttempt{RepoID: 1, RunID: unittest.NonexistentID, Attempt: 1},
 		&actions_model.ActionTasksVersion{RepoID: 1, Version: 1},
+		&actions_model.ActionRunnerAccess{GroupID: 1, RepoID: 1},
 		&git_model.RenamedBranch{RepoID: 1, From: "old-name", To: "new-name"},
 		&git_model.CommitStatusSummary{RepoID: 1, SHA: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", State: "success"},
 		&repo_model.RepoTransfer{RepoID: 1, DoerID: 2, RecipientID: 3},
+		&repo_model.ImmutableTag{RepoID: 1, TagName: "v1.0.0"},
 		&issues_model.Reaction{Type: "heart", UserID: 2, ReleaseID: 1},
 	))
 	unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatusIndex{RepoID: 1})
@@ -85,9 +83,11 @@ func TestDeleteRepositoryDirectlyPurgesRepoScopedRows(t *testing.T) {
 	unittest.AssertNotExistsBean(t, &actions_model.ActionVariable{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &actions_model.ActionRunAttempt{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &actions_model.ActionTasksVersion{RepoID: 1})
+	unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &git_model.RenamedBranch{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &git_model.CommitStatusSummary{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &git_model.CommitStatusIndex{RepoID: 1})
 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{RepoID: 1})
+	unittest.AssertCount(t, &repo_model.ImmutableTag{RepoID: 1}, 0)
 	unittest.AssertNotExistsBean(t, &issues_model.Reaction{ReleaseID: 1})
 }

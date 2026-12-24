@@ -27,7 +27,7 @@ type Team struct {
 	// The description of the team
 	Description string `json:"description"`
 	// The organization that the team belongs to
-	Organization *Organization `json:"organization"`
+	Organization *Organization `json:"organization,omitempty"`
 	// Whether the team has access to all repositories in the organization
 	IncludesAllRepositories bool            `json:"includes_all_repositories"`
 	Permission              AccessLevelName `json:"permission"`
@@ -62,7 +62,7 @@ type CreateTeamOption struct {
 	UnitsMap map[string]string `json:"units_map"`
 	// Whether the team can create repositories in the organization
 	CanCreateOrgRepo bool `json:"can_create_org_repo"`
-	// Team visibility within the organization. Defaults to "private".
+	// Team visibility within the organization. Defaults to the instance's default team visibility, "private" unless configured.
 	Visibility TeamVisibility `json:"visibility" binding:"In(public,limited,private)"`
 }
 

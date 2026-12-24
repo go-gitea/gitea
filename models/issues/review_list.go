@@ -94,6 +94,9 @@ type FindReviewOptions struct {
 	ReviewerID   int64
 	OfficialOnly bool
 	Dismissed    optional.Option[bool]
+
+	Doer              *user_model.User
+	HideOthersPending bool // pending reviews are only visible to their reviewer and site admins
 }
 
 func (opts *FindReviewOptions) toCond() builder.Cond {
@@ -101,7 +104,7 @@ func (opts *FindReviewOptions) toCond() builder.Cond {
 	if opts.IssueID > 0 {
 		cond = cond.And(builder.Eq{"issue_id": opts.IssueID})
 	}
-	if opts.ReviewerID > 0 {
+	if opts.ReviewerID != 0 { // system users have negative IDs
 		cond = cond.And(builder.Eq{"reviewer_id": opts.ReviewerID})
 	}
 	if len(opts.Types) > 0 {
@@ -112,6 +115,13 @@ func (opts *FindReviewOptions) toCond() builder.Cond {
 	}
 	if opts.Dismissed.Has() {
 		cond = cond.And(builder.Eq{"dismissed": opts.Dismissed.Value()})
+	}
+	if opts.HideOthersPending {
+		if opts.Doer == nil {
+			cond = cond.And(builder.Neq{"type": ReviewTypePending})
+		} else if !opts.Doer.IsAdmin {
+			cond = cond.And(builder.Neq{"type": ReviewTypePending}.Or(builder.Eq{"reviewer_id": opts.Doer.ID}))
+		}
 	}
 	return cond
 }
@@ -170,14 +180,22 @@ func GetReviewsByIssueID(ctx context.Context, issueID int64) (latestReviews, mig
 	// filter them in memory to get the latest review of each reviewer
 	// Since the reviews should not be too many for one issue, less than 100 commonly, it's acceptable to do this in memory
 	// And since there are too less indexes in review table, it will be very slow to filter in the database
-	reviewersMap := make(map[int64][]*Review)         // key is reviewer id
-	originalReviewersMap := make(map[int64][]*Review) // key is original author id
-	reviewTeamsMap := make(map[int64][]*Review)       // key is reviewer team id
+	type originalReviewer struct {
+		id   int64
+		name string
+	}
+	reviewersMap := make(map[int64][]*Review)                    // key is reviewer id
+	originalReviewersMap := make(map[originalReviewer][]*Review) // key is original author
+	reviewTeamsMap := make(map[int64][]*Review)                  // key is reviewer team id
 	countedReviewTypes := []ReviewType{ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest, ReviewTypeComment}
 	for _, review := range reviews {
 		if review.ReviewerTeamID == 0 && slices.Contains(countedReviewTypes, review.Type) && !review.Dismissed {
 			if review.OriginalAuthorID != 0 {
-				originalReviewersMap[review.OriginalAuthorID] = append(originalReviewersMap[review.OriginalAuthorID], review)
+				key := originalReviewer{id: review.OriginalAuthorID}
+				if review.OriginalAuthorID == user_model.GhostUserID {
+					key.name = review.OriginalAuthor
+				}
+				originalReviewersMap[key] = append(originalReviewersMap[key], review)
 			} else {
 				reviewersMap[review.ReviewerID] = append(reviewersMap[review.ReviewerID], review)
 			}

@@ -9,11 +9,17 @@ import (
 	"strconv"
 	"testing"
 
+	asymkey_model "gitea.dev/models/asymkey"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/services/auth/source/ldap"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type makeRequestFunc func(testing.TB, *RequestWrapper, int) *httptest.ResponseRecorder
@@ -47,31 +53,23 @@ func TestGPGKeys(t *testing.T) {
 	for _, tc := range tt {
 		// Basic test on result code
 		t.Run(tc.name, func(t *testing.T) {
-			t.Run("ViewOwnGPGKeys", func(t *testing.T) {
-				testViewOwnGPGKeys(t, tc.makeRequest, tc.token, tc.results[0])
-			})
-			t.Run("ViewGPGKeys", func(t *testing.T) {
-				testViewGPGKeys(t, tc.makeRequest, tc.token, tc.results[1])
-			})
-			t.Run("GetGPGKey", func(t *testing.T) {
-				testGetGPGKey(t, tc.makeRequest, tc.token, tc.results[2])
-			})
-			t.Run("DeleteGPGKey", func(t *testing.T) {
-				testDeleteGPGKey(t, tc.makeRequest, tc.token, tc.results[3])
-			})
-
-			t.Run("CreateInvalidGPGKey", func(t *testing.T) {
-				testCreateInvalidGPGKey(t, tc.makeRequest, tc.token, tc.results[4])
-			})
-			t.Run("CreateNoneRegisteredEmailGPGKey", func(t *testing.T) {
-				testCreateNoneRegisteredEmailGPGKey(t, tc.makeRequest, tc.token, tc.results[5])
-			})
-			t.Run("CreateValidGPGKey", func(t *testing.T) {
-				testCreateValidGPGKey(t, tc.makeRequest, tc.token, tc.results[6])
-			})
-			t.Run("CreateValidSecondaryEmailGPGKeyNotActivated", func(t *testing.T) {
-				testCreateValidSecondaryEmailGPGKey(t, tc.makeRequest, tc.token, tc.results[7])
-			})
+			for index, operation := range []struct {
+				name string
+				run  func(*testing.T, makeRequestFunc, string, int)
+			}{
+				{"ViewOwnGPGKeys", testViewOwnGPGKeys},
+				{"ViewGPGKeys", testViewGPGKeys},
+				{"GetGPGKey", testGetGPGKey},
+				{"DeleteGPGKey", testDeleteGPGKey},
+				{"CreateInvalidGPGKey", testCreateInvalidGPGKey},
+				{"CreateNoneRegisteredEmailGPGKey", testCreateNoneRegisteredEmailGPGKey},
+				{"CreateValidGPGKey", testCreateValidGPGKey},
+				{"CreateValidSecondaryEmailGPGKeyNotActivated", testCreateValidSecondaryEmailGPGKey},
+			} {
+				t.Run(operation.name, func(t *testing.T) {
+					operation.run(t, tc.makeRequest, tc.token, tc.results[index])
+				})
+			}
 		})
 	}
 
@@ -112,30 +110,44 @@ func TestGPGKeys(t *testing.T) {
 
 	// Check state after basic add
 	t.Run("CheckCommits", func(t *testing.T) {
-		t.Run("NotSigned", func(t *testing.T) {
-			req := NewRequest(t, "GET", "/api/v1/repos/user2/repo16/branches/not-signed").
-				AddTokenAuth(token)
-			resp := MakeRequest(t, req, http.StatusOK)
-			branch := DecodeJSON(t, resp, &api.Branch{})
-			assert.False(t, branch.Commit.Verification.Verified)
-		})
-
-		t.Run("SignedWithNotValidatedEmail", func(t *testing.T) {
-			req := NewRequest(t, "GET", "/api/v1/repos/user2/repo16/branches/good-sign-not-yet-validated").
-				AddTokenAuth(token)
-			resp := MakeRequest(t, req, http.StatusOK)
-			branch := DecodeJSON(t, resp, &api.Branch{})
-			assert.False(t, branch.Commit.Verification.Verified)
-		})
-
-		t.Run("SignedWithValidEmail", func(t *testing.T) {
-			req := NewRequest(t, "GET", "/api/v1/repos/user2/repo16/branches/good-sign").
-				AddTokenAuth(token)
-			resp := MakeRequest(t, req, http.StatusOK)
-			branch := DecodeJSON(t, resp, &api.Branch{})
-			assert.True(t, branch.Commit.Verification.Verified)
-		})
+		for _, tc := range []struct {
+			name, branch string
+			assert       assert.BoolAssertionFunc
+		}{
+			{"NotSigned", "not-signed", assert.False},
+			{"SignedWithNotValidatedEmail", "good-sign-not-yet-validated", assert.False},
+			{"SignedWithValidEmail", "good-sign", assert.True},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := NewRequest(t, "GET", "/api/v1/repos/user2/repo16/branches/"+tc.branch).
+					AddTokenAuth(token)
+				resp := MakeRequest(t, req, http.StatusOK)
+				branch := DecodeJSON(t, resp, &api.Branch{})
+				tc.assert(t, branch.Commit.Verification.Verified)
+			})
+		}
 	})
+}
+
+func TestGPGKeyExternallyManaged(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	session := loginUser(t, "user2")
+	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteUser)
+	source := &auth_model.Source{Type: auth_model.LDAP, Name: "GPG directory", Cfg: &ldap.Source{AttributeGPGPublicKey: "gpgPublicKey"}}
+	require.NoError(t, auth_model.CreateSource(t.Context(), source))
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
+	user.LoginType, user.LoginSource = auth_model.LDAP, source.ID
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), user, "login_type", "login_source"))
+	key := &asymkey_model.GPGKey{OwnerID: user.ID, LoginSourceID: source.ID, KeyID: "0000000000000042"}
+	require.NoError(t, db.Insert(t.Context(), key))
+	id := strconv.FormatInt(key.ID, 10)
+
+	resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/keys"), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `button[disabled][data-url$="type=gpg&id=`+id+`"]`, 1)
+	resp = session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/keys/delete", map[string]string{"type": "gpg", "id": id}), http.StatusBadRequest)
+	assert.Contains(t, resp.Body.String(), "externally managed")
+	MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/user/gpg_keys/"+id).AddTokenAuth(token), http.StatusForbidden)
+	unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{ID: key.ID})
 }
 
 func testViewOwnGPGKeys(t *testing.T, makeRequest makeRequestFunc, token string, expected int) {

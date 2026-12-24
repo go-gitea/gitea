@@ -35,6 +35,7 @@ type PullRequestMeta struct {
 	HasMerged        bool       `json:"merged"`
 	Merged           *time.Time `json:"merged_at"`
 	IsWorkInProgress bool       `json:"draft"`
+	InMergeQueue     bool       `json:"in_merge_queue"`
 	HTMLURL          string     `json:"html_url"`
 }
 
@@ -49,20 +50,18 @@ type RepositoryMeta struct {
 // Issue represents an issue in a repository
 // swagger:model
 type Issue struct {
-	ID               int64         `json:"id"`
-	URL              string        `json:"url"`
-	HTMLURL          string        `json:"html_url"`
-	Index            int64         `json:"number"`
-	Poster           *User         `json:"user"`
-	OriginalAuthor   string        `json:"original_author"`
-	OriginalAuthorID int64         `json:"original_author_id"`
-	Title            string        `json:"title"`
-	Body             string        `json:"body"`
-	Ref              string        `json:"ref"`
-	Attachments      []*Attachment `json:"assets"`
-	Labels           []*Label      `json:"labels"`
-	Milestone        *Milestone    `json:"milestone"`
-	Projects         []*Project    `json:"projects"`
+	ID          int64         `json:"id"`
+	URL         string        `json:"url"`
+	HTMLURL     string        `json:"html_url"`
+	Index       int64         `json:"number"`
+	Poster      *User         `json:"user"`
+	Title       string        `json:"title"`
+	Body        string        `json:"body"`
+	Ref         string        `json:"ref"`
+	Attachments []*Attachment `json:"assets"`
+	Labels      []*Label      `json:"labels"`
+	Milestone   *Milestone    `json:"milestone"`
+	Projects    []*Project    `json:"projects"`
 	// deprecated
 	Assignee  *User     `json:"assignee"`
 	Assignees []*User   `json:"assignees"`
@@ -91,7 +90,7 @@ type Issue struct {
 // CreateIssueOption options to create one issue
 type CreateIssueOption struct {
 	// required:true
-	Title string `json:"title" binding:"Required"`
+	Title string `json:"title" binding:"TrimSpace;Required"`
 	Body  string `json:"body"`
 	Ref   string `json:"ref"`
 	// deprecated
@@ -110,7 +109,7 @@ type CreateIssueOption struct {
 
 // EditIssueOption options for editing an issue
 type EditIssueOption struct {
-	Title string  `json:"title"`
+	Title string  `json:"title" binding:"TrimSpace"`
 	Body  *string `json:"body"`
 	Ref   *string `json:"ref"`
 	// deprecated

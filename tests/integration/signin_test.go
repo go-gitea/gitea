@@ -6,6 +6,7 @@ package integration
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -20,6 +21,8 @@ import (
 	"gitea.dev/modules/web/middleware"
 	"gitea.dev/routers"
 	"gitea.dev/routers/web/auth"
+	"gitea.dev/services/auth/source/oauth2"
+	"gitea.dev/services/auth/source/sspi"
 	"gitea.dev/services/context"
 	"gitea.dev/tests"
 
@@ -41,7 +44,7 @@ func testLoginFailed(t *testing.T, username, password, message string) {
 	assert.Equal(t, message, resultMsg)
 }
 
-func TestSignin(t *testing.T) {
+func TestSignIn(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
@@ -66,9 +69,20 @@ func TestSignin(t *testing.T) {
 	for _, s := range samples {
 		testLoginFailed(t, s.username, s.password, s.message)
 	}
+
+	t.Run("UnusableAuthSource", func(t *testing.T) {
+		for _, source := range []*auth_model.Source{
+			{Type: auth_model.OAuth2, Name: "test-inactive", Cfg: &oauth2.Source{}},
+			{Type: auth_model.SSPI, Name: "test-no-password-support", IsActive: true, Cfg: &sspi.Source{}},
+		} {
+			require.NoError(t, auth_model.CreateSource(t.Context(), source))
+			require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 2, LoginType: source.Type, LoginSource: source.ID}, "login_type", "login_source"))
+			testLoginFailed(t, "user2", userPassword, translation.NewLocale("en-US").TrString("form.username_password_incorrect"))
+		}
+	})
 }
 
-func TestSigninWithRememberMe(t *testing.T) {
+func TestSignInWithRememberMe(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
@@ -110,65 +124,43 @@ func TestEnablePasswordSignInFormAndEnablePasskeyAuth(t *testing.T) {
 		_ = auth.Oauth2SetLinkAccountData(ctx, auth.LinkAccountData{AuthSourceID: authSource.ID, GothUser: gothUser})
 	}
 
-	t.Run("EnablePasswordSignInForm=false", func(t *testing.T) {
-		defer tests.PrintCurrentTest(t)()
-		defer test.MockVariableValue(&setting.Service.EnablePasswordSignInForm, false)()
+	for _, enabled := range []bool{false, true} {
+		t.Run("EnablePasswordSignInForm="+strconv.FormatBool(enabled), func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
+			defer test.MockVariableValue(&setting.Service.EnablePasswordSignInForm, enabled)()
 
-		req := NewRequest(t, "GET", "/user/login")
-		resp := MakeRequest(t, req, http.StatusOK)
-		doc := NewHTMLParser(t, resp.Body)
-		AssertHTMLElement(t, doc, "form[action='/user/login']", false)
+			req := NewRequest(t, "GET", "/user/login")
+			resp := MakeRequest(t, req, http.StatusOK)
+			doc := NewHTMLParser(t, resp.Body)
+			AssertHTMLElement(t, doc, "form[action='/user/login']", enabled)
 
-		req = NewRequest(t, "POST", "/user/login")
-		MakeRequest(t, req, http.StatusForbidden)
+			postStatus := http.StatusForbidden
+			if enabled {
+				postStatus = http.StatusOK
+			}
+			req = NewRequest(t, "POST", "/user/login")
+			MakeRequest(t, req, postStatus)
 
-		req = NewRequest(t, "GET", "/user/link_account")
-		defer web.RouteMockReset()
-		web.RouteMock(web.MockAfterMiddlewares, mockLinkAccount)
-		resp = MakeRequest(t, req, http.StatusOK)
-		doc = NewHTMLParser(t, resp.Body)
-		AssertHTMLElement(t, doc, "form[action='/user/link_account_signin']", false)
-	})
+			req = NewRequest(t, "GET", "/user/link_account")
+			defer web.RouteMockReset()
+			web.RouteMock(web.MockAfterMiddlewares, mockLinkAccount)
+			resp = MakeRequest(t, req, http.StatusOK)
+			doc = NewHTMLParser(t, resp.Body)
+			AssertHTMLElement(t, doc, "form[action='/user/link_account_signin']", enabled)
+		})
+	}
 
-	t.Run("EnablePasswordSignInForm=true", func(t *testing.T) {
-		defer tests.PrintCurrentTest(t)()
-		defer test.MockVariableValue(&setting.Service.EnablePasswordSignInForm, true)()
+	for _, enabled := range []bool{false, true} {
+		t.Run("EnablePasskeyAuth="+strconv.FormatBool(enabled), func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
+			defer test.MockVariableValue(&setting.Service.EnablePasskeyAuth, enabled)()
 
-		req := NewRequest(t, "GET", "/user/login")
-		resp := MakeRequest(t, req, http.StatusOK)
-		doc := NewHTMLParser(t, resp.Body)
-		AssertHTMLElement(t, doc, "form[action='/user/login']", true)
-
-		req = NewRequest(t, "POST", "/user/login")
-		MakeRequest(t, req, http.StatusOK)
-
-		req = NewRequest(t, "GET", "/user/link_account")
-		defer web.RouteMockReset()
-		web.RouteMock(web.MockAfterMiddlewares, mockLinkAccount)
-		resp = MakeRequest(t, req, http.StatusOK)
-		doc = NewHTMLParser(t, resp.Body)
-		AssertHTMLElement(t, doc, "form[action='/user/link_account_signin']", true)
-	})
-
-	t.Run("EnablePasskeyAuth=false", func(t *testing.T) {
-		defer tests.PrintCurrentTest(t)()
-		defer test.MockVariableValue(&setting.Service.EnablePasskeyAuth, false)()
-
-		req := NewRequest(t, "GET", "/user/login")
-		resp := MakeRequest(t, req, http.StatusOK)
-		doc := NewHTMLParser(t, resp.Body)
-		AssertHTMLElement(t, doc, ".signin-passkey", false)
-	})
-
-	t.Run("EnablePasskeyAuth=true", func(t *testing.T) {
-		defer tests.PrintCurrentTest(t)()
-		defer test.MockVariableValue(&setting.Service.EnablePasskeyAuth, true)()
-
-		req := NewRequest(t, "GET", "/user/login")
-		resp := MakeRequest(t, req, http.StatusOK)
-		doc := NewHTMLParser(t, resp.Body)
-		AssertHTMLElement(t, doc, ".signin-passkey", true)
-	})
+			req := NewRequest(t, "GET", "/user/login")
+			resp := MakeRequest(t, req, http.StatusOK)
+			doc := NewHTMLParser(t, resp.Body)
+			AssertHTMLElement(t, doc, ".signin-passkey", enabled)
+		})
+	}
 }
 
 func TestRequireSignInView(t *testing.T) {
@@ -188,6 +180,9 @@ func TestRequireSignInView(t *testing.T) {
 			req := NewRequest(t, "GET", "/user2/repo1/src/branch/master")
 			resp := MakeRequest(t, req, http.StatusSeeOther)
 			assert.Equal(t, "/user/login?redirect_to=%2Fuser2%2Frepo1%2Fsrc%2Fbranch%2Fmaster", resp.Header().Get("Location"))
+			req = NewRequest(t, "GET", "/user2/repo1/src/branch/master").SetHeader("Sec-Fetch-Mode", "cors") // fetch request
+			resp = MakeRequest(t, req, http.StatusSeeOther)
+			assert.Equal(t, "/user/login", resp.Header().Get("Location"))
 		})
 		t.Run("UpdateTheme", func(t *testing.T) {
 			session := emptyTestSession(t)
@@ -209,5 +204,40 @@ func TestRequireSignInView(t *testing.T) {
 		req = NewRequest(t, "GET", "/user2/repo1/src/branch/master")
 		resp := MakeRequest(t, req, http.StatusSeeOther)
 		assert.Equal(t, "/user/login?redirect_to=%2Fuser2%2Frepo1%2Fsrc%2Fbranch%2Fmaster", resp.Header().Get("Location"))
+
+		req = NewRequest(t, "GET", "/user2/repo1/media/branch/master/README.md")
+		MakeRequest(t, req, http.StatusOK)
+		req = NewRequest(t, "GET", "/user2/repo1/raw/commit/65f1bf27bc3bf70f64657658635e66094edbcb4d/README.md")
+		MakeRequest(t, req, http.StatusOK)
+	})
+}
+
+func TestSignOut(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	t.Run("NormalLogout", func(t *testing.T) {
+		session := loginUser(t, "user2")
+
+		req := NewRequest(t, "GET", "/user/logout")
+		resp := session.MakeRequest(t, req, http.StatusSeeOther)
+		assert.Equal(t, "/", resp.Header().Get("Location"))
+
+		// logged out, try to view a private repo, should fail
+		req = NewRequest(t, "GET", "/user2/repo2")
+		session.MakeRequest(t, req, http.StatusNotFound)
+	})
+
+	t.Run("ReverseProxyLogoutRedirect", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Service.EnableReverseProxyAuth, true)()
+		defer test.MockVariableValue(&setting.ReverseProxyLogoutRedirect, "/my-sso/logout?return_to=/my-sso/home")()
+
+		session := loginUser(t, "user2")
+		req := NewRequest(t, "GET", "/user/logout")
+		resp := session.MakeRequest(t, req, http.StatusSeeOther)
+		assert.Equal(t, "/my-sso/logout?return_to=/my-sso/home", resp.Header().Get("Location"))
+
+		// logged out, try to view a private repo, should fail
+		req = NewRequest(t, "GET", "/user2/repo2")
+		session.MakeRequest(t, req, http.StatusNotFound)
 	})
 }

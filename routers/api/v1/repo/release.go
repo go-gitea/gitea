@@ -6,11 +6,7 @@ package repo
 import (
 	"net/http"
 
-	auth_model "gitea.dev/models/auth"
-	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/models/unit"
-	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
@@ -21,17 +17,7 @@ import (
 )
 
 func canAccessReleaseDraft(ctx *context.APIContext) bool {
-	if !ctx.IsSigned || !ctx.Repo.Permission.CanWrite(unit.TypeReleases) {
-		return false
-	}
-	scope, hasApiTokenScope := user_model.GetDoerTokenScope(ctx.Doer)
-	if !hasApiTokenScope {
-		// not API token request, the request is from a user session with write access
-		return true
-	}
-	requiredScopes := auth_model.GetRequiredScopes(auth_model.Write, auth_model.AccessTokenScopeCategoryRepository)
-	allow, _ := scope.HasScope(requiredScopes...) // err (invalid token) can be safely ignored
-	return allow
+	return context.CanAccessReleaseDraft(ctx.Doer, ctx.Repo.Permission)
 }
 
 // GetRelease get a single release of a repository
@@ -61,8 +47,8 @@ func GetRelease(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/Release"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	id := ctx.PathParamInt64("id")
 	release, err := repo_model.GetReleaseForRepoByID(ctx, ctx.Repo.Repository.ID, id)
@@ -87,11 +73,11 @@ func GetRelease(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, convert.ToAPIRelease(ctx, ctx.Repo.Repository, release))
 }
 
-// GetLatestRelease gets the most recent non-prerelease, non-draft release of a repository, sorted by created_at
+// GetLatestRelease gets the release set as latest, else the most recent non-prerelease, non-draft release by created_at
 func GetLatestRelease(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/releases/latest repository repoGetLatestRelease
 	// ---
-	// summary: Gets the most recent non-prerelease, non-draft release of a repository, sorted by created_at
+	// summary: Gets the release set as latest, else the most recent non-prerelease, non-draft release of a repository by created_at
 	// produces:
 	// - application/json
 	// parameters:
@@ -108,9 +94,9 @@ func GetLatestRelease(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/Release"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	release, err := repo_model.GetLatestReleaseByRepoID(ctx, ctx.Repo.Repository.ID)
+	//   default:
+	//     "$ref": "#/responses/error"
+	release, err := repo_model.GetLatestRelease(ctx, ctx.Repo.Repository)
 	if err != nil && !repo_model.IsErrReleaseNotExist(err) {
 		ctx.APIErrorInternal(err)
 		return
@@ -169,23 +155,22 @@ func ListReleases(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/ReleaseList"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 	listOptions := utils.GetListOptions(ctx)
 	if ctx.Written() {
 		return
 	}
-	opts := repo_model.FindReleasesOptions{
+	opts := repo_model.ReleaseListOptions{
 		ListOptions:   listOptions,
 		IncludeDrafts: canAccessReleaseDraft(ctx),
-		IncludeTags:   false,
 		IsDraft:       ctx.FormOptionalBool("draft"),
 		IsPreRelease:  ctx.FormOptionalBool("pre-release"),
 		RepoID:        ctx.Repo.Repository.ID,
 		TagFilter:     ctx.FormString("tag_filter"),
 	}
 
-	releases, err := db.Find[repo_model.Release](ctx, opts)
+	releases, err := repo_model.FindReleaseList(ctx, opts)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -199,7 +184,7 @@ func ListReleases(ctx *context.APIContext) {
 		rels[i] = convert.ToAPIRelease(ctx, ctx.Repo.Repository, release)
 	}
 
-	filteredCount, err := db.Count[repo_model.Release](ctx, opts)
+	filteredCount, err := repo_model.CountReleaseList(ctx, opts)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -237,12 +222,8 @@ func CreateRelease(ctx *context.APIContext) {
 	// responses:
 	//   "201":
 	//     "$ref": "#/responses/Release"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	//   "409":
+	//   default:
 	//     "$ref": "#/responses/error"
-	//   "422":
-	//     "$ref": "#/responses/validationError"
 
 	form := web.GetForm[*api.CreateReleaseOption](ctx)
 	if ctx.Repo.Repository.IsEmpty {
@@ -274,7 +255,7 @@ func CreateRelease(ctx *context.APIContext) {
 		}
 		// GitHub doesn't have "tag_message", GitLab has: https://docs.gitlab.com/api/releases/#create-a-release
 		// It doesn't need to be the same as the "release note"
-		if err := release_service.CreateRelease(ctx, ctx.Repo.GitRepo, rel, nil, form.TagMessage); err != nil {
+		if err := release_service.CreateRelease(ctx, ctx.Repo.GitRepo, rel, nil, form.TagMessage, form.MakeLatest); err != nil {
 			if repo_model.IsErrReleaseAlreadyExist(err) {
 				ctx.APIError(http.StatusConflict, err.Error())
 			} else if release_service.IsErrProtectedTagName(err) {
@@ -302,7 +283,7 @@ func CreateRelease(ctx *context.APIContext) {
 		rel.Publisher = ctx.Doer
 		rel.Target = form.Target
 
-		if err = release_service.UpdateRelease(ctx, ctx.Doer, ctx.Repo.GitRepo, rel, nil, nil, nil); err != nil {
+		if err = release_service.UpdateRelease(ctx, ctx.Doer, ctx.Repo.GitRepo, rel, nil, nil, nil, form.MakeLatest); err != nil {
 			ctx.APIErrorInternal(err)
 			return
 		}
@@ -343,8 +324,8 @@ func EditRelease(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/Release"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	form := web.GetForm[*api.EditReleaseOption](ctx)
 	id := ctx.PathParamInt64("id")
@@ -376,7 +357,7 @@ func EditRelease(ctx *context.APIContext) {
 	if form.IsPrerelease != nil {
 		rel.IsPrerelease = *form.IsPrerelease
 	}
-	if err := release_service.UpdateRelease(ctx, ctx.Doer, ctx.Repo.GitRepo, rel, nil, nil, nil); err != nil {
+	if err := release_service.UpdateRelease(ctx, ctx.Doer, ctx.Repo.GitRepo, rel, nil, nil, nil, form.MakeLatest); err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
@@ -419,10 +400,8 @@ func DeleteRelease(ctx *context.APIContext) {
 	// responses:
 	//   "204":
 	//     "$ref": "#/responses/empty"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	//   "422":
-	//     "$ref": "#/responses/validationError"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	id := ctx.PathParamInt64("id")
 	rel, err := repo_model.GetReleaseForRepoByID(ctx, ctx.Repo.Repository.ID, id)

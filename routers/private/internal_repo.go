@@ -24,12 +24,13 @@ func RepoAssignment(ctx *gitea_context.PrivateContext) {
 		return
 	}
 
-	gitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, repo)
+	var err error
+	ctx.Repo = &gitea_context.Repository{Repository: repo}
+	ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
 		ctx.PrivateInternalErrorf("Failed to open repository: %s/%s Error: %v", ownerName, repoName, err)
 		return
 	}
-	ctx.Repo = &gitea_context.Repository{Repository: repo, GitRepo: gitRepo}
 }
 
 func loadRepository(ctx *gitea_context.PrivateContext, ownerName, repoName string) *repo_model.Repository {

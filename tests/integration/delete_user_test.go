@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	auth_model "gitea.dev/models/auth"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
@@ -14,9 +15,12 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/translation"
+	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func assertUserDeleted(t *testing.T, userID int64) {
@@ -34,24 +38,35 @@ func assertUserDeleted(t *testing.T, userID int64) {
 func TestUserDeleteAccount(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
-	session := loginUser(t, "user8")
-	urlStr := "/user/settings/account/delete?password=" + userPassword
-	req := NewRequest(t, "POST", urlStr)
-	resp := session.MakeRequest(t, req, http.StatusOK)
-	assert.NotEmpty(t, test.ParseJSONRedirect(resp.Body.Bytes()).Redirect)
+	t.Run("StillOwnRepos", func(t *testing.T) {
+		session := loginUser(t, "user2")
+		urlStr := "/user/settings/account/delete?password=" + userPassword
+		req := NewRequest(t, "POST", urlStr)
+		resp := session.MakeRequest(t, req, http.StatusBadRequest)
+		assert.NotEmpty(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		// user should not have been deleted, because the user still owns repos
+		unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	})
 
-	assertUserDeleted(t, 8)
-	unittest.CheckConsistencyFor(t, &user_model.User{})
-}
+	t.Run("InactiveAuthSource", func(t *testing.T) {
+		session := loginUser(t, "user2")
+		source := &auth_model.Source{Type: auth_model.OAuth2, Name: "test-inactive", Cfg: &oauth2.Source{}}
+		require.NoError(t, auth_model.CreateSource(t.Context(), source))
+		require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 2, LoginType: source.Type, LoginSource: source.ID}, "login_type", "login_source"))
 
-func TestUserDeleteAccountStillOwnRepos(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
+		req := NewRequest(t, "POST", "/user/settings/account/delete?password="+userPassword)
+		resp := session.MakeRequest(t, req, http.StatusBadRequest)
+		assert.Equal(t, translation.NewLocale("en-US").TrString("form.unsupported_login_type"), test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+	})
 
-	session := loginUser(t, "user2")
-	urlStr := "/user/settings/account/delete?password=" + userPassword
-	req := NewRequest(t, "POST", urlStr)
-	resp := session.MakeRequest(t, req, http.StatusBadRequest)
-	assert.NotEmpty(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
-	// user should not have been deleted, because the user still owns repos
-	unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	t.Run("Delete", func(t *testing.T) {
+		session := loginUser(t, "user8")
+		urlStr := "/user/settings/account/delete?password=" + userPassword
+		req := NewRequest(t, "POST", urlStr)
+		resp := session.MakeRequest(t, req, http.StatusOK)
+		assert.NotEmpty(t, test.ParseJSONRedirect(resp.Body.Bytes()).Redirect)
+
+		assertUserDeleted(t, 8)
+		unittest.CheckConsistencyFor(t, &user_model.User{})
+	})
 }

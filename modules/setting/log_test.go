@@ -5,7 +5,6 @@ package setting
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"gitea.dev/modules/json"
@@ -36,9 +35,6 @@ func toJSON(v any) string {
 }
 
 func TestLogConfigDefault(t *testing.T) {
-	manager, managerClose := initLoggersByConfig(t, ``)
-	defer managerClose()
-
 	writerDump := `
 {
 	"console": {
@@ -57,102 +53,40 @@ func TestLogConfigDefault(t *testing.T) {
 }
 `
 
-	dump := manager.GetLogger(log.DEFAULT).DumpWriters()
-	require.JSONEq(t, writerDump, toJSON(dump))
-
-	dump = manager.GetLogger("access").DumpWriters()
-	require.JSONEq(t, "{}", toJSON(dump))
-
-	dump = manager.GetLogger("router").DumpWriters()
-	require.JSONEq(t, writerDump, toJSON(dump))
-
-	dump = manager.GetLogger("xorm").DumpWriters()
-	require.JSONEq(t, writerDump, toJSON(dump))
-}
-
-func TestLogConfigDisable(t *testing.T) {
-	manager, managerClose := initLoggersByConfig(t, `
+	for _, tt := range []struct {
+		name, config, routerDump string
+	}{
+		{"Default", ``, writerDump},
+		{"Disable", `
 [log]
 logger.router.MODE =
 logger.xorm.MODE =
-`)
-	defer managerClose()
-
-	writerDump := `
-{
-	"console": {
-		"BufferLen": 10000,
-		"Colorize": false,
-		"Expression": "",
-		"Flags": "stdflags",
-		"Level": "info",
-		"Prefix": "",
-		"StacktraceLevel": "none",
-		"WriterOption": {
-			"Stderr": false
-		},
-		"WriterType": "console"
-	}
-}
-`
-
-	dump := manager.GetLogger(log.DEFAULT).DumpWriters()
-	require.JSONEq(t, writerDump, toJSON(dump))
-
-	dump = manager.GetLogger("access").DumpWriters()
-	require.JSONEq(t, "{}", toJSON(dump))
-
-	dump = manager.GetLogger("router").DumpWriters()
-	require.JSONEq(t, "{}", toJSON(dump))
-
-	dump = manager.GetLogger("xorm").DumpWriters()
-	require.JSONEq(t, "{}", toJSON(dump))
-}
-
-func TestLogConfigLegacyDefault(t *testing.T) {
-	manager, managerClose := initLoggersByConfig(t, `
+`, "{}"},
+		{"LegacyDefault", `
 [log]
 MODE = console
-`)
-	defer managerClose()
+`, writerDump},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			manager, managerClose := initLoggersByConfig(t, tt.config)
+			defer managerClose()
 
-	writerDump := `
-{
-	"console": {
-		"BufferLen": 10000,
-		"Colorize": false,
-		"Expression": "",
-		"Flags": "stdflags",
-		"Level": "info",
-		"Prefix": "",
-		"StacktraceLevel": "none",
-		"WriterOption": {
-			"Stderr": false
-		},
-		"WriterType": "console"
+			for _, logger := range []struct {
+				name, expected string
+			}{
+				{log.DEFAULT, writerDump},
+				{"access", "{}"},
+				{"router", tt.routerDump},
+				{"xorm", tt.routerDump},
+			} {
+				require.JSONEq(t, logger.expected, toJSON(manager.GetLogger(logger.name).DumpWriters()))
+			}
+		})
 	}
-}
-`
-
-	dump := manager.GetLogger(log.DEFAULT).DumpWriters()
-	require.JSONEq(t, writerDump, toJSON(dump))
-
-	dump = manager.GetLogger("access").DumpWriters()
-	require.JSONEq(t, "{}", toJSON(dump))
-
-	dump = manager.GetLogger("router").DumpWriters()
-	require.JSONEq(t, writerDump, toJSON(dump))
-
-	dump = manager.GetLogger("xorm").DumpWriters()
-	require.JSONEq(t, writerDump, toJSON(dump))
 }
 
 func TestLogConfigLegacyMode(t *testing.T) {
 	tempDir := t.TempDir()
-
-	tempPath := func(file string) string {
-		return filepath.Join(tempDir, file)
-	}
 
 	manager, managerClose := initLoggersByConfig(t, `
 [log]
@@ -177,7 +111,7 @@ ACCESS = file
 			"Compress": true,
 			"CompressionLevel": -1,
 			"DailyRotate": true,
-			"FileName": "$FILENAME",
+			"FileName": ` + toJSON(filepath.Join(tempDir, "gitea.log")) + `,
 			"LogRotate": true,
 			"MaxDays": 7,
 			"MaxSize": 268435456
@@ -200,7 +134,7 @@ ACCESS = file
 			"Compress": true,
 			"CompressionLevel": -1,
 			"DailyRotate": true,
-			"FileName": "$FILENAME",
+			"FileName": ` + toJSON(filepath.Join(tempDir, "access.log")) + `,
 			"LogRotate": true,
 			"MaxDays": 7,
 			"MaxSize": 268435456
@@ -210,13 +144,13 @@ ACCESS = file
 }
 `
 	dump := manager.GetLogger(log.DEFAULT).DumpWriters()
-	require.JSONEq(t, strings.ReplaceAll(writerDump, "$FILENAME", tempPath("gitea.log")), toJSON(dump))
+	require.JSONEq(t, writerDump, toJSON(dump))
 
 	dump = manager.GetLogger("access").DumpWriters()
-	require.JSONEq(t, strings.ReplaceAll(writerDumpAccess, "$FILENAME", tempPath("access.log")), toJSON(dump))
+	require.JSONEq(t, writerDumpAccess, toJSON(dump))
 
 	dump = manager.GetLogger("router").DumpWriters()
-	require.JSONEq(t, strings.ReplaceAll(writerDump, "$FILENAME", tempPath("gitea.log")), toJSON(dump))
+	require.JSONEq(t, writerDump, toJSON(dump))
 }
 
 func TestLogConfigLegacyModeDisable(t *testing.T) {
@@ -309,10 +243,6 @@ STDERR = true
 func TestLogConfigModeFile(t *testing.T) {
 	tempDir := t.TempDir()
 
-	tempPath := func(file string) string {
-		return filepath.Join(tempDir, file)
-	}
-
 	manager, managerClose := initLoggersByConfig(t, `
 [log]
 ROOT_PATH = `+tempDir+`
@@ -350,7 +280,7 @@ COMPRESSION_LEVEL = 4
 			"Compress": true,
 			"CompressionLevel": -1,
 			"DailyRotate": true,
-			"FileName": "$FILENAME-0",
+			"FileName": ` + toJSON(filepath.Join(tempDir, "gitea.log")) + `,
 			"LogRotate": true,
 			"MaxDays": 7,
 			"MaxSize": 268435456
@@ -369,7 +299,7 @@ COMPRESSION_LEVEL = 4
 			"Compress": false,
 			"CompressionLevel": 4,
 			"DailyRotate": false,
-			"FileName": "$FILENAME-1",
+			"FileName": ` + toJSON(filepath.Join(tempDir, "file-xxx.log")) + `,
 			"LogRotate": false,
 			"MaxDays": 90,
 			"MaxSize": 2
@@ -380,8 +310,5 @@ COMPRESSION_LEVEL = 4
 `
 
 	dump := manager.GetLogger(log.DEFAULT).DumpWriters()
-	expected := writerDump
-	expected = strings.ReplaceAll(expected, "$FILENAME-0", tempPath("gitea.log"))
-	expected = strings.ReplaceAll(expected, "$FILENAME-1", tempPath("file-xxx.log"))
-	require.JSONEq(t, expected, toJSON(dump))
+	require.JSONEq(t, writerDump, toJSON(dump))
 }

@@ -6,6 +6,7 @@ package asymkey
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -90,12 +91,15 @@ func writeAuthorizedStringForKey(key *PublicKey, w io.Writer) (keyValid bool, er
 	}
 
 	// now the key is valid, the code below could only return template/IO related errors
+	escapePath := func(path string) string {
+		return util.ShellEscape(filepath.ToSlash(path))
+	}
 	sbCmd := &strings.Builder{}
 	err = setting.SSH.AuthorizedKeysCommandTemplateTemplate.Execute(sbCmd, map[string]any{
-		"AppPath":     util.ShellEscape(setting.AppPath),
-		"AppWorkPath": util.ShellEscape(setting.AppWorkPath),
-		"CustomConf":  util.ShellEscape(setting.CustomConf),
-		"CustomPath":  util.ShellEscape(setting.CustomPath),
+		"AppPath":     escapePath(setting.AppPath),
+		"AppWorkPath": escapePath(setting.AppWorkPath),
+		"CustomConf":  escapePath(setting.CustomConf),
+		"CustomPath":  escapePath(setting.CustomPath),
 		"Key":         key,
 	})
 	if err != nil {
@@ -107,7 +111,7 @@ func writeAuthorizedStringForKey(key *PublicKey, w io.Writer) (keyValid bool, er
 }
 
 // appendAuthorizedKeysToFile appends new SSH keys' content to authorized_keys file.
-func appendAuthorizedKeysToFile(keys ...*PublicKey) error {
+func appendAuthorizedKeysToFile(keys ...*PublicKey) (err error) {
 	// Don't need to rewrite this file if builtin SSH server is enabled.
 	if setting.SSH.StartBuiltinServer || !setting.SSH.CreateAuthorizedKeysFile {
 		return nil
@@ -133,7 +137,7 @@ func appendAuthorizedKeysToFile(keys ...*PublicKey) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { err = errors.Join(err, f.Close()) }()
 
 	// Note: chmod command does not support in Windows.
 	if !consts.IsWindows {

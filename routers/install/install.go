@@ -9,7 +9,6 @@ import (
 	"net/mail"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -188,6 +187,7 @@ func checkDatabase(ctx *context.Context, form *forms.InstallForm) bool {
 
 // SubmitInstall response for submit install items
 func SubmitInstall(ctx *context.Context) {
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action must load the post-install page before restartServer shuts down the install server.
 	if setting.InstallLock {
 		InstallDone(ctx)
 		return
@@ -420,13 +420,7 @@ func fillInstallConfigCleanUp(cfg setting.ConfigProvider) {
 func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigProvider, form *forms.InstallForm) bool {
 	log.Info("Save settings to custom config file %s", setting.CustomConf)
 
-	err := os.MkdirAll(filepath.Dir(setting.CustomConf), os.ModePerm)
-	if err != nil {
-		ctx.RenderWithErrDeprecated(ctx.Tr("install.save_config_failed", err), tplInstall, form)
-		return false
-	}
-
-	if err := cfg.SaveTo(setting.CustomConf); err != nil {
+	if err := cfg.Save(); err != nil {
 		ctx.RenderWithErrDeprecated(ctx.Tr("install.save_config_failed", err), tplInstall, form)
 		return false
 	}
@@ -480,7 +474,7 @@ func initAdminUser(ctx *context.Context, form *forms.InstallForm) bool {
 
 	nt, token, err := auth_service.CreateAuthTokenForUserID(ctx, adminUser.ID)
 	if err != nil {
-		ctx.ServerError("CreateAuthTokenForUserID", err)
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 

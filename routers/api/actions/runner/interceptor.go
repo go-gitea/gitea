@@ -57,7 +57,7 @@ func withRunner(next connect.ServerFunc) connect.ServerFunc {
 			}
 			return status.Error(codes.Internal, err.Error())
 		}
-		if !util.CryptoConstTimeEqual(runner.TokenHash, auth_model.HashToken(token, runner.TokenSalt)) {
+		if !auth_model.VerifyToken(ctx, runner, token, runner.TokenSalt, runner.TokenHash) {
 			return errUnregisteredRunner
 		}
 

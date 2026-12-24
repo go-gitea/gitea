@@ -5,7 +5,10 @@
 package migrations
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -43,30 +46,30 @@ type GiteaLocalUploader struct {
 	doer           *user_model.User
 	repoOwner      string
 	repoName       string
+	cloneURL       string // clone address of the source, may carry credentials
 	repo           *repo_model.Repository
 	labels         map[string]*issues_model.Label
 	milestones     map[string]int64
 	issues         map[int64]*issues_model.Issue
 	gitRepo        *git.Repository
-	prHeadCache    map[string]string
 	sameApp        bool
 	userMap        map[int64]int64 // external user id mapping to user id
 	prCache        map[int64]*issues_model.PullRequest
 	gitServiceType structs.GitServiceType
+	latestRelease  *repo_model.Release
 }
 
 // NewGiteaLocalUploader creates a gitea Uploader via gitea API v1
 func NewGiteaLocalUploader(_ context.Context, doer *user_model.User, repoOwner, repoName string) *GiteaLocalUploader {
 	return &GiteaLocalUploader{
-		doer:        doer,
-		repoOwner:   repoOwner,
-		repoName:    repoName,
-		labels:      make(map[string]*issues_model.Label),
-		milestones:  make(map[string]int64),
-		issues:      make(map[int64]*issues_model.Issue),
-		prHeadCache: make(map[string]string),
-		userMap:     make(map[int64]int64),
-		prCache:     make(map[int64]*issues_model.PullRequest),
+		doer:       doer,
+		repoOwner:  repoOwner,
+		repoName:   repoName,
+		labels:     make(map[string]*issues_model.Label),
+		milestones: make(map[string]int64),
+		issues:     make(map[int64]*issues_model.Issue),
+		userMap:    make(map[int64]int64),
+		prCache:    make(map[int64]*issues_model.PullRequest),
 	}
 }
 
@@ -106,7 +109,6 @@ func (g *GiteaLocalUploader) CreateRepo(ctx context.Context, repo *base.Reposito
 			GitServiceType: opts.GitServiceType,
 			IsPrivate:      opts.Private || setting.Repository.ForcePrivate,
 			IsMirror:       opts.Mirror,
-			Status:         repo_model.RepositoryBeingMigrated,
 		}, false)
 	} else {
 		r, err = repo_model.GetRepositoryByID(ctx, opts.MigrateToRepoID)
@@ -118,6 +120,7 @@ func (g *GiteaLocalUploader) CreateRepo(ctx context.Context, repo *base.Reposito
 	r.Description = repo.Description
 	r.Website = repo.Website
 
+	g.cloneURL = repo.CloneURL
 	r, err = repo_service.MigrateRepositoryGitData(ctx, owner, r, base.MigrateOptions{
 		RepoName:       g.repoName,
 		Description:    repo.Description,
@@ -131,7 +134,8 @@ func (g *GiteaLocalUploader) CreateRepo(ctx context.Context, repo *base.Reposito
 		Wiki:           opts.Wiki,
 		Releases:       opts.Releases, // if didn't get releases, then sync them from tags
 		MirrorInterval: opts.MirrorInterval,
-	}, NewMigrationHTTPTransport())
+		UseOwnerSSHKey: opts.UseOwnerSSHKey,
+	}, getMigrationHTTPClient().Transport)
 
 	g.sameApp = strings.HasPrefix(repo.OriginalURL, setting.AppURL)
 	g.repo = r
@@ -149,7 +153,7 @@ func (g *GiteaLocalUploader) CreateRepo(ctx context.Context, repo *base.Reposito
 		return err
 	}
 	g.repo.ObjectFormatName = objectFormat.Name()
-	return repo_model.UpdateRepositoryColsNoAutoTime(ctx, g.repo, "object_format_name")
+	return repo_model.UpdateRepositoryColsNoAutoTime(ctx, g.repo, "description", "website", "object_format_name")
 }
 
 // Close closes this uploader
@@ -237,13 +241,15 @@ func (g *GiteaLocalUploader) CreateLabels(ctx context.Context, labels ...*base.L
 			l.Color = color
 		}
 
-		lbs = append(lbs, &issues_model.Label{
+		lb := &issues_model.Label{
 			RepoID:      g.repo.ID,
 			Name:        l.Name,
 			Exclusive:   l.Exclusive,
 			Description: l.Description,
 			Color:       l.Color,
-		})
+		}
+		lb.SetArchived(l.Archived)
+		lbs = append(lbs, lb)
 	}
 
 	err := issues_model.NewLabels(ctx, lbs...)
@@ -283,7 +289,6 @@ func (g *GiteaLocalUploader) CreateReleases(ctx context.Context, releases ...*ba
 		rel := repo_model.Release{
 			RepoID:        g.repo.ID,
 			TagName:       release.TagName,
-			LowerTagName:  strings.ToLower(release.TagName),
 			Target:        release.TargetCommitish,
 			Title:         release.Name,
 			Note:          release.Body,
@@ -310,6 +315,7 @@ func (g *GiteaLocalUploader) CreateReleases(ctx context.Context, releases ...*ba
 				if err != nil {
 					return fmt.Errorf("CommitsCount: %w", err)
 				}
+				rel.CreatedUnix = timeutil.TimeStamp(commit.Committer.When.Unix()) // dated by its commit like createTag, which re-dates it on every edit anyway
 			}
 		}
 
@@ -332,38 +338,40 @@ func (g *GiteaLocalUploader) CreateReleases(ctx context.Context, releases ...*ba
 
 			// SECURITY: We cannot check the DownloadURL and DownloadFunc are safe here
 			// ... we must assume that they are safe and simply download the attachment
-			err := func() error {
+			var rc io.ReadCloser
+			var err error
+			if asset.DownloadFunc != nil {
+				rc, err = asset.DownloadFunc()
+			} else if asset.DownloadURL != nil {
 				// asset.DownloadURL maybe a local file
-				var rc io.ReadCloser
-				var err error
-				if asset.DownloadFunc != nil {
-					rc, err = asset.DownloadFunc()
-					if err != nil {
-						return err
-					}
-				} else if asset.DownloadURL != nil {
-					// use the migration client so the fetch (including any redirect) is
-					// validated against the migration host allow/block list
-					rc, err = uri.OpenWithClient(*asset.DownloadURL, getMigrationHTTPClient())
-					if err != nil {
-						return err
-					}
-				}
-				if rc == nil {
-					return nil
-				}
-				_, err = storage.Attachments.Save(attach.RelativePath(), rc, int64(*asset.Size))
-				rc.Close()
-				return err
-			}()
+				// use the migration client so the fetch (including any redirect) is
+				// validated against the migration host allow/block list
+				rc, err = uri.OpenWithClient(*asset.DownloadURL, getMigrationHTTPClient())
+			}
 			if err != nil {
-				return err
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				WarnAndNotice("Skipped asset %s of release %s: %v", asset.Name, release.TagName, err)
+				continue
+			}
+			if rc != nil {
+				hasher := sha256.New()
+				attach.Size, err = storage.Attachments.Save(attach.RelativePath(), io.TeeReader(rc, hasher), util.Iif(*asset.Size > 0, int64(*asset.Size), -1)) // GitLab links and Forgejo external links report no size
+				rc.Close()
+				if err != nil {
+					return fmt.Errorf("release %s asset %s: %w", release.TagName, asset.Name, err)
+				}
+				attach.HashSHA256 = hex.EncodeToString(hasher.Sum(nil))
 			}
 
 			rel.Attachments = append(rel.Attachments, &attach)
 		}
 
 		rels = append(rels, &rel)
+		if release.Latest {
+			g.latestRelease = &rel
+		}
 	}
 
 	return repo_model.InsertReleases(ctx, rels...)
@@ -371,13 +379,16 @@ func (g *GiteaLocalUploader) CreateReleases(ctx context.Context, releases ...*ba
 
 // SyncTags syncs releases with tags in the database
 func (g *GiteaLocalUploader) SyncTags(ctx context.Context) error {
-	_, err := repo_module.SyncReleasesWithTags(ctx, g.repo, g.gitRepo)
-	return err
-}
-
-func (g *GiteaLocalUploader) SyncBranches(ctx context.Context) error {
-	_, _, err := repo_module.SyncRepoBranchesWithRepo(ctx, g.repo, g.gitRepo, g.doer.ID)
-	return err
+	if _, err := repo_module.SyncReleasesWithTags(ctx, g.repo, g.gitRepo); err != nil || g.latestRelease == nil {
+		return err
+	}
+	newest, err := repo_model.GetLatestReleaseByRepoID(ctx, g.repo.ID)
+	if repo_model.IsErrReleaseNotExist(err) {
+		return nil
+	} else if err != nil || newest.ID == g.latestRelease.ID { // pin only where the synced dates disagree, so a source picking by date stays automatic
+		return err
+	}
+	return repo_model.SetLatestReleaseID(ctx, g.repo, g.latestRelease.ID)
 }
 
 // CreateIssues creates issues
@@ -506,17 +517,40 @@ func (g *GiteaLocalUploader) CreateComments(ctx context.Context, comments ...*ba
 			}
 		case issues_model.CommentTypeChangeTitle:
 			if comment.Meta["OldTitle"] != nil {
-				cm.OldTitle = fmt.Sprint(comment.Meta["OldTitle"])
+				cm.OldTitle = util.TruncateRunes(fmt.Sprint(comment.Meta["OldTitle"]), 255)
 			}
 			if comment.Meta["NewTitle"] != nil {
-				cm.NewTitle = fmt.Sprint(comment.Meta["NewTitle"])
+				cm.NewTitle = util.TruncateRunes(fmt.Sprint(comment.Meta["NewTitle"]), 255)
 			}
 		case issues_model.CommentTypeChangeTargetBranch:
 			if comment.Meta["OldRef"] != nil && comment.Meta["NewRef"] != nil {
-				cm.OldRef = fmt.Sprint(comment.Meta["OldRef"])
-				cm.NewRef = fmt.Sprint(comment.Meta["NewRef"])
+				cm.OldRef = util.TruncateRunes(fmt.Sprint(comment.Meta["OldRef"]), 255)
+				cm.NewRef = util.TruncateRunes(fmt.Sprint(comment.Meta["NewRef"]), 255)
 				cm.Content = ""
 			}
+		case issues_model.CommentTypeLabel:
+			if name, ok := comment.Meta["LabelName"].(string); ok {
+				if label, ok := g.labels[name]; ok {
+					cm.LabelID = label.ID
+				}
+			}
+			if cm.LabelID == 0 {
+				continue // label_id 0 renders nothing and gitea doctor deletes it
+			}
+		case issues_model.CommentTypeMilestone:
+			if title, ok := comment.Meta["MilestoneTitle"].(string); ok {
+				if removed, _ := comment.Meta["Removed"].(bool); removed {
+					cm.OldMilestoneID = g.milestones[title]
+				} else {
+					cm.MilestoneID = g.milestones[title]
+				}
+			}
+			if cm.MilestoneID == 0 && cm.OldMilestoneID == 0 {
+				continue
+			}
+		case issues_model.CommentTypeDeleteBranch:
+			cm.OldRef = util.TruncateRunes(comment.Content, 255)
+			cm.Content = ""
 		case issues_model.CommentTypeMergePull:
 			cm.Content = ""
 		case issues_model.CommentTypePRScheduledToAutoMerge, issues_model.CommentTypePRUnScheduledToAutoMerge:
@@ -574,6 +608,29 @@ func (g *GiteaLocalUploader) CreatePullRequests(ctx context.Context, prs ...*bas
 	return nil
 }
 
+func (g *GiteaLocalUploader) commitExists(ctx context.Context, sha string) bool {
+	_, _, err := gitcmd.NewCommand("rev-list", "--quiet", "-1").AddDynamicArguments(sha).WithRepo(g.repo).RunStdString(ctx)
+	return err == nil
+}
+
+// fetchCommit tries to get a missing head commit of a closed pull request by its SHA from the head repository,
+// e.g. a squash-merged pull request whose source branch is gone and which the host does not expose as a ref
+func (g *GiteaLocalUploader) fetchCommit(ctx context.Context, pr *base.PullRequest) bool {
+	remote := pr.Head.CloneURL
+	if !pr.IsForkPullRequest() && g.cloneURL != "" {
+		remote = g.cloneURL // the source repository itself, with the migration credentials
+	}
+	if remote == "" {
+		return false
+	}
+	_, _, err := gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, pr.Head.SHA).WithRepo(g.repo).RunStdString(ctx)
+	if err != nil {
+		log.Warn("PR #%d fetching head commit %s failed: %v", pr.Number, pr.Head.SHA, util.SanitizeCredentialURLs(err.Error()))
+		return false
+	}
+	return g.commitExists(ctx, pr.Head.SHA)
+}
+
 func (g *GiteaLocalUploader) updateGitForPullRequest(ctx context.Context, pr *base.PullRequest) (head string, err error) {
 	// SECURITY: this pr must have been must have been ensured safe
 	if !pr.EnsuredSafe {
@@ -582,7 +639,7 @@ func (g *GiteaLocalUploader) updateGitForPullRequest(ctx context.Context, pr *ba
 	}
 
 	// Anonymous function to download the patch file (allows us to use defer)
-	err = func() error {
+	if err := func() error {
 		// if the patchURL is empty there is nothing to download
 		if pr.PatchURL == "" {
 			return nil
@@ -608,90 +665,34 @@ func (g *GiteaLocalUploader) updateGitForPullRequest(ctx context.Context, pr *ba
 		_, err = io.Copy(f, ret)
 
 		return err
-	}()
-	if err != nil {
-		return "", err
+	}(); err != nil { // the patch is only a fallback for a missing head ref
+		log.Warn("PR #%d in %s/%s: unable to download patch: %v", pr.Number, g.repoOwner, g.repoName, err)
 	}
 
 	head = "unknown repository"
 	if pr.IsForkPullRequest() && pr.State != "closed" {
-		// OK we want to fetch the current head as a branch from its CloneURL
-
-		// 1. Is there a head clone URL available?
-		// 2. Is there a head ref available?
 		if pr.Head.CloneURL == "" || pr.Head.Ref == "" {
 			return head, nil
 		}
+		head = git.SanitizeRefPattern(pr.Head.OwnerName + "/" + pr.Head.Ref)
 
-		// 3. We need to create a remote for this clone url
-		// ... maybe we already have a name for this remote
-		remote, ok := g.prHeadCache[pr.Head.CloneURL+":"]
-		if !ok {
-			// ... let's try ownername as a reasonable name
-			remote = pr.Head.OwnerName
-			if !git.IsValidRefPattern(remote) {
-				// ... let's try something less nice
-				remote = "head-pr-" + strconv.FormatInt(pr.Number, 10)
-			}
-			// ... now add the remote
-			err := g.gitRepo.AddRemote(ctx, remote, pr.Head.CloneURL, true)
-			if err != nil {
-				log.Error("PR #%d in %s/%s AddRemote[%s] failed: %v", pr.Number, g.repoOwner, g.repoName, remote, err)
-			} else {
-				g.prHeadCache[pr.Head.CloneURL+":"] = remote
-				ok = true
-			}
-		}
-		if !ok {
-			return head, nil
-		}
-
-		// 4. Check if we already have this ref?
-		localRef, ok := g.prHeadCache[pr.Head.CloneURL+":"+pr.Head.Ref]
-		if !ok {
-			// ... We would normally name this migrated branch as <OwnerName>/<HeadRef> but we need to ensure that is safe
-			localRef = git.SanitizeRefPattern(pr.Head.OwnerName + "/" + pr.Head.Ref)
-
-			// ... Now we must assert that this does not exist
-			if g.gitRepo.IsBranchExist(ctx, localRef) {
-				localRef = "head-pr-" + strconv.FormatInt(pr.Number, 10) + "/" + localRef
-				i := 0
-				for g.gitRepo.IsBranchExist(ctx, localRef) {
-					if i > 5 {
-						// ... We tried, we really tried but this is just a seriously unfriendly repo
-						return head, nil
-					}
-					// OK just try some uuids!
-					localRef = git.SanitizeRefPattern("head-pr-" + strconv.FormatInt(pr.Number, 10) + uuid.New().String())
-					i++
-				}
-			}
-
-			fetchArg := pr.Head.Ref + ":" + git.BranchPrefix + localRef
-			if strings.HasPrefix(fetchArg, "-") {
-				fetchArg = git.BranchPrefix + fetchArg
-			}
-
-			_, _, err = gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, fetchArg).WithRepo(g.repo).RunStdString(ctx)
-			if err != nil {
-				log.Error("Fetch branch from %s failed: %v", pr.Head.CloneURL, err)
+		// ... the head commit may already be in the repository (e.g. fetched by the mirror clone as a hidden
+		// pull request ref), then no remote is needed and a private fork does not need credentials either
+		if pr.Head.SHA == "" || !g.commitExists(ctx, pr.Head.SHA) {
+			if err := fetchForkPullHead(ctx, g.gitRepo, pr); err != nil {
+				log.Error("PR #%d in %s/%s unable to fetch head: %v", pr.Number, g.repoOwner, g.repoName, err)
 				return head, nil
 			}
-			g.prHeadCache[pr.Head.CloneURL+":"+pr.Head.Ref] = localRef
-			head = localRef
 		}
 
-		// 5. Now if pr.Head.SHA == "" we should recover this to the head of this branch
 		if pr.Head.SHA == "" {
-			headSha, err := g.gitRepo.GetBranchCommitID(ctx, localRef)
+			headSha, err := g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 			if err != nil {
 				log.Error("unable to get head SHA of local head for PR #%d from %s in %s/%s. Error: %v", pr.Number, pr.Head.Ref, g.repoOwner, g.repoName, err)
 				return head, nil
 			}
 			pr.Head.SHA = headSha
-		}
-
-		if err = git.UpdateRef(ctx, g.repo, pr.GetGitHeadRefName(), pr.Head.SHA); err != nil {
+		} else if err = git.UpdateRef(ctx, g.repo, pr.GetGitHeadRefName(), pr.Head.SHA); err != nil {
 			return "", err
 		}
 
@@ -706,18 +707,11 @@ func (g *GiteaLocalUploader) updateGitForPullRequest(ctx context.Context, pr *ba
 	if pr.Head.SHA == "" {
 		// The SHA is empty
 		log.Warn("Empty reference, no pull head for PR #%d in %s/%s", pr.Number, g.repoOwner, g.repoName)
-	} else {
-		_, _, err = gitcmd.NewCommand("rev-list", "--quiet", "-1").
-			AddDynamicArguments(pr.Head.SHA).WithRepo(g.repo).RunStdString(ctx)
-		if err != nil {
-			// Git update-ref remove bad references with a relative path
-			log.Warn("Deprecated local head %s for PR #%d in %s/%s, removing  %s", pr.Head.SHA, pr.Number, g.repoOwner, g.repoName, pr.GetGitHeadRefName())
-		} else {
-			// set head information
-			if err = git.UpdateRef(ctx, g.repo, pr.GetGitHeadRefName(), pr.Head.SHA); err != nil {
-				log.Error("unable to set %s as the local head for PR #%d from %s in %s/%s. Error: %v", pr.Head.SHA, pr.Number, pr.Head.Ref, g.repoOwner, g.repoName, err)
-			}
-		}
+	} else if !g.commitExists(ctx, pr.Head.SHA) && !g.fetchCommit(ctx, pr) {
+		// Git update-ref remove bad references with a relative path
+		log.Warn("Deprecated local head %s for PR #%d in %s/%s, removing  %s", pr.Head.SHA, pr.Number, g.repoOwner, g.repoName, pr.GetGitHeadRefName())
+	} else if err = git.UpdateRef(ctx, g.repo, pr.GetGitHeadRefName(), pr.Head.SHA); err != nil {
+		log.Error("unable to set %s as the local head for PR #%d from %s in %s/%s. Error: %v", pr.Head.SHA, pr.Number, pr.Head.Ref, g.repoOwner, g.repoName, err)
 	}
 
 	return head, nil
@@ -810,6 +804,7 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 		MergeBase:  pr.Base.SHA,
 		Index:      pr.Number,
 		HasMerged:  pr.Merged,
+		Flow:       util.Iif(pr.HasUntrustedHead(), issues_model.PullRequestFlowAGit, issues_model.PullRequestFlowGithub), // Actions identifies agit heads by the PR flow.
 
 		Issue: &issue,
 	}
@@ -848,6 +843,7 @@ func convertReviewState(state string) issues_model.ReviewType {
 // CreateReviews create pull request reviews of currently migrated issues
 func (g *GiteaLocalUploader) CreateReviews(ctx context.Context, reviews ...*base.Review) error {
 	cms := make([]*issues_model.Review, 0, len(reviews))
+	var fallbackComments []*issues_model.Comment
 	for _, review := range reviews {
 		var issue *issues_model.Issue
 		issue, ok := g.issues[review.IssueIndex]
@@ -863,6 +859,7 @@ func (g *GiteaLocalUploader) CreateReviews(ctx context.Context, reviews ...*base
 			IssueID:     issue.ID,
 			Content:     review.Content,
 			Official:    review.Official,
+			Dismissed:   review.Dismissed,
 			CreatedUnix: timeutil.TimeStamp(review.CreatedAt.Unix()),
 			UpdatedUnix: timeutil.TimeStamp(review.CreatedAt.Unix()),
 		}
@@ -883,15 +880,33 @@ func (g *GiteaLocalUploader) CreateReviews(ctx context.Context, reviews ...*base
 			}
 			g.prCache[issue.ID] = pr
 		}
+		headCommitID := ""
 		if pr.MergeBase == "" {
-			// No mergebase -> no basis for any patches
-			log.Warn("PR #%d in %s/%s: does not have a merge base, all review comments will be ignored", pr.Index, g.repoOwner, g.repoName)
-			continue
+			log.Warn("PR #%d in %s/%s: does not have a merge base, review comments will be added as plain comments", pr.Index, g.repoOwner, g.repoName)
+		} else if id, err := g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName()); err != nil {
+			log.Warn("PR #%d GetRefCommitID[%s] in %s/%s: %v, review comments will be added as plain comments", pr.Index, pr.GetGitHeadRefName(), g.repoOwner, g.repoName, err)
+		} else {
+			headCommitID = id
 		}
 
-		headCommitID, err := g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
-		if err != nil {
-			log.Warn("PR #%d GetRefCommitID[%s] in %s/%s: %v, all review comments will be ignored", pr.Index, pr.GetGitHeadRefName(), g.repoOwner, g.repoName, err)
+		if headCommitID == "" {
+			// without a diff to anchor to, keep the text as plain comments instead of an empty review
+			for _, comment := range review.Comments {
+				c := issues_model.Comment{
+					Type:        issues_model.CommentTypeComment,
+					IssueID:     issue.ID,
+					Content:     fmt.Sprintf("Comment on `%s` line %d:\n\n%s", util.PathJoinRel(comment.TreePath), max(comment.Line, -comment.Line), comment.Content),
+					CreatedUnix: timeutil.TimeStamp(cmp.Or(comment.CreatedAt, review.CreatedAt).Unix()),
+					UpdatedUnix: timeutil.TimeStamp(cmp.Or(comment.UpdatedAt, comment.CreatedAt, review.CreatedAt).Unix()),
+				}
+				if err := g.remapUser(ctx, review, &c); err != nil {
+					return err
+				}
+				fallbackComments = append(fallbackComments, &c)
+			}
+			if len(review.Comments) > 0 && cm.Type == issues_model.ReviewTypeComment && cm.Content == "" {
+				cms = cms[:len(cms)-1]
+			}
 			continue
 		}
 
@@ -933,6 +948,10 @@ func (g *GiteaLocalUploader) CreateReviews(ctx context.Context, reviews ...*base
 				UpdatedUnix: timeutil.TimeStamp(comment.UpdatedAt.Unix()),
 			}
 
+			if comment.Resolved {
+				c.ResolveDoerID = g.doer.ID // the original resolver is unknown to the migration data
+			}
+
 			if err := g.remapUser(ctx, review, &c); err != nil {
 				return err
 			}
@@ -941,7 +960,10 @@ func (g *GiteaLocalUploader) CreateReviews(ctx context.Context, reviews ...*base
 		}
 	}
 
-	return issues_model.InsertReviews(ctx, cms)
+	if err := issues_model.InsertReviews(ctx, cms); err != nil {
+		return err
+	}
+	return issues_model.InsertIssueComments(ctx, fallbackComments)
 }
 
 // Rollback when migrating failed, this will rollback all the changes.

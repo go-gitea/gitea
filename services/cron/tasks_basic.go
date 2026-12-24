@@ -14,11 +14,11 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/setting"
 	"gitea.dev/services/auth"
+	"gitea.dev/services/mergequeue"
 	"gitea.dev/services/migrations"
 	mirror_service "gitea.dev/services/mirror"
 	packages_cleanup_service "gitea.dev/services/packages/cleanup"
 	repo_service "gitea.dev/services/repository"
-	archiver_service "gitea.dev/services/repository/archiver"
 )
 
 func registerUpdateMirrorTask() {
@@ -61,6 +61,16 @@ func registerRepoHealthCheck() {
 	})
 }
 
+func registerRepoMaintenance() {
+	RegisterTaskFatal("repo_maintenance", &BaseConfig{
+		Enabled:    true,
+		RunAtStart: false,
+		Schedule:   "@hourly",
+	}, func(ctx context.Context, doer *user_model.User, _config *BaseConfig) error {
+		return repo_service.MaintainRepositories(ctx, isManualRun(doer))
+	})
+}
+
 func registerCheckRepoStats() {
 	RegisterTaskFatal("check_repo_stats", &BaseConfig{
 		Enabled:    true,
@@ -68,19 +78,6 @@ func registerCheckRepoStats() {
 		Schedule:   "@midnight",
 	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 		return repostats.CheckRepoStats(ctx)
-	})
-}
-
-func registerArchiveCleanup() {
-	RegisterTaskFatal("archive_cleanup", &OlderThanConfig{
-		BaseConfig: BaseConfig{
-			Enabled:    true,
-			RunAtStart: true,
-			Schedule:   "@midnight",
-		},
-		OlderThan: 24 * time.Hour,
-	}, func(ctx context.Context, _ *user_model.User, config *OlderThanConfig) error {
-		return archiver_service.DeleteOldRepositoryArchives(ctx, config.OlderThan)
 	})
 }
 
@@ -164,8 +161,8 @@ func initBasicTasks() {
 		registerUpdateMirrorTask()
 	}
 	registerRepoHealthCheck()
+	registerRepoMaintenance()
 	registerCheckRepoStats()
-	registerArchiveCleanup()
 	registerSyncExternalUsers()
 	registerDeletedBranchesCleanup()
 	if !setting.Repository.DisableMigrations {
@@ -176,4 +173,9 @@ func initBasicTasks() {
 		registerCleanupPackages()
 	}
 	registerSyncRepoLicenses()
+	RegisterTaskFatal("check_merge_queues", &BaseConfig{
+		Enabled: true, Schedule: "@every 1m",
+	}, func(ctx context.Context, _user *user_model.User, _cfg *BaseConfig) error {
+		return mergequeue.CheckAllQueues(ctx)
+	})
 }

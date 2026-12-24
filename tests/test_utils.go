@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/testlogger"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers"
+	indexer_service "gitea.dev/services/indexer"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -48,7 +49,9 @@ func InitIntegrationTest() (workPath string, err error) {
 		return "", err
 	}
 
+	setting.CfgProvider.Section("cron").Key("ENABLED").SetValue("false") // automatic runs would modify fixtures while tests use them
 	routers.InitWebInstalled(graceful.GetManager().HammerContext())
+	indexer_service.WaitForStartup()
 	return workPath, nil
 }
 

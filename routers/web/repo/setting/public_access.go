@@ -16,7 +16,7 @@ import (
 	"gitea.dev/services/context"
 )
 
-const tplRepoSettingsPublicAccess templates.TplName = "repo/settings/public_access"
+const tplRepoSettingsPublicAccess templates.TplName = "repo/settings/access/public_access"
 
 func parsePublicAccessMode(permission string, allowed []string) (ret struct {
 	AnonymousAccessMode, EveryoneAccessMode perm.AccessMode
@@ -125,6 +125,7 @@ func repoUnitPublicAccesses(ctx *context.Context) []*repoUnitPublicAccess {
 }
 
 func PublicAccess(ctx *context.Context) {
+	ctx.Data["Title"] = ctx.Tr("repo.settings.public_access")
 	ctx.Data["PageIsSettingsPublicAccess"] = true
 	ctx.Data["RepoUnitPublicAccesses"] = repoUnitPublicAccesses(ctx)
 	ctx.Data["GlobalForcePrivate"] = setting.Repository.ForcePrivate
@@ -146,7 +147,7 @@ func PublicAccessPost(ctx *context.Context) {
 			EveryoneAccessMode:  parsed.EveryoneAccessMode,
 		})
 		if err != nil {
-			ctx.ServerError("UpdateRepoUnitPublicAccess", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}

@@ -138,10 +138,23 @@ type AccessTokenForm struct {
 	ClientSecret string `json:"client_secret"`
 	RedirectURI  string `json:"redirect_uri"`
 	Code         string `json:"code"`
+	DeviceCode   string `json:"device_code"`
 	RefreshToken string `json:"refresh_token"`
 
 	// PKCE support
 	CodeVerifier string `json:"code_verifier"`
+}
+
+type DeviceAuthorizationForm struct {
+	middleware.FormDefaultValidator
+	ClientID string `json:"client_id" binding:"Required"`
+	Scope    string `json:"scope"`
+}
+
+type DeviceVerificationForm struct {
+	middleware.FormDefaultValidator
+	UserCode string `binding:"Required" locale:"auth.device_code"`
+	Granted  bool
 }
 
 // IntrospectTokenForm for introspecting tokens
@@ -160,8 +173,8 @@ type IntrospectTokenForm struct {
 // UpdateProfileForm form for updating profile
 type UpdateProfileForm struct {
 	middleware.FormDefaultValidator
-	Name                string `binding:"Username;MaxSize(40)"`
-	FullName            string `binding:"MaxSize(100)"`
+	Name                string  `binding:"Username;MaxSize(40)"`
+	FullName            *string `binding:"MaxSize(100)"`
 	KeepEmailPrivate    bool
 	Website             string `binding:"ValidSiteUrl;MaxSize(255)"`
 	Location            string `binding:"MaxSize(50)"`
@@ -206,12 +219,6 @@ type ChangePasswordForm struct {
 	Retype      string `form:"retype"`
 }
 
-// AddOpenIDForm is for changing openid uri
-type AddOpenIDForm struct {
-	middleware.FormDefaultValidator
-	Openid string `binding:"Required;MaxSize(256)"`
-}
-
 // AddKeyForm form for adding SSH/GPG key
 type AddKeyForm struct {
 	middleware.FormDefaultValidator
@@ -251,6 +258,7 @@ type EditOAuth2ApplicationForm struct {
 	RedirectURIs               string `binding:"Required" form:"redirect_uris"`
 	ConfidentialClient         bool   `form:"confidential_client"`
 	SkipSecondaryAuthorization bool   `form:"skip_secondary_authorization"`
+	EnableDeviceFlow           bool   `form:"enable_device_flow"`
 }
 
 func DetectInvalidOAuth2ApplicationRedirectURI(uris []string) (invalidURL string) {
