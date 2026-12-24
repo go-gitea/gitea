@@ -52,6 +52,7 @@ test('emoji autocompletion in issue description', async ({page, request}) => {
   await Promise.all([apiCreateRepo(request, {name: repoName, autoInit: false}), login(page)]);
   await page.goto(`/${env.GITEA_TEST_E2E_USER}/${repoName}/issues/new`);
   const textarea = page.getByPlaceholder('Leave a comment');
+  await expect(textarea).toHaveId(/^_combo_markdown_editor_/);
   await textarea.focus();
   await textarea.pressSequentially(':tada');
   await expect(page.getByRole('option', {name: '🎉 tada'})).toBeVisible();

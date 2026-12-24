@@ -234,7 +234,7 @@ func Test_ScopedWorkflowDirs(t *testing.T) {
 		},
 		{
 			name:       "empty disables the feature",
-			iniStr:     "[actions]\nSCOPED_WORKFLOW_DIRS = , ,",
+			iniStr:     "[actions]\nSCOPED_WORKFLOW_DIRS =",
 			wantScoped: []string{},
 		},
 		{

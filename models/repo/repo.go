@@ -209,7 +209,6 @@ type Repository struct {
 	CloseIssuesViaCommitInAnyBranch bool               `xorm:"NOT NULL DEFAULT false"`
 	Topics                          []string           `xorm:"TEXT JSON"`
 	ObjectFormatName                string             `xorm:"VARCHAR(6) NOT NULL DEFAULT 'sha1'"`
-	LatestReleaseID                 int64              `xorm:"NOT NULL DEFAULT 0"` // 0 selects the latest release by date
 
 	TrustModel TrustModelType
 
@@ -227,10 +226,10 @@ func init() {
 
 // SanitizedOriginalURL returns a sanitized OriginalURL
 func (repo *Repository) SanitizedOriginalURL() string {
-	if repo.OriginalURL == "" {
+	if !strings.Contains(repo.OriginalURL, "://") {
 		return ""
 	}
-	u, _ := util.SanitizeURL(repo.OriginalURL)
+	u, _ := util.SanitizeURL(strings.TrimSpace(repo.OriginalURL))
 	return u
 }
 
@@ -351,7 +350,7 @@ func (repo *Repository) HTMLURL(ctxs ...context.Context) string {
 // CommitLink make link to by commit full ID
 // note: won't check whether it's an right id
 func (repo *Repository) CommitLink(commitID string) (result string) {
-	if git.IsEmptyCommitID(commitID) {
+	if git.IsEmptyObjectID(commitID) {
 		result = ""
 	} else {
 		result = repo.Link() + "/commit/" + url.PathEscape(commitID)
@@ -407,6 +406,8 @@ func (repo *Repository) MustGetUnit(ctx context.Context, tp unit.Type) *RepoUnit
 	}
 	ru = &RepoUnit{RepoID: repo.ID, Type: tp}
 	switch tp {
+	case unit.TypeWiki:
+		ru.Config = new(WikiConfig)
 	case unit.TypeExternalWiki:
 		ru.Config = new(ExternalWikiConfig)
 	case unit.TypeExternalTracker:
@@ -419,6 +420,8 @@ func (repo *Repository) MustGetUnit(ctx context.Context, tp unit.Type) *RepoUnit
 		ru.Config = new(ActionsConfig)
 	case unit.TypeProjects:
 		ru.Config = new(ProjectsConfig)
+	case unit.TypeReleases:
+		ru.Config = new(ReleasesConfig)
 	default: // other units don't have config
 	}
 	if ru.Config != nil {
@@ -682,11 +685,11 @@ func (repo *Repository) CloneLinkGeneral(ctx context.Context) (cl *CloneLink) {
 	return repo.cloneLink(ctx, nil /* no doer, use a general git user */, repo.Name)
 }
 
-// GetOriginalURLHostname returns the hostname of a URL or the URL
+// GetOriginalURLHostname returns the original URL's host without credentials.
 func (repo *Repository) GetOriginalURLHostname() string {
-	u, err := url.Parse(repo.OriginalURL)
+	u, err := url.Parse(strings.TrimSpace(repo.OriginalURL))
 	if err != nil {
-		return repo.OriginalURL
+		return ""
 	}
 
 	return u.Host

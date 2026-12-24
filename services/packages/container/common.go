@@ -11,7 +11,6 @@ import (
 	packages_model "gitea.dev/models/packages"
 	container_service "gitea.dev/models/packages/container"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/packages"
 	container_module "gitea.dev/modules/packages/container"
 
@@ -42,7 +41,7 @@ func UpdateRepositoryNames(ctx context.Context, owner *user_model.User, newOwner
 
 func ParseManifestMetadata(ctx context.Context, rd io.Reader, ownerID int64, imageName string) (*v1.Manifest, *packages_model.PackageFileDescriptor, *container_module.Metadata, error) {
 	var manifest v1.Manifest
-	if err := jsonlimit.DecodeWithLimit(rd, 10*1024*1024, &manifest); err != nil {
+	if err := container_module.DecodeManifest(rd, &manifest); err != nil {
 		return nil, nil, nil, err
 	}
 	configDescriptor, err := container_service.GetContainerBlob(ctx, &container_service.BlobSearchOptions{

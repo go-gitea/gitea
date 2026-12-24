@@ -105,6 +105,13 @@ func TestAPIStar(t *testing.T) {
 				})
 			}
 
+			if !testCase.disabled {
+				req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/users/%s/starred", user)).AddTokenAuth(getUserToken(t, "user4", auth_model.AccessTokenScopeReadUser))
+				repos := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []api.Repository{})
+				require.Len(t, repos, 1)
+				assert.False(t, repos[0].Permissions.Admin)
+			}
+
 			t.Run("IsStarring", func(t *testing.T) {
 				defer tests.PrintCurrentTest(t)()
 

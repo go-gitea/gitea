@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -21,10 +23,12 @@ import (
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
+	webhook_module "gitea.dev/modules/webhook"
 	"gitea.dev/services/convert"
 	"gitea.dev/services/forms"
 	"gitea.dev/services/gitdiff"
@@ -125,6 +129,12 @@ func TestAPIViewPulls(t *testing.T) {
 			}))
 	}
 
+	pull = pulls[2]
+	assert.True(t, pull.HasMerged)
+	if assert.NotNil(t, pull.MergedBy) {
+		assert.EqualValues(t, 2, pull.MergedBy.ID)
+	}
+
 	pull = pulls[0]
 	assert.EqualValues(t, 1, pull.Poster.ID)
 	assert.Len(t, pull.RequestedReviewers, 2)
@@ -155,7 +165,7 @@ func TestAPIViewPulls(t *testing.T) {
 		assert.Equal(t, "test4.txt", files[1].Filename)
 	})
 
-	t.Run("DefaultState", func(t *testing.T) {
+	t.Run("ListFilters", func(t *testing.T) {
 		writeToken := getTokenForLoggedInUser(t, ctx.Session, auth_model.AccessTokenScopeWriteRepository)
 		req := NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/3", owner.Name, repo.Name), &api.EditPullRequestOption{
 			State: new(string(api.StateClosed)),
@@ -163,9 +173,18 @@ func TestAPIViewPulls(t *testing.T) {
 		MakeRequest(t, req, http.StatusCreated)
 
 		for query, want := range map[string][]int64{
-			"":             {2, 5},
-			"state=closed": {3},
-			"state=all":    {2, 3, 5},
+			"":                                            {2, 5},
+			"state=closed":                                {3},
+			"state=all":                                   {2, 3, 5},
+			"state=all&base_branch=branch2":               {5},
+			"state=all&base=branch2":                      {5},
+			"state=all&head=branch2":                      {3},
+			"state=all&head=user2:branch2":                {3},
+			"state=all&head=user2/repo1:branch2":          {3},
+			"state=all&head=master...branch2":             {},
+			"state=all&head=:branch2":                     {},
+			"state=all&head=user5:branch2":                {},
+			"state=all&head=user2/repo-not-exist:branch2": {},
 		} {
 			req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls?%s", owner.Name, repo.Name, query).AddTokenAuth(ctx.Token)
 			listed := DecodeJSON(t, ctx.Session.MakeRequest(t, req, http.StatusOK), []*api.PullRequest{})
@@ -175,6 +194,21 @@ func TestAPIViewPulls(t *testing.T) {
 			}
 			assert.ElementsMatch(t, want, indexes, query)
 		}
+	})
+
+	t.Run("RequestedReviewersTeams", func(t *testing.T) {
+		writeToken := getTokenForLoggedInUser(t, ctx.Session, auth_model.AccessTokenScopeWriteRepository)
+		req := NewRequestWithJSON(t, http.MethodPost, "/api/v1/repos/org3/repo3/pulls/2/requested_reviewers", &api.PullReviewRequestOptions{
+			TeamReviewers: []string{"team1"},
+		}).AddTokenAuth(writeToken)
+		MakeRequest(t, req, http.StatusCreated)
+
+		req = NewRequest(t, "GET", "/api/v1/repos/org3/repo3/pulls").AddTokenAuth(ctx.Token)
+		listed := DecodeJSON(t, ctx.Session.MakeRequest(t, req, http.StatusOK), []*api.PullRequest{})
+		require.Len(t, listed, 1)
+		require.Len(t, listed[0].RequestedReviewersTeams, 1)
+		assert.Equal(t, "team1", listed[0].RequestedReviewersTeams[0].Name)
+		assert.Equal(t, "org3", listed[0].RequestedReviewersTeams[0].Organization.UserName)
 	})
 
 	t.Run("APIViewPullsByBaseHead", func(t *testing.T) {
@@ -215,6 +249,14 @@ func TestAPIViewPulls(t *testing.T) {
 		var listed []*api.PullRequest
 		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls?poster=user31"), http.StatusOK), &listed)
 		require.Len(t, listed, 1)
+
+		fork := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: visible.Head.RepoID})
+		require.NoError(t, repo_service.ConvertForkToNormalRepository(t.Context(), fork))
+		byHead := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls?head=user31:branch2"), http.StatusOK), []*api.PullRequest{})
+		assert.Empty(t, byHead)
+		byHead = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls?head=user31:branch2").AddTokenAuth(forkToken), http.StatusOK), []*api.PullRequest{})
+		require.Len(t, byHead, 1)
+		assert.Equal(t, visible.Index, byHead[0].Index)
 		for _, hidden := range []*api.PullRequest{
 			DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", prURL), http.StatusOK), &api.PullRequest{}),
 			listed[0],
@@ -272,10 +314,10 @@ func TestAPIMergePull(t *testing.T) {
 			return &prDTO
 		}
 
-		performMerge := func(t *testing.T, prIndex int64, params map[string]any, optExpectedStatus ...int) {
+		performMerge := func(t *testing.T, prIndex int64, params map[string]any, optExpectedStatus ...int) *httptest.ResponseRecorder {
 			req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner.Name, repo.Name, prIndex), params).AddTokenAuth(apiCtx.Token)
 			expectedStatus := util.OptionalArg(optExpectedStatus, http.StatusOK)
-			MakeRequest(t, req, expectedStatus)
+			return MakeRequest(t, req, expectedStatus)
 		}
 
 		t.Run("Normal", func(t *testing.T) {
@@ -322,6 +364,17 @@ func TestAPIMergePull(t *testing.T) {
 
 			req = NewRequestf(t, http.MethodGet, "/api/v1/repos/%s/%s/git/commits/%s", owner.Name, repo.Name, repo.DefaultBranch).AddTokenAuth(apiCtx.Token)
 			assert.Contains(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.Commit{}).RepoCommit.Message, "\n\ncustom squash message")
+		})
+
+		t.Run("MergeStyleValidationAndDefault", func(t *testing.T) {
+			prUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: repo.ID, Type: unit_model.TypePullRequests})
+			prUnit.PullRequestsConfig().AllowMerge = false
+			prUnit.PullRequestsConfig().DefaultMergeStyle = repo_model.MergeStyleSquash
+			require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), prUnit))
+
+			resp := performMerge(t, createTestBranchPR(t, "test-pull-invalid-style").Index, map[string]any{"do": "merge", "merge_when_checks_succeed": true}, http.StatusBadRequest)
+			assert.Equal(t, "You cannot use this merge option for this pull request.", DecodeJSON(t, resp, &api.APIError{}).Message)
+			performMerge(t, createTestBranchPR(t, "test-pull-default-style").Index, map[string]any{})
 		})
 	})
 }
@@ -495,8 +548,9 @@ func TestAPICreatePullWithFieldsFailure(t *testing.T) {
 	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 
 	opts := &api.CreatePullRequestOption{
-		Head: owner11.Name + ":master",
-		Base: "master",
+		Head:  owner11.Name + ":master",
+		Base:  "master",
+		Title: "   ",
 	}
 
 	req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls", owner10.Name, repo10.Name), opts).
@@ -540,7 +594,7 @@ func TestAPIEditPull(t *testing.T) {
 	newBody := "edited body"
 	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, apiPull.Index), &api.EditPullRequestOption{
 		Base:  "feature/1",
-		Title: newTitle,
+		Title: " " + newTitle + " ",
 		Body:  &newBody,
 	}).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusCreated)
@@ -573,6 +627,19 @@ func TestAPIEditPull(t *testing.T) {
 	MakeRequest(t, req, http.StatusCreated)
 	issue = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID})
 	assert.Zero(t, issue.DeadlineUnix)
+
+	require.NoError(t, db.Insert(t.Context(), &webhook_model.Webhook{
+		RepoID:      repo10.ID,
+		URL:         "http://localhost/gitea-test-webhook-pull-label",
+		ContentType: webhook_model.ContentTypeJSON,
+		Events:      `{"send_everything":true}`,
+		IsActive:    true,
+	}))
+	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, pull.Index), &api.EditPullRequestOption{
+		Labels: []int64{5},
+	}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusCreated)
+	unittest.AssertExistsAndLoadBean(t, &webhook_model.HookTask{EventType: webhook_module.HookEventPullRequestLabel})
 
 	t.Run("PullContentVersion", func(t *testing.T) {
 		testAPIPullContentVersion(t, pull.ID)

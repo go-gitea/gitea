@@ -49,6 +49,7 @@ test('pr review flow', async ({page, request}) => {
     pendingStateClass: string,
     official: boolean,
   ) => {
+    await page.waitForLoadState();
     await page.goto(pullUrl);
     const reviewerItem = page.locator('.issue-sidebar-combo .ui.relaxed.list > .item', {
       has: page.locator(`a[href="/${username}"]`),

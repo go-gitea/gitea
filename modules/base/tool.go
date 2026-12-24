@@ -29,7 +29,7 @@ func EncodeSha256(str string) string {
 // ShortSha is basically just truncating.
 // It is DEPRECATED and will be removed in the future.
 func ShortSha(sha1 string) string {
-	return util.TruncateRunes(sha1, 10)
+	return util.TruncateRunes(sha1, setting.GitConfig.ShortHashLength)
 }
 
 // VerifyTimeLimitCode verify time limit code

@@ -33,6 +33,10 @@ func TestTeamInvite(t *testing.T) {
 		assert.NotNil(t, invite)
 		assert.NoError(t, err)
 
+		found, err := organization.GetInviteByToken(t.Context(), invite.Token)
+		assert.NoError(t, err)
+		assert.Equal(t, invite.ID, found.ID)
+
 		// Shouldn't allow duplicate invite
 		_, err = organization.CreateTeamInvite(t.Context(), user1, team, "org3@example.com")
 		assert.Error(t, err)

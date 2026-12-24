@@ -5,6 +5,7 @@
 package setting
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -15,7 +16,9 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
+	"gitea.dev/routers/common"
 	"gitea.dev/services/audit"
+	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
 )
@@ -31,6 +34,9 @@ func Applications(ctx *context.Context) {
 	ctx.Data["PageIsSettingsApplications"] = true
 
 	loadApplicationsData(ctx)
+	if ctx.Written() {
+		return
+	}
 
 	ctx.HTML(http.StatusOK, tplSettingsApplications)
 }
@@ -88,48 +94,19 @@ func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
 		return
 	}
 
-	t := &auth_model.AccessToken{
-		UID:   owner.ID,
-		Name:  form.Name,
-		Scope: scope,
-	}
-
-	exist, err := auth_model.AccessTokenByNameExists(ctx, t)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
+	expiresUnix, ok := common.ParseExpiresField(ctx)
+	if !ok {
 		return
 	}
-	if exist {
+
+	t := &auth_model.AccessToken{Name: form.Name, Scope: scope, ExpiresUnix: expiresUnix}
+	if err := auth_service.CreateAccessToken(ctx, ctx.Doer, owner, t); errors.Is(err, util.ErrAlreadyExist) {
 		ctx.JSONErrorWithField(ctx.Tr("settings.generate_token_name_duplicate", t.Name), "name")
 		return
-	}
-
-	// a token-authenticated request must not mint a token with a broader scope than its own, nor
-	// drop the public-only restriction. Web routes accept basic-auth PATs/OAuth tokens too, so this
-	// must mirror the REST API guard in routers/api/v1/user/app.go.
-	apiTokenScope, hasApiTokenScope := user_model.GetDoerTokenScope(ctx.Doer)
-	if hasApiTokenScope {
-		hasScope, err := apiTokenScope.CanCreateChildScope(t.Scope)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if !hasScope {
-			ctx.HTTPError(http.StatusForbidden, "cannot create an access token with a broader scope than the authenticating token")
-			return
-		}
-		if t.Scope, err = t.Scope.EnforcePublicOnlyFrom(apiTokenScope); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-	}
-
-	if err := auth_model.NewAccessToken(ctx, t); err != nil {
+	} else if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	audit.Record(ctx, audit_model.UserAccessTokenAdd, owner, "token", t.Name, "token_scope", t.Scope)
 
 	panel := NewAccessTokensPanel(ctx, owner, ctx.Link)
 	if ctx.Written() {
@@ -173,15 +150,18 @@ func ApplicationsRegenerateToken(ctx *context.Context) {
 
 // RegenerateAccessToken regenerates an access token belonging to owner
 func RegenerateAccessToken(ctx *context.Context, owner *user_model.User) {
-	t, err := auth_model.RegenerateAccessToken(ctx, ctx.FormInt64("id"), owner.ID)
+	expiresUnix, ok := common.ParseExpiresField(ctx)
+	if !ok {
+		return
+	}
+	t, err := auth_model.RegenerateAccessToken(ctx, ctx.FormInt64("id"), owner.ID, expiresUnix)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 	audit.Record(ctx, audit_model.UserAccessTokenRegenerate, owner, "token", t.Name)
 
-	ctx.Flash.Success(ctx.Tr("settings.generate_token_success"))
-	ctx.Flash.Info(t.Token)
+	common.FlashNewToken(ctx, t.Token)
 	ctx.JSONRedirect("")
 }
 

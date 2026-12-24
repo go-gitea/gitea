@@ -124,7 +124,12 @@
 							<tr>
 								<td>{{.PullMirror.RemoteAddress}}</td>
 								<td>{{ctx.Locale.Tr "repo.settings.mirror_settings.direction.pull"}}</td>
-								<td>{{DateUtils.FullTime .PullMirror.UpdatedUnix}}</td>
+								<td>
+									<span class="flex-text-block">
+										{{DateUtils.FullTime .PullMirror.UpdatedUnix}}
+										{{if and .PullMirror.IsSSHRemoteAddress (not .PullMirror.UseOwnerSSHKey)}}<span class="ui red label" data-tooltip-content="{{ctx.Locale.Tr "repo.settings.mirror_ssh_key_unbound"}}">{{ctx.Locale.Tr "error_title"}}</span>{{end}}
+									</span>
+								</td>
 								<td class="tw-text-right">
 									<form method="post" class="form-fetch-action tw-inline-block">
 										<input type="hidden" name="action" value="mirror-sync">
@@ -154,18 +159,18 @@
 											<input id="mirror_address" name="mirror_address" value="{{$address.Address}}" required>
 											<p class="help">{{ctx.Locale.Tr "repo.mirror_address_desc"}}</p>
 										</div>
-										<details class="ui optional field" {{if $address.Username}}open{{end}}>
+										<details class="ui optional field" {{if $address.HasCredentials}}open{{end}}>
 											<summary class="tw-p-1">
 												{{ctx.Locale.Tr "repo.need_auth"}}
 											</summary>
 											<div class="tw-p-1">
 												<div class="inline field">
 													<label for="mirror_username">{{ctx.Locale.Tr "username"}}</label>
-													<input id="mirror_username" name="mirror_username" value="{{$address.Username}}">
+													<input id="mirror_username" name="mirror_username" placeholder="{{if $address.HasCredentials}}{{ctx.Locale.Tr "repo.mirror_password_placeholder"}}{{end}}">
 												</div>
 												<div class="inline field">
 													<label for="mirror_password">{{ctx.Locale.Tr "password"}}</label>
-													<input id="mirror_password" name="mirror_password" type="password" placeholder="{{if $address.Password}}{{ctx.Locale.Tr "repo.mirror_password_placeholder"}}{{else}}{{ctx.Locale.Tr "repo.mirror_password_blank_placeholder"}}{{end}}" value="" autocomplete="off">
+													<input id="mirror_password" name="mirror_password" type="password" placeholder="{{if $address.HasCredentials}}{{ctx.Locale.Tr "repo.mirror_password_placeholder"}}{{else}}{{ctx.Locale.Tr "repo.mirror_password_blank_placeholder"}}{{end}}" value="" autocomplete="off">
 												</div>
 												<p class="help">{{ctx.Locale.Tr "repo.mirror_password_help"}}</p>
 											</div>
@@ -181,7 +186,7 @@
 										</div>
 										<div class="field">
 											<label for="mirror_lfs_endpoint">{{ctx.Locale.Tr "repo.mirror_lfs_endpoint"}}</label>
-											<input id="mirror_lfs_endpoint" name="mirror_lfs_endpoint" value="{{.PullMirror.LFSEndpoint}}" placeholder="{{ctx.Locale.Tr "repo.migrate_options_lfs_endpoint.placeholder"}}">
+											<input id="mirror_lfs_endpoint" name="mirror_lfs_endpoint" value="{{.PullMirror.SanitizedLFSEndpoint}}" placeholder="{{ctx.Locale.Tr "repo.migrate_options_lfs_endpoint.placeholder"}}">
 											<p class="help">{{ctx.Locale.Tr "repo.mirror_lfs_endpoint_desc" "https://github.com/git-lfs/git-lfs/blob/main/docs/api/server-discovery.md#server-discovery"}}</p>
 										</div>
 										{{end}}
@@ -340,6 +345,15 @@
 						<div class="inline field">
 							<label>{{ctx.Locale.Tr "repo.settings.default_wiki_branch_name"}}</label>
 							<input name="default_wiki_branch" value="{{.Repository.DefaultWikiBranch}}">
+						</div>
+						<div class="field">
+							{{$wikiFileTitleFormat := (.Repository.MustGetUnit ctx ctx.Consts.RepoUnitTypeWiki).WikiConfig.FileTitleFormat}}
+							<label for="wiki-file-title-format">{{ctx.Locale.Tr "repo.settings.wiki_file_title_format"}}</label>
+							<select id="wiki-file-title-format" class="ui selection dropdown" name="wiki_file_title_format" aria-describedby="wiki-file-title-format-help">
+								<option value="v2" {{if eq $wikiFileTitleFormat "v2"}}selected{{end}}>{{ctx.Locale.Tr "repo.settings.wiki_file_title_format_v2"}}</option>
+								<option value="v1" {{if eq $wikiFileTitleFormat "v1"}}selected{{end}}>{{ctx.Locale.Tr "repo.settings.wiki_file_title_format_v1"}}</option>
+							</select>
+							<p class="help" id="wiki-file-title-format-help">{{ctx.Locale.Tr "repo.settings.wiki_file_title_format_desc"}}</p>
 						</div>
 					</div>
 					<div class="field">
@@ -506,10 +520,19 @@
 				<div class="inline field">
 					<label>{{ctx.Locale.Tr "repo.releases"}}</label>
 					<div class="ui checkbox{{if $isReleasesGlobalDisabled}} disabled{{end}}"{{if $isReleasesGlobalDisabled}} data-tooltip-content="{{ctx.Locale.Tr "repo.unit_disabled"}}"{{end}}>
-						<input class="enable-system" name="enable_releases" type="checkbox" {{if $isReleasesEnabled}}checked{{end}}>
+						<input class="enable-system" name="enable_releases" type="checkbox" data-target="#releases_box" {{if $isReleasesEnabled}}checked{{end}}>
 						<label>{{ctx.Locale.Tr "repo.settings.releases_desc"}}</label>
 					</div>
 				</div>
+				{{if not .Repository.IsMirror}}
+					<div class="field tw-pl-4{{if not $isReleasesEnabled}} disabled{{end}}" id="releases_box">
+						<div class="ui checkbox">
+							<input name="enable_immutable_releases" type="checkbox" {{if .Repository.IsImmutableReleasesEnabled ctx}}checked{{end}}>
+							<label>{{ctx.Locale.Tr "repo.settings.immutable_releases"}}</label>
+						</div>
+						<p class="help">{{ctx.Locale.Tr "repo.settings.immutable_releases_desc"}}</p>
+					</div>
+				{{end}}
 
 				{{$isPackagesEnabled := .Repository.UnitEnabled ctx ctx.Consts.RepoUnitTypePackages}}
 				{{$isPackagesGlobalDisabled := ctx.Consts.RepoUnitTypePackages.UnitGlobalDisabled}}
@@ -717,7 +740,8 @@
 			<form class="ui form form-fetch-action" method="post">
 				<input type="hidden" name="action" value="signing">
 				<div class="field">
-					<label>{{ctx.Locale.Tr "repo.settings.trust_model"}}</label><br>
+					<label>{{ctx.Locale.Tr "repo.settings.trust_model"}}</label>
+					<p class="help"><a target="_blank" href="https://docs.gitea.com/administration/signing#trust-models">{{ctx.Locale.Tr "repo.settings.trust_model.docs"}}</a></p>
 					<div class="field">
 						<div class="ui radio checkbox">
 							<input type="radio" id="trust_model_default" name="trust_model" {{if eq .Repository.TrustModel.String "default"}}checked="checked"{{end}} value="default">
@@ -728,21 +752,21 @@
 					<div class="field">
 						<div class="ui radio checkbox">
 							<input type="radio" id="trust_model_collaborator" name="trust_model" {{if eq .Repository.TrustModel.String "collaborator"}}checked="checked"{{end}} value="collaborator">
-							<label for="trust_model_collaborator">{{ctx.Locale.Tr "repo.settings.trust_model.collaborator.long"}}</label>
+							<label for="trust_model_collaborator">{{ctx.Locale.Tr "repo.settings.trust_model.collaborator"}}</label>
 							<p class="help">{{ctx.Locale.Tr "repo.settings.trust_model.collaborator.desc"}}</p>
 						</div>
 					</div>
 					<div class="field">
 						<div class="ui radio checkbox">
 							<input type="radio" name="trust_model" id="trust_model_committer" {{if eq .Repository.TrustModel.String "committer"}}checked="checked"{{end}} value="committer">
-							<label for="trust_model_committer">{{ctx.Locale.Tr "repo.settings.trust_model.committer.long"}}</label>
+							<label for="trust_model_committer">{{ctx.Locale.Tr "repo.settings.trust_model.committer"}}</label>
 							<p class="help">{{ctx.Locale.Tr "repo.settings.trust_model.committer.desc"}}</p>
 						</div>
 					</div>
 					<div class="field">
 						<div class="ui radio checkbox">
 							<input type="radio" name="trust_model" id="trust_model_collaboratorcommitter" {{if eq .Repository.TrustModel.String "collaboratorcommitter"}}checked="checked"{{end}} value="collaboratorcommitter">
-							<label for="trust_model_collaboratorcommitter">{{ctx.Locale.Tr "repo.settings.trust_model.collaboratorcommitter.long"}}</label>
+							<label for="trust_model_collaboratorcommitter">{{ctx.Locale.Tr "repo.settings.trust_model.collaboratorcommitter"}}</label>
 							<p class="help">{{ctx.Locale.Tr "repo.settings.trust_model.collaboratorcommitter.desc"}}</p>
 						</div>
 					</div>
