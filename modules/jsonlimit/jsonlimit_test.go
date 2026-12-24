@@ -22,9 +22,18 @@ func TestNewReader(t *testing.T) {
 		_, err := io.ReadAll(NewReader(io.NopCloser(iotest.OneByteReader(strings.NewReader(input))), maxSize, maxElements))
 		return err
 	}
-	assert.NoError(t, read(int64(len(input)), 5))
-	assert.ErrorIs(t, read(int64(len(input)), 4), util.ErrInvalidArgument)
-	assert.ErrorIs(t, read(int64(len(input))-1, 5), util.ErrInvalidArgument)
+	assert.NoError(t, read(int64(len(input)), 8))
+	assert.ErrorIs(t, read(int64(len(input)), 7), util.ErrInvalidArgument)
+	assert.ErrorIs(t, read(int64(len(input))-1, 8), util.ErrInvalidArgument)
+
+	// Object members and the containers themselves count too, not only array elements.
+	const object = `{"a":0,"b":0,"c":0,"d":0,"e":0,"f":0,"g":0,"h":0,"i":0,"j":0}`
+	readObject := func(maxElements int) error {
+		_, err := io.ReadAll(NewReader(io.NopCloser(iotest.OneByteReader(strings.NewReader(object))), int64(len(object)), maxElements))
+		return err
+	}
+	assert.NoError(t, readObject(10)) // one '{' plus nine member-separating ','
+	assert.ErrorIs(t, readObject(9), util.ErrInvalidArgument)
 }
 
 func TestDecode(t *testing.T) {
