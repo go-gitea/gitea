@@ -619,6 +619,13 @@ func TestMarkdownCodeBlock(t *testing.T) {
 	testRender("```js ignore\ncode\n```", jsCommon)
 	testRender("    <any&content>\n", prefix+`<code class="chroma language-text">&lt;any&amp;content&gt;`+nl+`</code>`+suffix)
 
-	assert.Equal(t, []string{"foo ```x```\n```\n", "", "\n\n"}, markdown.ParseCodeSuggestions(
+	assert.Equal(t, []string{"foo ```x```\n```\n", "", "\n\n"}, markdown.ParseCodeSuggestions(t.Context(),
 		"````Suggestion foo=bar\r\nfoo ```x```\r\n```\r\n````\n\n```suggestion:-1+1\nignored\n```\n\n~~~suggestion\n\n~~~\n\n```suggestion\n\n\n```"))
+
+	assert.Empty(t, markdown.ParseCodeSuggestions(t.Context(), "> ```suggestion\n> quoted\n> ```\n\nno"))
+
+	// only what is rendered as a suggestion can be applied: neither front matter nor math is
+	const shown = "```suggestion\nshown\n```\n"
+	assert.Equal(t, []string{"shown\n"}, markdown.ParseCodeSuggestions(t.Context(), "---\ngitea: none\nx: |\n ```suggestion\n hidden\n ```\n <!--\n---\n"+shown))
+	assert.Empty(t, markdown.ParseCodeSuggestions(t.Context(), "$$\n"+shown+"$$\n"))
 }

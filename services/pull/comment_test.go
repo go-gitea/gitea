@@ -25,10 +25,43 @@ func TestSpliceCodeSuggestionsRejectsOverlap(t *testing.T) {
 	assert.EqualError(t, err, codeSuggestionReasonPrefix+"overlap")
 }
 
+func TestValidateSuggestionLinesKeepsFileFormat(t *testing.T) {
+	const head = "\ufeffa\r\nb\r\nc"
+	for _, c := range []struct {
+		line                 int64
+		suggestion, expected string
+	}{
+		{1, "A\n", "A\r\n"},
+		{2, "B\nB2\n", "B\r\nB2\r\n"},
+		{3, "C\nC2\n", "C\r\nC2"},
+	} {
+		edit, err := validateSuggestionLines([]byte(head), c.line, c.line, c.suggestion)
+		require.NoError(t, err)
+		assert.Equal(t, c.expected, string(edit.replacement))
+		assert.Equal(t, c.line == 1, edit.start == len("\ufeff"))
+	}
+}
+
 func TestFollowCodeLine(t *testing.T) {
 	hunks := []git.FileDiffHunk{{OldStart: 4, NewCount: 2}, {OldStart: 6, OldCount: 1, NewCount: 1}, {OldStart: 8, OldCount: 2}}
 	for index, expected := range []int64{1, 2, 3, 6, 7, 0, 9, 0, 0, 10} {
 		assert.Equal(t, expected, followCodeLine(hunks, int64(index)+1), "line %d", index+1)
+	}
+
+	for _, c := range []struct {
+		start, end, newStart, newEnd int64
+		intact                       bool
+	}{
+		{1, 3, 1, 3, true},
+		{4, 5, 6, 7, true},    // lines were added right before the range
+		{3, 4, 3, 6, false},   // lines were added inside the range
+		{5, 7, 7, 9, false},   // a line inside the range changed
+		{7, 10, 9, 10, false}, // lines inside the range were removed
+		{5, 6, 0, 0, false},
+		{-5, -7, -7, -9, false},
+	} {
+		start, end, intact := followCodeRange(hunks, c.start, c.end)
+		assert.Equal(t, []any{c.newStart, c.newEnd, c.intact}, []any{start, end, intact}, "range %d to %d", c.start, c.end)
 	}
 }
 

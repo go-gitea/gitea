@@ -1,4 +1,19 @@
-import {tryQuoteSelectedReply} from './repo-issue-edit.ts';
+import {extractSelectedMarkdown, tryQuoteSelectedReply} from './repo-issue-edit.ts';
+
+test('extractSelectedMarkdown leaves code suggestions to the raw content', () => {
+  const container = document.createElement('div');
+  container.innerHTML = '<p>text</p><div class="code-suggestion">Suggested change</div>';
+  document.body.append(container);
+  const selection = window.getSelection()!;
+  onTestFinished(() => {
+    selection.removeAllRanges();
+    container.remove();
+  });
+  selection.selectAllChildren(container.querySelector('p')!);
+  expect(extractSelectedMarkdown(container)).toBe('text');
+  selection.selectAllChildren(container);
+  expect(extractSelectedMarkdown(container)).toBe('');
+});
 
 test('tryQuoteSelectedReply', () => {
   const container = document.createElement('div');

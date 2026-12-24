@@ -472,9 +472,9 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 		}), http.StatusOK)
 		assert.Equal(t, "Lines L1 to R2", NewHTMLParser(t, resp.Body).Find(".code-comment-range").Text())
 
-		apply := func(ids, head string, status int) {
+		apply := func(ids, head string, status int) *httptest.ResponseRecorder {
 			t.Helper()
-			session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/suggestions/apply", map[string]string{
+			return session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/suggestions/apply", map[string]string{
 				"comment_ids": ids, "head_commit_id": head, "commit_summary": "Apply suggestion",
 			}), status)
 		}
@@ -495,8 +495,12 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 		batchIDs := secondID + "," + suggest(5, "First branch change")
 		apply(batchIDs, initialHead, http.StatusConflict)
 		apply(batchIDs, singleHead, http.StatusOK)
-		assertCommit(singleHead, "# Repository\nAdded line\n\nA new\u202e description\n\nFirst branch change\nand a second one\n")
+		batchHead := assertCommit(singleHead, "# Repository\nAdded line\n\nA new\u202e description\n\nFirst branch change\nand a second one\n")
 		unittest.AssertCount(t, &issues_model.Comment{IssueID: pr.IssueID, ResolveDoerID: pr.Issue.Repo.OwnerID}, 3)
+
+		require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: pr.HeadRepoID, RuleName: pr.HeadBranch, CanPush: true, ProtectedFilePatterns: treePath}))
+		resp = apply(suggest(6, "Protected change"), batchHead, http.StatusBadRequest)
+		assert.Contains(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage, "path is protected")
 	})
 }
 

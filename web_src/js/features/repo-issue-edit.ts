@@ -105,7 +105,7 @@ async function onConvContentEdit(clickTarget: HTMLElement) {
   triggerUploadStateChanged(comboMarkdownEditor.container);
 }
 
-function extractSelectedMarkdown(container: HTMLElement) {
+export function extractSelectedMarkdown(container: HTMLElement) {
   const selection = window.getSelection();
   if (!selection?.rangeCount) return '';
   const range = selection.getRangeAt(0);
@@ -116,6 +116,7 @@ function extractSelectedMarkdown(container: HTMLElement) {
   const contents = selection.getRangeAt(0).cloneContents();
   const el = document.createElement('div');
   el.append(contents);
+  if (el.querySelector('.code-suggestion, .code-suggestion-controls')) return ''; // only the raw content has the suggested code
   return convertHtmlToMarkdown(el);
 }
 

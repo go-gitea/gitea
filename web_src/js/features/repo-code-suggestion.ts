@@ -56,6 +56,18 @@ async function onInsertCodeSuggestion(button: HTMLButtonElement) {
 
 const batch = new Set<string>();
 
+function updateAllCodeSuggestionControls() {
+  for (const controls of document.querySelectorAll('.code-suggestion-controls')) updateCodeSuggestionControls(controls);
+}
+
+// comments get edited, resolved, replaced and deleted, but the batch must only have suggestions the user can still see
+function pruneCodeSuggestionBatch() {
+  const removed = Array.from(batch).filter((suggestion) => !document.querySelector(`.code-suggestion-controls[data-suggestion="${CSS.escape(suggestion)}"]`));
+  if (!removed.length) return;
+  for (const suggestion of removed) batch.delete(suggestion);
+  updateAllCodeSuggestionControls();
+}
+
 function updateCodeSuggestionControls(controls: Element) {
   const queued = batch.has(controls.getAttribute('data-suggestion')!);
   const [singleActions, batchActions] = controls.children;
@@ -67,11 +79,13 @@ function updateCodeSuggestionControls(controls: Element) {
 }
 
 export function initRepoCodeSuggestion() {
+  const batchObserver = new MutationObserver(pruneCodeSuggestionBatch);
   registerGlobalEventFunc('click', 'onInsertCodeSuggestion', onInsertCodeSuggestion);
   registerGlobalInitFunc('initCodeSuggestionControls', updateCodeSuggestionControls);
   registerGlobalEventFunc('click', 'toggleCodeSuggestionBatch', (button) => {
     const suggestion = button.closest('.code-suggestion-controls')!.getAttribute('data-suggestion')!;
     if (!batch.delete(suggestion)) batch.add(suggestion);
-    for (const controls of document.querySelectorAll('.code-suggestion-controls')) updateCodeSuggestionControls(controls);
+    batchObserver.observe(document, {childList: true, subtree: true}); // only needed on pages with a batch
+    updateAllCodeSuggestionControls();
   });
 }

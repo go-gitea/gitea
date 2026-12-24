@@ -12,6 +12,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	pull_service "gitea.dev/services/pull"
 )
@@ -24,7 +25,7 @@ func ApplyCodeSuggestions(ctx context.Context, doer *user_model.User, doerPerm a
 	if setting.Repository.PullRequest.AddCoCommitterTrailers {
 		coAuthors := container.SetOf(doer.ID)
 		for _, comment := range changes.Comments {
-			if coAuthors.Add(comment.Poster.ID) {
+			if !comment.Poster.IsGhost() && coAuthors.Add(comment.Poster.ID) {
 				message = git.CommitMessageAddTrailer(message, git.CoAuthoredByTrailer, comment.Poster.NewGitSig().String())
 			}
 		}
@@ -35,13 +36,17 @@ func ApplyCodeSuggestions(ctx context.Context, doer *user_model.User, doerPerm a
 		return err
 	}
 
+	// the commit exists from here on, failing would tell the user otherwise
 	canResolve, err := issues_model.CanMarkConversation(ctx, pr.Issue, doer, doerPerm)
-	if err != nil || !canResolve {
-		return err
+	if err != nil {
+		log.Error("ApplyCodeSuggestions: CanMarkConversation for %-v: %v", pr, err)
+	}
+	if !canResolve {
+		return nil
 	}
 	for _, conversation := range changes.Conversations {
 		if err := issues_model.MarkConversation(ctx, conversation, doer, true); err != nil {
-			return err
+			log.Error("ApplyCodeSuggestions: MarkConversation %d: %v", conversation.ID, err)
 		}
 	}
 	return nil

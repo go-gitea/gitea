@@ -1,5 +1,5 @@
 import {env} from 'node:process';
-import {test, expect, type APIRequestContext} from '@playwright/test';
+import {test, expect, type APIRequestContext, type Locator, type Page} from '@playwright/test';
 import {
   apiAddCollaborator,
   apiCreateFiles,
@@ -13,6 +13,13 @@ import {
   logout,
   randomString,
 } from './utils.ts';
+
+async function deleteComment(page: Page, comment: Locator) {
+  await comment.getByRole('menu').filter({has: page.getByRole('menuitem', {name: 'Delete', exact: true, includeHidden: true})}).click();
+  await comment.getByRole('menuitem', {name: 'Delete', exact: true}).click();
+  await page.getByRole('button', {name: 'Confirm', exact: true}).click();
+  await expect(comment).toHaveCount(0);
+}
 
 test('pr review flow', async ({page, request}) => {
   const poster = `rv-poster-${randomString(8)}`;
@@ -124,12 +131,16 @@ test('pr review flow', async ({page, request}) => {
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
   await expect(pendingComment).toBeVisible();
   await expect(counter).toHaveAttribute('data-pending-comment-number', '1');
-  await pendingComment.getByRole('menu').filter({has: page.getByRole('menuitem', {name: 'Delete', exact: true, includeHidden: true})}).click();
-  await pendingComment.getByRole('menuitem', {name: 'Delete', exact: true}).click();
-  await page.getByRole('button', {name: 'Confirm', exact: true}).click();
-  await expect(pendingComment).toHaveCount(0);
+  await deleteComment(page, pendingComment);
   await expect(counter).toHaveAttribute('data-pending-comment-number', '0');
   await expect(counter).toHaveText('0');
+
+  // a conversation can still be replied to after its first comment was deleted
+  await deleteComment(page, conversation.locator('.comment').filter({hasText: 'inline to reply to'}));
+  await conversation.locator('.comment-form-reply').click();
+  await replyForm.locator('textarea[name="content"]').fill('reply without first comment');
+  await replyForm.getByRole('button', {name: 'Reply', exact: true}).click();
+  await expect(conversation.locator('.comment-body')).toContainText(['my reply body', 'reply without first comment']);
 
   await page.getByRole('button', {name: 'Review', exact: true}).click();
   const panel = page.locator('.review-box-panel');
@@ -162,6 +173,7 @@ test('applies batched code suggestions', async ({page, request}) => {
   await apiCreateReview(request, owner, repo, index, {
     comments: [
       {path: reviewFile, body: '```suggestion\nsecond revised\n```', new_position: 2},
+      {path: reviewFile, body: '```suggestion\nthird revised\n```', new_position: 3},
       {path: reviewFile, body: '```suggestion\nfourth revised\n```', new_position: 4},
     ],
   });
@@ -169,7 +181,10 @@ test('applies batched code suggestions', async ({page, request}) => {
   await page.goto(url);
   const addToBatch = page.getByRole('button', {name: 'Add suggestion to batch', exact: true});
   await addToBatch.first().click();
+  await addToBatch.first().click();
   await addToBatch.click();
+  await expect(page.getByRole('button', {name: 'Commit suggestions 3', exact: true})).toHaveCount(3);
+  await deleteComment(page, page.locator('.comment').filter({hasText: 'third revised'}));
   await page.getByRole('button', {name: 'Commit suggestions 2', exact: true}).first().click();
   await page.getByRole('dialog').getByRole('button', {name: 'Commit suggestion', exact: true}).click();
   const updatedLine = page.getByRole('row').filter({has: page.getByRole('link', {name: 'R4', exact: true})});
@@ -187,8 +202,10 @@ test('pr diff line selection and links', async ({page, request}) => {
   await page.reload();
   await expect(page.locator('tr.diff-range-highlight')).toHaveText([/second/, /third/, /fourth/]);
 
-  const addComment = page.getByRole('row').filter({has: lastLine}).getByRole('button', {name: 'Add line comment', exact: true});
-  await addComment.click();
+  const addCommentOnLine = (line: string) => page.getByRole('row').filter({has: page.getByRole('link', {name: line, exact: true})})
+    .getByRole('button', {name: 'Add line comment', exact: true});
+  const addComment = addCommentOnLine('R4');
+  await addCommentOnLine('R2').click(); // comments on the whole selection
   await page.getByRole('button', {name: 'Add a suggestion', exact: true}).click();
   const comment = page.getByRole('textbox', {name: 'Leave a comment', exact: true});
   await expect(comment).toHaveValue('```suggestion\nsecond\nthird\nfourth\n```');

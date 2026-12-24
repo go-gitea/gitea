@@ -4,14 +4,18 @@
 package pull_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 	pull_service "gitea.dev/services/pull"
 
@@ -69,7 +73,7 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 	require.NoError(t, git.ForceFastImport(ctx, pr.BaseRepo, []git.FastImportCommand{
 		{Ref: headRef, Files: []git.FastImportFile{{Path: treePath, Content: oldLines}}},
 		{Ref: headRef, From: ":1", Files: []git.FastImportFile{{Path: treePath, Content: baseLines}}},
-		{Ref: headRef, From: ":2", Files: []git.FastImportFile{{Path: treePath, Content: headLines}}},
+		{Ref: headRef, From: ":2", Files: []git.FastImportFile{{Path: treePath, Content: headLines}, {Path: "long-line.txt", Content: "short\n"}}},
 	}))
 
 	gitRepo, err := git.OpenRepository(ctx, pr.BaseRepo)
@@ -132,6 +136,20 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		assert.Equal(t, mergeBase.String(), comment.CommitSHA)
 	})
 
+	t.Run("CommitOfUnreadableCode", func(t *testing.T) {
+		require.NoError(t, git.ForceFastImport(ctx, pr.BaseRepo, []git.FastImportCommand{
+			{Ref: "refs/heads/unrelated", Files: []git.FastImportFile{{Path: treePath, Content: numberedLines("secret", 20)}}},
+		}))
+		for doerID, canReadCode := range map[int64]bool{2: true, 10: false} {
+			doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: doerID})
+			issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
+			comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 17, "test", treePath, true, "refs/heads/unrelated", nil)
+			require.NoError(t, err)
+			assert.Equal(t, canReadCode, strings.Contains(comment.Patch, "secret"), "patch: %q", comment.Patch)
+			assert.Equal(t, canReadCode, comment.CodeCommitID() != headCommit.ID.String())
+		}
+	})
+
 	t.Run("ReplyToOtherUsersPendingReview", func(t *testing.T) {
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
 		require.NoError(t, issue.LoadRepo(ctx))
@@ -155,19 +173,28 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 9})
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
 		require.NoError(t, issue.LoadRepo(ctx))
-		create := func(line int64, startLines ...int64) *issues_model.Comment {
-			comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, line, "test", treePath, true, "", nil, startLines...)
+		create := func(path string, line int64, startLines ...int64) *issues_model.Comment {
+			comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, line, "test", path, true, "", nil, startLines...)
 			require.NoError(t, err)
 			return comment
 		}
-		moved, changed, oldSide := create(17, 5), create(3), create(-15)
+		slowComment := &issues_model.Comment{Type: issues_model.CommentTypeCode, PosterID: doer.ID, IssueID: issue.ID, TreePath: treePath, Line: 1} // has no commit, needs a blame
+		require.NoError(t, db.Insert(ctx, slowComment))
+		belowLongLine := create("long-line.txt", 1)
+		moved, changed, oldSide := create(treePath, 17, 5), create(treePath, 3), create(treePath, -15)
 
 		require.NoError(t, git.ForceFastImport(ctx, pr.BaseRepo, []git.FastImportCommand{
-			{Ref: headRef, From: headCommit.ID.String(), Files: []git.FastImportFile{{Path: treePath, Content: "new\n" + strings.Replace(headLines, "base 1\n", "changed\n", 1)}}},
+			{Ref: headRef, From: headCommit.ID.String(), Files: []git.FastImportFile{
+				{Path: treePath, Content: "new\n" + strings.Replace(headLines, "base 1\n", "changed\n", 1)},
+				{Path: "long-line.txt", Content: strings.Repeat("x", 1024*1024) + "\nshort\n"},
+			}},
 		}))
 		newHead, err := gitRepo.GetRefCommitID(ctx, headRef)
 		require.NoError(t, err)
-		require.NoError(t, pull_service.SyncCodeComments(ctx, pr))
+		restoreTimeout := test.MockVariableValue(&git.BlameTimeout, time.Nanosecond)
+		err = pull_service.SyncCodeComments(ctx, pr) // still moves the other comments
+		restoreTimeout()
+		require.ErrorIs(t, err, context.DeadlineExceeded)
 
 		moved = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: moved.ID})
 		assert.False(t, moved.Invalidated)
@@ -175,6 +202,13 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		assert.Equal(t, newHead, moved.CodeCommitID())
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: changed.ID}).Invalidated)
 		assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: oldSide.ID}).Invalidated)
+		assert.EqualValues(t, 2, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: belowLongLine.ID}).Line)
+
+		// from a page that was loaded before the push
+		codeReader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		late, err := pull_service.CreateCodeComment(ctx, codeReader, gitRepo, issue, 17, "test", treePath, true, headCommit.ID.String(), nil, 5)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{6, 18}, []int64{late.CodeStartLine(), late.Line})
 	})
 }
 

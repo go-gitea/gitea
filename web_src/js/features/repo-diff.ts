@@ -41,6 +41,11 @@ function initDiffFileViewToggle(el: HTMLElement) {
   }));
 }
 
+// the comment that started a conversation can have been deleted, so use the first one that is left
+function getConversationCommentId(el: Element) {
+  return el.closest('.conversation-holder')!.querySelector('.comment')!.id.replace('issuecomment-', '');
+}
+
 function initRepoDiffConversationForm() {
   // FIXME: there could be various different form in a conversation-holder (for example: reply form, edit form).
   // This listener is for "reply form" only, it should clearly distinguish different forms in the future.
@@ -60,6 +65,7 @@ function initRepoDiffConversationForm() {
       if (isSubmittedByButton && submitter.name) {
         formData.append(submitter.name, submitter.value);
       }
+      if (formData.has('reply')) formData.set('reply', getConversationCommentId(form));
 
       const response = await performFetchActionRequest(form, {method: 'POST', url: form.getAttribute('action')!, data: formData});
       if (!response) return;
@@ -86,7 +92,7 @@ function initRepoDiffConversationForm() {
 
   addDelegatedEventListener(document, 'click', '.resolve-conversation', async (el, e) => {
     e.preventDefault();
-    const comment_id = el.getAttribute('data-comment-id')!;
+    const comment_id = getConversationCommentId(el);
     const origin = el.getAttribute('data-origin')!;
     const action = el.getAttribute('data-action')!;
     const url = el.getAttribute('data-update-url')!;
@@ -267,7 +273,6 @@ async function onLocationHashChange() {
 function initDiffRefresh(el: HTMLElement) {
   const pullID = Number(el.getAttribute('data-pull-id'));
   subscribeUserEvent('pull-head', {pullID}, ({eventData}) => {
-    if (document.querySelector('form[action$="/suggestions/apply"]')) return; // its commit moves the head and then reloads the page
     if (eventData.pullID === pullID) toggleElem(el, eventData.head !== el.getAttribute('data-head'));
   });
 }

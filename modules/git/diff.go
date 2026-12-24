@@ -174,11 +174,23 @@ func isHeader(lof string, inHunk bool) bool {
 	return strings.HasPrefix(lof, cmdDiffHead) || (!inHunk && (strings.HasPrefix(lof, "---") || strings.HasPrefix(lof, "+++")))
 }
 
+// NewGitDiffScanner returns a scanner for the lines of a diff.
+// GIT-DIFF-PARSE-LONG-LINE: lines that don't fit into its buffer get cut.
 func NewGitDiffScanner(r io.Reader) *bufio.Scanner {
-	// TODO: GIT-DIFF-PARSE-LONG-LINE: ideally it shouldn't use bufio.Scanner which has a limit.
-	// It will cause errors if a line is very long.
+	maxLineSize := max(512*1024, int(setting.UI.MaxDisplayFileSize/16))
 	scanner := bufio.NewScanner(r)
-	scanner.Buffer(nil, max(512*1024, int(setting.UI.MaxDisplayFileSize/16)))
+	scanner.Buffer(nil, maxLineSize)
+	inCutLine := false
+	scanner.Split(func(data []byte, atEOF bool) (advance int, line []byte, err error) {
+		advance, line, err = bufio.ScanLines(data, atEOF)
+		skip := inCutLine // the start of this line was already returned
+		if advance == 0 && len(data) >= maxLineSize {
+			advance, line, inCutLine = len(data), data, true
+		} else if advance > 0 {
+			inCutLine = false
+		}
+		return advance, util.Iif(skip, nil, line), err
+	})
 	return scanner
 }
 

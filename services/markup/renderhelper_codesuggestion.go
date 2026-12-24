@@ -24,9 +24,17 @@ import (
 
 const maxCodeSuggestionLines = 1000
 
+var maxCodeSuggestionOutputSize = maxCodePreviewsPerRequest * maxCodePreviewOutputSize // per request
+
+type codeSuggestionOutputSizeKey struct{}
+
 func renderCodeSuggestion(ctx context.Context, anchor markup.CodeSuggestionAnchor, replacement string) (template.HTML, error) {
 	webCtx := gitea_context.GetWebContext(ctx)
 	if webCtx == nil || webCtx.Repo == nil || !webCtx.Repo.Permission.CanRead(unit.TypeCode) {
+		return "", nil
+	}
+	outputSize, _ := webCtx.GetContextValue(codeSuggestionOutputSizeKey{}).(int)
+	if outputSize >= maxCodeSuggestionOutputSize {
 		return "", nil
 	}
 	original, err := ReadCodeSuggestionOriginal(ctx, webCtx.Repo.GitRepo, anchor)
@@ -65,7 +73,9 @@ func renderCodeSuggestion(ctx context.Context, anchor markup.CodeSuggestionAncho
 	}
 	addRows("del-code", "-", deletions)
 	addRows("add-code", "+", additions)
-	return webCtx.RenderToHTML("base/markup_codesuggestion", map[string]any{"Rows": rows})
+	rendered, err := webCtx.RenderToHTML("base/markup_codesuggestion", map[string]any{"Rows": rows})
+	webCtx.SetContextValue(codeSuggestionOutputSizeKey{}, outputSize+len(rendered))
+	return rendered, err
 }
 
 func ReadCodeSuggestionOriginal(ctx context.Context, repo *git.Repository, anchor markup.CodeSuggestionAnchor) (string, error) {
@@ -89,6 +99,7 @@ func ReadCodeSuggestionOriginal(ctx context.Context, repo *git.Repository, ancho
 		if err != nil || int64(len(content)) > setting.UI.MaxDisplayFileSize {
 			return nil, cmp.Or[error](err, util.ErrNotExist)
 		}
+		content = strings.TrimPrefix(content, "\ufeff") // belongs to the file, not to its first line
 		return strings.Split(strings.TrimSuffix(strings.ReplaceAll(content, "\r\n", "\n"), "\n"), "\n"), nil
 	})
 	if err != nil || anchor.EndLine > uint64(len(lines)) {

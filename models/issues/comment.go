@@ -1245,6 +1245,7 @@ func CountComments(ctx context.Context, opts *FindCommentsOptions) (int64, error
 	return sess.Count(&Comment{})
 }
 
+// UpdateCodeCommentPosition updates where a code comment is shown, and whether its lines still exist
 func UpdateCodeCommentPosition(ctx context.Context, c *Comment) error {
 	_, err := db.GetEngine(ctx).ID(c.ID).NoAutoTime().Cols("invalidated", "line", "patch", "comment_meta_data").Update(c)
 	return err

@@ -400,6 +400,9 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 		return err
 	}
 	releaser()
+	if err := SyncCodeComments(ctx, pr); err != nil { // comments on old lines refer to the merge base
+		log.Error("SyncCodeComments: %v", err)
+	}
 	notify_service.PullRequestChangeTargetBranch(ctx, doer, pr, oldBranch, oldSHAs[pr.BaseRepoID])
 	return nil
 }
@@ -865,6 +868,9 @@ func UpdateRefForAgit(ctx context.Context, pr *issues_model.PullRequest) (err er
 		return fmt.Errorf("unable to update ref %s for base repo %s, err: %w", pr.GetGitHeadRefName(), pr.BaseRepo.FullName(), err)
 	}
 	websocket_service.PublishPullHead(pr.ID)
+	if err := SyncCodeComments(ctx, pr); err != nil {
+		log.Error("SyncCodeComments: %v", err)
+	}
 	return syncCommitDivergence(ctx, pr)
 }
 
