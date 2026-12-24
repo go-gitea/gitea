@@ -117,7 +117,7 @@ func TestAuthenticate(t *testing.T) {
 
 	// a deploy-key doer has no user row, so the token must carry its ext doer data to stay redeemable
 	t.Run("handleLFSToken resolves deploy-key doers", func(t *testing.T) {
-		key, err := deploykey_model.AddDeployKeyToken(t.Context(), repo1.ID, "lfs", perm_model.AccessModeRead, timeutil.TimeStampNow().Add(60))
+		key, err := deploykey_model.AddDeployKey(t.Context(), &deploykey_model.DeployKey{RepoID: repo1.ID, KeyType: deploykey_model.KeyTypeToken, Name: "lfs", Mode: perm_model.AccessModeRead, ExpiresUnix: timeutil.TimeStampNow().Add(60)}, "")
 		require.NoError(t, err)
 		doer := user_model.NewDeployKeyUserWithKeyID(key.ID)
 
@@ -129,7 +129,6 @@ func TestAuthenticate(t *testing.T) {
 		_, err = handleLFSToken(ctx, getUserToken("upload", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeWrite)
 		assert.ErrorContains(t, err, "no permission to access the repository")
 
-		// an LFS token must not outlive the deploy key
 		defer timeutil.MockSet(key.ExpiresUnix.AsTime())()
 		_, err = handleLFSToken(ctx, downloadToken, repo1, perm_model.AccessModeRead)
 		assert.ErrorContains(t, err, "no permission to access the repository")

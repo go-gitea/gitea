@@ -404,11 +404,9 @@ function convertSelect(select: HTMLSelectElement): HTMLElement {
 }
 
 export function initDropdown(el: HTMLElement, opts?: DropdownOptions): Dropdown {
-  const hadFocus = el === document.activeElement;
   const dropdown = dropdowns.get(el) ?? new Dropdown(el instanceof HTMLSelectElement ? convertSelect(el) : el);
   dropdowns.set(el, dropdown).set(dropdown.el, dropdown);
   Object.assign(dropdown.opts, opts);
-  if (hadFocus) dropdown.focusable.focus(); // converting a focused select drops the focus
   return dropdown;
 }
 

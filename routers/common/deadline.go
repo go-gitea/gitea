@@ -10,7 +10,6 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
-	"gitea.dev/services/context"
 )
 
 func ParseDeadlineDateToEndOfDay(date string) (timeutil.TimeStamp, error) {
@@ -23,17 +22,6 @@ func ParseDeadlineDateToEndOfDay(date string) (timeutil.TimeStamp, error) {
 	}
 	deadline = time.Date(deadline.Year(), deadline.Month(), deadline.Day(), 23, 59, 59, 0, deadline.Location())
 	return timeutil.TimeStamp(deadline.Unix()), nil
-}
-
-// ParseExpiresDate parses the date submitted by the "shared/expires_field" template, 0 means that it never expires.
-// It responds with an error if the date is invalid or has passed.
-func ParseExpiresDate(ctx *context.Context, date string) (expiresUnix timeutil.TimeStamp, ok bool) {
-	expiresUnix, err := ParseDeadlineDateToEndOfDay(date)
-	if err != nil || (expiresUnix != 0 && expiresUnix <= timeutil.TimeStampNow()) {
-		ctx.JSONErrorWithField(ctx.Tr("settings.expires_invalid"), "expires")
-		return 0, false
-	}
-	return expiresUnix, true
 }
 
 func ApplyAPIDeadlineTimestamp(field *timeutil.TimeStamp, input optional.Option[*string], remove *bool) (changed bool, err error) {

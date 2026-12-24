@@ -16,10 +16,7 @@ func AddExpiresUnixToAccessTokenAndDeployKey(_ context.Context, x base.EngineMig
 	type AccessToken struct {
 		ExpiresUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	}
-	type DeployKey struct {
-		ExpiresUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
-	}
-
+	type DeployKey AccessToken
 	_, err := x.SyncWithOptions(xorm.SyncOptions{
 		IgnoreDropIndices: true,
 		IgnoreConstrains:  true,

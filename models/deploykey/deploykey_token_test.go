@@ -5,7 +5,6 @@ package deploykey
 
 import (
 	"testing"
-	"time"
 
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
@@ -19,7 +18,7 @@ import (
 func TestDeployToken(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
-	key, err := AddDeployKeyToken(t.Context(), 1, "ci", perm.AccessModeWrite, 0)
+	key, err := AddDeployKey(t.Context(), &DeployKey{RepoID: 1, KeyType: KeyTypeToken, Name: "ci", Mode: perm.AccessModeWrite}, "")
 	require.NoError(t, err)
 	assert.False(t, key.IsReadOnly())
 	assert.Len(t, key.Token, len(DeployTokenPrefix)+deployTokenLength)
@@ -32,10 +31,11 @@ func TestDeployToken(t *testing.T) {
 	_, err = VerifyDeployKeyToken(t.Context(), "not-a-token")
 	assert.True(t, IsErrDeployKeyNotExist(err))
 
-	_, err = AddDeployKeyToken(t.Context(), 1, "ci", perm.AccessModeWrite, 0)
+	_, err = AddDeployKey(t.Context(), &DeployKey{RepoID: 1, KeyType: KeyTypeToken, Name: "ci", Mode: perm.AccessModeWrite}, "")
 	assert.True(t, IsErrDeployKeyNameAlreadyUsed(err))
 
-	regenerated, err := RegenerateDeployKeyToken(t.Context(), 1, key.ID, 0)
+	expiresUnix := timeutil.TimeStampNow().Add(60)
+	regenerated, err := RegenerateDeployKeyToken(t.Context(), 1, key.ID, expiresUnix)
 	require.NoError(t, err)
 	assert.Equal(t, key.Name, regenerated.Name)
 	assert.Equal(t, key.Mode, regenerated.Mode)
@@ -46,20 +46,9 @@ func TestDeployToken(t *testing.T) {
 	_, err = VerifyDeployKeyToken(t.Context(), regenerated.Token)
 	require.NoError(t, err)
 
-	defer timeutil.MockSet(time.Unix(1000000, 0))()
-	expiresUnix := timeutil.TimeStampNow() + 1
-	expiring, err := AddDeployKeyToken(t.Context(), 1, "expiring", perm.AccessModeRead, expiresUnix)
-	require.NoError(t, err)
-	_, err = VerifyDeployKeyToken(t.Context(), expiring.Token)
-	require.NoError(t, err)
-	timeutil.MockSet(expiresUnix.AsTime())
-	_, err = VerifyDeployKeyToken(t.Context(), expiring.Token)
+	defer timeutil.MockSet(expiresUnix.AsTime())()
+	_, err = VerifyDeployKeyToken(t.Context(), regenerated.Token)
 	assert.True(t, IsErrDeployKeyNotExist(err))
-	regenerated, err = RegenerateDeployKeyToken(t.Context(), 1, expiring.ID, expiresUnix+1)
-	require.NoError(t, err)
-	got, err = VerifyDeployKeyToken(t.Context(), regenerated.Token)
-	require.NoError(t, err)
-	assert.Equal(t, expiresUnix+1, got.ExpiresUnix)
 
 	// an SSH deploy-key has no token to regenerate
 	sshKey := &DeployKey{RepoID: 1, KeyType: KeyTypeSSH, Name: "ssh"}

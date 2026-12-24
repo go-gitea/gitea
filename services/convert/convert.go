@@ -481,17 +481,17 @@ func ToTopicResponse(topic *repo_model.Topic) *api.TopicResponse {
 	}
 }
 
-// ToAccessToken converts an auth.AccessToken to an api.AccessToken, the token value is only known right after it was generated
-func ToAccessToken(t *auth.AccessToken) *api.AccessToken {
+// ToAccessToken convert from auth.AccessToken to api.AccessToken
+func ToAccessToken(token *auth.AccessToken) *api.AccessToken {
 	return &api.AccessToken{
-		ID:             t.ID,
-		Name:           t.Name,
-		Token:          t.Token,
-		TokenLastEight: t.TokenLastEight,
-		Scopes:         t.Scope.StringSlice(),
-		Created:        t.CreatedUnix.AsTime(),
-		Updated:        t.UpdatedUnix.AsTime(),
-		ExpiresAt:      timeStampPtr(t.ExpiresUnix),
+		ID:             token.ID,
+		Name:           token.Name,
+		Token:          token.Token,
+		TokenLastEight: token.TokenLastEight,
+		Scopes:         token.Scope.StringSlice(),
+		Created:        token.CreatedUnix.AsTime(),
+		Updated:        token.UpdatedUnix.AsTime(),
+		ExpiresAt:      timeStampPtr(token.ExpiresUnix),
 	}
 }
 

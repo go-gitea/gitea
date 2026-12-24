@@ -28,7 +28,7 @@ type AccessToken struct {
 	TokenSalt      string // only set for legacy pbkdf2 hashes
 	TokenLastEight string `xorm:"INDEX token_last_eight"`
 	Scope          AccessTokenScope
-	ExpiresUnix    timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"` // 0 means the token never expires
+	ExpiresUnix    timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 
 	CreatedUnix       timeutil.TimeStamp `xorm:"INDEX created"`
 	UpdatedUnix       timeutil.TimeStamp `xorm:"INDEX updated"`
@@ -39,12 +39,7 @@ type AccessToken struct {
 // AfterLoad is invoked from XORM after setting the values of all fields of this object.
 func (t *AccessToken) AfterLoad() {
 	t.HasUsed = t.UpdatedUnix > t.CreatedUnix
-	t.HasRecentActivity = t.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
-}
-
-// IsExpired returns whether the token can no longer be used because its expiry has passed.
-func (t *AccessToken) IsExpired() bool {
-	return t.ExpiresUnix != 0 && t.ExpiresUnix <= timeutil.TimeStampNow()
+	t.HasRecentActivity = t.HasUsed && t.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
 }
 
 func init() {
@@ -69,7 +64,7 @@ func NewAccessToken(ctx context.Context, t *AccessToken) error {
 	return err
 }
 
-// RegenerateAccessToken regenerates the token value of an existing access token owned by userID and sets its expiry, keeping its name and scope.
+// RegenerateAccessToken regenerates the token value of an existing access token owned by userID, keeping its name and scope.
 func RegenerateAccessToken(ctx context.Context, id, userID int64, expiresUnix timeutil.TimeStamp) (*AccessToken, error) {
 	t := &AccessToken{}
 	has, err := db.GetEngine(ctx).Where("id=? AND uid=?", id, userID).Get(t)
@@ -108,7 +103,7 @@ func GetAccessTokenBySHA(ctx context.Context, token string) (*AccessToken, error
 	}
 	for _, t := range tokens {
 		if VerifyToken(ctx, &t, token, t.TokenSalt, t.TokenHash) {
-			if t.IsExpired() {
+			if t.ExpiresUnix.IsExpired() {
 				return nil, util.NewNotExistErrorf("access token has expired")
 			}
 			return &t, nil

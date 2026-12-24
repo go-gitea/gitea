@@ -11,14 +11,14 @@ import (
 	"gitea.dev/services/context"
 )
 
-// ParseExpiresAt converts the optional "expires_at" of a new credential, and responds with an error if it is out of range
+// ParseExpiresAt returns 0 for no expiry and responds with an error if it has passed
 func ParseExpiresAt(ctx *context.APIContext, expiresAt *time.Time) (expiresUnix timeutil.TimeStamp, ok bool) {
 	if expiresAt == nil {
 		return 0, true
 	}
 	expiresUnix = timeutil.TimeStamp(expiresAt.Unix())
-	if expiresUnix <= timeutil.TimeStampNow() || expiresUnix.Year() > 9999 { // JSON can't represent later years
-		ctx.APIError(http.StatusUnprocessableEntity, "expires_at must be in the future and not after the year 9999")
+	if expiresUnix <= timeutil.TimeStampNow() {
+		ctx.APIError(http.StatusUnprocessableEntity, "expires_at must be in the future")
 		return 0, false
 	}
 	return expiresUnix, true

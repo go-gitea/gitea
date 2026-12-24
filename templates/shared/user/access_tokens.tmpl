@@ -43,18 +43,12 @@
 							{{end}}
 							</ul>
 						</details>
-						<div class="item-body">
-							<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort $token.CreatedUnix)}} — {{template "shared/expires_state" $token}} — {{svg "octicon-info"}} {{if $token.HasUsed}}{{ctx.Locale.Tr "settings.last_used"}} <span {{if $token.HasRecentActivity}}class="tw-text-green"{{end}}>{{DateUtils.AbsoluteShort $token.UpdatedUnix}}</span>{{else}}{{ctx.Locale.Tr "settings.no_activity"}}{{end}}</i>
+						<div class="item-body tw-block">
+							{{template "shared/credential_state" $token}}
 						</div>
 					</div>
 					<div class="item-trailing">
-						<button type="button" class="ui tiny button show-modal" data-modal="#regenerate-token"
-							data-modal-form.url="{{$.Link}}/regenerate?id={{$token.ID}}"
-							data-modal-expires="{{if $token.ExpiresUnix}}{{$token.ExpiresUnix.FormatDate}}{{end}}"
-						>
-							{{svg "octicon-sync"}}
-							{{ctx.Locale.Tr "settings.regenerate_token"}}
-						</button>
+						{{template "shared/regenerate_token_button" dict "URL" (print $.Link "/regenerate?id=" $token.ID) "ExpiresUnix" $token.ExpiresUnix}}
 						<button type="button" class="ui red tiny button link-action" data-modal-confirm="#delete-token" data-url="{{$.Link}}/delete?id={{$token.ID}}">
 							{{svg "octicon-trash"}}
 							{{ctx.Locale.Tr "settings.delete_token"}}
@@ -114,4 +108,4 @@
 	{{template "base/modal_actions_confirm"}}
 </dialog>
 
-{{template "shared/regenerate_token_modal" (dict "Header" (ctx.Locale.Tr "settings.access_token_regeneration") "Description" (ctx.Locale.Tr "settings.access_token_regeneration_desc"))}}
+{{template "shared/regenerate_token_modal"}}

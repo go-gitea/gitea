@@ -49,7 +49,12 @@ type CreateKeyOption struct {
 	Key string `json:"key" binding:"Required"`
 	// Describe if the key has only read access or read/write
 	ReadOnly bool `json:"read_only"`
-	// The timestamp when the key expires, it never expires if omitted. Only supported for deploy keys
+}
+
+// CreateDeployKeyOption options when creating a deploy key
+type CreateDeployKeyOption struct {
+	CreateKeyOption
+	// When the key expires, never if omitted
 	ExpiresAt *time.Time `json:"expires_at"`
 }
 
@@ -61,6 +66,6 @@ type CreateDeployKeyTokenOption struct {
 	Title string `json:"title" binding:"Required;MaxSize(50)"`
 	// Describe if the token has only read access or read/write
 	ReadOnly bool `json:"read_only"`
-	// The timestamp when the token expires, it never expires if omitted
+	// When the token expires, never if omitted
 	ExpiresAt *time.Time `json:"expires_at"`
 }

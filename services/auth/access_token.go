@@ -6,31 +6,51 @@ package auth
 import (
 	"context"
 
+	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
-	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 )
 
-// LimitNewAccessTokenExpiry prevents a new token from outliving the expiring access token the doer authenticated with.
-func LimitNewAccessTokenExpiry(ctx context.Context, doer *user_model.User, t *auth_model.AccessToken) error {
-	doerTokenID, ok := user_model.GetDoerAccessTokenID(doer)
+func CreateAccessToken(ctx context.Context, doer, owner *user_model.User, token *auth_model.AccessToken) error {
+	if err := restrictNewAccessToken(doer, token); err != nil {
+		return err
+	}
+	token.UID = owner.ID
+	if exist, err := auth_model.AccessTokenByNameExists(ctx, token); err != nil {
+		return err
+	} else if exist {
+		return util.NewAlreadyExistErrorf("access token name has been used already")
+	}
+	if err := auth_model.NewAccessToken(ctx, token); err != nil {
+		return err
+	}
+	audit.Record(ctx, audit_model.UserAccessTokenAdd, owner, "token", token.Name, "token_scope", token.Scope)
+	return nil
+}
+
+// restrictNewAccessToken keeps a token-authenticated doer from creating a token that can do more or lives longer than its own
+func restrictNewAccessToken(doer *user_model.User, token *auth_model.AccessToken) error {
+	doerScope, ok := user_model.GetDoerTokenScope(doer)
 	if !ok {
 		return nil
 	}
-	doerToken, exist, err := db.GetByID[auth_model.AccessToken](ctx, doerTokenID) // under sudo the token belongs to the admin, not to the doer
+	hasScope, err := doerScope.CanCreateChildScope(token.Scope)
 	if err != nil {
 		return err
-	} else if !exist {
-		return util.NewNotExistErrorf("access token not found")
 	}
-	if doerToken.ExpiresUnix == 0 {
-		return nil
+	if !hasScope {
+		return util.NewPermissionDeniedErrorf("cannot create an access token with a broader scope than the authenticating token")
 	}
-	if t.ExpiresUnix == 0 {
-		t.ExpiresUnix = doerToken.ExpiresUnix
+	if token.Scope, err = token.Scope.EnforcePublicOnlyFrom(doerScope); err != nil {
+		return err
 	}
-	if t.ExpiresUnix > doerToken.ExpiresUnix {
+
+	doerExpiry := user_model.GetDoerTokenExpiry(doer)
+	if token.ExpiresUnix == 0 {
+		token.ExpiresUnix = doerExpiry
+	} else if doerExpiry != 0 && token.ExpiresUnix > doerExpiry {
 		return util.NewPermissionDeniedErrorf("cannot create an access token that expires later than the authenticating token")
 	}
 	return nil

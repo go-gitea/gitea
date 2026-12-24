@@ -592,5 +592,4 @@ type AddDeployTokenForm struct {
 	middleware.FormDefaultValidator
 	Title      string `binding:"Required;MaxSize(50)"`
 	IsWritable bool
-	Expires    string
 }

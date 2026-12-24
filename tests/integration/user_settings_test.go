@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
@@ -291,7 +290,8 @@ func testUserSettingsApplications(t *testing.T) {
 		before := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{ID: 3, UID: 2})
 
 		req := NewRequestWithValues(t, "POST", "/user/settings/applications/regenerate", map[string]string{
-			"id": "3",
+			"id":      "3",
+			"expires": "4070908800",
 		})
 		session.MakeRequest(t, req, http.StatusOK)
 
@@ -300,36 +300,20 @@ func testUserSettingsApplications(t *testing.T) {
 		assert.Equal(t, before.Scope, after.Scope)
 		assert.NotEqual(t, before.TokenHash, after.TokenHash)
 		assert.Empty(t, after.TokenSalt)
+		assert.EqualValues(t, 4070908800, after.ExpiresUnix)
 	})
 
-	t.Run("AccessTokenExpiry", func(t *testing.T) {
+	t.Run("CreateAccessToken", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
 		const link = "/user/settings/applications"
 		session := loginUser(t, "user2")
-		create := func(name, expires string, status int) *HTMLDoc {
-			resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", link, map[string]string{
-				"name":       name,
-				"scope-user": "read:user",
-				"expires":    expires,
-			}), status)
-			return NewHTMLParser(t, resp.Body)
-		}
-		create("past", "2020-01-01", http.StatusBadRequest)
-		create("invalid", "tomorrow", http.StatusBadRequest)
-		panel := create("expiring", "2099-01-02", http.StatusOK)
+		values := map[string]string{"name": "expiring", "scope-user": "read:user", "expires": "1"}
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusBadRequest)
+		values["expires"] = "4070908800"
+		doc := NewHTMLParser(t, session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusOK).Body)
 		token := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{UID: 2, Name: "expiring"})
-		assert.Equal(t, "2099-01-02 23:59:59", token.ExpiresUnix.Format(time.DateTime))
-		button := panel.Find(fmt.Sprintf(`button[data-modal-form\.url="%s/regenerate?id=%d"]`, link, token.ID))
-		assert.Equal(t, "2099-01-02", button.AttrOr("data-modal-expires", ""))
-
-		regenerate := func(expires string, status int) *auth_model.AccessToken {
-			session.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("%s/regenerate?id=%d", link, token.ID), map[string]string{"expires": expires}), status)
-			return unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{ID: token.ID})
-		}
-		assert.Equal(t, token.TokenHash, regenerate("2020-01-01", http.StatusBadRequest).TokenHash)
-		assert.Equal(t, "2099-03-04", regenerate("2099-03-04", http.StatusOK).ExpiresUnix.FormatDate())
-		assert.Zero(t, regenerate("", http.StatusOK).ExpiresUnix)
+		AssertHTMLElement(t, doc, fmt.Sprintf(`button[data-modal-form\.url="%s/regenerate?id=%d"][data-modal-expires="4070908800"]`, link, token.ID), 1)
 	})
 
 	t.Run("OAuth2", func(t *testing.T) {

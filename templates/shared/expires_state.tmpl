@@ -1,7 +1,0 @@
-{{if .IsExpired}}
-	<span class="tw-text-red">{{ctx.Locale.Tr "settings.expired_on_date" (DateUtils.AbsoluteShort .ExpiresUnix)}}</span>
-{{else if .ExpiresUnix}}
-	{{ctx.Locale.Tr "settings.valid_until_date" (DateUtils.AbsoluteShort .ExpiresUnix)}}
-{{else}}
-	{{ctx.Locale.Tr "settings.valid_forever"}}
-{{end}}

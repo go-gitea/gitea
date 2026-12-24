@@ -229,7 +229,6 @@ type AddKeyForm struct {
 	KeyID       string
 	Fingerprint string
 	IsWritable  bool
-	Expires     string
 }
 
 // AddSecretForm for adding secrets
@@ -250,8 +249,7 @@ type EditVariableForm struct {
 // NewAccessTokenForm form for creating access token
 type NewAccessTokenForm struct {
 	middleware.FormDefaultValidator
-	Name    string `binding:"Required;MaxSize(255)" locale:"settings.token_name"`
-	Expires string
+	Name string `binding:"Required;MaxSize(255)" locale:"settings.token_name"`
 }
 
 // EditOAuth2ApplicationForm form for editing oauth2 applications

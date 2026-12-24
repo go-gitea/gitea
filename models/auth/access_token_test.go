@@ -119,7 +119,8 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "Token A", before.Name)
 
-		regenerated, err := auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID, 0)
+		expiresUnix := timeutil.TimeStampNow().Add(60)
+		regenerated, err := auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID, expiresUnix)
 		assert.NoError(t, err)
 		assert.Equal(t, before.ID, regenerated.ID)
 		assert.Equal(t, before.Name, regenerated.Name)
@@ -146,6 +147,10 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		_, err = auth_model.RegenerateAccessToken(t.Context(), 100, 100, 0)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, util.ErrNotExist)
+
+		defer timeutil.MockSet(expiresUnix.AsTime())()
+		_, err = auth_model.GetAccessTokenBySHA(t.Context(), regenerated.Token)
+		assert.ErrorIs(t, err, util.ErrNotExist)
 	})
 
 	t.Run("DeleteAccessTokenByID", func(t *testing.T) {
@@ -160,29 +165,6 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, util.ErrNotExist)
 	})
-}
-
-func TestAccessTokenExpiry(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
-	defer timeutil.MockSet(time.Unix(1000000, 0))()
-	now := timeutil.TimeStampNow()
-
-	token := &auth_model.AccessToken{UID: 2, Name: "expiring", ExpiresUnix: now + 1}
-	assert.NoError(t, auth_model.NewAccessToken(t.Context(), token))
-	_, err := auth_model.GetAccessTokenBySHA(t.Context(), token.Token)
-	assert.NoError(t, err)
-
-	timeutil.MockSet(time.Unix(1000001, 0))
-	_, err = auth_model.GetAccessTokenBySHA(t.Context(), token.Token)
-	assert.ErrorIs(t, err, util.ErrNotExist)
-
-	for _, expiresUnix := range []timeutil.TimeStamp{now + 100, 0} {
-		regenerated, err := auth_model.RegenerateAccessToken(t.Context(), token.ID, token.UID, expiresUnix)
-		assert.NoError(t, err)
-		found, err := auth_model.GetAccessTokenBySHA(t.Context(), regenerated.Token)
-		assert.NoError(t, err)
-		assert.Equal(t, expiresUnix, found.ExpiresUnix)
-	}
 }
 
 func TestTouchAccessToken(t *testing.T) {

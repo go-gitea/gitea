@@ -4084,7 +4084,7 @@
         "description": "CreateAccessTokenOption options when create access token",
         "properties": {
           "expires_at": {
-            "description": "The timestamp when the token expires, it never expires if omitted. When authenticating with a personal access token\nthat expires, the new token inherits its expiry if omitted and cannot expire later.",
+            "description": "When the token expires, defaults to never or to the expiry of the authenticating access token, which it cannot exceed",
             "format": "date-time",
             "type": "string",
             "x-go-name": "ExpiresAt"
@@ -4382,10 +4382,44 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "CreateDeployKeyOption": {
+        "description": "CreateDeployKeyOption options when creating a deploy key",
+        "properties": {
+          "expires_at": {
+            "description": "When the key expires, never if omitted",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
+          "key": {
+            "description": "An armored SSH key to add",
+            "type": "string",
+            "uniqueItems": true,
+            "x-go-name": "Key"
+          },
+          "read_only": {
+            "description": "Describe if the key has only read access or read/write",
+            "type": "boolean",
+            "x-go-name": "ReadOnly"
+          },
+          "title": {
+            "description": "Title of the key to add",
+            "type": "string",
+            "uniqueItems": true,
+            "x-go-name": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "key"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "CreateDeployKeyTokenOption": {
         "properties": {
           "expires_at": {
-            "description": "The timestamp when the token expires, it never expires if omitted",
+            "description": "When the token expires, never if omitted",
             "format": "date-time",
             "type": "string",
             "x-go-name": "ExpiresAt"
@@ -4663,12 +4697,6 @@
       },
       "CreateKeyOption": {
         "properties": {
-          "expires_at": {
-            "description": "The timestamp when the key expires, it never expires if omitted. Only supported for deploy keys",
-            "format": "date-time",
-            "type": "string",
-            "x-go-name": "ExpiresAt"
-          },
           "key": {
             "description": "An armored SSH key to add",
             "type": "string",
@@ -28049,7 +28077,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateKeyOption"
+                "$ref": "#/components/schemas/CreateDeployKeyOption"
               }
             }
           },
