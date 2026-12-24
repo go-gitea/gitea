@@ -331,15 +331,12 @@ export function initCodeCommentEditor(form: HTMLFormElement) {
 
 async function onInsertCodeSuggestion(button: HTMLButtonElement) {
   const form = button.form!;
-  let code = '';
-  if (!form.classList.contains('comment-form')) {
-    const response = await performFetchActionRequest(button, {
-      method: 'GET',
-      url: `${form.getAttribute('data-code-suggestion-source-url')!}?${codeSuggestionAnchor(form)!}`,
-    });
-    if (!response) return;
-    code = await response.text();
-  }
+  const response = await performFetchActionRequest(button, {
+    method: 'GET',
+    url: `${form.getAttribute('data-code-suggestion-source-url')!}?${codeSuggestionAnchor(form)!}`,
+  });
+  if (!response) return;
+  const code = await response.text();
   getComboMarkdownEditor(button.closest('.combo-markdown-editor'))!.replaceSelection((value, start, end) => codeSuggestionInsertion(value, start, end, code));
 }
 
@@ -348,6 +345,7 @@ const batch = new Set<string>();
 function updateBatchToggle(batchButton: Element, toggle: Element) {
   const queued = batch.has(toggle.getAttribute('data-suggestion')!);
   toggle.textContent = batchButton.getAttribute(queued ? 'data-remove-text' : 'data-add-text')!;
+  toggleElem(toggle.previousElementSibling!, !queued);
 }
 
 export function initRepoDiffReview() {

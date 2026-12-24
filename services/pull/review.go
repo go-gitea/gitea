@@ -238,8 +238,8 @@ func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOpti
 	prHeadRef := pr.GetGitHeadRefName()
 	if line > 0 {
 		headRef := prHeadRef
-		if git.IsStringValidObjectID(nil, review.CommitID) { // Older reviews can store revision expressions.
-			headRef = review.CommitID
+		if commitID := cmp.Or(latestCommitID, review.CommitID); git.IsStringValidObjectID(nil, commitID) { // Older reviews can store revision expressions.
+			headRef = commitID
 		}
 		opts.CommitSHA, err = git.LineBlameCommitID(ctx, pr.BaseRepo, headRef, treePath, uint(line))
 		// Preserve attribution to the reviewed revision, falling back to the PR head if blame fails.

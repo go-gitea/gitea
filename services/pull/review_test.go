@@ -124,6 +124,16 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		})
 	}
 
+	t.Run("PendingReviewFromBeforePush", func(t *testing.T) {
+		doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 8})
+		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
+		_, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, 0, mergeBase.String(), nil)
+		require.NoError(t, err)
+		comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 7, "test", treePath, true, 0, headCommit.ID.String(), nil)
+		require.NoError(t, err)
+		assert.Equal(t, mergeBase.String(), comment.CommitSHA)
+	})
+
 	t.Run("ReplyToOtherUsersPendingReview", func(t *testing.T) {
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
 		require.NoError(t, issue.LoadRepo(ctx))
