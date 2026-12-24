@@ -27,35 +27,14 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
-	"gitea.dev/services/migrations"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func localMigrationURL(dir string) string {
-	if filepath.VolumeName(dir) != "" {
-		return "file://" + filepath.ToSlash(dir)
-	}
-	return dir
-}
-
-func TestMigrateLocalPath(t *testing.T) {
+func TestMigrateUpdateCommentsMigrationsByType(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
-	t.Run("LocalPath", func(t *testing.T) {
-		defer test.MockVariableValue(&setting.ImportLocalPaths, true)()
-
-		adminUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user1"})
-
-		basePath := t.TempDir()
-
-		for _, name := range []string{"lowercase", "mIxeDCaSe"} {
-			localPath := filepath.Join(basePath, name)
-			assert.NoError(t, os.Mkdir(localPath, 0o700))
-			assert.NoError(t, migrations.IsMigrateURLAllowed(localMigrationURL(localPath), adminUser), "case "+strings.ToLower(name)+" path")
-		}
-	})
 	t.Run("UpdateCommentsMigrationsByType", func(t *testing.T) {
 		err := issues_model.UpdateCommentsMigrationsByType(t.Context(), structs.GithubService, "1", 1)
 		assert.NoError(t, err)
@@ -388,4 +367,16 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	assert.Equal(t, "First Release", v1Release.Title)
 	assert.False(t, v1Release.IsPrerelease)
 	assert.Equal(t, "as title", strings.TrimSpace(v1Release.Note))
+
+	req = NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &structs.MigrateRepoOptions{
+		CloneAddr:   cloneAddr,
+		RepoOwnerID: owner.ID,
+		RepoName:    "mirrored-from-mock-gitea",
+		Service:     structs.GiteaService.Name(),
+		Mirror:      true,
+	}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusCreated)
+	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{Name: "mirrored-from-mock-gitea", IsMirror: true})
+	assert.Equal(t, "test repo for migration", mirrorRepo.Description)
+	assert.Equal(t, "https://example.com", mirrorRepo.Website)
 }

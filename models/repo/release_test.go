@@ -29,13 +29,23 @@ func TestMigrate_InsertReleases(t *testing.T) {
 
 func TestReleaseTagFilterUnderscore(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
-	assert.NoError(t, db.Insert(t.Context(), &Release{RepoID: 1, TagName: "v1_2", LowerTagName: "v1_2"}))
+	assert.NoError(t, db.Insert(t.Context(), &Release{RepoID: 1, TagName: "v1_2"}))
 
 	rels, err := FindReleaseList(t.Context(), ReleaseListOptions{RepoID: 1, TagFilter: "V1_*"})
 	assert.NoError(t, err)
 	if assert.Len(t, rels, 1) {
 		assert.Equal(t, "v1_2", rels[0].TagName)
 	}
+}
+
+func TestReleaseTagNameIsCaseSensitive(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	exist, err := IsReleaseExist(t.Context(), 1, "V1.1")
+	assert.NoError(t, err)
+	assert.False(t, exist)
+	_, err = GetRelease(t.Context(), 1, "V1.1")
+	assert.True(t, IsErrReleaseNotExist(err))
 }
 
 func Test_FindTagsByCommitIDs(t *testing.T) {

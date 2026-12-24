@@ -36,7 +36,8 @@ type Milestone struct {
 // CreateMilestoneOption options for creating a milestone
 type CreateMilestoneOption struct {
 	// Title is the title of the new milestone
-	Title string `json:"title"`
+	// required: true
+	Title string `json:"title" binding:"TrimSpace;Required"`
 	// Description provides details about the milestone
 	Description string `json:"description"`
 	// swagger:strfmt date-time
@@ -50,7 +51,7 @@ type CreateMilestoneOption struct {
 // EditMilestoneOption options for editing a milestone
 type EditMilestoneOption struct {
 	// Title is the updated title of the milestone
-	Title string `json:"title"`
+	Title string `json:"title" binding:"TrimSpace"`
 	// Description provides updated details about the milestone
 	Description *string `json:"description"`
 	// State indicates the updated state of the milestone

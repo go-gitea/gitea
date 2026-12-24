@@ -84,6 +84,13 @@ export async function apiCreateFiles(requestContext: APIRequestContext, owner: s
   }), 'apiCreateFiles');
 }
 
+export async function apiCreateWikiPage(requestContext: APIRequestContext, owner: string, repo: string, title: string, content: string, {headers}: {headers?: Record<string, string>} = {}) {
+  await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/wiki/new`, {
+    headers: headers || apiHeaders(),
+    data: {title, content_base64: globalThis.btoa(content)},
+  }), 'apiCreateWikiPage');
+}
+
 export async function apiCloseIssue(requestContext: APIRequestContext, owner: string, repo: string, issueIndex: number, {headers}: {headers?: Record<string, string>} = {}) {
   await apiRetry(() => requestContext.patch(`${baseUrl()}/api/v1/repos/${owner}/${repo}/issues/${issueIndex}`, {
     headers: headers || apiHeaders(),
@@ -246,6 +253,7 @@ export async function loginUser(page: Page, username: string) {
 }
 
 export async function signInWithPassword(page: Page, username: string) {
+  await page.waitForLoadState();
   await page.context().clearCookies();
   await page.goto('/user/login');
   await page.getByLabel('Username or Email Address').fill(username);
@@ -260,6 +268,10 @@ export async function login(page: Page, username = env.GITEA_TEST_E2E_USER, pass
   });
   const status = response.status();
   if (status !== 302 && status !== 303) throw new Error(`login as ${username} failed: HTTP ${status}`);
+}
+
+export async function waitForSortable(list: Locator) {
+  await expect.poll(() => list.evaluate((el) => Object.keys(el).some((key) => key.startsWith('Sortable')))).toBe(true);
 }
 
 export async function assertClipboardText(page: Page, text: string) {
@@ -287,7 +299,8 @@ export async function assertFlushWithParent(child: Locator, parent: Locator) {
 }
 
 export async function logout(page: Page) {
-  await page.context().clearCookies(); // workaround issues related to fomantic dropdown
+  await page.waitForLoadState();
+  await page.context().clearCookies();
   await page.goto('/');
   await expect(page.getByRole('link', {name: 'Sign In'})).toBeVisible();
 }

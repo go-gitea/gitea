@@ -38,7 +38,7 @@ func getSettingsScope(ctx *context.Context) (*settingsScope, error) {
 	switch {
 	case ctx.Data["PageIsRepoSettings"] == true:
 		scope.Kind, scope.BelongingScope = settingsScopeRepo, actions_model.BelongingScopeRepo(ctx.Repo.Repository.ID)
-		scope.LinkPrefix, scope.Template = ctx.Repo.RepoLink+"/settings/actions", "repo/settings/actions"
+		scope.LinkPrefix, scope.Template = ctx.Repo.RepoLink+"/settings/actions", "repo/settings/actions/actions"
 	case ctx.Data["PageIsOrgSettings"] == true:
 		if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
 			return nil, fmt.Errorf("getSettingsScope: %w", err)

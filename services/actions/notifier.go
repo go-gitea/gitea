@@ -363,6 +363,33 @@ func (n *actionsNotifier) CreateRepository(ctx context.Context, doer, u *user_mo
 		Organization: convert.ToUser(ctx, u, nil),
 		Sender:       convert.ToUser(ctx, doer, nil),
 	}).Notify(ctx)
+
+	// like GitHub, the initial commit copied from a template runs the push workflows
+	if repo.IsGenerated() && !repo.IsEmpty {
+		n.notifyGeneratedRepoPush(ctx, doer, repo)
+	}
+}
+
+// only Actions is notified, a full push notification would also write a feed entry and send "push" to the webhooks copied from the template
+func (n *actionsNotifier) notifyGeneratedRepoPush(ctx context.Context, doer *user_model.User, repo *repo_model.Repository) {
+	gitRepo, err := git.OpenRepository(ctx, repo)
+	if err != nil {
+		log.Error("OpenRepository: %v", err)
+		return
+	}
+	defer gitRepo.Close()
+	commit, err := gitRepo.GetBranchCommit(ctx, repo.DefaultBranch)
+	if err != nil {
+		log.Error("GetBranchCommit: %v", err)
+		return
+	}
+	commits := repository.GitToPushCommits([]*git.Commit{commit})
+	commits.HeadCommit = commits.Commits[0]
+	n.PushCommits(ctx, doer, repo, &repository.PushUpdateOptions{
+		RefFullName: git.RefNameFromBranch(repo.DefaultBranch),
+		OldCommitID: commit.ID.Type().EmptyObjectID().String(),
+		NewCommitID: commit.ID.String(),
+	}, commits)
 }
 
 func (n *actionsNotifier) ForkRepository(ctx context.Context, doer *user_model.User, oldRepo, repo *repo_model.Repository) {

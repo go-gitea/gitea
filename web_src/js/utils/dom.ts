@@ -1,10 +1,9 @@
 import {debounce} from './func.ts';
 import type {Promisable} from '../types.ts';
-import type $ from 'jquery';
 import {Idiomorph} from 'idiomorph';
 
 type ArrayLikeIterable<T> = ArrayLike<T> & Iterable<T>; // for NodeListOf and Array
-type ElementArg = Element | string | ArrayLikeIterable<Element> | ReturnType<typeof $>;
+type ElementArg = Element | string | ArrayLikeIterable<Element>;
 type ElementsCallback<T extends Element> = (el: T) => Promisable<any>;
 type ElementsCallbackWithArgs = (el: Element, ...args: any[]) => Promisable<any>;
 
@@ -16,10 +15,9 @@ function elementsCall(el: ElementArg, func: ElementsCallbackWithArgs, ...args: a
     func(el, ...args);
     return [el];
   } else if (el.length !== undefined) {
-    // this works for: NodeList, HTMLCollection, Array, jQuery
-    const elems = el as ArrayLikeIterable<Element>;
-    for (const elem of elems) func(elem, ...args);
-    return elems;
+    // this works for: NodeList, HTMLCollection, Array
+    for (const elem of el) func(elem, ...args);
+    return el;
   }
   throw new Error('invalid argument to be shown/hidden');
 }

@@ -10,12 +10,7 @@ ${SSH_MAX_SESSIONS}
 
 LogLevel ${SSH_LOG_LEVEL}
 
-HostKey /data/ssh/ssh_host_ed25519_key
-${SSH_ED25519_CERT}
-HostKey /data/ssh/ssh_host_rsa_key
-${SSH_RSA_CERT}
-HostKey /data/ssh/ssh_host_ecdsa_key
-${SSH_ECDSA_CERT}
+${SSH_HOST_KEYS}
 
 AuthorizedKeysFile .ssh/authorized_keys
 AuthorizedPrincipalsFile .ssh/authorized_principals

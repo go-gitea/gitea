@@ -153,7 +153,7 @@ func (g *GiteaLocalUploader) CreateRepo(ctx context.Context, repo *base.Reposito
 		return err
 	}
 	g.repo.ObjectFormatName = objectFormat.Name()
-	return repo_model.UpdateRepositoryColsNoAutoTime(ctx, g.repo, "object_format_name")
+	return repo_model.UpdateRepositoryColsNoAutoTime(ctx, g.repo, "description", "website", "object_format_name")
 }
 
 // Close closes this uploader
@@ -289,7 +289,6 @@ func (g *GiteaLocalUploader) CreateReleases(ctx context.Context, releases ...*ba
 		rel := repo_model.Release{
 			RepoID:        g.repo.ID,
 			TagName:       release.TagName,
-			LowerTagName:  strings.ToLower(release.TagName),
 			Target:        release.TargetCommitish,
 			Title:         release.Name,
 			Note:          release.Body,
