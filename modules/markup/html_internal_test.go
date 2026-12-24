@@ -469,10 +469,18 @@ func TestPostProcessReopenedElements(t *testing.T) {
 	assert.NoError(t, postProcess(NewTestRenderContext(), nil, strings.NewReader(linkedBlocks.String()), io.Discard))
 	table := "<table>" + strings.Repeat("<tr><td>1</td><td>2</td><td>3</td><td>4</td></tr>", 60_000) + "</table>"
 	assert.NoError(t, postProcess(NewTestRenderContext(), nil, strings.NewReader(`<a href="a" target="_blank" rel="noopener"><div>card</div></a>`+table), io.Discard))
-	content := "<p>" + openTags.String() + "</p>" + strings.Repeat("<p>x</p>", 2300)
+	// 480 formatting elements with one attribute each are reopened at every paragraph text,
+	// 4500 paragraphs reopen 4.32M nodes, above the limit of 4M
+	content := "<p>" + openTags.String() + "</p>" + strings.Repeat("<p>x</p>", 4500)
 	assert.ErrorIs(t, postProcess(NewTestRenderContext(), nil, strings.NewReader(content), io.Discard), ErrRenderedContentTooLarge)
 
-	assert.Greater(t, estimateReopenedHTMLNodes("<p>"+strings.Repeat("<a ", 1000)), maxReopenedHTMLNodes)
+	// an unclosed link with many attributes followed by empty blocks reopens nothing, the parser only sees the original nodes
+	repro := `<a a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 href="x">t<p>` + strings.Repeat("<div></div>", 5000)
+	assert.NoError(t, postProcess(NewTestRenderContext(), nil, strings.NewReader(repro), io.Discard))
+	assert.Less(t, estimateReopenedHTMLNodes(repro), 1000)
+
+	// an incomplete tag swallows the rest of the input, the parser drops it and adds no nodes
+	assert.Less(t, estimateReopenedHTMLNodes("<p>"+strings.Repeat("<a ", 1000)), 1000)
 	assert.Less(t, estimateReopenedHTMLNodes(strings.Repeat(`<p><b title="a > b">x</b></p>`, 1000)), maxReopenedHTMLNodes)
 
 	countParsedNodes := func(content string) int {
@@ -503,7 +511,10 @@ func TestPostProcessReopenedElements(t *testing.T) {
 		sb.WriteString("</p>" + paragraphs)
 		actual := countParsedNodes(sb.String())
 		assert.Greater(t, actual, 10*100, "setup: %s", setup)
-		assert.GreaterOrEqual(t, estimateReopenedHTMLNodes(sb.String()), actual-base-2*100, "setup: %s", setup)
+		// the estimator counts only reopened nodes, the slack covers the structural nodes the parser
+		// adds anyway (paragraph and text per repetition) and residues like the imaginary <p> the
+		// parser inserts for an unmatched </p>
+		assert.GreaterOrEqual(t, estimateReopenedHTMLNodes(sb.String()), actual-base-3*100, "setup: %s", setup)
 	}
 
 	assert.Zero(t, estimateReopenedHTMLNodes(`<p><a href="x"><img src="a"/><br><b><time>x</time></b></a> 1 < 2</p>`+paragraphs))
