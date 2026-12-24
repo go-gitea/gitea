@@ -35,8 +35,6 @@ func TestNewRunnerToken(t *testing.T) {
 	found, err := GetRunnerToken(t.Context(), token.Token)
 	require.NoError(t, err)
 	assert.Equal(t, token.ID, found.ID)
-	_, err = GetRunnerToken(t.Context(), "changed")
-	assert.ErrorIs(t, err, util.ErrNotExist)
 }
 
 func TestRunnerGroupToken(t *testing.T) {

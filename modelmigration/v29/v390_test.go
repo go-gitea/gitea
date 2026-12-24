@@ -14,11 +14,11 @@ import (
 
 func TestTokenHashMigrations(t *testing.T) {
 	type ActionRunnerToken struct {
-		ID    int64  `xorm:"pk autoincr"`
+		ID    int64
 		Token string `xorm:"UNIQUE"`
 	}
 	type TeamInvite struct {
-		ID    int64  `xorm:"pk autoincr"`
+		ID    int64
 		Token string `xorm:"UNIQUE(token) INDEX NOT NULL DEFAULT ''"`
 	}
 
@@ -41,7 +41,5 @@ func TestTokenHashMigrations(t *testing.T) {
 			"cb8379ac2098aa165029e3938a51da0bcecfc008fd6795f401178647f96c5b34",
 		}, hashes)
 	}
-	exist, err := x.Dialect().IsColumnExist(x.DB(), t.Context(), "team_invite", "token")
-	require.NoError(t, err)
-	assert.False(t, exist)
+	assert.Nil(t, migrationtest.LoadTableSchemasMap(t, x)["team_invite"].GetColumn("token"))
 }

@@ -148,9 +148,7 @@ func GetInvitesByTeamID(ctx context.Context, teamID int64) ([]*TeamInvite, error
 }
 
 func GetInviteByToken(ctx context.Context, token string) (*TeamInvite, error) {
-	invite := &TeamInvite{}
-
-	has, err := db.GetEngine(ctx).Where("token_hash=?", base.EncodeSha256(token)).Get(invite)
+	invite, has, err := db.Get[TeamInvite](ctx, builder.Eq{"token_hash": base.EncodeSha256(token)})
 	if err != nil {
 		return nil, err
 	}

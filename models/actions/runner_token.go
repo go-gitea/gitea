@@ -34,7 +34,7 @@ import (
 type ActionRunnerToken struct {
 	ID        int64
 	Token     string                 `xorm:"UNIQUE"`
-	TokenHash string                 `xorm:"VARCHAR(64) INDEX NOT NULL DEFAULT ''"` // sha256 of token, use it for lookups
+	TokenHash string                 `xorm:"VARCHAR(64) INDEX NOT NULL DEFAULT ''"`
 	OwnerID   int64                  `xorm:"index"`
 	Owner     *user_model.User       `xorm:"-"`
 	RepoID    int64                  `xorm:"index"`
@@ -53,14 +53,13 @@ func init() {
 
 // GetRunnerToken returns a action runner via token
 func GetRunnerToken(ctx context.Context, token string) (*ActionRunnerToken, error) {
-	var runnerToken ActionRunnerToken
-	has, err := db.GetEngine(ctx).Where("token_hash=?", base.EncodeSha256(token)).Get(&runnerToken)
+	runnerToken, has, err := db.Get[ActionRunnerToken](ctx, builder.Eq{"token_hash": base.EncodeSha256(token)})
 	if err != nil {
 		return nil, err
 	} else if !has {
 		return nil, fmt.Errorf(`runner token "%s...": %w`, util.TruncateRunes(token, 3), util.ErrNotExist)
 	}
-	return &runnerToken, nil
+	return runnerToken, nil
 }
 
 // NewRunnerTokenWithValue creates a new active runner token and invalidate all old tokens of its scope, group tokens excluded

@@ -206,18 +206,9 @@ func issueOAuthAuthorizationCode(t *testing.T, user *user_model.User, app *api.O
 
 	verifier := "phase3-verifier-" + util.FastCryptoRandomHex(12)
 	challengeBytes := sha256.Sum256([]byte(verifier))
-	code := "phase3-code-" + util.FastCryptoRandomHex(10)
-
-	require.NoError(t, db.Insert(t.Context(), &auth_model.OAuth2AuthorizationCode{
-		GrantID:             grant.ID,
-		CodeHash:            base.EncodeSha256(code),
-		CodeChallenge:       base64.RawURLEncoding.EncodeToString(challengeBytes[:]),
-		CodeChallengeMethod: "S256",
-		RedirectURI:         redirectURI,
-		ValidUntil:          timeutil.TimeStampNow() + 86400,
-	}))
-
-	return code, verifier
+	code, err := grant.GenerateNewAuthorizationCode(t.Context(), redirectURI, base64.RawURLEncoding.EncodeToString(challengeBytes[:]), "S256")
+	require.NoError(t, err)
+	return code.Code, verifier
 }
 
 func TestOAuth2(t *testing.T) {

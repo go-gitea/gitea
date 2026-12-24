@@ -14,9 +14,9 @@ import (
 
 func AddTokenHashToActionRunnerToken(ctx context.Context, x base.EngineMigration) error {
 	type ActionRunnerToken struct {
-		ID        int64 `xorm:"pk autoincr"`
+		ID        int64
 		Token     string
-		TokenHash string `xorm:"VARCHAR(64) INDEX NOT NULL DEFAULT ''"`
+		TokenHash string `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`
 	}
 	if _, err := x.SyncWithOptions(xorm.SyncOptions{
 		IgnoreConstrains:  true,

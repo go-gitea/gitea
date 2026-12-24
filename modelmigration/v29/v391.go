@@ -19,8 +19,8 @@ func HashTeamInviteToken(ctx context.Context, x base.EngineMigration) error {
 	}
 
 	type TeamInvite struct {
-		ID        int64 `xorm:"pk autoincr"`
-		Token     string
+		ID        int64
+		Token     string `xorm:"<-"`
 		TokenHash string `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`
 	}
 	if _, err := x.SyncWithOptions(xorm.SyncOptions{

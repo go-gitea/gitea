@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -26,9 +25,8 @@ import (
 func TestOrgTeamEmailInvite(t *testing.T) {
 	var mailedInviteURL string
 	defer test.MockVariableValue(&mailer.SendAsync, func(msgs ...*sender_service.Message) {
-		if match := regexp.MustCompile(`%2Forg%2Finvite%2F\w+`).FindString(msgs[0].Body); match != "" {
-			mailedInviteURL, _ = url.QueryUnescape(match)
-		}
+		mailedLink, _ := url.Parse(NewHTMLParser(t, strings.NewReader(msgs[0].Body)).Find("p a").AttrOr("href", ""))
+		mailedInviteURL = mailedLink.Query().Get("redirect_to")
 	})()
 
 	var prepared bool

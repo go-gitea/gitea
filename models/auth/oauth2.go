@@ -418,7 +418,7 @@ type OAuth2AuthorizationCode struct {
 	Grant               *OAuth2Grant `xorm:"-"`
 	GrantID             int64
 	Code                string `xorm:"-"`
-	CodeHash            string `xorm:"VARCHAR(64) UNIQUE NOT NULL DEFAULT ''"`
+	CodeHash            string `xorm:"VARCHAR(64) UNIQUE NOT NULL"`
 	CodeChallenge       string
 	CodeChallengeMethod string
 	RedirectURI         string
@@ -497,11 +497,9 @@ func (code *OAuth2AuthorizationCode) ValidateCodeChallenge(verifier string) bool
 
 // GetOAuth2AuthorizationByCode returns an authorization by its code
 func GetOAuth2AuthorizationByCode(ctx context.Context, code string) (auth *OAuth2AuthorizationCode, err error) {
-	auth = new(OAuth2AuthorizationCode)
-	if has, err := db.GetEngine(ctx).Where("code_hash = ?", base.EncodeSha256(code)).Get(auth); err != nil {
+	auth, has, err := db.Get[OAuth2AuthorizationCode](ctx, builder.Eq{"code_hash": base.EncodeSha256(code)})
+	if err != nil || !has {
 		return nil, err
-	} else if !has {
-		return nil, nil //nolint:nilnil // return nil to indicate that the object does not exist
 	}
 	auth.Grant = new(OAuth2Grant)
 	if has, err := db.GetEngine(ctx).ID(auth.GrantID).Get(auth.Grant); err != nil {
