@@ -469,7 +469,7 @@ func EvaluateJobIfExpression(jobID string, job *Job, gitCtx map[string]any, resu
 	if err := model.ValidateJobCondition(job.If.Value); err != nil { // only a job stored before its conditions were validated
 		return false, fmt.Errorf("job %s: %w, update the workflow and trigger a new run", jobID, err)
 	}
-	evaluator := expreval.New(NewInterpeter(jobID, nil, nil, model.GithubContextFromMap(gitCtx), results, vars, inputs).Evaluate)
+	evaluator := NewEvaluator(NewInterpeter(jobID, nil, nil, model.GithubContextFromMap(gitCtx), results, vars, inputs))
 	return evaluator.EvalBool(job.If.Value, exprparser.DefaultStatusCheckSuccess)
 }
 

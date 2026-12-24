@@ -11,6 +11,8 @@ import (
 	"gitea.dev/actionslib/pkg/model"
 	"gitea.dev/modules/util"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -69,4 +71,14 @@ jobs:
 	require.NoError(t, parseIncludes(1, 200))
 	require.NoError(t, parseIncludes(4, 64))
 	require.NoError(t, parseIncludes(1, MaxJobNumPerRun))
+
+	// a stored job's if: is evaluated within the budget too; the sub-expressions of one if: share it,
+	// while actionslib's own memory budget only applies per Evaluate call
+	jobIf := func(value string) error {
+		job := &Job{If: yaml.Node{Kind: yaml.ScalarNode, Value: value}}
+		_, err := EvaluateJobIfExpression("job", job, nil, nil, nil, nil)
+		return err
+	}
+	require.NoError(t, jobIf("${{ true }}"))
+	require.ErrorIs(t, jobIf(strings.Repeat("${{ true }}", 200000)), util.ErrInvalidArgument)
 }

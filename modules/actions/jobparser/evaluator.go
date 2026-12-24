@@ -14,7 +14,8 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// maxEvaluatedSize is what all expressions of a workflow or a job may evaluate to together, GitHub also limits the outputs of a job to 1 MiB.
+// maxEvaluatedSize is what one budget may charge together: Parse shares one budget across all expressions of a workflow,
+// the evaluators for stored jobs (if, concurrency, workflow_call outputs) get one per call. GitHub also limits the outputs of a job to 1 MiB.
 const maxEvaluatedSize = 1024 * 1024
 
 type evaluationBudget struct {
