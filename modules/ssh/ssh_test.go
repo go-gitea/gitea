@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gitea.dev/modules/consts"
@@ -54,6 +55,14 @@ func TestGenKeyPair(t *testing.T) {
 			privateKey, err := gossh.ParseRawPrivateKey(bytes)
 			require.NoError(t, err)
 			assert.IsType(t, tc.expectedType, privateKey)
+
+			signer, err := parseHostSigner(bytes)
+			require.NoError(t, err)
+			if tc.keyType == generate.SSHKeyRSA {
+				rsaSigner, ok := signer.(gossh.MultiAlgorithmSigner)
+				require.True(t, ok)
+				assert.Equal(t, []string{gossh.KeyAlgoRSASHA256, gossh.KeyAlgoRSASHA512}, rsaSigner.Algorithms())
+			}
 		})
 	}
 	t.Run("Generate unknown key type", func(t *testing.T) {
@@ -62,27 +71,15 @@ func TestGenKeyPair(t *testing.T) {
 	})
 }
 
-func TestParseHostSignerRSARestrictedToSHA2(t *testing.T) {
-	keyPath := filepath.Join(t.TempDir(), "rsa")
-	require.NoError(t, GenKeyPair(keyPath, generate.SSHKeyRSA, consts.AsymKeyMinBitsRsa+1))
-	pemBytes, err := os.ReadFile(keyPath)
-	require.NoError(t, err)
-
-	signer, err := parseHostSigner(pemBytes)
-	require.NoError(t, err)
-	mas, ok := signer.(gossh.MultiAlgorithmSigner)
-	require.True(t, ok)
-	assert.ElementsMatch(t, []string{gossh.KeyAlgoRSASHA256, gossh.KeyAlgoRSASHA512}, mas.Algorithms())
-}
-
 func TestWithSecureDefaults(t *testing.T) {
-	cfg := withSecureDefaults(gossh.Config{})
-	assert.NotContains(t, cfg.KeyExchanges, gossh.InsecureKeyExchangeDH14SHA1)
-	assert.NotContains(t, cfg.MACs, gossh.HMACSHA1)
-	assert.NotEmpty(t, cfg.MACs)
+	config := withSecureDefaults(gossh.Config{})
+	for _, algos := range [][]string{config.KeyExchanges, config.MACs} {
+		assert.NotEmpty(t, algos)
+		assert.NotContains(t, strings.Join(algos, ","), "sha1")
+	}
 
-	cfg = withSecureDefaults(gossh.Config{MACs: []string{"hmac-sha2-256"}})
-	assert.Equal(t, []string{"hmac-sha2-256"}, cfg.MACs)
+	custom := gossh.Config{KeyExchanges: []string{gossh.InsecureKeyExchangeDH14SHA1}, MACs: []string{gossh.HMACSHA1}}
+	assert.Equal(t, custom, withSecureDefaults(custom))
 }
 
 func TestInitKeys(t *testing.T) {
