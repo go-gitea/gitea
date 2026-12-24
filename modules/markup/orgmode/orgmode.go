@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"slices"
 	"strings"
 
 	"gitea.dev/modules/highlight"
@@ -15,7 +16,7 @@ import (
 	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/setting"
 
-	"github.com/niklasfasching/go-org/org"
+	"gitea.com/gitea/go-org/v2/org"
 )
 
 func init() {
@@ -45,36 +46,25 @@ func (renderer) SanitizerRules() []setting.MarkupSanitizerRule {
 }
 
 // Render renders org-mode raw bytes to HTML
-func Render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error {
-	htmlWriter := org.NewHTMLWriter()
-	htmlWriter.HighlightCodeBlock = func(source, lang string, inline bool, params map[string]string) string {
-		defer panicx.Guard("panic in HighlightCodeBlock")
-		preAttrs, codeAttrs := highlight.CodeBlockAttributes(lang)
-		lexer := highlight.DetectChromaLexerByFileName("", lang) // don't use content to detect, it is too slow
-		sb := &strings.Builder{}
-		_ = ctx.RenderInternal.FormatWithSafeAttrsf(sb, `<pre %s><code %s>`, preAttrs, codeAttrs)
-		_, _ = sb.WriteString(string(highlight.RenderCodeByLexer(lexer, source)))
-		_, _ = sb.WriteString("</code></pre>")
-		return sb.String()
-	}
+func Render(ctx *markup.RenderContext, input io.Reader, output io.Writer) (err error) {
+	defer func() {
+		if recovered := panicx.GuardRecovered(recover(), "panic in orgmode render"); recovered != nil {
+			err = recovered
+		}
+	}()
 
-	w := &orgWriter{rctx: ctx, HTMLWriter: htmlWriter}
-	htmlWriter.ExtendingWriter = w
+	w := &orgWriter{rctx: ctx, HTMLWriter: org.NewHTMLWriter()}
+	w.ExtendingWriter = w
+	w.HighlightCodeBlock = w.highlightCode
+	w.AllowedAttrHTML = slices.Concat(markup.GeneralSafeAttrs, []string{ // the sanitizer decides
+		"autoplay", "class", "controls", "id", "loading", "loop", "muted", "name", "playsinline", "style",
+	})
 
-	cfg := org.New()
-	cfg.ReadFile = func(path string) ([]byte, error) {
-		// actually the orgmode render doesn't support rendering the content from the content again,
-		// so just leave the plain text to end users
-		content := fmt.Sprintf("#+INCLUDE: [[%s]]", path)
-		return []byte(content), nil
-	}
-	doc := cfg.Silent().Parse(input, "")
-	res, err := doc.Write(w)
+	doc, err := org.ParseRead(input, org.WithReadFile(nil)) // never load files for "#+INCLUDE" and "#+SETUPFILE"
 	if err != nil {
 		return fmt.Errorf("orgmode.Render failed: %w", err)
 	}
-	_, err = io.Copy(output, strings.NewReader(res))
-	return err
+	return org.WriteTo(output, doc, w)
 }
 
 // RenderString renders orgmode string to HTML string
@@ -98,12 +88,44 @@ type orgWriter struct {
 
 var _ org.Writer = (*orgWriter)(nil)
 
+func (r *orgWriter) highlightCode(source, lang string, inline bool, _params map[string]string) string {
+	defer panicx.Guard("panic in orgmode highlightCode")
+	if inline {
+		source = strings.ReplaceAll(source, "\n", " ")
+	}
+	lexer := highlight.DetectChromaLexerByFileName("", lang) // don't use content to detect, it is too slow
+	code := string(highlight.RenderCodeByLexer(lexer, source))
+	preAttrs, codeAttrs := highlight.CodeBlockAttributes(lang)
+	opening, closing := "<pre "+preAttrs+"><code "+codeAttrs+">", "</code></pre>"
+	if inline {
+		code = strings.ReplaceAll(code, "\n", "") // some lexers append a newline
+		opening, closing = "<code "+codeAttrs+">", "</code>"
+	}
+	return string(r.rctx.RenderInternal.ProtectSafeAttrs(opening)) + code + closing
+}
+
+func (r *orgWriter) WriteInlineBlock(b org.InlineBlock) {
+	if b.Name != "src" {
+		r.HTMLWriter.WriteInlineBlock(b)
+		return
+	}
+	_, _ = r.WriteString(r.highlightCode(org.String(b.Children...), strings.ToLower(b.Parameters[0]), true, nil))
+}
+
+func (r *orgWriter) WriteInclude(i org.Include) {
+	_, _ = r.WriteString(r.highlightCode("#+INCLUDE: "+i.Value, "text", false, nil) + "\n")
+}
+
 func (r *orgWriter) resolveLink(link string) string {
 	return strings.TrimPrefix(link, "file:")
 }
 
 // WriteRegularLink renders images, links or videos
 func (r *orgWriter) WriteRegularLink(l org.RegularLink) {
+	if strings.HasPrefix(l.URL, "*") {
+		r.HTMLWriter.WriteRegularLink(l) // "[[*Headline]]", only HTMLWriter knows the ID of the headline
+		return
+	}
 	link := r.resolveLink(l.URL)
 	// Inspired by https://github.com/niklasfasching/go-org/blob/6eb20dbda93cb88c3503f7508dc78cbbc639378f/org/html_writer.go#L406-L427
 	switch l.Kind() {

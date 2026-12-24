@@ -402,7 +402,7 @@ type EditProjectColumnForm struct {
 // CreateMilestoneForm form for creating milestone
 type CreateMilestoneForm struct {
 	middleware.FormDefaultValidator
-	Title    string `binding:"Required;MaxSize(50)"`
+	Title    string `binding:"TrimSpace;Required;MaxSize(50)"`
 	Content  string
 	Deadline string
 }
