@@ -14,12 +14,10 @@ type DiffCommentRange = {start: Endpoint; end: Endpoint};
 
 const lineLink = '.diff-line-link';
 const commentButton = '.add-code-comment';
-const savedRange = '.conversation-holder[data-range-start]';
+const commentedRange = '.conversation-holder[data-range-start]';
 
 let selection: {table: Element; range: DiffCommentRange; anchor: Endpoint} | undefined;
 let drag: {start: Endpoint; end?: Endpoint} | undefined;
-let hovered: Element | null = null;
-let focused: Element | null = null;
 
 export function parseDiffLineHash(hash: string): DiffLineHash | undefined {
   const match = /^#diff-([0-9a-f]{40})([LR][1-9]\d*)(?:-([LR][1-9]\d*))?$/.exec(hash);
@@ -99,12 +97,13 @@ export async function showDiffLines(table: Element, {start, end}: DiffLineHash, 
   range.start.row.scrollIntoView({block: 'start'});
 }
 
-function signedDiffLine(number: number): DiffLine {
-  return `${number < 0 ? 'L' : 'R'}${Math.abs(number)}`;
+function signedLine(line: DiffLine) {
+  return `${line[0] === 'L' ? '-' : ''}${line.slice(1)}`;
 }
 
-function sideLine(side: string, line: string): DiffLine {
-  return `${side === 'previous' || side === 'left' ? 'L' : 'R'}${Number(line)}`;
+function rangeLine(holder: Element, attribute: string): DiffLine {
+  const line = Number(holder.getAttribute(attribute));
+  return `${line < 0 ? 'L' : 'R'}${Math.abs(line)}`;
 }
 
 function canComment({row, line}: Endpoint) {
@@ -144,15 +143,8 @@ function highlightDiffRanges(table: Element) {
 
   for (const row of table.querySelectorAll('.diff-range-highlight')) row.classList.remove('diff-range-highlight');
   paint(drag?.end ? commentRange(orderRange(drag.start, drag.end), drag.end) : selection?.range);
-  for (const form of table.querySelectorAll<HTMLFormElement>('.diff-comment-draft form')) {
-    const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
-    const start = Number(field('start_line'));
-    if (start) paint(resolveDiffRange(table, signedDiffLine(start), sideLine(field('side'), field('line'))));
-  }
-  for (const holder of [hovered, focused]) {
-    if (!holder || !table.contains(holder)) continue;
-    paint(resolveDiffRange(table, signedDiffLine(Number(holder.getAttribute('data-range-start'))),
-      signedDiffLine(Number(holder.getAttribute('data-range-end')))));
+  for (const holder of table.querySelectorAll(`${commentedRange}:is(.diff-comment-draft, :hover, :focus-within)`)) {
+    paint(resolveDiffRange(table, rangeLine(holder, 'data-range-start'), rangeLine(holder, 'data-range-end')));
   }
 }
 
@@ -162,8 +154,7 @@ function initDiffSelection(table: HTMLTableElement) {
   let suppressClick = false;
 
   new MutationObserver((mutations) => {
-    if (mutations.some(({target}) => target === body ||
-      (target instanceof Element && target.matches('.add-comment-left, .add-comment-right, .diff-comment-lines')))) {
+    if (mutations.some(({target}) => target === body || (target as Element).matches('.add-comment-left, .add-comment-right'))) {
       highlightDiffRanges(table);
     }
   }).observe(body, {childList: true, subtree: true});
@@ -174,10 +165,8 @@ function initDiffSelection(table: HTMLTableElement) {
   }
 
   function buttonEndpoint(button: HTMLElement): Endpoint {
-    return {
-      row: button.closest('tr')!,
-      line: sideLine(button.getAttribute('data-side')!, button.getAttribute('data-idx')!),
-    };
+    const side = button.getAttribute('data-side') === 'left' ? 'L' : 'R';
+    return {row: button.closest('tr')!, line: `${side}${Number(button.getAttribute('data-idx'))}`};
   }
 
   async function openDiffComment({start, end}: DiffCommentRange) {
@@ -196,7 +185,11 @@ function initDiffSelection(table: HTMLTableElement) {
     const cell = commentRow.querySelector(`.add-comment-${side}`)!;
     const openDraft = cell.querySelector('.diff-comment-draft');
     if (openDraft) return getComboMarkdownEditor(openDraft.querySelector('.combo-markdown-editor'))?.focus();
-    const draft = createElementFromAttrs('div', {class: 'conversation-holder diff-comment-draft'});
+    const draft = createElementFromAttrs('div', {
+      class: 'conversation-holder diff-comment-draft',
+      'data-range-start': isRange ? signedLine(start.line) : null,
+      'data-range-end': isRange ? signedLine(line) : null,
+    });
     cell.append(draft);
     const response = await performFetchActionRequest(draft, {
       method: 'GET',
@@ -209,7 +202,7 @@ function initDiffSelection(table: HTMLTableElement) {
     const form = draft.querySelector<HTMLFormElement>('form')!;
     const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
     field('line').value = line.slice(1);
-    field('start_line').value = isRange ? `${start.line[0] === 'L' ? '-' : ''}${start.line.slice(1)}` : '';
+    field('start_line').value = isRange ? signedLine(start.line) : '';
     field('side').value = side === 'left' ? 'previous' : 'proposed';
     field('path').value = table.getAttribute('data-path')!;
     if (isRange) {
@@ -290,25 +283,19 @@ function initDiffSelection(table: HTMLTableElement) {
   });
 
   for (const event of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
-    addDelegatedEventListener<HTMLElement, PointerEvent | FocusEvent>(table, event, savedRange, (holder, e) => {
-      const related = e.relatedTarget instanceof Element ? e.relatedTarget.closest(savedRange) : null;
-      if (related === holder) return;
-      const active = event === 'pointerout' || event === 'focusout' ? related : holder;
-      if (e instanceof FocusEvent) focused = active;
-      else hovered = active;
-      highlightDiffRanges(table);
-    });
+    addDelegatedEventListener(table, event, commentedRange, () => highlightDiffRanges(table));
   }
 }
 
 export function initRepoDiffReview() {
   registerGlobalSelectorFunc('.diff-review-table td.lines-num > span[rel^="diff-"]', (marker) => {
     if (marker.nextElementSibling?.matches(lineLink)) return;
-    const href = `#${marker.getAttribute('rel')!}`;
-    marker.parentElement!.classList.add('tw-relative');
+    const cell = marker.parentElement!;
+    cell.classList.add('tw-relative');
     marker.after(createElementFromAttrs('a', {
-      class: 'diff-line-link tw-absolute tw-inset-0', href, 'aria-label': parseDiffLineHash(href)!.start,
+      class: 'diff-line-link silenced', href: `#${marker.getAttribute('rel')!}`, 'data-line-num': cell.getAttribute('data-line-num'),
     }));
+    cell.removeAttribute('data-line-num');
   });
   registerGlobalInitFunc('initDiffSelection', initDiffSelection);
 }

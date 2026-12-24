@@ -270,24 +270,24 @@ func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOpti
 		}
 	}
 
-	headCommitID, err := gitRepo.GetRefCommitID(ctx, prHeadRef)
+	commentCommitID, err := gitRepo.GetRefCommitID(ctx, prHeadRef)
 	if err != nil {
 		return nil, fmt.Errorf("GetRefCommitID[%s]: %w", prHeadRef, err)
 	}
-	opts.CommitSHA = cmp.Or(opts.CommitSHA, headCommitID)
-	if latestCommitID != "" && latestCommitID != headCommitID {
+	opts.CommitSHA = cmp.Or(opts.CommitSHA, commentCommitID)
+	if latestCommitID != "" && latestCommitID != commentCommitID {
 		if perm, err := access_model.GetDoerRepoPermission(ctx, pr.BaseRepo, opts.Doer); err != nil {
 			return nil, err
 		} else if perm.CanRead(unit.TypeCode) { // the patch shows code of that commit
 			if commit, err := gitRepo.GetCommit(ctx, latestCommitID); err == nil {
-				headCommitID = commit.ID.String()
+				commentCommitID = commit.ID.String()
 			} else if !errors.Is(err, util.ErrNotExist) {
 				return nil, err
 			}
 		}
 	}
-	opts.CodeCommitID = util.Iif(line < 0, pr.MergeBase, headCommitID)
-	opts.Patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, pr.MergeBase, headCommitID, treePath, line, opts.CodeStartLine)
+	opts.CodeCommitID = util.Iif(line < 0, pr.MergeBase, commentCommitID)
+	opts.Patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, pr.MergeBase, commentCommitID, treePath, line, opts.CodeStartLine)
 	if err != nil {
 		return nil, err
 	}

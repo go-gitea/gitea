@@ -45,6 +45,12 @@
   visibility: hidden; /* applying a suggestion moves the head and then reloads the page */
 }
 
+.diff-line-link {
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+}
+
 .code-diff .diff-review-table .diff-range-highlight :is(.lines-num, .lines-escape, .lines-type-marker, .lines-code) {
   background: var(--color-highlight-bg);
 }

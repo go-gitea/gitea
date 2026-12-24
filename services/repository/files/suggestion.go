@@ -37,16 +37,13 @@ func ApplyCodeSuggestions(ctx context.Context, doer *user_model.User, doerPerm a
 	}
 
 	// the commit exists from here on, so only log errors
-	canResolve, err := issues_model.CanMarkConversation(ctx, pr.Issue, doer, doerPerm)
-	if err != nil {
+	if canResolve, err := issues_model.CanMarkConversation(ctx, pr.Issue, doer, doerPerm); err != nil {
 		log.Error("ApplyCodeSuggestions: CanMarkConversation for %-v: %v", pr, err)
-	}
-	if !canResolve {
-		return nil
-	}
-	for _, conversation := range changes.Conversations {
-		if err := issues_model.MarkConversation(ctx, conversation, doer, true); err != nil {
-			log.Error("ApplyCodeSuggestions: MarkConversation %d: %v", conversation.ID, err)
+	} else if canResolve {
+		for _, conversation := range changes.Conversations {
+			if err := issues_model.MarkConversation(ctx, conversation, doer, true); err != nil {
+				log.Error("ApplyCodeSuggestions: MarkConversation %d: %v", conversation.ID, err)
+			}
 		}
 	}
 	return nil

@@ -171,8 +171,8 @@ func validateSuggestionLines(head []byte, startLine, endLine int64, suggestion s
 		return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
 	}
 
-	if bom := "\ufeff"; start == 0 && bytes.HasPrefix(head, []byte(bom)) {
-		start = len(bom) // belongs to the file, not to its first line
+	if start == 0 && bytes.HasPrefix(head, []byte("\ufeff")) {
+		start = len("\ufeff") // belongs to the file, not to its first line
 	}
 	lines := head[start:end]
 	replacement := []byte(suggestion)

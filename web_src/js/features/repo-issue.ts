@@ -1,7 +1,12 @@
 import {errorMessage} from '../modules/errors.ts';
 import {createTippy} from '../modules/tippy.ts';
 import {
-  addDelegatedEventListener, createElementFromAttrs, hideElem, queryElems, showElem, toggleElem,
+  addDelegatedEventListener,
+  createElementFromAttrs,
+  hideElem,
+  queryElems,
+  showElem,
+  toggleElem,
 } from '../utils/dom.ts';
 import {setFileFolding} from './file-fold.ts';
 import {ComboMarkdownEditor, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';

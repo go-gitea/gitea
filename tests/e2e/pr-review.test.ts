@@ -14,6 +14,17 @@ import {
   randomString,
 } from './utils.ts';
 
+const reviewFile = 'added.txt';
+
+async function createReviewDiff(request: APIRequestContext) {
+  const owner = env.GITEA_TEST_E2E_USER;
+  const repo = `e2e-prreview-${randomString(8)}`;
+  await apiCreateRepo(request, {name: repo});
+  await apiCreateFiles(request, owner, repo, [{path: reviewFile, content: 'first\nsecond\nthird\nfourth\n'}], {branch: 'main', newBranch: 'feat'});
+  const index = await apiCreatePR(request, owner, repo, 'feat', 'main', 'review test');
+  return {owner, repo, index, pullUrl: `/${owner}/${repo}/pulls/${index}`};
+}
+
 async function deleteComment(page: Page, comment: Locator) {
   await comment.getByRole('menu').filter({has: page.getByRole('menuitem', {name: 'Delete', exact: true, includeHidden: true})}).click();
   await comment.getByRole('menuitem', {name: 'Delete', exact: true}).click();
@@ -21,79 +32,21 @@ async function deleteComment(page: Page, comment: Locator) {
   await expect(comment).toHaveCount(0);
 }
 
-test('pr review flow', async ({page, request}) => {
-  const poster = `rv-poster-${randomString(8)}`;
+test('review comments', async ({page, request}) => {
   const reviewer = `rv-reviewer-${randomString(8)}`;
-  const officialReviewer = `rv-official-${randomString(8)}`;
-  await Promise.all([
-    apiCreateUser(request, poster),
-    apiCreateUser(request, reviewer),
-    apiCreateUser(request, officialReviewer),
-  ]);
-  const posterHeaders = apiUserHeaders(poster);
-  const repoName = `e2e-prreview-${randomString(8)}`;
-  await apiCreateRepo(request, {name: repoName, headers: posterHeaders});
-  await Promise.all([
-    apiAddCollaborator(
-      request,
-      poster,
-      repoName,
-      officialReviewer,
-      {headers: posterHeaders},
-    ),
-    apiCreateFiles(
-      request,
-      poster,
-      repoName,
-      [{path: 'added.txt', content: 'new content\nsecond line\n'}],
-      {branch: 'main', newBranch: 'feat', headers: posterHeaders},
-    ),
-  ]);
-  const prIndex = await apiCreatePR(request, poster, repoName, 'feat', 'main', 'review test', {headers: posterHeaders});
-  const pullUrl = `/${poster}/${repoName}/pulls/${prIndex}`;
-
-  const reRequestAndApprove = async (
-    username: string,
-    approvalTooltip: string,
-    pendingStateClass: string,
-    official: boolean,
-  ) => {
-    await page.waitForLoadState();
-    await page.goto(pullUrl);
-    const reviewerItem = page.locator('.issue-sidebar-combo .ui.relaxed.list > .item', {
-      has: page.locator(`a[href="/${username}"]`),
-    });
-    const reviewState = reviewerItem.locator('span[data-tooltip-content]');
-    await expect(reviewState).toHaveAttribute('data-tooltip-content', approvalTooltip);
-    await reviewerItem.locator('a[data-tooltip-content="Re-request review"]').click();
-    await expect(reviewState).toHaveAttribute('data-tooltip-content', 'Review pending');
-    await expect(reviewState.locator(`.octicon-dot-fill.${pendingStateClass}`)).toBeVisible();
-
-    expect(await apiCreateReview(request, poster, repoName, prIndex, {
-      event: 'APPROVED',
-      headers: apiUserHeaders(username),
-    })).toMatchObject({state: 'APPROVED', official});
-  };
-
+  const [{owner, repo, index, pullUrl}] = await Promise.all([createReviewDiff(request), apiCreateUser(request, reviewer), login(page)]);
   // reviewer seeds an inline comment via API so the poster's UI reply exercises the reply-to-review path (#35994)
-  await Promise.all([
-    apiCreateReview(request, poster, repoName, prIndex, {
-      comments: [{path: 'added.txt', body: 'inline to reply to', new_position: 1}],
-      headers: apiUserHeaders(reviewer),
-    }),
-    apiCreateReview(request, poster, repoName, prIndex, {
-      event: 'APPROVED',
-      headers: apiUserHeaders(officialReviewer),
-    }),
-    loginUser(page, poster),
-  ]);
+  await apiCreateReview(request, owner, repo, index, {
+    comments: [{path: reviewFile, body: 'inline to reply to', new_position: 1}],
+    headers: apiUserHeaders(reviewer),
+  });
 
   await page.goto(`${pullUrl}/files`);
 
   // diff viewer renders the added file with its header and added-line rows
   const fileBox = page.locator('.diff-file-box[data-new-filename="added.txt"]');
   await expect(fileBox.locator('.diff-file-header .file-link')).toHaveText('added.txt');
-  await expect(fileBox.locator('tr.add-code')).toHaveCount(2);
+  await expect(fileBox.locator('tr.add-code')).toHaveCount(4);
 
   // commits tab badge reflects the single PR commit, and the diff stats header counts one changed file
   const commitsTab = page.locator('.ui.pull.tabular.menu a.item', {has: page.locator('.octicon-git-commit')});
@@ -111,9 +64,6 @@ test('pr review flow', async ({page, request}) => {
   await replyForm.getByRole('button', {name: 'Reply', exact: true}).click();
   await expect(conversation.locator('.comment-body')).toContainText(['inline to reply to', 'my reply body']);
 
-  await logout(page);
-  await loginUser(page, reviewer);
-  await page.goto(`${pullUrl}/files`);
   await fileBox.locator('tr.add-code').nth(1).getByRole('button', {name: 'Add line comment', exact: true}).click();
   const pendingForm = fileBox.locator('form').filter({has: page.getByRole('button', {name: 'Start review', exact: true})});
   await pendingForm.getByRole('button', {name: 'Cancel', exact: true}).click();
@@ -140,7 +90,44 @@ test('pr review flow', async ({page, request}) => {
   await replyForm.locator('textarea[name="content"]').fill('reply without first comment');
   await replyForm.getByRole('button', {name: 'Reply', exact: true}).click();
   await expect(conversation.locator('.comment-body')).toContainText(['my reply body', 'reply without first comment']);
+});
 
+test('approve and re-request review', async ({page, request}) => {
+  const reviewer = `rv-reviewer-${randomString(8)}`;
+  const officialReviewer = `rv-official-${randomString(8)}`;
+  const [{owner, repo, index, pullUrl}] = await Promise.all([
+    createReviewDiff(request),
+    apiCreateUser(request, reviewer),
+    apiCreateUser(request, officialReviewer),
+  ]);
+  await apiAddCollaborator(request, owner, repo, officialReviewer);
+  await Promise.all([
+    apiCreateReview(request, owner, repo, index, {event: 'APPROVED', headers: apiUserHeaders(officialReviewer)}),
+    loginUser(page, reviewer),
+  ]);
+
+  const reRequestAndApprove = async (
+    username: string,
+    approvalTooltip: string,
+    pendingStateClass: string,
+    official: boolean,
+  ) => {
+    const reviewerItem = page.locator('.issue-sidebar-combo .ui.relaxed.list > .item', {
+      has: page.locator(`a[href="/${username}"]`),
+    });
+    const reviewState = reviewerItem.locator('span[data-tooltip-content]');
+    await expect(reviewState).toHaveAttribute('data-tooltip-content', approvalTooltip);
+    await reviewerItem.locator('a[data-tooltip-content="Re-request review"]').click();
+    await expect(reviewState).toHaveAttribute('data-tooltip-content', 'Review pending');
+    await expect(reviewState.locator(`.octicon-dot-fill.${pendingStateClass}`)).toBeVisible();
+
+    expect(await apiCreateReview(request, owner, repo, index, {
+      event: 'APPROVED',
+      headers: apiUserHeaders(username),
+    })).toMatchObject({state: 'APPROVED', official});
+  };
+
+  await page.goto(`${pullUrl}/files`);
   await page.getByRole('button', {name: 'Review', exact: true}).click();
   const panel = page.locator('.review-box-panel');
   await panel.locator('textarea[name="content"]').fill(`First approval from ${reviewer}`);
@@ -149,26 +136,17 @@ test('pr review flow', async ({page, request}) => {
   await expect(reviewComment).toBeVisible();
   await expect(reviewComment.locator('[data-clipboard-text]')).toHaveAttribute('data-clipboard-text', /\/pulls\/\d+#issuecomment-\d+$/);
 
+  await page.waitForLoadState();
   await reRequestAndApprove(reviewer, 'Uncounted approval', 'tw-text-text-light', false);
 
   await logout(page);
   await loginUser(page, officialReviewer);
+  await page.goto(pullUrl);
   await reRequestAndApprove(officialReviewer, 'Approved', 'tw-text-yellow', true);
 });
 
-const reviewFile = 'added.txt';
-
-async function createReviewDiff(request: APIRequestContext) {
-  const owner = env.GITEA_TEST_E2E_USER;
-  const repo = `e2e-review-diff-${randomString(8)}`;
-  await apiCreateRepo(request, {name: repo});
-  await apiCreateFiles(request, owner, repo, [{path: reviewFile, content: 'first\nsecond\nthird\nfourth\n'}], {branch: 'main', newBranch: 'feat'});
-  const index = await apiCreatePR(request, owner, repo, 'feat', 'main', 'review diff');
-  return {owner, repo, index, url: `/${owner}/${repo}/pulls/${index}/files`};
-}
-
 test('applies batched code suggestions', async ({page, request}) => {
-  const [{owner, repo, index, url}] = await Promise.all([createReviewDiff(request), login(page)]);
+  const [{owner, repo, index, pullUrl}] = await Promise.all([createReviewDiff(request), login(page)]);
   await apiCreateReview(request, owner, repo, index, {
     comments: [
       {path: reviewFile, body: '```suggestion\nsecond revised\n```', new_position: 2},
@@ -177,7 +155,7 @@ test('applies batched code suggestions', async ({page, request}) => {
     ],
   });
 
-  await page.goto(url);
+  await page.goto(`${pullUrl}/files`);
   const addToBatch = page.getByRole('button', {name: 'Add suggestion to batch', exact: true});
   await addToBatch.first().click();
   await addToBatch.first().click();
@@ -186,16 +164,16 @@ test('applies batched code suggestions', async ({page, request}) => {
   await deleteComment(page, page.locator('.comment').filter({hasText: 'third revised'}));
   await page.getByRole('button', {name: 'Commit suggestions 2', exact: true}).first().click();
   await page.getByRole('dialog').getByRole('button', {name: 'Commit suggestion', exact: true}).click();
-  const updatedLine = page.getByRole('row').filter({has: page.getByRole('link', {name: 'R4', exact: true})});
+  const updatedLine = page.getByRole('row').filter({has: page.getByRole('link', {name: '4', exact: true})});
   await expect(updatedLine.getByText('fourth revised', {exact: true})).toBeVisible();
 });
 
 test('pr diff line selection and links', async ({page, request}) => {
-  const [{url}] = await Promise.all([createReviewDiff(request), login(page)]);
-  await page.goto(url);
-  const lastLine = page.getByRole('link', {name: 'R4', exact: true});
+  const [{pullUrl}] = await Promise.all([createReviewDiff(request), login(page)]);
+  await page.goto(`${pullUrl}/files`);
+  const lastLine = page.getByRole('link', {name: '4', exact: true});
 
-  await page.getByRole('link', {name: 'R2', exact: true}).click();
+  await page.getByRole('link', {name: '2', exact: true}).click();
   await lastLine.click({modifiers: ['Shift']});
   await expect(page).toHaveURL(/#diff-[a-f0-9]{40}R2-R4$/);
   await page.reload();
