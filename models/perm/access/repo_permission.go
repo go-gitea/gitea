@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -331,7 +330,15 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 
 	// Set up per-unit access modes based on configured permissions
 	maxPerm.units = repo.Units
-	maxPerm.unitsMode = maps.Clone(effectivePerms.UnitAccessModes)
+	maxPerm.unitsMode = make(map[unit.Type]perm_model.AccessMode, len(effectivePerms.UnitAccessModes))
+	for _, u := range repo.Units {
+		if mode, ok := effectivePerms.UnitAccessModes[u.Type]; ok {
+			maxPerm.unitsMode[u.Type] = mode
+		}
+	}
+	if mode, ok := effectivePerms.UnitAccessModes[unit.TypePackages]; ok {
+		maxPerm.unitsMode[unit.TypePackages] = mode // packages belong to the owner, not the repo
+	}
 
 	// Check permission like simple user but limit to read-only (PR #36095)
 	// Enhanced to also grant read-only access if isSameRepo is true and target repository is public
@@ -700,6 +707,9 @@ func CanReadWorkflowCrossRepo(ctx context.Context, targetRepo *repo_model.Reposi
 		return false, err
 	}
 	if targetRepo.IsPrivate && !run.Repo.IsPrivate {
+		return false, nil
+	}
+	if !targetRepo.UnitEnabled(ctx, unit.TypeCode) {
 		return false, nil
 	}
 
