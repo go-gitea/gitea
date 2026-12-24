@@ -219,6 +219,9 @@ func testAPICreateIssue(t *testing.T) {
 	assert.Equal(t, repoBefore.NumIssues+1, repoAfter.NumIssues)
 	assert.Equal(t, repoBefore.NumClosedIssues, repoAfter.NumClosedIssues)
 
+	req = NewRequestWithJSON(t, "POST", urlStr, &api.CreateIssueOption{Title: "   "}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
+
 	user34 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 34})
 	req = NewRequestWithJSON(t, "POST", urlStr, &api.CreateIssueOption{
 		Title: title,
@@ -299,7 +302,7 @@ func testAPIEditIssue(t *testing.T) {
 		RemoveDeadline: &removeDeadline,
 		Milestone:      &milestone,
 		Body:           &body,
-		Title:          title,
+		Title:          " " + title + " ",
 
 		// ToDo change more
 	}).AddTokenAuth(token)
