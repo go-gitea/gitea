@@ -18,7 +18,7 @@ func ParseExpiresAt(ctx *context.APIContext, expiresAt *time.Time) (expiresUnix 
 	}
 	expiresUnix = timeutil.TimeStamp(expiresAt.Unix())
 	if expiresUnix <= timeutil.TimeStampNow() || expiresUnix.Year() > 9999 { // RFC 3339 only allows 4-digit years
-		ctx.APIError(http.StatusUnprocessableEntity, "expires_at must be in the future")
+		ctx.APIError(http.StatusUnprocessableEntity, "expires_at has passed or is too far in the future")
 		return 0, false
 	}
 	return expiresUnix, true

@@ -823,7 +823,7 @@
   "settings.expired_on_date": "Expired on %s",
   "settings.expires": "Expiration",
   "settings.expires_custom": "Custom date",
-  "settings.expires_invalid": "The expiration date has passed.",
+  "settings.expires_invalid": "The expiration date has passed or is too far in the future.",
   "settings.last_used": "Last used on",
   "settings.no_activity": "No recent activity",
   "settings.can_read_info": "Read",
