@@ -15,7 +15,6 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// IsProfileVisibleToDoer returns whether the doer can see the user or organization
 func IsProfileVisibleToDoer(ctx context.Context, user, doer *user_model.User) bool {
 	if user.IsOrganization() {
 		return organization.HasOrgOrUserVisible(ctx, user, doer)

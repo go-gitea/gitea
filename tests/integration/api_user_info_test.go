@@ -59,7 +59,6 @@ func TestAPIUserInfo(t *testing.T) {
 	t.Run("HiddenOrganizationAndBot", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
-		// user2 is no member of the private organization privated_org and can't see the private bot user31
 		_, err := db.GetEngine(t.Context()).ID(31).Cols("type").Update(&user_model.User{Type: user_model.UserTypeBot})
 		require.NoError(t, err)
 		token := getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadOrganization, auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopeReadPackage)

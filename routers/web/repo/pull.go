@@ -1505,12 +1505,7 @@ func SetAllowEdits(ctx *context.Context) {
 		return
 	}
 
-	if !issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, pr.Issue) {
-		ctx.HTTPError(http.StatusForbidden)
-		return
-	}
-
-	if err := pull_service.SetAllowEdits(ctx, ctx.Doer, pr, form.AllowMaintainerEdit); err != nil {
+	if err := pull_service.SetAllowEdits(ctx, ctx.Doer, ctx.Repo.Permission, pr, form.AllowMaintainerEdit); err != nil {
 		if errors.Is(err, pull_service.ErrUserHasNoPermissionForAction) {
 			ctx.HTTPError(http.StatusForbidden)
 			return

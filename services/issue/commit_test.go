@@ -368,7 +368,6 @@ func TestUpdateIssuesCommit_SelfReference(t *testing.T) {
 
 func TestUpdateIssuesCommit_PosterWithoutWrite(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
-	// the poster can't write to the repository of the issue and pushes to an own repository
 	poster := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 6})
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
@@ -383,7 +382,6 @@ func TestUpdateIssuesCommit_PosterWithoutWrite(t *testing.T) {
 		unittest.AssertCount(t, &issues_model.TrackedTime{IssueID: issue.ID, UserID: poster.ID}, util.Iif(locked, 0, 1))
 	}
 
-	// a poster without access to the repository of the issue
 	hidden := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 6})
 	hidden.PosterID = poster.ID
 	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), hidden, "poster_id"))

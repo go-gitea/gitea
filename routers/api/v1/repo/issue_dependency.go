@@ -98,15 +98,11 @@ func GetIssueDependencies(ctx *context.APIContext) {
 			repoPerms[blocker.RepoID] = perm
 		}
 
-		// check permission
-		if !perm.CanReadIssuesOrPulls(blocker.Issue.IsPull) {
-			blocker = &issues_model.DependencyInfo{
-				Issue: issues_model.Issue{
-					Title: "HIDDEN",
-				},
-			}
+		if perm.CanReadIssuesOrPulls(blocker.Issue.IsPull) {
+			blockerIssues = append(blockerIssues, &blocker.Issue)
+		} else {
+			blockerIssues = append(blockerIssues, &issues_model.Issue{Title: "HIDDEN"})
 		}
-		blockerIssues = append(blockerIssues, &blocker.Issue)
 	}
 	ctx.SetLinkHeader(total, listOptions.PageSize)
 	ctx.SetTotalCountHeader(total)

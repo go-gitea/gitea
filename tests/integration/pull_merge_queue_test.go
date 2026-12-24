@@ -95,10 +95,10 @@ func prepareMergeQueueRepo(t *testing.T) *repo_model.Repository {
 func createEmptyCommit(t *testing.T, repo *repo_model.Repository, parent string) string {
 	t.Helper()
 	require.NoError(t, repo.LoadOwner(t.Context()))
-	stdout, _, err := gitcmd.NewCommand("commit-tree").AddOptionValues("-p", parent).AddOptionValues("-m", "empty").AddDynamicArguments(parent + "^{tree}").
-		WithEnv(repo_module.PushingEnvironment(repo.Owner, repo)).WithRepo(repo).RunStdString(t.Context())
+	signature := repo.Owner.NewGitSig()
+	commitID, err := git.CommitTree(t.Context(), repo, signature, signature, parent+"^{tree}", git.CommitTreeOpts{Parents: []string{parent}, Message: "empty"})
 	require.NoError(t, err)
-	return strings.TrimSpace(stdout)
+	return commitID.String()
 }
 
 func TestPullMergeQueue(t *testing.T) {
@@ -135,9 +135,9 @@ func TestPullMergeQueue(t *testing.T) {
 	pulls := NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls"), http.StatusOK).Body)
 	assert.Equal(t, 1, pulls.Find("#issue-list .octicon-git-merge-queue").Length())
 	seedMergeQueueGroup(t, repo, entry, pr.Index, baseSHA)
+	require.NoError(t, git.UpdateRef(ctx, repo, entry.GroupRef, createEmptyCommit(t, repo, entry.GroupHeadSHA)))
 	require.NoError(t, pull_model.UpdateMergeQueueEntry(ctx, entry))
 	setMergeQueueStatus(t, entry.GroupHeadSHA, commitstatus.CommitStatusSuccess)
-	require.NoError(t, git.UpdateRef(ctx, repo, entry.GroupRef, createEmptyCommit(t, repo, entry.GroupHeadSHA))) // only the checked commit may be merged
 	flushMergeQueue(t)
 
 	merged, err := git.GetBranchCommitID(ctx, repo, pr.BaseBranch)

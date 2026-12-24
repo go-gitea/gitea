@@ -87,6 +87,10 @@ func testPullReviewLockedOrBlocked(t *testing.T) {
 		unittest.AssertCount(t, &issues_model.Comment{IssueID: issue.ID}, commentCount)
 	}
 	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/reviews", &api.CreatePullReviewOptions{Event: api.ReviewStateComment, Body: "test"}).AddTokenAuth(getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)), http.StatusOK)
+	resp := loginUser(t, "user2").MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/pulls/3/files/reviews/comments", map[string]string{
+		"origin": "diff", "content": "test", "path": "README.md", "side": "proposed", "line": "1", "single_review": "true",
+	}), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), "[data-can-edit]", true)
 
 	for name, status := range map[string]int{"user5": http.StatusForbidden, "user40": http.StatusOK} {
 		require.NoError(t, db.Insert(t.Context(), &user_model.Blocking{BlockerID: 1, BlockeeID: unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: name}).ID}))

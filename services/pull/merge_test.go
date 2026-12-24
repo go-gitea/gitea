@@ -122,7 +122,6 @@ func TestShouldDeleteBranchAfterMergePublicOnlyToken(t *testing.T) {
 
 func TestHandleCloseCrossReferencesLockedIssue(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	// the poster can't write to the repository of the issue and merges in an own repository
 	poster := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
 	issue.PosterID = poster.ID
@@ -140,7 +139,6 @@ func TestHandleCloseCrossReferencesLockedIssue(t *testing.T) {
 		assert.Equal(t, !locked, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
 	}
 
-	// the author of the reference can write issues there
 	issue.IsLocked, issue.IsClosed = true, false
 	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue, "is_locked", "is_closed"))
 	require.NoError(t, pr.Issue.AddCrossReferences(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), false))

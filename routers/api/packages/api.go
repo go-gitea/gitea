@@ -42,7 +42,6 @@ import (
 	"gitea.dev/services/context"
 )
 
-// reqPackageTokenScope rejects access tokens without the package scope
 func reqPackageTokenScope(accessMode perm.AccessMode) func(ctx *context.Context) {
 	return func(ctx *context.Context) {
 		if scope, ok := user_model.GetDoerTokenScope(ctx.Doer); ok {

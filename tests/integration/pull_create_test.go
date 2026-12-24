@@ -264,7 +264,7 @@ func TestPullReopenSyncsHead(t *testing.T) {
 			commitID, err := git.GetFullCommitID(t.Context(), repo1, pr.GetGitHeadRefName())
 			require.NoError(t, err)
 			testSubmitReview(t, ownerSession, "user2", "repo1", index, commitID, "approve", http.StatusOK)
-			testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "not approved, head ref moved\n") // the push hook handles the reviews, the queued push task can run later
+			testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "not approved, head ref moved\n")
 			testIssueClose(t, posterSession, "user2", "repo1", index)
 			reopenWeb(t)
 			review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, CommitID: commitID, Type: issues_model.ReviewTypeApprove})
@@ -661,7 +661,7 @@ func TestPullPushWithoutPosterAccessDismissesApproval(t *testing.T) {
 			require.NoError(t, git.PushManaged(t.Context(), headRepo, headRepo, git.PushOptions{
 				FromCommit: commitID, ToRefName: git.BranchPrefix + "master", Env: repo_module.PushingEnvironment(headRepo.Owner, headRepo),
 			}))
-			pull_service.AddTestPullRequestTask(pull_service.TestPullRequestOptions{ // the push runs it in the background, don't wait for that
+			pull_service.AddTestPullRequestTask(pull_service.TestPullRequestOptions{
 				RepoID: headRepo.ID, Doer: headRepo.Owner, Branch: "master", IsSync: true, OldCommitID: headCommitID, NewCommitID: commitID,
 			})
 			syncedCommitID, err := git.GetFullCommitID(t.Context(), baseRepo, pr.GetGitHeadRefName())
@@ -682,7 +682,6 @@ func TestPullPushWithoutPosterAccessDismissesApproval(t *testing.T) {
 		assert.True(t, review.Stale)
 		assert.True(t, review.Dismissed)
 
-		// a new head can be merged as soon as the head ref has moved, so its reviews are handled before the queued push task
 		reviewedCommitID, err := git.GetFullCommitID(t.Context(), baseRepo, pr.GetGitHeadRefName())
 		require.NoError(t, err)
 		testSubmitReview(t, reviewerSession, "user4", "repo1", strconv.FormatInt(pr.Index, 10), reviewedCommitID, "approve", http.StatusOK)

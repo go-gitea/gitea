@@ -200,6 +200,7 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 		return
 	}
 	ctx.Data["Issue"] = comment.Issue
+	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(true)
 	if err = comment.Issue.LoadPullRequest(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
 		return

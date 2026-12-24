@@ -348,9 +348,13 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 			return nil, nil, err
 		}
 
-		if headCommitID == commitID {
-			stale = false
-		} else {
+		latest, err := issues_model.GetPullRequestByID(ctx, pr.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		stale = pr.BaseBranch != latest.BaseBranch // changed while waiting for the lock
+		pr.BaseBranch = latest.BaseBranch
+		if !stale && headCommitID != commitID {
 			stale, err = checkIfPRContentChanged(ctx, pr, commitID, headCommitID)
 			if err != nil {
 				return nil, nil, err
@@ -389,8 +393,11 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	return review, comm, nil
 }
 
-// dismissStaleApprovals dismisses the stale approvals if the branch protection asks for it and returns the created comments
-func dismissStaleApprovals(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) ([]*issues_model.Comment, error) {
+// markReviewsStale also dismisses the approvals if the branch protection asks for it, the caller must hold the review lock and notify about the returned comments
+func markReviewsStale(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) ([]*issues_model.Comment, error) {
+	if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
+		return nil, err
+	}
 	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
 	if err != nil || pb == nil || !pb.DismissStaleApprovals {
 		return nil, err
@@ -415,24 +422,30 @@ func dismissStaleApprovals(ctx context.Context, doer *user_model.User, pr *issue
 			return nil, err
 		}
 
-		comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
-			Doer:     doer,
-			Content:  "Pull request changed, approval review dismissed automatically according to repository settings",
-			Type:     issues_model.CommentTypeDismissReview,
-			ReviewID: review.ID,
-			Issue:    review.Issue,
-			Repo:     review.Issue.Repo,
-		})
+		comment, err := createDismissComment(ctx, doer, review, "Pull request changed, approval review dismissed automatically according to repository settings")
 		if err != nil {
 			return nil, err
 		}
-
-		comment.Review = review
-		comment.Poster = doer
-		comment.Issue = review.Issue
 		comments = append(comments, comment)
 	}
 	return comments, nil
+}
+
+func createDismissComment(ctx context.Context, doer *user_model.User, review *issues_model.Review, message string) (*issues_model.Comment, error) {
+	comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
+		Doer:     doer,
+		Content:  message,
+		Type:     issues_model.CommentTypeDismissReview,
+		ReviewID: review.ID,
+		Issue:    review.Issue,
+		Repo:     review.Issue.Repo,
+	})
+	if err != nil {
+		return nil, err
+	}
+	comment.Review = review
+	comment.Issue = review.Issue
+	return comment, nil
 }
 
 // DismissReview dismissing stale review by repo admin
@@ -499,21 +512,10 @@ func DismissReview(ctx context.Context, reviewID, repoID int64, message string, 
 		return nil, err
 	}
 
-	comment, err = issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
-		Doer:     doer,
-		Content:  message,
-		Type:     issues_model.CommentTypeDismissReview,
-		ReviewID: review.ID,
-		Issue:    review.Issue,
-		Repo:     review.Issue.Repo,
-	})
+	comment, err = createDismissComment(ctx, doer, review, message)
 	if err != nil {
 		return nil, err
 	}
-
-	comment.Review = review
-	comment.Poster = doer
-	comment.Issue = review.Issue
 
 	notify_service.PullReviewDismiss(ctx, doer, review, comment)
 

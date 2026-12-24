@@ -205,7 +205,7 @@ func (protectBranch *ProtectedBranch) LoadRepo(ctx context.Context) (err error) 
 	return err
 }
 
-// CountsStaleApprovals returns whether stale approvals count. If pushes dismiss them, an approval submitted for an outdated commit must not count either.
+// CountsStaleApprovals is also false if pushes dismiss approvals: one submitted later for an outdated commit must not count either
 func (protectBranch *ProtectedBranch) CountsStaleApprovals() bool {
 	return !protectBranch.IgnoreStaleApprovals && !protectBranch.DismissStaleApprovals
 }

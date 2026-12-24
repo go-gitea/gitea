@@ -121,7 +121,6 @@ func TestAPIProjects(t *testing.T) {
 		}
 		loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/issues/posters"), http.StatusNotFound)
 
-		// access that only the loaded repository permission knows
 		for _, unitType := range []unit.Type{unit.TypeIssues, unit.TypeProjects} {
 			require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(t.Context(), &repo_model.RepoUnit{RepoID: 3, Type: unitType, AnonymousAccessMode: perm.AccessModeRead}))
 		}

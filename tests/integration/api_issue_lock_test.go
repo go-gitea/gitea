@@ -130,7 +130,6 @@ func TestAPILockIssue(t *testing.T) {
 		assertEdit(t, http.StatusCreated, http.StatusOK)
 		assertDeleteHistory(t, http.StatusOK)
 
-		// without the time tracker, a running stopwatch can only be canceled
 		stopwatch(t, "start", http.StatusOK)
 		issuesUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: 1, Type: unit.TypeIssues})
 		issuesUnit.IssuesConfig().EnableTimetracker = false
@@ -142,7 +141,7 @@ func TestAPILockIssue(t *testing.T) {
 	})
 
 	t.Run("PullPosterCannotSetAllowEdits", func(t *testing.T) {
-		pull := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 8}) // user12/repo10#1 from user13/repo11
+		pull := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 8})
 		pull.PosterID = 13
 		require.NoError(t, issues_model.UpdateIssueCols(t.Context(), pull, "poster_id"))
 		posterSession := loginUser(t, "user13")

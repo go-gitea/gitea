@@ -2,7 +2,7 @@
 	<div class="divider"></div>
 
 	<div class="ui depending">
-		{{if (and (not .BlockedByDependencies) (not .BlockedByDependenciesNotPermitted) (not .BlockingDependencies) (not .BlockingDependenciesNotPermitted))}}
+		{{if (and (not .BlockedByDependencies) (not .BlockedByNotPermittedCount) (not .BlockingDependencies) (not .BlockingNotPermittedCount))}}
 			<span class="text"><strong>{{ctx.Locale.Tr "repo.issues.dependency.title"}}</strong></span>
 			<br>
 			<p>
@@ -14,7 +14,7 @@
 			</p>
 		{{end}}
 
-		{{if or .BlockingDependencies .BlockingDependenciesNotPermitted}}
+		{{if or .BlockingDependencies .BlockingNotPermittedCount}}
 			<span class="text" data-tooltip-content="{{if .Issue.IsPull}}{{ctx.Locale.Tr "repo.issues.dependency.pr_close_blocks"}}{{else}}{{ctx.Locale.Tr "repo.issues.dependency.issue_close_blocks"}}{{end}}">
 				<strong>{{ctx.Locale.Tr "repo.issues.dependency.blocks_short"}}</strong>
 			</span>
@@ -40,15 +40,15 @@
 						</div>
 					</div>
 				{{end}}
-				{{if .BlockingDependenciesNotPermitted}}
+				{{if .BlockingNotPermittedCount}}
 					<div class="item gt-ellipsis">
-						<span>{{ctx.Locale.TrN (len .BlockingDependenciesNotPermitted) "repo.issues.dependency.no_permission_1" "repo.issues.dependency.no_permission_n" (len .BlockingDependenciesNotPermitted)}}</span>
+						<span>{{ctx.Locale.TrN .BlockingNotPermittedCount "repo.issues.dependency.no_permission_1" "repo.issues.dependency.no_permission_n" .BlockingNotPermittedCount}}</span>
 					</div>
 				{{end}}
 			</div>
 		{{end}}
 
-		{{if or .BlockedByDependencies .BlockedByDependenciesNotPermitted}}
+		{{if or .BlockedByDependencies .BlockedByNotPermittedCount}}
 			<span class="text" data-tooltip-content="{{if .Issue.IsPull}}{{ctx.Locale.Tr "repo.issues.dependency.pr_closing_blockedby"}}{{else}}{{ctx.Locale.Tr "repo.issues.dependency.issue_closing_blockedby"}}{{end}}">
 				<strong>{{ctx.Locale.Tr "repo.issues.dependency.blocked_by_short"}}</strong>
 			</span>
@@ -74,9 +74,9 @@
 						</div>
 					</div>
 				{{end}}
-				{{if .BlockedByDependenciesNotPermitted}}
+				{{if .BlockedByNotPermittedCount}}
 					<div class="item gt-ellipsis">
-						<span>{{ctx.Locale.TrN (len .BlockedByDependenciesNotPermitted) "repo.issues.dependency.no_permission_1" "repo.issues.dependency.no_permission_n" (len .BlockedByDependenciesNotPermitted)}}</span>
+						<span>{{ctx.Locale.TrN .BlockedByNotPermittedCount "repo.issues.dependency.no_permission_1" "repo.issues.dependency.no_permission_n" .BlockedByNotPermittedCount}}</span>
 					</div>
 				{{end}}
 			</div>

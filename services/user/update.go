@@ -7,11 +7,9 @@ import (
 	"context"
 	"fmt"
 
-	activities_model "gitea.dev/models/activities"
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
-	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	password_module "gitea.dev/modules/auth/password"
@@ -131,17 +129,16 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 
 	if opts.IsActive.Has() {
 		isActive := opts.IsActive.Value()
-		deactivated := ""
-		if isActive.FromSync {
-			var err error
-			if deactivated, err = user_model.GetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated); err != nil {
+		if isActive.FromSync && isActive.FieldValue && !u.IsActive { // a sync must not activate an account that an admin deactivated
+			deactivated, err := user_model.GetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated)
+			if err != nil {
 				return err
 			}
+			isActive.FieldValue = deactivated != user_model.SettingAccountDeactivated
 		}
-		if deactivated != user_model.SettingAccountDeactivated { // a sync must not activate an account that an admin deactivated
-			u.IsActive = isActive.FieldValue
-			cols = append(cols, "is_active")
-		}
+		u.IsActive = isActive.FieldValue
+
+		cols = append(cols, "is_active")
 	}
 	if opts.IsRestricted.Has() {
 		u.IsRestricted = opts.IsRestricted.Value()
@@ -265,7 +262,7 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 	return nil
 }
 
-// updateReposForOwnerVisibility returns the repositories of the owner. Their forks depend on the visibility of their own owners.
+// updateReposForOwnerVisibility returns the updated repositories without their forks, these depend on their own owners
 func updateReposForOwnerVisibility(ctx context.Context, owner *user_model.User) (repo_model.RepositoryList, error) {
 	repos, _, err := repo_model.GetUserRepositories(ctx, repo_model.SearchRepoOptions{OwnerID: owner.ID, Private: true, ListOptions: db.ListOptionsAll})
 	if err != nil {
@@ -273,20 +270,10 @@ func updateReposForOwnerVisibility(ctx context.Context, owner *user_model.User) 
 	}
 	for _, repo := range repos {
 		repo.Owner = owner
-		if err := access_model.RecalculateAccesses(ctx, repo); err != nil {
-			return nil, fmt.Errorf("RecalculateAccesses: %w", err)
-		}
-		if !owner.IsOrganization() || owner.Visibility != structs.VisibleTypePrivate {
-			continue // the stars and watches would be lost for good
-		}
-		if _, err := db.GetEngine(ctx).Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true}); err != nil {
-			return nil, err
-		}
-		if err := repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
-			return nil, err
-		}
-		if err := repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
-			return nil, err
+		if owner.IsOrganization() && owner.Visibility.IsPrivate() { // not for users, their stars and watches would be lost for good
+			if err := repo_service.MakeRepoActivityPrivate(ctx, repo.ID); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return repos, nil

@@ -213,7 +213,6 @@ func TestSignupEmailActive(t *testing.T) {
 			assert.Equal(t, confirmed, unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{UID: user.ID}).IsActivated)
 		}
 
-		// deactivated before the setting existed
 		require.NoError(t, user_model.DeleteUserSetting(t.Context(), user.ID, user_model.SettingsKeyAccountDeactivated))
 		_, err := db.Exec(t.Context(), "UPDATE email_address SET is_activated=? WHERE uid=?", true, user.ID)
 		require.NoError(t, err)
@@ -221,7 +220,6 @@ func TestSignupEmailActive(t *testing.T) {
 	})
 
 	t.Run("EmailDeactivated", func(t *testing.T) {
-		// an email that has to be confirmed again makes the account pending, but not a deactivated one
 		setEmail := func(activate bool) {
 			require.NoError(t, user_model.ActivateUserEmail(t.Context(), user.ID, user.Email, activate))
 		}

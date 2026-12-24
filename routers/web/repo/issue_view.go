@@ -116,23 +116,19 @@ func roleDescriptor(ctx *context.Context, repo *repo_model.Repository, poster *u
 	return roleDesc, nil
 }
 
-// checkBlockedByIssues return canRead and notPermitted
-func checkBlockedByIssues(ctx *context.Context, blockers []*issues_model.DependencyInfo) (canRead, notPermitted []*issues_model.DependencyInfo) {
+func checkBlockedByIssues(ctx *context.Context, blockers []*issues_model.DependencyInfo) (canRead []*issues_model.DependencyInfo, notPermittedCount int) {
 	for _, blocker := range blockers {
 		perm, err := ctx.DoerRepoPermission(&blocker.Repository)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
-			return nil, nil
+			return nil, 0
 		}
 		if perm.CanReadIssuesOrPulls(blocker.Issue.IsPull) {
 			canRead = append(canRead, blocker)
-		} else {
-			notPermitted = append(notPermitted, blocker)
 		}
 	}
 	sortDependencyInfo(canRead)
-	sortDependencyInfo(notPermitted)
-	return canRead, notPermitted
+	return canRead, len(blockers) - len(canRead)
 }
 
 func sortDependencyInfo(blockers []*issues_model.DependencyInfo) {
@@ -466,7 +462,7 @@ func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["BlockedByDependencies"], ctx.Data["BlockedByDependenciesNotPermitted"] = checkBlockedByIssues(ctx, blockedBy)
+	ctx.Data["BlockedByDependencies"], ctx.Data["BlockedByNotPermittedCount"] = checkBlockedByIssues(ctx, blockedBy)
 	if ctx.Written() {
 		return
 	}
@@ -477,7 +473,7 @@ func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model
 		return
 	}
 
-	ctx.Data["BlockingDependencies"], ctx.Data["BlockingDependenciesNotPermitted"] = checkBlockedByIssues(ctx, blocking)
+	ctx.Data["BlockingDependencies"], ctx.Data["BlockingNotPermittedCount"] = checkBlockedByIssues(ctx, blocking)
 }
 
 func (prInfo *pullRequestViewInfo) prepareMergeBoxCommitSigning(ctx *context.Context) {

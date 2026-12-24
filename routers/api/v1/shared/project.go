@@ -13,7 +13,6 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
@@ -1616,15 +1615,13 @@ func ListProjectColumnIssues(ctx *context.APIContext) {
 	// reading the board doesn't imply reading issues and pull requests
 	if scope.Repo != nil {
 		issuesOpts.RepoIDs = []int64{scope.Repo.ID}
-		canReadIssues, canReadPulls := ctx.Repo.Permission.CanRead(unit.TypeIssues), ctx.Repo.Permission.CanRead(unit.TypePullRequests)
-		if !canReadIssues && !canReadPulls {
+		isPull, canReadAny := common.ParseIssueFilterTypeIsPullWithPermission(ctx.Repo.Permission, "")
+		if !canReadAny {
 			ctx.SetTotalCountHeader(0)
 			ctx.JSON(http.StatusOK, []*api.Issue{})
 			return
 		}
-		if canReadIssues != canReadPulls {
-			issuesOpts.IsPull = optional.Some(canReadPulls)
-		}
+		issuesOpts.IsPull = isPull
 	} else {
 		issuesOpts.Owner = scope.Owner
 		issuesOpts.RepoCond = issues_model.ReadableRepoCond(ctx.Doer)

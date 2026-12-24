@@ -4,8 +4,6 @@
 package agit
 
 import (
-	"os"
-	"strings"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -16,7 +14,6 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 	pull_service "gitea.dev/services/pull"
@@ -115,10 +112,10 @@ func TestAgitUpdateReviews(t *testing.T) {
 		require.NoError(t, git.UpdateRef(ctx, repo, pr.GetGitHeadRefName(), commitID))
 	}(headCommitID())
 	commitTree := func(treeish string) string {
-		commitID, _, err := gitcmd.NewCommand("commit-tree", "-m", "test").AddOptionValues("-p", headCommitID()).AddDynamicArguments(treeish + "^{tree}").
-			WithRepo(repo).WithEnv(append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")).RunStdString(ctx)
+		signature := poster.NewGitSig()
+		commitID, err := git.CommitTree(ctx, repo, signature, signature, treeish+"^{tree}", git.CommitTreeOpts{Parents: []string{headCommitID()}, Message: "test"})
 		require.NoError(t, err)
-		return strings.TrimSpace(commitID)
+		return commitID.String()
 	}
 	push := func(commitID string) error {
 		_, err := ProcReceive(ctx, repo, gitRepo, access_model.Permission{}, &ProcReceiveOptions{

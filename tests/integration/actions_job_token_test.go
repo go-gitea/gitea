@@ -190,7 +190,6 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 				})
 
 				t.Run("ListOwnRepo", func(t *testing.T) {
-					// the only accessible repository is on the first page, also if the owner is hidden
 					for _, visibility := range []structs.VisibleType{structs.VisibleTypePublic, structs.VisibleTypePrivate} {
 						require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: repo.OwnerID, Visibility: visibility}, "visibility"))
 						resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user5/repos?limit=1").AddTokenAuth(task.Token), NoExpectedStatus)
@@ -244,7 +243,8 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 			// 1. Create Organization
 			orgName := "org-cross-test"
 			req := NewRequestWithJSON(t, "POST", "/api/v1/orgs", &structs.CreateOrgOption{
-				UserName: orgName,
+				UserName:   orgName,
+				Visibility: "limited",
 			}).AddTokenAuth(token)
 			MakeRequest(t, req, http.StatusCreated)
 
@@ -289,10 +289,15 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 				Reponame: "repo-B",
 			}
 
+			listRepos := func(t *testing.T) string {
+				return MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/"+orgName+"/repos").AddTokenAuth(taskA.Token), http.StatusOK).Header().Get("X-Total-Count")
+			}
+
 			testCtxA.ExpectedCode = http.StatusOK
 			t.Run("PublicCrossRepoAccess", doAPIGetRepository(testCtxA, func(t *testing.T, r structs.Repository) {
 				assert.Equal(t, "repo-B", r.Name)
 			}))
+			assert.Equal(t, "2", listRepos(t))
 
 			// make repo-B be private
 			req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/org-cross-test/repo-B", &structs.EditRepoOption{Private: new(true)}).AddTokenAuth(token)
@@ -300,6 +305,7 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 
 			testCtxA.ExpectedCode = http.StatusNotFound
 			t.Run("NoPrivateCrossRepoAccess", doAPIGetRepository(testCtxA, nil))
+			assert.Equal(t, "1", listRepos(t))
 
 			ownerActionsCfg := actions_model.OwnerActionsConfig{AllowedCrossRepoIDs: []int64{repoBID}}
 			require.NoError(t, actions_model.SetOwnerActionsConfig(t.Context(), owner.ID, ownerActionsCfg))
@@ -308,6 +314,7 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 			t.Run("AccessToSelectedPrivateRepo", doAPIGetRepository(testCtxA, func(t *testing.T, r structs.Repository) {
 				assert.Equal(t, "repo-B", r.Name)
 			}))
+			assert.Equal(t, "2", listRepos(t))
 
 			t.Run("RepoTransfer", func(t *testing.T) {
 				ownerActionsCfg, err := actions_model.GetOwnerActionsConfig(t.Context(), owner.ID)

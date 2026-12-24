@@ -768,7 +768,8 @@ func TestAPISearchIssuesAfterOwnerVisibilityChange(t *testing.T) {
 		require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second))
 		return MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/issues/search?state=all&q=issue1"), http.StatusOK).Header().Get("X-Total-Count")
 	}
-	defer anonymousTotal(api.VisibleTypePublic) // the index outlives the test
+	defer anonymousTotal(api.VisibleTypePublic)
 	assert.Equal(t, "0", anonymousTotal(api.VisibleTypePrivate))
 	assert.NotEqual(t, "0", anonymousTotal(api.VisibleTypePublic))
+	assert.Equal(t, "0", anonymousTotal(api.VisibleTypePrivate))
 }

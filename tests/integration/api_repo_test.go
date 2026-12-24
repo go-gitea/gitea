@@ -80,7 +80,7 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 33})
 		collaborator := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
 		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeRead))
-		require.NoError(t, db.Insert(t.Context(), &user_model.Follow{UserID: repo.OwnerID, FollowID: collaborator.ID})) // makes the owner visible
+		require.NoError(t, db.Insert(t.Context(), &user_model.Follow{UserID: repo.OwnerID, FollowID: collaborator.ID}))
 		setOwnerVisibility := func(visibility api.VisibleType) {
 			require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: repo.OwnerID, Visibility: visibility}, "visibility"))
 		}
@@ -97,7 +97,7 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 	})
 
 	t.Run("PrivateOrgReposAsCollaborator", func(t *testing.T) {
-		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 40}) // owned by privated_org
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 40})
 		collaborator := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
 		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeWrite))
 		for _, format := range []string{"/api/v1/users/%s/repos", "/api/v1/orgs/%s/repos"} {

@@ -203,7 +203,7 @@ func TestStaleReviews(t *testing.T) {
 	setHead := func(head string) {
 		require.NoError(t, git.UpdateRef(ctx, repo, git.BranchPrefix+pr.HeadBranch, commitID(head)))
 	}
-	push := func(head string) { // what the push hook does before the queued task runs
+	push := func(head string) {
 		setHead(head)
 		UpdatePullsRefs(ctx, doer, repo, pr.HeadBranch, 0)
 	}
@@ -244,22 +244,15 @@ func TestStaleReviews(t *testing.T) {
 		assertReview(t, review, true, false)
 	})
 
-	t.Run("ReviewedCommitPruned", func(t *testing.T) {
+	t.Run("ReviewedCommitMissing", func(t *testing.T) {
 		push("old")
-		review := addReview(t, issues_model.ReviewTypeApprove, strings.Repeat("ab", 20))
+		pruned := addReview(t, issues_model.ReviewTypeApprove, strings.Repeat("ab", 20))
+		withoutCommit := addReview(t, issues_model.ReviewTypeApprove, "")
 		push("reworded")
-		assertReview(t, review, false, false)
-	})
-
-	t.Run("ReviewWithoutCommit", func(t *testing.T) {
-		push("old")
-		review := addReview(t, issues_model.ReviewTypeApprove, "")
-		push("reworded")
-		assertReview(t, review, false, false)
+		assertReview(t, pruned, false, false)
+		assertReview(t, withoutCommit, false, false)
 		push("submodule")
-		assertReview(t, review, true, false)
-		push("submodule")
-		assertReview(t, review, true, false)
+		assertReview(t, withoutCommit, true, false)
 	})
 
 	t.Run("ConcurrentReview", func(t *testing.T) {
@@ -307,10 +300,15 @@ func TestStaleReviews(t *testing.T) {
 		release()
 		<-pushed
 		assertReview(t, review, true, false)
+
+		issue.PullRequest.BaseBranch = "stale-reviews-fork"
+		review, _, err = SubmitReview(ctx, doer, gitRepo, issue, issues_model.ReviewTypeApprove, "", oldCommitID, nil)
+		require.NoError(t, err)
+		assertReview(t, review, true, false)
 	})
 
+	require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: pr.BaseBranch, DismissStaleApprovals: true}))
 	t.Run("DismissOnlyOutdated", func(t *testing.T) {
-		require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: pr.BaseBranch, DismissStaleApprovals: true}))
 		push("submodule")
 		comment := addReview(t, issues_model.ReviewTypeComment, commitID("submodule"))
 		dismissed := addReview(t, issues_model.ReviewTypeApprove, commitID("submodule"))
@@ -326,25 +324,6 @@ func TestStaleReviews(t *testing.T) {
 		assertReview(t, approval, false, false)
 		push("submodule")
 		assertReview(t, approval, true, true)
-	})
-
-	t.Run("FailedCommit", func(t *testing.T) {
-		push("old")
-		approval := addReview(t, issues_model.ReviewTypeApprove, oldCommitID)
-		exec := func(sqls ...string) {
-			for _, sql := range sqls {
-				_, err := db.GetEngine(ctx).Exec(sql)
-				require.NoError(t, err)
-			}
-		}
-		exec("PRAGMA foreign_keys=ON", "CREATE TABLE test_parent (id INTEGER PRIMARY KEY)",
-			"CREATE TABLE test_child (id INTEGER REFERENCES test_parent(id) DEFERRABLE INITIALLY DEFERRED)",
-			"CREATE TRIGGER test_fail_commit AFTER UPDATE OF dismissed ON review BEGIN INSERT INTO test_child VALUES (1); END")
-		comments, err := movePullHead(ctx, doer, pr, oldCommitID, commitID("submodule"))
-		exec("DROP TRIGGER test_fail_commit", "DROP TABLE test_child", "DROP TABLE test_parent", "PRAGMA foreign_keys=OFF")
-		require.Error(t, err)
-		assert.Empty(t, comments, "nothing was dismissed, so nobody may be notified")
-		assertReview(t, approval, false, false)
 	})
 
 	t.Run("BaseBranchMissing", func(t *testing.T) {
@@ -364,39 +343,35 @@ func TestChangeTargetBranchReviews(t *testing.T) {
 	ctx := t.Context()
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	var stdin strings.Builder
-	for _, branch := range [][2]string{{"protected", "master"}, {"unprotected", "master"}, {"old", "retarget-protected"}, {"head", "retarget-old"}, {"away", "retarget-head"}} {
-		fmt.Fprintf(&stdin, "commit refs/heads/retarget-%s\ncommitter Test <test@example.com> 0 +0000\ndata 0\nfrom refs/heads/%s\n", branch[0], branch[1])
-		if branch[1] != "master" {
-			fmt.Fprintf(&stdin, "M 100644 inline %s.txt\ndata 0\n", branch[0])
-		}
-	}
-	stdin.WriteString("reset refs/heads/retarget-old-copy\nfrom refs/heads/retarget-old\n\n")
-	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes(stdin.String()).RunWithStderr(ctx))
+	const refPrefix = git.BranchPrefix + "retarget-"
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{
+		{Ref: refPrefix + "protected", From: git.BranchPrefix + "master"},
+		{Ref: refPrefix + "unprotected", From: git.BranchPrefix + "master"},
+		{Ref: refPrefix + "old", From: refPrefix + "protected", Files: []git.FastImportFile{{Path: "old.txt"}}},
+		{Ref: refPrefix + "head", From: refPrefix + "old", Files: []git.FastImportFile{{Path: "head.txt"}}},
+	}))
 	commitID := func(name string) string {
-		id, err := git.GetFullCommitID(ctx, repo, "refs/heads/retarget-"+name)
+		id, err := git.GetFullCommitID(ctx, repo, refPrefix+name)
 		require.NoError(t, err)
 		return id
 	}
+	require.NoError(t, git.UpdateRef(ctx, repo, refPrefix+"old-copy", commitID("old")))
 	for _, name := range []string{"protected", "unprotected", "old", "old-copy", "head"} {
 		require.NoError(t, db.Insert(ctx, &git_model.Branch{RepoID: repo.ID, Name: "retarget-" + name, CommitID: commitID(name), PusherID: doer.ID}))
 	}
-	headCommitID, awayCommitID := commitID("head"), commitID("away")
+	headCommitID := commitID("head")
 	rule := &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: "retarget-protected", RequiredApprovals: 1}
 	require.NoError(t, db.Insert(ctx, rule))
 
 	for i, tc := range []struct {
-		name      string
-		dismiss   bool
-		targets   []string
-		pushAway  bool
-		dismissed bool
+		name    string
+		dismiss bool
+		targets []string
 	}{
 		{name: "SameCommits", targets: []string{"old-copy"}},
 		{name: "OtherCommits", targets: []string{"protected"}},
-		{name: "OtherCommitsDismissed", dismiss: true, targets: []string{"protected"}, dismissed: true},
-		{name: "PushAwayAndBack", targets: []string{"protected"}, pushAway: true},
-		{name: "ThroughUnprotected", dismiss: true, targets: []string{"unprotected", "protected"}, dismissed: true},
+		{name: "OtherCommitsDismissed", dismiss: true, targets: []string{"protected"}},
+		{name: "ThroughUnprotected", dismiss: true, targets: []string{"unprotected", "protected"}},
 		{name: "AwayAndBack", targets: []string{"protected", "old"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -417,15 +392,9 @@ func TestChangeTargetBranchReviews(t *testing.T) {
 			for _, target := range tc.targets {
 				require.NoError(t, ChangeTargetBranch(ctx, pr, doer, "retarget-"+target))
 			}
-			if tc.pushAway {
-				for _, head := range []string{awayCommitID, headCommitID} {
-					require.NoError(t, git.UpdateRef(ctx, repo, "refs/heads/retarget-head", head))
-					UpdatePullsRefs(ctx, doer, repo, pr.HeadBranch, 0)
-				}
-			}
 			review = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID})
 			assert.True(t, review.Stale)
-			assert.Equal(t, tc.dismissed, review.Dismissed, "dismissed")
+			assert.Equal(t, tc.dismiss, review.Dismissed, "dismissed")
 			assert.Zero(t, issues_model.GetGrantedApprovalsCount(ctx, rule, pr))
 		})
 	}

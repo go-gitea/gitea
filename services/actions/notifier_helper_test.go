@@ -115,7 +115,7 @@ func TestGetApprovalUsersAddsForkPullRequestAuthorUnlessDefaultBranchWorkflow(t 
 	require.NoError(t, err)
 	assert.Equal(t, []*user_model.User{doer}, approvalUsers)
 
-	pr.Issue.OriginalAuthor, pr.Issue.PosterID, pr.Issue.Poster = "someone", doer.ID, doer // migrated by the doer
+	pr.Issue.OriginalAuthor, pr.Issue.PosterID, pr.Issue.Poster = "someone", doer.ID, doer
 	approvalUsers, err = getApprovalUsers(t.Context(), &notifyInput{Doer: doer, PullRequest: pr, Event: webhook_module.HookEventPullRequest}, true)
 	require.NoError(t, err)
 	assert.Equal(t, []*user_model.User{doer, user_model.NewGhostUser()}, approvalUsers)

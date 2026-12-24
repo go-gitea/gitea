@@ -498,7 +498,7 @@ func TestPackageAccess(t *testing.T) {
 		}
 
 		for _, target := range anonymousTargets {
-			expectedStatus := util.Iif(target.ExpectedStatus == http.StatusUnauthorized, http.StatusNotFound, target.ExpectedStatus) // the same as for a missing owner
+			expectedStatus := util.Iif(target.ExpectedStatus == http.StatusUnauthorized, http.StatusNotFound, target.ExpectedStatus)
 			MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name), expectedStatus)
 		}
 	})

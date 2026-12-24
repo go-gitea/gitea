@@ -4,6 +4,7 @@
 package user
 
 import (
+	"fmt"
 	"testing"
 
 	activities_model "gitea.dev/models/activities"
@@ -144,21 +145,22 @@ func TestSyncKeepsAdminDeactivation(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 28})
 
-	for _, step := range []struct {
+	for i, step := range []struct {
 		fromSync, active, expected bool
 	}{
 		{fromSync: true, active: false, expected: false},
 		{fromSync: true, active: true, expected: true},
 		{fromSync: false, active: false, expected: false},
-		{fromSync: true, active: false, expected: false}, // must not take over the deactivation by the admin
+		{fromSync: true, active: false, expected: false},
 		{fromSync: true, active: true, expected: false},
 		{fromSync: false, active: true, expected: true},
 	} {
 		isActive := optional.Some(UpdateOptionField[bool]{FieldValue: step.active, FromSync: step.fromSync})
-		assert.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{FullName: optional.Some("Synced"), IsActive: isActive}))
+		fullName := fmt.Sprintf("Synced %d", i)
+		assert.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{FullName: optional.Some(fullName), IsActive: isActive}))
 		user = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 28})
 		assert.Equal(t, step.expected, user.IsActive)
-		assert.Equal(t, "Synced", user.FullName)
+		assert.Equal(t, fullName, user.FullName)
 	}
 }
 
@@ -194,15 +196,16 @@ func TestUpdateUserVisibility(t *testing.T) {
 
 func TestUpdateUserVisibilityUpdatesRepos(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.API.DefaultPagingNum, 1)()
 
 	watcher := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
 	fork := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	for _, tc := range []struct{ ownerID, repoID int64 }{{12, 10}, {3, 32}} { // a user and an organization
+	for _, tc := range []struct{ ownerID, repoID int64 }{{12, 10}, {3, 32}} {
 		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: tc.ownerID})
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: tc.repoID, OwnerID: tc.ownerID}, "is_private=false")
 		fork.ForkID = repo.ID
 		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), fork, "fork_id"))
-		require.NoError(t, repo_service.CheckDaemonExportOK(t.Context(), repo)) // the fixture repositories have no export file
+		require.NoError(t, repo_service.CheckDaemonExportOK(t.Context(), repo))
 		action := &activities_model.Action{UserID: owner.ID, ActUserID: owner.ID, RepoID: repo.ID, OpType: activities_model.ActionCreateRepo}
 		require.NoError(t, db.Insert(t.Context(), action))
 		for _, r := range []*repo_model.Repository{repo, fork} {

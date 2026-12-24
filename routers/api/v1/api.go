@@ -1543,7 +1543,7 @@ func Routes() *web.Router {
 						m.Get("/{sha}", repo.GetSingleCommit) // GitHub-compatible endpoint
 						m.Get("/{sha}.{diffType:diff|patch}", repo.DownloadCommitDiffOrPatch)
 					}, context.ReferencesGitRepo(true))
-					m.Get("/{sha}/pull", mustAllowPulls, repo.GetCommitPullRequest)
+					m.Get("/{sha}/pull", mustEnableUnit(unit.TypePullRequests), repo.GetCommitPullRequest)
 				}, reqRepoReader(unit.TypeCode))
 				m.Group("/git", func() {
 					m.Group("/commits", func() {

@@ -333,17 +333,10 @@ func DeleteIssuesByRepoID(ctx context.Context, repoID int64) (attachmentPaths []
 // * If the issue is locked, then the doer can only access the content if they have write access.
 func CanSelfChangeOrAccessContent(doer *user_model.User, doerPerm access_model.Permission, refIssue *issues_model.Issue, contentPosterID int64, accessMode perm.AccessMode) bool {
 	unitType := util.Iif(refIssue.IsPull, unit.TypePullRequests, unit.TypeIssues)
-	if doer == nil || !doerPerm.CanAccess(perm.AccessModeRead, unitType) {
+	if doer == nil || !doerPerm.CanRead(unitType) || IsLockedForDoer(refIssue, doerPerm) {
 		return false
 	}
-	ok := doerPerm.CanActAsAuthorOf(doer, contentPosterID, refIssue.IsPull) || doerPerm.CanAccess(accessMode, unitType)
-	if !ok {
-		return false
-	}
-	if refIssue.IsLocked && !doerPerm.CanWrite(unitType) {
-		return false
-	}
-	return true
+	return doerPerm.CanActAsAuthorOf(doer, contentPosterID, refIssue.IsPull) || doerPerm.CanAccess(accessMode, unitType)
 }
 
 // CanEditIssue returns whether the doer can edit the issue itself, the poster can't while it is locked

@@ -152,7 +152,6 @@ func TestBlockUser(t *testing.T) {
 				session.MakeRequest(t, NewRequestWithValues(t, "POST", webURL, map[string]string{"action": "block", "blockee": "user31"}), http.StatusOK)
 				defer MakeRequest(t, NewRequest(t, "DELETE", blocksURL+"/user31").AddTokenAuth(blockerToken), http.StatusNoContent)
 
-				// the lists only show the name of a user the doer can't see
 				resp := MakeRequest(t, NewRequest(t, "GET", blocksURL).AddTokenAuth(blockerToken), http.StatusOK)
 				assert.Contains(t, DecodeJSON(t, resp, []api.User{}), api.User{ID: 31, UserName: "user31"})
 				page := session.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusOK).Body.String()

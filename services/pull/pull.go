@@ -45,9 +45,7 @@ func getPullWorkingLockKey(prID int64) string {
 	return fmt.Sprintf("pull_working_%d", prID)
 }
 
-// getPullReviewLockKey is for comparing reviews with the head and the target branch, none may change meanwhile.
-// It can be taken while holding the working lock but not the other way round: updating a pull request
-// holds the working lock while the push hook synchronizes the head.
+// getPullReviewLockKey guards the reviews, the head and the target branch while they are compared, never take the working lock while holding it
 func getPullReviewLockKey(prID int64) string {
 	return fmt.Sprintf("pull_review_%d", prID)
 }
@@ -385,10 +383,7 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 			return fmt.Errorf("RecalculateReviewsOfficial: %w", err)
 		}
 		// even with the same merge base: it can have changed since the reviews if the old target branch was rewound
-		if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
-			return err
-		}
-		if dismissComments, err = dismissStaleApprovals(ctx, doer, pr); err != nil {
+		if dismissComments, err = markReviewsStale(ctx, doer, pr); err != nil {
 			return err
 		}
 
@@ -496,8 +491,7 @@ func syncReopenedPullHead(ctx context.Context, pr *issues_model.PullRequest, pus
 	return nil
 }
 
-// syncReviews marks the reviews as stale and dismisses the approvals if configured, unless both heads have the same content.
-// The caller must hold the review lock, and send the notifications for the returned comments after releasing it.
+// syncReviews marks the reviews as stale and dismisses the approvals if configured, unless both heads have the same content
 func syncReviews(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldHeadCommitID, newHeadCommitID string) ([]*issues_model.Comment, error) {
 	changed, err := checkIfPRContentChanged(ctx, pr, oldHeadCommitID, newHeadCommitID)
 	if ctx.Err() != nil { // a shutdown must not dismiss approvals
@@ -508,16 +502,9 @@ func syncReviews(ctx context.Context, doer *user_model.User, pr *issues_model.Pu
 		return nil, nil
 	}
 
-	comments, err := db.WithTx2(ctx, func(ctx context.Context) ([]*issues_model.Comment, error) {
-		if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
-			return nil, err
-		}
-		return dismissStaleApprovals(ctx, doer, pr)
+	return db.WithTx2(ctx, func(ctx context.Context) ([]*issues_model.Comment, error) {
+		return markReviewsStale(ctx, doer, pr)
 	})
-	if err != nil { // the comments are also set if the commit failed
-		return nil, err
-	}
-	return comments, nil
 }
 
 // RemoveScheduledAutoMerge cancels a previously scheduled pull request
@@ -580,17 +567,15 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 
 		releasePRLocks := make([]globallock.ReleaseFunc, 0, len(headBranchPRs))
 		checkingPRIDs := make([]int64, 0, len(headBranchPRs))
+		syncedPRs := make(issues_model.PullRequestList, 0, len(headBranchPRs))
 		for _, pr := range headBranchPRs {
 			log.Trace("Updating PR[%d]: composing new test task", pr.ID)
 			pr.HeadRepo = repo // avoid loading again
-			if pr.Flow == issues_model.PullRequestFlowGithub {
-				if _, _, err := syncPullHead(ctx, opts.Doer, pr); err != nil {
-					log.Error("syncPullHead: %v", err)
-					continue
-				}
-			} else {
+			if _, _, err := syncPullHead(ctx, opts.Doer, pr); err != nil {
+				log.Error("syncPullHead: %v", err)
 				continue
 			}
+			syncedPRs = append(syncedPRs, pr)
 
 			// create push comment before check pull request status,
 			// then when the status is mergeable, the comment is already in database, to make testing easy and stable
@@ -615,14 +600,14 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 		}
 
 		if opts.IsSync {
-			if err = headBranchPRs.LoadAttributes(ctx); err != nil {
+			if err = syncedPRs.LoadAttributes(ctx); err != nil {
 				log.Error("PullRequestList.LoadAttributes: %v", err)
 			}
-			if invalidationErr := InvalidateCodeComments(ctx, headBranchPRs, repo, opts.Branch); invalidationErr != nil {
+			if invalidationErr := InvalidateCodeComments(ctx, syncedPRs, repo, opts.Branch); invalidationErr != nil {
 				log.Error("InvalidateCodeComments: %v", invalidationErr)
 			}
 			if err == nil {
-				for _, pr := range headBranchPRs {
+				for _, pr := range syncedPRs {
 					objectFormat := git.ObjectFormatFromName(pr.BaseRepo.ObjectFormatName)
 					if opts.NewCommitID != "" && opts.NewCommitID != objectFormat.EmptyObjectID().String() {
 						newMergeBase, err := git.MergeBase(ctx, pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
@@ -633,9 +618,6 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 							if _, err := pr.UpdateColsIfNotMerged(ctx, "merge_base"); err != nil {
 								log.Error("Update merge base for %-v: %v", pr, err)
 							}
-						}
-						if err = syncCommitDivergence(ctx, pr); err != nil {
-							log.Error("syncCommitDivergence: %v", err)
 						}
 					}
 
@@ -779,11 +761,7 @@ func PushToBaseRepo(ctx context.Context, pr *issues_model.PullRequest) error {
 	if err != nil {
 		return err
 	}
-	if err := git.UpdateRef(ctx, pr.BaseRepo, pr.GetGitHeadRefName(), headCommitID); err != nil {
-		return err
-	}
-	websocket_service.PublishPullHead(pr.ID)
-	return nil
+	return updateHeadRef(ctx, pr, headCommitID)
 }
 
 // syncPullHead points the head ref in the base repo at the head branch commit. The old commit is empty if there was no head ref.
@@ -809,17 +787,15 @@ func syncPullHead(ctx context.Context, doer *user_model.User, pr *issues_model.P
 	return oldCommitID, newCommitID, err
 }
 
-// movePullHead handles the reviews and then moves the head ref: once it has moved the new head could be merged.
-// The caller must hold the review lock, and call notifyDismissedReviews after releasing it, even if an error is returned.
+// movePullHead handles the reviews first, the moved head can be merged. The caller must hold the review lock and notify about the comments even on error.
 func movePullHead(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldCommitID, newCommitID string) ([]*issues_model.Comment, error) {
 	comments, err := syncReviews(ctx, doer, pr, oldCommitID, newCommitID)
 	if err != nil {
 		return nil, err
 	}
-	if err := git.UpdateRef(ctx, pr.BaseRepo, pr.GetGitHeadRefName(), newCommitID); err != nil {
+	if err := updateHeadRef(ctx, pr, newCommitID); err != nil {
 		return comments, err
 	}
-	websocket_service.PublishPullHead(pr.ID)
 	if err := syncCommitDivergence(ctx, pr); err != nil {
 		log.Error("syncCommitDivergence %-v: %v", pr, err)
 	}
@@ -861,24 +837,30 @@ func fetchHeadCommit(ctx context.Context, pr *issues_model.PullRequest) (string,
 	return headCommitID, nil
 }
 
+func updateHeadRef(ctx context.Context, pr *issues_model.PullRequest, headCommitID string) error {
+	if err := git.UpdateRef(ctx, pr.BaseRepo, pr.GetGitHeadRefName(), headCommitID); err != nil {
+		return err
+	}
+	websocket_service.PublishPullHead(pr.ID)
+	return nil
+}
+
 // UpdatePullsRefs update all the PRs head file pointers like /refs/pull/1/head so that it will be dependent by other operations
 func UpdatePullsRefs(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, branch string, pullRequestID int64) {
 	prs, err := getPullRequestsToSync(ctx, repo.ID, branch)
 	if err != nil {
 		log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", repo.ID, branch, err)
-	} else {
-		for _, pr := range prs {
-			log.Trace("Updating PR[%d]: composing new test task", pr.ID)
-			if pr.Flow == issues_model.PullRequestFlowGithub {
-				if pr.ID != pullRequestID { // "update branch" adds no content of the pusher
-					if err := DisableAutoMergeIfNotWriter(ctx, doer, pr, "pushed_by_non_writer"); err != nil {
-						log.Error("DisableAutoMergeIfNotWriter: %v", err)
-					}
-				}
-				if _, _, err := syncPullHead(ctx, doer, pr); err != nil {
-					log.Error("syncPullHead: %v", err)
-				}
+		return
+	}
+	for _, pr := range prs {
+		log.Trace("Updating PR[%d]: composing new test task", pr.ID)
+		if pr.ID != pullRequestID { // "update branch" adds no content of the pusher
+			if err := DisableAutoMergeIfNotWriter(ctx, doer, pr, "pushed_by_non_writer"); err != nil {
+				log.Error("DisableAutoMergeIfNotWriter: %v", err)
 			}
+		}
+		if _, _, err := syncPullHead(ctx, doer, pr); err != nil {
+			log.Error("syncPullHead: %v", err)
 		}
 	}
 }

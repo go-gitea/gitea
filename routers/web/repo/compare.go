@@ -775,6 +775,7 @@ func ExcerptBlob(ctx *context.Context) {
 		} else if issue.IsPull {
 			// FIXME: DIFF-CONVERSATION-DATA: the following data assignment is fragile
 			ctx.Data["Issue"] = issue
+			ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(true)
 			ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
 				return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
 			}

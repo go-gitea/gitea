@@ -2,7 +2,6 @@
 {{$repo := $root.Repository -}}
 {{$repoLink := $root.RepoLink -}}
 {{$issue := $root.Issue -}}
-{{$canWrite := or $root.Permission.IsAdmin $root.HasIssuesOrPullsWritePermission -}}
 {{$signedUserID := or $root.SignedUserID NIL -}}
 {{range $comment := $.comments}}
 {{$createdStr:= DateUtils.TimeSince $comment.CreatedUnix}}
@@ -60,7 +59,7 @@
 		</div>
 		<div class="ui attached segment comment-body">
 			{{$doerIsPoster := eq $signedUserID $comment.PosterID}}
-			<div class="render-content markup" {{if or $canWrite $doerIsPoster}}data-can-edit="true"{{end}}>
+			<div class="render-content markup" {{if or $root.HasIssuesOrPullsWritePermission (and $doerIsPoster (not $root.Issue.IsLocked))}}data-can-edit="true"{{end}}>
 			{{if $comment.RenderedContent}}
 				{{$comment.RenderedContent}}
 			{{else}}

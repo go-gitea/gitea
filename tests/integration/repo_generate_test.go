@@ -103,6 +103,5 @@ func TestRepoCreateHidesInaccessibleTemplate(t *testing.T) {
 
 	createURL := fmt.Sprintf("/repo/create?org=%d&template_id=%d", org.ID, repo.ID)
 	assert.Contains(t, loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", createURL), http.StatusOK).Body.String(), repo.Name)
-	// user28 can create repositories in the organization, but has no access to this one
 	assert.NotContains(t, loginUser(t, "user28").MakeRequest(t, NewRequest(t, "GET", createURL), http.StatusOK).Body.String(), repo.Name)
 }

@@ -156,7 +156,6 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 func TestWebIssueDependencyNeedsRead(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
-	// user4 can write pull requests, but can't read issues
 	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, 2)
 	require.NoError(t, err)
 	_, err = db.DeleteByBean(t.Context(), &organization.TeamUnit{TeamID: 2, Type: unit.TypeIssues})
@@ -225,7 +224,6 @@ func TestIssueDependencyCrossRepoVisibility(t *testing.T) {
 
 	assertDependencyVisible(false)
 
-	// writing issues of this repository doesn't reveal issues of other repositories
 	blockedIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Index: 4})
 	assert.NoError(t, issues_model.CreateIssueDependency(t.Context(), user1, blockedIssue, dependencyIssue))
 	writer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})

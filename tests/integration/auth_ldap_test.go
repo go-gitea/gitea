@@ -377,7 +377,6 @@ func testLDAPUserSyncWithGroupFilter(t *testing.T) {
 		}
 	}
 
-	// Assert the sync only activates the users again that it deactivated itself
 	fry := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "fry"})
 	require.NoError(t, user_service.UpdateUser(t.Context(), fry, &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromValue(false)}))
 	ldapConfig.GroupFilter = oldGroupFilter

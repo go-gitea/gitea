@@ -4,15 +4,15 @@
 package user
 
 import (
+	gocontext "context"
 	"net/http"
 
-	"gitea.dev/models/db"
+	actions_model "gitea.dev/models/actions"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -30,22 +30,18 @@ func listUserRepos(ctx *context.APIContext, owner *user_model.User, missingOwner
 		ListOptions: utils.GetListOptions(ctx),
 		OrderBy:     "id ASC",
 	}
-	ownerCond := builder.Eq{"owner_id": owner.ID}
-	var repos repo_model.RepositoryList
-	var count int64
-	var err error
-	if _, isJob := user_model.GetActionsUserTaskID(ctx.Doer); isJob {
-		repos, err = listJobTokenRepos(ctx, ownerCond)
-		count = int64(len(repos))
-		repos = util.PaginateSlice(repos, opts.Page, opts.PageSize)
-	} else {
-		cond := repo_model.SearchRepositoryCondition(opts)
-		if ctx.IsSigned {
-			// read collaborators of a public repository have no access record, which matters if its owner is private
-			cond = cond.Or(ownerCond.And(repo_model.UserCollaborationRepoCond("id", ctx.Doer.ID), repo_model.DoerTokenRepoCond(ctx.Doer)))
+	cond := repo_model.SearchRepositoryCondition(opts)
+	if taskID, isJob := user_model.GetActionsUserTaskID(ctx.Doer); isJob {
+		var err error
+		if cond, err = jobTokenRepoCond(ctx, taskID, owner); err != nil {
+			ctx.APIErrorInternal(err)
+			return
 		}
-		repos, count, err = repo_model.SearchRepositoryByCondition(ctx, opts, cond, false)
+	} else if ctx.IsSigned {
+		// read collaborators of a public repository have no access record, which matters if its owner is private
+		cond = cond.Or(repo_model.UserCollaborationRepoCond("id", ctx.Doer.ID).And(repo_model.DoerTokenRepoCond(ctx.Doer)))
 	}
+	repos, count, err := repo_model.SearchRepositoryByCondition(ctx, opts, builder.Eq{"owner_id": owner.ID}.And(cond), false)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -77,22 +73,28 @@ func listUserRepos(ctx *context.APIContext, owner *user_model.User, missingOwner
 	ctx.JSON(http.StatusOK, &apiRepos)
 }
 
-// listJobTokenRepos checks each repository, because SQL can't tell which private ones a job token can read
-func listJobTokenRepos(ctx *context.APIContext, cond builder.Cond) (repos repo_model.RepositoryList, _ error) {
-	all, _, err := repo_model.SearchRepositoryByCondition(ctx, repo_model.SearchRepoOptions{ListOptions: db.ListOptionsAll, OrderBy: "id ASC"}, cond, false)
+// jobTokenRepoCond selects the repositories of the owner a job token can read, except private ones shared with a collaborative owner
+func jobTokenRepoCond(ctx gocontext.Context, taskID int64, owner *user_model.User) (builder.Cond, error) {
+	task, err := actions_model.GetTaskByID(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
-	for _, repo := range all {
-		permission, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+	taskRepo, err := repo_model.GetRepositoryByID(ctx, task.RepoID)
+	if err != nil {
+		return nil, err
+	}
+	var cond builder.Cond = builder.Eq{"id": taskRepo.ID}
+	if !owner.Visibility.IsPrivate() {
+		cond = cond.Or(builder.Eq{"is_private": false})
+	}
+	if taskRepo.OwnerID == owner.ID && !task.IsForkPullRequest {
+		ownerCfg, err := actions_model.GetOwnerActionsConfig(ctx, owner.ID)
 		if err != nil {
 			return nil, err
 		}
-		if permission.HasAnyUnitAccess() {
-			repos = append(repos, repo)
-		}
+		cond = cond.Or(builder.In("id", ownerCfg.AllowedCrossRepoIDs))
 	}
-	return repos, nil
+	return cond, nil
 }
 
 // ListUserRepos - list the repos owned by the given user.

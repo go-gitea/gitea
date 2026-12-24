@@ -30,40 +30,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAPIPullUpdate(t *testing.T) {
-	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
-		// Create PR to test
-		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-		org26 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 26})
-		pr := createOutdatedPR(t, user, org26)
-		require.NoError(t, pr.LoadBaseRepo(t.Context()))
-		require.NoError(t, pr.LoadIssue(t.Context()))
-
-		// Test GetDiverging
-		diffCount, err := git.GetDivergingCommits(t.Context(), pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
-		require.NoError(t, err)
-		assert.Equal(t, 1, diffCount.Behind)
-		assert.Equal(t, 1, diffCount.Ahead)
-		assert.Equal(t, diffCount.Behind, pr.CommitsBehind)
-		assert.Equal(t, diffCount.Ahead, pr.CommitsAhead)
-
-		session := loginUser(t, "user2")
-		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
-		req := NewRequestf(t, "POST", "/api/v1/repos/%s/%s/pulls/%d/update", pr.BaseRepo.OwnerName, pr.BaseRepo.Name, pr.Issue.Index).
-			AddTokenAuth(token)
-		session.MakeRequest(t, req, http.StatusOK)
-
-		// Test GetDiverging after update
-		diffCount, err = git.GetDivergingCommits(t.Context(), pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
-		require.NoError(t, err)
-		assert.Equal(t, 0, diffCount.Behind)
-		assert.Equal(t, 2, diffCount.Ahead)
-		pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
-		assert.Equal(t, diffCount.Behind, pr.CommitsBehind)
-		assert.Equal(t, diffCount.Ahead, pr.CommitsAhead)
-	})
-}
-
 func updateRepoPullRequestConfig(t *testing.T, repoID int64, update func(*repo_model.PullRequestsConfig)) {
 	t.Helper()
 
@@ -92,9 +58,17 @@ func setupOutdatedPRWithConfig(t *testing.T, mutate func(*repo_model.PullRequest
 	return pr
 }
 
-func TestPullUpdateKeepsApproval(t *testing.T) {
+func TestAPIPullUpdate(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		pr := setupOutdatedPRWithConfig(t, nil)
+		assertDivergence := func(pr *issues_model.PullRequest, behind, ahead int) {
+			diffCount, err := git.GetDivergingCommits(t.Context(), pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
+			require.NoError(t, err)
+			assert.Equal(t, []int{behind, ahead}, []int{diffCount.Behind, diffCount.Ahead})
+			assert.Equal(t, []int{behind, ahead}, []int{pr.CommitsBehind, pr.CommitsAhead})
+		}
+		assertDivergence(pr, 1, 1)
+
 		ownerSession, reviewerSession := loginUser(t, "user2"), loginUser(t, "user1")
 		ownerToken := getTokenForLoggedInUser(t, ownerSession, auth_model.AccessTokenScopeWriteRepository)
 		index := strconv.FormatInt(pr.Index, 10)
@@ -117,11 +91,13 @@ func TestPullUpdateKeepsApproval(t *testing.T) {
 		headCommitID, err := git.GetFullCommitID(t.Context(), pr.BaseRepo, pr.GetGitHeadRefName())
 		require.NoError(t, err)
 		assert.NotEqual(t, approval.CommitID, headCommitID)
+		updatedPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
+		require.NoError(t, updatedPR.LoadBaseRepo(t.Context()))
+		assertDivergence(updatedPR, 0, 3)
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: comment.ID}).Stale)
 		approval = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: approval.ID})
 		assert.False(t, approval.Stale || approval.Dismissed)
 
-		// approving an outdated commit after the head has moved doesn't count
 		rule := unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: pr.BaseRepoID})
 		assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
 		testSubmitReview(t, reviewerSession, pr.BaseRepo.OwnerName, pr.BaseRepo.Name, index, comment.CommitID, "approve", http.StatusOK)
