@@ -30486,6 +30486,22 @@
             }
           },
           {
+            "description": "Alias of `base_branch`, for GitHub compatibility",
+            "in": "query",
+            "name": "base",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by head branch of the pull request, as `branch`, `owner:branch` or `owner/repo:branch`",
+            "in": "query",
+            "name": "head",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "State of pull request",
             "in": "query",
             "name": "state",
@@ -30759,6 +30775,7 @@
     },
     "/repos/{owner}/{repo}/pulls/{base}/{head}": {
       "get": {
+        "deprecated": true,
         "operationId": "repoGetPullRequestByBaseHead",
         "parameters": [
           {

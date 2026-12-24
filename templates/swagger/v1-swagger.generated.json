@@ -17109,6 +17109,18 @@
             "in": "query"
           },
           {
+            "type": "string",
+            "description": "Alias of `base_branch`, for GitHub compatibility",
+            "name": "base",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Filter by head branch of the pull request, as `branch`, `owner:branch` or `owner/repo:branch`",
+            "name": "head",
+            "in": "query"
+          },
+          {
             "enum": [
               "open",
               "closed",
@@ -17363,6 +17375,7 @@
         ],
         "summary": "Get a pull request by base and head",
         "operationId": "repoGetPullRequestByBaseHead",
+        "deprecated": true,
         "parameters": [
           {
             "type": "string",
