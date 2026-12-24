@@ -1299,7 +1299,6 @@
   "repo.settings.event_pull_request_comment": "ඉල්ලීම පරිකථනය අදින්න",
   "repo.settings.event_pull_request_comment_desc": "අදින්න ඉල්ලීම අදහස් නිර්මාණය, සංස්කරණය, හෝ මකා.",
   "repo.settings.event_pull_request_review": "සමාලෝචනය කළ ඉල්ලීම අදින්න",
-  "repo.settings.event_pull_request_review_desc": "අදින්න ඉල්ලීම අනුමත, ප්රතික්ෂේප කිරීම හෝ සමාලෝචනය කිරීම.",
   "repo.settings.event_pull_request_sync": "සමමුහුර්ත ඉල්ලීම අදින්න",
   "repo.settings.event_pull_request_sync_desc": "සමමුහුර්ත ඉල්ලීම අදින්න.",
   "repo.settings.branch_filter": "ශාඛා පෙරහන",

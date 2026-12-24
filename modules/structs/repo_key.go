@@ -28,6 +28,8 @@ type DeployKey struct {
 	// swagger:strfmt date-time
 	// Created is the time when the deploy-key was added
 	Created time.Time `json:"created_at"`
+	// ExpiresAt is the time when the deploy-key expires, null if it never expires
+	ExpiresAt *time.Time `json:"expires_at"`
 	// ReadOnly indicates if the key has read-only access
 	ReadOnly bool `json:"read_only"`
 	// Repository is the repository this deploy-key belongs to
@@ -49,6 +51,13 @@ type CreateKeyOption struct {
 	ReadOnly bool `json:"read_only"`
 }
 
+// CreateDeployKeyOption options when creating a deploy key
+type CreateDeployKeyOption struct {
+	CreateKeyOption
+	// When the key expires, never if omitted
+	ExpiresAt *time.Time `json:"expires_at"`
+}
+
 type CreateDeployKeyTokenOption struct {
 	// Title of the token to add
 	//
@@ -57,4 +66,6 @@ type CreateDeployKeyTokenOption struct {
 	Title string `json:"title" binding:"Required;MaxSize(50)"`
 	// Describe if the token has only read access or read/write
 	ReadOnly bool `json:"read_only"`
+	// When the token expires, never if omitted
+	ExpiresAt *time.Time `json:"expires_at"`
 }

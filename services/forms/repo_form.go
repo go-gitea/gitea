@@ -100,10 +100,11 @@ type RepoSettingForm struct {
 	// Advanced settings
 	EnableCode bool
 
-	EnableWiki         bool
-	EnableExternalWiki bool
-	DefaultWikiBranch  string
-	ExternalWikiURL    string
+	EnableWiki          bool
+	EnableExternalWiki  bool
+	DefaultWikiBranch   string
+	WikiFileTitleFormat string
+	ExternalWikiURL     string
 
 	EnableInternalTracker                 bool
 	EnableExternalTracker                 bool
@@ -401,7 +402,7 @@ type EditProjectColumnForm struct {
 // CreateMilestoneForm form for creating milestone
 type CreateMilestoneForm struct {
 	middleware.FormDefaultValidator
-	Title    string `binding:"Required;MaxSize(50)"`
+	Title    string `binding:"TrimSpace;Required;MaxSize(50)"`
 	Content  string
 	Deadline string
 }
@@ -577,13 +578,6 @@ type EditReleaseForm struct {
 	Prerelease bool   `form:"prerelease"`
 	MakeLatest bool   `form:"make_latest"`
 	Files      []string
-}
-
-type WikiEditForm struct {
-	middleware.FormDefaultValidator
-	Title   string `binding:"TrimSpace;Required"`
-	Content string
-	Message string
 }
 
 // AddTimeManuallyForm form that adds spent time manually.
