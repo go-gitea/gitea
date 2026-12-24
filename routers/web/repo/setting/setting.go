@@ -42,11 +42,11 @@ import (
 
 const (
 	tplSettingsOptions templates.TplName = "repo/settings/options"
-	tplCollaboration   templates.TplName = "repo/settings/collaboration"
+	tplCollaboration   templates.TplName = "repo/settings/access/collaboration"
 	tplBranches        templates.TplName = "repo/settings/branches"
 	tplGithooks        templates.TplName = "repo/settings/githooks"
 	tplGithookEdit     templates.TplName = "repo/settings/githook_edit"
-	tplDeployKeys      templates.TplName = "repo/settings/deploy_keys"
+	tplDeployKeys      templates.TplName = "repo/settings/access/deploy_keys"
 )
 
 type selectOption struct {
@@ -286,7 +286,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 
 	address, err := git.ParseRemoteAddr(form.MirrorAddress, form.MirrorUsername, form.MirrorPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
@@ -303,7 +303,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		form.LFSEndpoint = pullMirror.LFSEndpoint // the form shows the endpoint without its login
 	}
 	if len(form.LFSEndpoint) > 0 {
-		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
+		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint); err != nil {
 			handleSettingRemoteAddrError(ctx, err, "mirror_lfs_endpoint")
 			return
 		}
@@ -458,7 +458,7 @@ func handleSettingsPostPushMirrorAdd(ctx *context.Context) {
 
 	address, err := git.ParseRemoteAddr(form.PushMirrorAddress, form.PushMirrorUsername, form.PushMirrorPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "PushMirrorAddress")
@@ -521,7 +521,20 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 		}))
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeWiki)
 	} else if form.EnableWiki && !form.EnableExternalWiki && !unit_model.TypeWiki.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeWiki, new(repo_model.UnitConfig)))
+		wikiUnit := newRepoUnit(repo, unit_model.TypeWiki, nil)
+		switch form.WikiFileTitleFormat {
+		case "":
+		case repo_model.WikiFileTitleFormatV1, repo_model.WikiFileTitleFormatV2:
+			config := *repo.MustGetUnit(ctx, unit_model.TypeWiki).WikiConfig()
+			if config.FileTitleFormat != form.WikiFileTitleFormat {
+				config.FileTitleFormat = form.WikiFileTitleFormat
+				wikiUnit.Config = &config
+			}
+		default:
+			ctx.JSONErrorWithField(ctx.Tr("repo.settings.wiki_file_title_format_error"), "WikiFileTitleFormat")
+			return
+		}
+		units = append(units, wikiUnit)
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeExternalWiki)
 	} else {
 		if !unit_model.TypeExternalWiki.UnitGlobalDisabled() {
@@ -582,7 +595,9 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 	}
 
 	if form.EnableReleases && !unit_model.TypeReleases.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeReleases, nil))
+		config := *repo.MustGetUnit(ctx, unit_model.TypeReleases).ReleasesConfig()
+		config.ImmutableReleases = form.EnableImmutableReleases && !repo.IsMirror
+		units = append(units, newRepoUnit(repo, unit_model.TypeReleases, &config))
 	} else if !unit_model.TypeReleases.UnitGlobalDisabled() {
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeReleases)
 	}
@@ -1018,14 +1033,10 @@ func handleSettingRemoteAddrError(ctx *context.Context, err error, field string)
 			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.ssh_auth_not_supported"), field)
 		case addrErr.IsURLError:
 			ctx.JSONErrorWithField(ctx.Tr("form.url_error", addrErr.Host), field)
+		case addrErr.Reason != nil && ctx.Doer.IsAdmin:
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked_reason", addrErr.Reason.Error()), field)
 		case addrErr.IsPermissionDenied:
-			if addrErr.LocalPath {
-				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied"), field)
-			} else {
-				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked"), field)
-			}
-		case addrErr.IsInvalidPath:
-			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_local_path"), field)
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked"), field)
 		default:
 			ctx.ServerErrorAuto(err)
 		}

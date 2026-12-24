@@ -100,7 +100,8 @@ type ActionArtifact struct {
 	// swagger:strfmt date-time
 	UpdatedAt time.Time `json:"updated_at"`
 	// swagger:strfmt date-time
-	ExpiresAt time.Time `json:"expires_at"`
+	// The date and time when the artifact expires, null if it is kept forever
+	ExpiresAt *time.Time `json:"expires_at"`
 }
 
 // ActionWorkflowRun represents a WorkflowRun

@@ -354,6 +354,36 @@ func TestTemplateServices(t *testing.T) {
 		"//Re: //")
 }
 
+func TestNonIssueMailSubjects(t *testing.T) {
+	doer, repo, _, _ := prepareMailerTest(t)
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+
+	var sent []*sender_service.Message
+	defer test.MockVariableValue(&SendAsync, func(msgs ...*sender_service.Message) { sent = append(sent, msgs...) })()
+
+	cases := []struct {
+		name       string
+		tplName    templates.TplName
+		tplSubject string
+		send       func()
+		expSubject string
+	}{
+		{"custom", mailAuthResetPassword, "custom: {{.FallbackSubject}}", func() { SendResetPasswordMail(user) }, "custom: mail.reset_password"},
+		{"fallback", mailAuthResetPassword, "", func() { SendResetPasswordMail(user) }, "mail.reset_password"},
+		{"non-ascii", mailNotifyCollaborator, "Einladung für {{.RepoName}}", func() { SendCollaboratorMail(user, doer, repo) }, "Einladung für user2/repo1"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sent = nil
+			defer mockMailTemplates(string(c.tplName), c.tplSubject, "<p>{{.Subject}}</p>")()
+			c.send()
+			require.Len(t, sent, 1)
+			assert.Equal(t, c.expSubject, sent[0].Subject)
+			assert.Equal(t, "<p>"+c.expSubject+"</p>", sent[0].Body)
+		})
+	}
+}
+
 func testComposeIssueCommentMessage(t *testing.T, ctx *mailComment, recipients []*user_model.User, fromMention bool, info string) *sender_service.Message {
 	msgs, err := composeIssueCommentMessages(t.Context(), ctx, "en-US", recipients, fromMention, info)
 	assert.NoError(t, err)

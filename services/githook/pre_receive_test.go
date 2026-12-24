@@ -110,7 +110,7 @@ func testPreReceiveActionsBranch(t *testing.T) {
 		{name: "merge queue bypass allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireMergeQueue: true, EnableBypassAllowlist: true, BypassAllowlistUserIDs: []int64{user_model.ActionsUserID}}, allowed: true},
 		{name: "unsigned commit", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireSignedCommits: true}, errorMessage: "Branch probe is protected from unverified commit 1032bbf17fbc0d9c95bb5418dabe8f8c99278700"},
 		{name: "force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true}, forcePush: true, allowed: true},
-		{name: "force push allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true}, forcePush: true},
+		{name: "unprotected file force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true, UnprotectedFilePatterns: "test.xml"}, forcePush: true, errorMessage: "Not allowed to force-push"},
 		{name: "deletion disabled", protection: &git_model.ProtectedBranchConfig{CanPush: true}, deleteBranch: true},
 		{name: "deletion allowed", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, allowed: true},
 		{name: "pull request target", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, targetBranch: true},
@@ -158,7 +158,7 @@ func testPreReceiveActionsBranch(t *testing.T) {
 }
 
 func testPreReceiveSystemUserTag(t *testing.T) {
-	deployKey, err := deploykey_model.AddDeployKeyToken(t.Context(), 2, "tag-pusher", perm.AccessModeWrite)
+	deployKey, err := deploykey_model.AddDeployKey(t.Context(), &deploykey_model.DeployKey{RepoID: 2, KeyType: deploykey_model.KeyTypeToken, Name: "tag-pusher", Mode: perm.AccessModeWrite}, "")
 	require.NoError(t, err)
 	actionsDoer := user_model.NewActionsUserWithTaskID(53)
 	deployKeyDoer := user_model.NewDeployKeyUserWithKeyID(deployKey.ID)
@@ -184,7 +184,7 @@ func testPreReceiveSystemUserTag(t *testing.T) {
 				require.NoError(t, git_model.DeleteProtectedTag(t.Context(), protectedTag))
 			}()
 
-			err := preReceiveTag(ctx, git.RefNameFromTag("v1.0.0"))
+			err := preReceiveTag(ctx, git.RefNameFromTag("v1.0.0"), false)
 			if tc.allowed {
 				assert.NoError(t, err)
 			} else {

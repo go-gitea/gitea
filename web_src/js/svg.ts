@@ -43,6 +43,7 @@ import octiconGitBranch from '../../public/assets/img/svg/octicon-git-branch.svg
 import octiconGitBranch24 from '../../public/assets/img/svg/octicon-git-branch-24.svg';
 import octiconGitCommit from '../../public/assets/img/svg/octicon-git-commit.svg';
 import octiconGitMerge from '../../public/assets/img/svg/octicon-git-merge.svg';
+import octiconGitMergeQueue from '../../public/assets/img/svg/octicon-git-merge-queue.svg';
 import octiconGitPullRequest from '../../public/assets/img/svg/octicon-git-pull-request.svg';
 import octiconGitPullRequestClosed from '../../public/assets/img/svg/octicon-git-pull-request-closed.svg';
 import octiconGitPullRequestDraft from '../../public/assets/img/svg/octicon-git-pull-request-draft.svg';
@@ -137,6 +138,7 @@ const svgs = {
   'octicon-git-branch': [octiconGitBranch, octiconGitBranch24],
   'octicon-git-commit': octiconGitCommit,
   'octicon-git-merge': octiconGitMerge,
+  'octicon-git-merge-queue': octiconGitMergeQueue,
   'octicon-git-pull-request': octiconGitPullRequest,
   'octicon-git-pull-request-closed': octiconGitPullRequestClosed,
   'octicon-git-pull-request-draft': octiconGitPullRequestDraft,
