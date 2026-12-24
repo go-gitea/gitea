@@ -48,37 +48,31 @@ func verifyCommits(ctx context.Context, oldCommitID, newCommitID string, repo *g
 }
 
 func readAndVerifyCommitsFromShaReader(ctx context.Context, input io.ReadCloser, repo *git.Repository, env []string) error {
+	batch, err := git.NewBatch(ctx, repo, env)
+	if err != nil {
+		return err
+	}
+	defer batch.Close()
+
 	scanner := bufio.NewScanner(input)
 	for scanner.Scan() {
-		line := scanner.Text()
-		err := readAndVerifyCommit(ctx, line, repo, env)
+		sha := scanner.Text()
+		info, rd, err := batch.QueryContent(sha)
 		if err != nil {
 			return err
 		}
+		commit, err := git.CommitFromReader(git.MustIDFromString(sha), io.LimitReader(rd, info.Size))
+		if err != nil {
+			return err
+		}
+		if _, err := rd.Discard(1); err != nil {
+			return err
+		}
+		if !asymkey_service.ParseCommitWithSignature(ctx, commit).Verified {
+			return &errUnverifiedCommit{sha}
+		}
 	}
 	return scanner.Err()
-}
-
-func readAndVerifyCommit(ctx context.Context, sha string, repo *git.Repository, env []string) error {
-	commitID := git.MustIDFromString(sha)
-	cmd := gitcmd.NewCommand("cat-file", "commit").AddDynamicArguments(sha)
-	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
-	defer stdoutReaderClose()
-
-	return cmd.WithEnv(env).
-		WithRepo(repo).
-		WithPipelineFunc(func(gitCtx gitcmd.Context) error {
-			commit, err := git.CommitFromReader(commitID, stdoutReader)
-			if err != nil {
-				return err
-			}
-			verification := asymkey_service.ParseCommitWithSignature(ctx, commit)
-			if !verification.Verified {
-				return gitCtx.CancelPipeline(&errUnverifiedCommit{commit.ID.String()})
-			}
-			return nil
-		}).
-		RunWithStderr(ctx)
 }
 
 type errUnverifiedCommit struct {

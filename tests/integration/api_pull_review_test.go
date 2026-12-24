@@ -87,6 +87,14 @@ func testAPIPullReviewGeneral(t *testing.T) {
 	assert.False(t, reviews[5].Stale)
 	assert.True(t, reviews[5].Official)
 
+	req = NewRequestf(t, http.MethodGet, "/api/v1/repos/%s/%s/pulls/%d/reviews?limit=1&page=2", repo.OwnerName, repo.Name, pullIssue.Index).
+		AddBasicAuth("user4")
+	resp = MakeRequest(t, req, http.StatusOK)
+	otherReviews := DecodeJSON(t, resp, []*api.PullReview{})
+	require.Len(t, otherReviews, 1)
+	assert.EqualValues(t, 7, otherReviews[0].ID)
+	assert.Equal(t, "7", resp.Header().Get("X-Total-Count"))
+
 	// test GetPullReview
 	req = NewRequestf(t, http.MethodGet, "/api/v1/repos/%s/%s/pulls/%d/reviews/%d", repo.OwnerName, repo.Name, pullIssue.Index, reviews[3].ID).
 		AddTokenAuth(token)

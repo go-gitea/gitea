@@ -1303,7 +1303,6 @@
   "repo.settings.event_pull_request_comment": "Pull request opmerking",
   "repo.settings.event_pull_request_comment_desc": "Pull request commentaar gemaakt, bewerkt of verwijderd.",
   "repo.settings.event_pull_request_review": "Pull request gereviewed",
-  "repo.settings.event_pull_request_review_desc": "Pull request goedgekeurd, afgewezen of review commentaar.",
   "repo.settings.event_pull_request_sync": "Pull request gesynchroniseerd",
   "repo.settings.event_pull_request_sync_desc": "Pull request gesynchroniseerd.",
   "repo.settings.active": "Actief",

@@ -20,6 +20,7 @@ import (
 	auth_module "gitea.dev/modules/auth"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/egress"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
@@ -320,7 +321,7 @@ func showLinkingLogin(ctx *context.Context, authSourceID int64, gothUser goth.Us
 func oauth2AvatarHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout:   30 * time.Second,
-		Transport: egress.NewSecurityPolicy("oauth2-avatar").NewHTTPTransport(),
+		Transport: egress.NewSecurityPolicy("oauth2-avatar").WrapTransport(policy.DefaultHTTPTransport()),
 	}
 }
 

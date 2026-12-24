@@ -365,8 +365,14 @@ func UpdateIssueStatus(ctx *context.Context) {
 				return
 			}
 		} else if action == "open" && issue.IsClosed {
-			if err := issue_service.ReopenIssue(ctx, issue, ctx.Doer, ""); err != nil {
-				ctx.ServerErrorAuto(err)
+			var err error
+			if issue.IsPull {
+				err = pull_service.ReopenPullRequest(ctx, issue, ctx.Doer)
+			} else {
+				err = issue_service.ReopenIssue(ctx, issue, ctx.Doer, "")
+			}
+			if err != nil {
+				ctx.JSONErrorAuto(err)
 				return
 			}
 		}

@@ -8,11 +8,7 @@
 				{{template "user/dashboard/overview" .}}
 			{{else}}
 				{{template "user/heatmap" .}}
-				{{if .Page.Paginator.TotalPages}}
-					{{template "user/dashboard/feeds" .}}
-				{{else}}
-					{{template "user/dashboard/guide" .}}
-				{{end}}
+				{{template "user/dashboard/feeds" .}}
 			{{end}}
 		</div>
 		{{template "user/dashboard/repolist" .}}
