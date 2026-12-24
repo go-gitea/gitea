@@ -82,8 +82,10 @@ func ListPullReviews(ctx *context.APIContext) {
 	}
 
 	opts := issues_model.FindReviewOptions{
-		ListOptions: utils.GetListOptions(ctx),
-		IssueID:     pr.IssueID,
+		ListOptions:       utils.GetListOptions(ctx),
+		IssueID:           pr.IssueID,
+		Doer:              ctx.Doer,
+		HideOthersPending: true,
 	}
 
 	allReviews, err := issues_model.FindReviews(ctx, opts)

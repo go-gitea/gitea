@@ -56,7 +56,7 @@ func GetOAuthAccessTokenScopeAndUserID(ctx context.Context, accessToken string) 
 	return accessTokenScope, grant.UserID, grant.ID
 }
 
-// CheckTaskIsRunning verifies that the TaskID corresponds to a running task
+// CheckTaskIsRunning also accepts cancelling tasks, their cleanup steps still need access
 func CheckTaskIsRunning(ctx context.Context, taskID int64) bool {
 	// Verify the task exists
 	task, err := actions_model.GetTaskByID(ctx, taskID)
@@ -64,8 +64,7 @@ func CheckTaskIsRunning(ctx context.Context, taskID int64) bool {
 		return false
 	}
 
-	// Verify that it's running
-	return task.Status == actions_model.StatusRunning
+	return task.Status.In(actions_model.StatusRunning, actions_model.StatusCancelling)
 }
 
 // OAuth2 implements the Auth interface and authenticates requests

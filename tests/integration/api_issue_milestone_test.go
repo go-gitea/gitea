@@ -36,10 +36,12 @@ func TestAPIIssuesMilestone(t *testing.T) {
 
 	urlStr := fmt.Sprintf("/api/v1/repos/%s/%s/milestones/%d", owner.Name, repo.Name, milestone.ID)
 	req := NewRequestWithJSON(t, "PATCH", urlStr, structs.EditMilestoneOption{
+		Title: "   ",
 		State: &milestoneState,
 	}).AddTokenAuth(token)
 	resp := MakeRequest(t, req, http.StatusOK)
 	apiMilestone := DecodeJSON(t, resp, &structs.Milestone{})
+	assert.Equal(t, milestone.Name, apiMilestone.Title)
 	assert.EqualValues(t, "closed", apiMilestone.State)
 	assert.NotNil(t, apiMilestone.Deadline, "an omitted due_on keeps the due date")
 
@@ -55,7 +57,11 @@ func TestAPIIssuesMilestone(t *testing.T) {
 		assert.Nil(t, DecodeJSON(t, resp, &structs.Milestone{}).Deadline)
 	}
 
-	req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/milestones", owner.Name, repo.Name), structs.CreateMilestoneOption{
+	milestonesURL := fmt.Sprintf("/api/v1/repos/%s/%s/milestones", owner.Name, repo.Name)
+	req = NewRequestWithJSON(t, "POST", milestonesURL, structs.CreateMilestoneOption{Title: "   "}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
+
+	req = NewRequestWithJSON(t, "POST", milestonesURL, structs.CreateMilestoneOption{
 		Title:       "wow",
 		Description: "closed one",
 		State:       "closed",

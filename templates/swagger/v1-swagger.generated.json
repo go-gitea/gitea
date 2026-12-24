@@ -28561,6 +28561,9 @@
     "CreateMilestoneOption": {
       "description": "CreateMilestoneOption options for creating a milestone",
       "type": "object",
+      "required": [
+        "title"
+      ],
       "properties": {
         "description": {
           "description": "Description provides details about the milestone",

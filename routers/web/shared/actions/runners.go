@@ -22,7 +22,7 @@ import (
 )
 
 var runnerEditTemplates = map[settingsScopeKind]templates.TplName{
-	settingsScopeRepo:  "repo/settings/runner_edit",
+	settingsScopeRepo:  "repo/settings/actions/runner_edit",
 	settingsScopeOrg:   "org/settings/runners_edit",
 	settingsScopeUser:  "user/settings/runner_edit",
 	settingsScopeAdmin: "admin/runners/edit",
