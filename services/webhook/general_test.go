@@ -50,7 +50,7 @@ func TestToHookDelivery(t *testing.T) {
 func createTestPayload() *api.CreatePayload {
 	return &api.CreatePayload{
 		Sha:     "2020558fe2e34debb818a514715839cabd25e777",
-		Ref:     "refs/heads/test",
+		Ref:     "test",
 		RefType: "branch",
 		Repo: &api.Repository{
 			HTMLURL:  "http://localhost:3000/test/repo",
@@ -66,7 +66,7 @@ func createTestPayload() *api.CreatePayload {
 
 func deleteTestPayload() *api.DeletePayload {
 	return &api.DeletePayload{
-		Ref:     "refs/heads/test",
+		Ref:     "test",
 		RefType: "branch",
 		Repo: &api.Repository{
 			HTMLURL:  "http://localhost:3000/test/repo",

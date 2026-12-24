@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
 )
 
@@ -105,7 +106,7 @@ func SlackLinkToRef(repoURL, ref string) string {
 // Create implements payloadConvertor Create method
 func (s slackConvertor) Create(p *api.CreatePayload) (SlackPayload, error) {
 	repoLink := SlackLinkFormatter(p.Repo.HTMLURL, p.Repo.FullName)
-	refLink := SlackLinkToRef(p.Repo.HTMLURL, p.Ref)
+	refLink := SlackLinkFormatter(p.Repo.HTMLURL+"/src/"+p.RefType+"/"+util.PathEscapeSegments(p.Ref), p.Ref)
 	text := fmt.Sprintf("[%s:%s] %s created by %s", repoLink, refLink, p.RefType, p.Sender.UserName)
 
 	return s.createPayload(text, nil), nil
