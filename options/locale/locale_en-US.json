@@ -2633,7 +2633,7 @@
   "repo.settings.block_outdated_branch": "Block merge if pull request is outdated",
   "repo.settings.block_outdated_branch_desc": "Merging will not be possible when head branch is behind base branch.",
   "repo.settings.block_unresolved_conversations": "Block merge on unresolved conversations",
-  "repo.settings.block_unresolved_conversations_desc": "Merging will not be possible when there are unresolved code review conversations.",
+  "repo.settings.block_unresolved_conversations_desc": "All code review conversations must be resolved before merging.",
   "repo.settings.block_on_codeowner_reviews": "Require approval from code owners",
   "repo.settings.block_on_codeowner_reviews_desc": "Merging will only be possible if at least one code owner per code owner rule has given an approving review.",
   "repo.settings.block_admin_merge_override": "Administrators must follow branch protection rules",
