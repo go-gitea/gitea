@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/tests"
 
@@ -336,7 +337,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				addOAuth2Source(t, tc.SourceName, newOIDCSource(srv, tc.IsAdmin, tc.IsRestricted))
 				unittest.AssertNotExistsBean(t, &user_model.User{Name: tc.SourceName})
 				session := emptyTestSession(t)
-				resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+tc.SourceName), http.StatusSeeOther)
+				resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+tc.SourceName), http.StatusTemporaryRedirect)
 
 				location := resp.Header().Get("Location")
 				u, err := url.Parse(location)
@@ -403,7 +404,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 
 				firstFactor := func() *TestSession {
 					session := emptyTestSession(t)
-					resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusSeeOther)
+					resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName+util.Iif(linked, "", "?remember=false")), http.StatusTemporaryRedirect)
 					u, err := url.Parse(resp.Header().Get("Location"))
 					require.NoError(t, err)
 					callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(u.Query().Get("state")))
@@ -433,6 +434,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/two_factor", map[string]string{"passcode": passcode}), http.StatusSeeOther)
 				assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: localUser.ID}).IsAdmin)
 				assert.Equal(t, localUser.ID, unittest.AssertExistsAndLoadBean(t, externalLink, unittest.OrderBy("external_id ASC")).UserID)
+				unittest.AssertCount(t, &auth_model.AuthToken{UserID: localUser.ID, SignInMethod: "oauth2"}, util.Iif(linked, 1, 0))
 				session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 			})
 		}
@@ -456,12 +458,13 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		require.NoError(t, auth_model.NewTwoFactor(t.Context(), tfa))
 
 		session := emptyTestSession(t)
-		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusSeeOther)
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
 		location, err := url.Parse(resp.Header().Get("Location"))
 		require.NoError(t, err)
 		callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(location.Query().Get("state")))
 		resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
 		assert.NotContains(t, resp.Header().Get("Location"), "/user/two_factor")
+		unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{UserID: u.ID, SignInMethod: "oauth2"})
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 
 		passwordSession := emptyTestSession(t)
@@ -488,7 +491,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 
 		assertOAuth2Challenged := func(t *testing.T, sourceName string) {
 			session := emptyTestSession(t)
-			resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusSeeOther)
+			resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
 			u, err := url.Parse(resp.Header().Get("Location"))
 			require.NoError(t, err)
 			state := u.Query().Get("state")
@@ -624,7 +627,7 @@ func doOIDCSignIn(t *testing.T, sourceName string) {
 	session := emptyTestSession(t)
 
 	// Step 1: initiate login
-	resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusSeeOther)
+	resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
 
 	// Step 2: extract the UUID state that Gitea embedded in the redirect URL.
 	location := resp.Header().Get("Location")

@@ -18,13 +18,15 @@ export function initUserAuthWebAuthn() {
   const errorType = detectWebAuthnSupport();
   if (errorType) {
     // no webauthn support, completely hide the passkey related UI elements, including the error message
-    if (elSignInPasskeyBtn) hideElem(elSignInPasskeyBtn.closest('.signin-passkey-container')!);
+    if (elSignInPasskeyBtn) {
+      const container = elSignInPasskeyBtn.closest('#external-login-navigator')!;
+      hideElem(container.querySelector('.external-login-link') ? elSignInPasskeyBtn : container);
+    }
     return;
   }
 
   if (elSignInPasskeyBtn) {
-    const elRemember = Array.from(document.querySelectorAll<HTMLInputElement>('input[name=remember]')).at(-1); // the nearest one above the passkey button
-    elSignInPasskeyBtn.addEventListener('click', () => loginPasskey(Boolean(elRemember?.checked)));
+    elSignInPasskeyBtn.addEventListener('click', loginPasskey);
   }
 
   if (elPrompt) {
@@ -32,7 +34,8 @@ export function initUserAuthWebAuthn() {
   }
 }
 
-async function loginPasskey(remember: boolean) {
+async function loginPasskey() {
+  const remember = Boolean(document.querySelector<HTMLInputElement>('#external-login-navigator input[name=remember]')?.checked);
   const res = await GET(`${appSubUrl}/user/webauthn/passkey/assertion`);
   if (!res.ok) {
     webAuthnError('unknown');

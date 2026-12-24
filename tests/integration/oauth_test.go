@@ -135,7 +135,6 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 		defer web.RouteMockReset()
 		web.RouteMock(web.MockAfterMiddlewares, func(ctx *context.Context) {
 			require.NoError(t, auth.Oauth2SetLinkAccountData(ctx, auth.LinkAccountData{AuthSourceID: authSource.ID, GothUser: gothUser}))
-			require.NoError(t, ctx.Session.Set("oauth2Remember", true))
 		})
 		session := emptyTestSession(t)
 		req := NewRequestWithValues(t, "POST", "/user/link_account_signup", map[string]string{
@@ -163,7 +162,6 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 		session, _ := signUp(t, gothUser, user2.Name, user2.Email, http.StatusSeeOther)
 		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user2.ID}, unittest.OrderBy("external_id"))
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
-		unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{UserID: user2.ID, SignInMethod: "oauth2"})
 	})
 }
 
@@ -1730,7 +1728,7 @@ func testOAuthSourceSpecialChars(t *testing.T) {
 	testOAuth2 := func(t *testing.T, uri string, statusCode int) {
 		req := NewRequest(t, "GET", uri)
 		resp := MakeRequest(t, req, statusCode)
-		if statusCode == http.StatusSeeOther {
+		if statusCode == http.StatusTemporaryRedirect {
 			assert.NotEmpty(t, resp.Header().Get("Location"))
 		} else {
 			assert.Empty(t, resp.Header().Get("Location"))
@@ -1739,19 +1737,19 @@ func testOAuthSourceSpecialChars(t *testing.T) {
 
 	req := MakeRequest(t, NewRequest(t, "GET", "/user/login"), http.StatusOK)
 	doc := NewHTMLParser(t, req.Body)
-	var providers []string
+	var oauth2Links []string
 	doc.Find(".external-login-link").Each(func(i int, s *goquery.Selection) {
-		providers = append(providers, s.AttrOr("value", ""))
+		oauth2Links = append(oauth2Links, s.AttrOr("href", ""))
 	})
-	assert.ElementsMatch(t, []string{"test space", "test+plus"}, providers)
-	for _, provider := range providers {
-		MakeRequest(t, NewRequestWithValues(t, "POST", "/user/oauth2", map[string]string{"provider": provider}), http.StatusSeeOther)
-	}
+	assert.ElementsMatch(t, []string{
+		"/user/oauth2/test%20space",
+		"/user/oauth2/test+plus",
+	}, oauth2Links)
 
-	testOAuth2(t, "/user/oauth2/test%20space", http.StatusSeeOther)
+	testOAuth2(t, "/user/oauth2/test%20space", http.StatusTemporaryRedirect)
 	testOAuth2(t, "/user/oauth2/test+space", http.StatusNotFound)
 
-	testOAuth2(t, "/user/oauth2/test+plus", http.StatusSeeOther)
-	testOAuth2(t, "/user/oauth2/test%2Bplus", http.StatusSeeOther)
+	testOAuth2(t, "/user/oauth2/test+plus", http.StatusTemporaryRedirect)
+	testOAuth2(t, "/user/oauth2/test%2Bplus", http.StatusTemporaryRedirect)
 	testOAuth2(t, "/user/oauth2/test%20plus", http.StatusNotFound)
 }

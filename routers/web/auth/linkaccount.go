@@ -11,7 +11,6 @@ import (
 	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
@@ -136,29 +135,7 @@ func LinkAccountPostSignIn(ctx *context.Context) {
 		return
 	}
 
-	oauth2LinkAccount(ctx, u, linkAccountData)
-}
-
-func oauth2LinkAccount(ctx *context.Context, u *user_model.User, linkAccountData *LinkAccountData) {
-	// If this user is enrolled in 2FA, we can't sign the user in just yet.
-	// Instead, redirect them to the 2FA authentication page.
-	// We deliberately ignore the skip local 2fa setting here because we are linking to a previous user here
-	hasTwoFactor, err := auth.HasTwoFactorOrWebAuthn(ctx, u.ID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	pending := &pendingOAuth2{LinkAccountData: *linkAccountData, Link: true}
-	if hasTwoFactor {
-		handleTwoFactorRequired(ctx, u, oauth2Remember(ctx), pending)
-		return
-	}
-
-	if err := pending.apply(ctx, u); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	handleSignIn(ctx, u, oauth2Remember(ctx))
+	(&pendingOAuth2{LinkAccountData: *linkAccountData, Link: true}).signIn(ctx, u, false)
 }
 
 // LinkAccountPostRegister handle the creation of a new account for an external account using signUp
@@ -230,17 +207,5 @@ func LinkAccountPostRegister(ctx *context.Context) {
 		return
 	}
 
-	source, err := linkAccountData.oauth2Source(ctx)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	oauth2SignInSync(ctx, source, u, &linkAccountData.GothUser)
-	if err := syncGroupsToTeams(ctx, source, &linkAccountData.GothUser, u); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	_ = ctx.Session.Set(session.KeySignInMethod, session.SignInMethodOAuth2)
-	handleSignIn(ctx, u, oauth2Remember(ctx))
+	(&pendingOAuth2{LinkAccountData: *linkAccountData}).signIn(ctx, u, false)
 }

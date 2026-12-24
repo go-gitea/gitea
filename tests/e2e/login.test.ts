@@ -16,7 +16,7 @@ test('login form in tab order and logout', async ({page, browserName}) => {
   await username.fill(env.GITEA_TEST_E2E_USER);
   const password = page.getByLabel('Password');
   const signIn = page.getByRole('button', {name: 'Sign In', exact: true});
-  for (const element of [password, page.getByLabel('Remember me'), signIn, page.getByRole('link', {name: 'Forgot password?'})]) {
+  for (const element of [password, page.locator('form', {has: username}).getByLabel('Remember me'), signIn, page.getByRole('link', {name: 'Forgot password?'})]) {
     await page.keyboard.press(tabKey);
     await expect(element).toBeFocused();
   }

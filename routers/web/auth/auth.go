@@ -56,6 +56,8 @@ func prepareCommonAuthPageData(ctx *context.Context, opt CommonAuthOptions) {
 	ctx.Data["EnablePasswordSignInForm"] = setting.Service.EnablePasswordSignInForm
 	ctx.Data["EnablePasskeyAuth"] = setting.Service.EnablePasskeyAuth
 	ctx.Data["AllowOnlyInternalRegistration"] = setting.Service.AllowOnlyInternalRegistration
+	ctx.Data["ShowRememberMe"] = ctx.Doer == nil && ctx.Data["LinkAccountMode"] == nil && (setting.LogInRememberMe == "checked" || setting.LogInRememberMe == "unchecked")
+	ctx.Data["RememberMeChecked"] = rememberMeOrDefault(ctx)
 
 	if opt.EnableCaptcha {
 		ctx.Data["EnableCaptcha"] = true
@@ -70,6 +72,10 @@ func prepareCommonAuthPageData(ctx *context.Context, opt CommonAuthOptions) {
 			ctx.Data["CreateImageCaptcha"] = imagecaptcha.CreateNew
 		}
 	}
+}
+
+func rememberMeOrDefault(ctx *context.Context) bool {
+	return ctx.FormBool("remember", setting.LogInRememberMe == "checked")
 }
 
 // autoSignIn reads cookie and try to auto-login.
@@ -264,7 +270,6 @@ func prepareSignInPageData(ctx *context.Context) (ret preparedSignInData) {
 	ctx.Data["PageIsSignIn"] = true
 	ctx.Data["PageIsLogin"] = true
 	ctx.Data["EnableSSPI"] = ret.enableSSPI
-	prepareRememberMeData(ctx)
 
 	prepareCommonAuthPageData(ctx, CommonAuthOptions{
 		EnableCaptcha: setting.Service.EnableCaptcha && setting.Service.RequireCaptchaForLogin,
@@ -381,31 +386,19 @@ func handleSignIn(ctx *context.Context, u *user_model.User, remember bool) {
 	redirectAfterAuth(ctx)
 }
 
-func prepareRememberMeData(ctx *context.Context) {
-	ctx.Data["ShowRememberMe"] = setting.LogInRememberMe == "checked" || setting.LogInRememberMe == "unchecked"
-	ctx.Data["RememberMeChecked"] = util.Iif(ctx.Req.Method == http.MethodPost, ctx.FormBool("remember"), setting.LogInRememberMe == "checked")
-}
-
-func rememberSignIn(ctx *context.Context, userID int64, remember bool) error {
-	if setting.LogInRememberMe == "never" || !remember && setting.LogInRememberMe != "always" {
-		return nil
-	}
-	if err := auth.DeleteExpiredAuthTokens(ctx); err != nil {
-		log.Error("Failed to delete expired auth tokens: %v", err)
-	}
-	signInMethod, _ := ctx.Session.Get(session.KeySignInMethod).(string)
-	nt, token, err := auth_service.CreateAuthTokenForUserID(ctx, userID, signInMethod)
-	if err != nil {
-		return err
-	}
-	ctx.SetSiteCookie(setting.CookieRememberName, nt.ID+":"+token, setting.LogInRememberDays*timeutil.Day)
-	return nil
-}
-
 func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
-	if err := rememberSignIn(ctx, u.ID, remember); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	if setting.LogInRememberMe == "always" || remember && setting.LogInRememberMe != "never" {
+		if err := auth.DeleteExpiredAuthTokens(ctx); err != nil {
+			log.Error("Failed to delete expired auth tokens: %v", err)
+		}
+		signInMethod, _ := ctx.Session.Get(session.KeySignInMethod).(string)
+		nt, token, err := auth_service.CreateAuthTokenForUserID(ctx, u.ID, signInMethod)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+
+		ctx.SetSiteCookie(setting.CookieRememberName, nt.ID+":"+token, setting.LogInRememberDays*timeutil.Day)
 	}
 
 	userHasTwoFactorAuth, err := auth.HasTwoFactorOrWebAuthn(ctx, u.ID)
@@ -526,7 +519,7 @@ func buildSignOutRedirectURL(ctx *context.Context) string {
 // OIDC provider. Prefer the session sign-in method so an OAuth2-linked account
 // that signed in with a password does not hit end_session_endpoint.
 func shouldRedirectToOIDCEndSession(ctx *context.Context) bool {
-	return ctx.Session.Get(session.KeySignInMethod) == session.SignInMethodOAuth2
+	return setting.OAuth2Client.OpenIDConnectLogout && ctx.Session.Get(session.KeySignInMethod) == session.SignInMethodOAuth2
 }
 
 func prepareSignUpPageData(ctx *context.Context) bool {
@@ -635,7 +628,7 @@ func SignUpPost(ctx *context.Context) {
 	}
 
 	ctx.Flash.Success(ctx.Tr("auth.sign_up_successful"))
-	handleSignIn(ctx, u, false)
+	handleSignIn(ctx, u, ctx.FormBool("remember"))
 }
 
 // createAndHandleCreatedUser calls createUserInContext and
@@ -673,7 +666,7 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 				if !oauth2IdentityMatchesUser(&possibleLinkAccountData.GothUser, user) {
 					break // name or email came from the sign-up form, report the conflict instead of linking
 				}
-				oauth2LinkAccount(ctx, user, possibleLinkAccountData)
+				(&pendingOAuth2{LinkAccountData: *possibleLinkAccountData, Link: true}).signIn(ctx, user, false)
 				return false // user is already created here, all redirects are handled
 			case setting.OAuth2AccountLinkingLogin:
 				showLinkingLogin(ctx, possibleLinkAccountData.AuthSourceID, possibleLinkAccountData.GothUser)

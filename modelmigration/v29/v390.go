@@ -11,7 +11,7 @@ import (
 	"xorm.io/xorm"
 )
 
-func AddSignInMethodToAuthToken(_ context.Context, x base.EngineMigration) error {
+func AddSignInMethodToAuthToken(_ctx context.Context, x base.EngineMigration) error {
 	type AuthToken struct {
 		SignInMethod string
 	}

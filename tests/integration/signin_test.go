@@ -89,23 +89,19 @@ func TestSignInWithRememberMe(t *testing.T) {
 	baseURL, _ := url.Parse(setting.AppURL)
 
 	for _, tc := range []struct {
-		mode, remember, checkbox string
-		remembered               bool
+		mode, remember    string
+		shown, remembered bool
 	}{
-		{mode: "checked", remember: "on", checkbox: "input[name=remember][checked]", remembered: true},
-		{mode: "unchecked", remember: "", checkbox: "input[name=remember]:not([checked])", remembered: false},
-		{mode: "never", remember: "on", remembered: false},
-		{mode: "always", remember: "", remembered: true},
+		{mode: "checked", remember: "on", shown: true, remembered: true},
+		{mode: "unchecked", remember: "false", shown: true, remembered: false},
+		{mode: "never", remember: "on", shown: false, remembered: false},
+		{mode: "always", remember: "", shown: false, remembered: true},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			defer test.MockVariableValue(&setting.LogInRememberMe, tc.mode)()
 			doc := NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", "/user/login"), http.StatusOK).Body)
-			AssertHTMLElement(t, doc, "input[name=remember]", tc.checkbox != "")
-			if tc.checkbox != "" {
-				AssertHTMLElement(t, doc, tc.checkbox, true)
-				resp := MakeRequest(t, NewRequestWithValues(t, "POST", "/user/login", map[string]string{"user_name": user.Name, "password": "wrong"}), http.StatusOK)
-				AssertHTMLElement(t, NewHTMLParser(t, resp.Body), "input[name=remember][checked]", false)
-			}
+			AssertHTMLElement(t, doc, "[type=checkbox][name=remember]", tc.shown)
+			AssertHTMLElement(t, doc, "[type=checkbox][name=remember][checked]", tc.mode == "checked")
 
 			session := emptyTestSession(t)
 			session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/login", map[string]string{
@@ -146,7 +142,6 @@ func TestEnablePasswordSignInFormAndEnablePasskeyAuth(t *testing.T) {
 			resp := MakeRequest(t, req, http.StatusOK)
 			doc := NewHTMLParser(t, resp.Body)
 			AssertHTMLElement(t, doc, "form[action='/user/login']", enabled)
-			AssertHTMLElement(t, doc, "input[name=remember]", true)
 
 			postStatus := http.StatusForbidden
 			if enabled {
