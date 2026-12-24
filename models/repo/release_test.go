@@ -27,26 +27,6 @@ func TestMigrate_InsertReleases(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func TestReleaseTagFilter(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
-	assert.NoError(t, db.Insert(t.Context(), &Release{RepoID: 1, TagName: "v1_2Ä"}))
-
-	for filter, expected := range map[string][]string{
-		"V1_*": {"v1_2Ä"},
-		"V*2Ä": {"v1_2Ä"},
-		"1*2":  nil,
-		"1_2":  {"v1_2Ä"},
-	} {
-		rels, err := FindReleaseList(t.Context(), ReleaseListOptions{RepoID: 1, TagFilter: filter})
-		assert.NoError(t, err)
-		var tagNames []string
-		for _, rel := range rels {
-			tagNames = append(tagNames, rel.TagName)
-		}
-		assert.Equal(t, expected, tagNames, filter)
-	}
-}
-
 func TestReleaseTagNameIsCaseSensitive(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 

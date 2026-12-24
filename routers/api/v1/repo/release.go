@@ -142,7 +142,7 @@ func ListReleases(ctx *context.APIContext) {
 	//   type: boolean
 	// - name: tag_filter
 	//   in: query
-	//   description: 'filter releases by tag. supports "*" as a wildcard (for example: v1*, *beta, *rc*).'
+	//   description: 'filter releases by tag. supports "*" as a wildcard (for example: v1*, *beta, *rc*), without it the filter matches anywhere in the tag.'
 	//   type: string
 	// - name: page
 	//   in: query

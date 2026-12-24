@@ -17,14 +17,6 @@ import (
 	"xorm.io/builder"
 )
 
-// buildCondition creates a Like condition if a wildcard is present. Otherwise Eq is used.
-func buildCondition(name, value string) builder.Cond {
-	if strings.Contains(value, "*") {
-		return db.BuildWildcardLike(name, value)
-	}
-	return builder.Eq{name: value}
-}
-
 type RecipeSearchOptions struct {
 	OwnerID int64
 	Name    string
@@ -43,10 +35,10 @@ func SearchRecipes(ctx context.Context, opts *RecipeSearchOptions) ([]string, er
 	}
 
 	if opts.Name != "" {
-		cond = cond.And(buildCondition("package.lower_name", strings.ToLower(opts.Name)))
+		cond = cond.And(db.BuildWildcardLike("package.lower_name", strings.ToLower(opts.Name)))
 	}
 	if opts.Version != "" {
-		cond = cond.And(buildCondition("package_version.lower_version", strings.ToLower(opts.Version)))
+		cond = cond.And(db.BuildWildcardLike("package_version.lower_version", strings.ToLower(opts.Version)))
 	}
 	if opts.User != "" || opts.Channel != "" {
 		var propsCond builder.Cond = builder.Eq{
@@ -58,11 +50,11 @@ func SearchRecipes(ctx context.Context, opts *RecipeSearchOptions) ([]string, er
 		propsCondBlock := builder.NewCond()
 		if opts.User != "" {
 			count++
-			propsCondBlock = propsCondBlock.Or(builder.Eq{"package_property.name": conan_module.PropertyRecipeUser}.And(buildCondition("package_property.value", opts.User)))
+			propsCondBlock = propsCondBlock.Or(builder.Eq{"package_property.name": conan_module.PropertyRecipeUser}.And(db.BuildWildcardLike("package_property.value", opts.User)))
 		}
 		if opts.Channel != "" {
 			count++
-			propsCondBlock = propsCondBlock.Or(builder.Eq{"package_property.name": conan_module.PropertyRecipeChannel}.And(buildCondition("package_property.value", opts.Channel)))
+			propsCondBlock = propsCondBlock.Or(builder.Eq{"package_property.name": conan_module.PropertyRecipeChannel}.And(db.BuildWildcardLike("package_property.value", opts.Channel)))
 		}
 		propsCond = propsCond.And(propsCondBlock)
 

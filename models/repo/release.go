@@ -337,7 +337,11 @@ func (opts ReleaseListOptions) cond() builder.Cond {
 		cond = cond.And(builder.Eq{"is_prerelease": opts.IsPreRelease.Value()})
 	}
 	if opts.TagFilter != "" {
-		cond = cond.And(db.BuildCaseInsensitiveWildcardLike("tag_name", opts.TagFilter))
+		pattern := opts.TagFilter
+		if !strings.Contains(pattern, "*") {
+			pattern = "*" + pattern + "*"
+		}
+		cond = cond.And(db.BuildCaseInsensitiveWildcardLike("tag_name", pattern))
 	}
 	return cond
 }

@@ -12,9 +12,7 @@ import (
 	"xorm.io/builder"
 )
 
-// toDatabaseLower lowercases a value the same way as the database's LOWER function
-// * SQLite: only cast ASCII chars because it doesn't handle complete Unicode case folding
-// * Other databases: use database's string function, assuming that they are able to handle complete Unicode case folding correctly
+// toDatabaseLower lowercases like the database's LOWER function, which only handles ASCII on SQLite
 func toDatabaseLower(value string) string {
 	// ToLowerASCII is about 7% faster than ToUpperASCII (according to Golang's benchmark)
 	if setting.Database.Type.IsSQLite3() {
@@ -33,16 +31,15 @@ func BuildCaseInsensitiveWildcardLike(key, pattern string) builder.Cond {
 	return BuildWildcardLike("LOWER("+key+")", toDatabaseLower(pattern))
 }
 
-// BuildWildcardLike builds a LIKE condition where only "*" is a wildcard, a pattern without "*" matches substrings
+// BuildWildcardLike matches a pattern where only "*" is a wildcard, without "*" it matches exactly
 func BuildWildcardLike(key, pattern string) builder.Cond {
 	if !strings.Contains(pattern, "*") {
-		pattern = "*" + pattern + "*"
+		return builder.Eq{key: pattern}
 	}
-	return builder.Expr(key+" LIKE ? ESCAPE '!'", strings.NewReplacer("!", "!!", "%", "!%", "_", "!_", "*", "%").Replace(pattern))
+	return builder.Expr(key+" LIKE ? ESCAPE '!'", strings.NewReplacer("!", "!!", "%", "!%", "_", "!_", "[", "![", "*", "%").Replace(pattern))
 }
 
 // BuildCaseInsensitiveIn returns a condition to check if the given value is in the given values case-insensitively.
-// See BuildCaseInsensitiveLike for more details
 func BuildCaseInsensitiveIn(key string, values []string) builder.Cond {
 	incaseValues := make([]string, len(values))
 	for i, value := range values {
