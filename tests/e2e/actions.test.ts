@@ -68,7 +68,10 @@ jobs:
   const dispatchDialog = page.getByRole('dialog');
   await dispatchDialog.getByLabel('Run message').fill('from UI');
   await dispatchDialog.getByRole('button', {name: 'Run Workflow', exact: true}).click();
-  await page.getByRole('link', {name: 'Dispatch from UI', exact: true}).click();
+  const runLink = page.getByRole('link', {name: 'Dispatch from UI', exact: true});
+  await expect(runLink).toBeVisible();
+  await page.waitForLoadState();
+  await runLink.click();
 
   const cancelButton = page.getByRole('button', {name: 'Cancel workflow run', exact: true});
   await cancelButton.click();

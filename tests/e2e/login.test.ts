@@ -36,8 +36,10 @@ function totpCode(secret: string, stepOffset: number) {
 }
 
 async function submitPasscode(page: Page, passcode: string) {
-  await page.getByLabel('Passcode').fill(passcode);
-  await page.getByRole('button', {name: 'Verify'}).click();
+  const input = page.getByLabel('Passcode');
+  await input.fill(passcode);
+  await input.press('Enter');
+  await expect(page.locator('[data-fetch-is-loading]')).toHaveCount(0);
 }
 
 test('totp sign-in and attempt limit', async ({page, request}) => {

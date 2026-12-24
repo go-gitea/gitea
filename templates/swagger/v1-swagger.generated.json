@@ -975,6 +975,86 @@
         }
       }
     },
+    "/admin/hooks/{id}/deliveries": {
+      "get": {
+        "description": "Default hooks are only copied to new repositories and never deliver, so their list is always empty.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the deliveries of a system hook",
+        "operationId": "adminListHookDeliveries",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get a delivery of a system hook",
+        "operationId": "adminGetHookDelivery",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "uuid of the delivery",
+            "name": "uuid",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/admin/orgs": {
       "get": {
         "produces": [
@@ -5905,6 +5985,12 @@
             "type": "string",
             "description": "Comma-separated list of label names. Fetch only issues that have any of these labels. Non existent labels are discarded.",
             "name": "labels",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
+            "name": "exclude_labels",
             "in": "query"
           },
           {
@@ -11469,6 +11555,12 @@
             "type": "string",
             "description": "comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.",
             "name": "labels",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
+            "name": "exclude_labels",
             "in": "query"
           },
           {
@@ -21020,7 +21112,7 @@
             "name": "body",
             "in": "body",
             "schema": {
-              "$ref": "#/definitions/CreateWikiPageOptions"
+              "$ref": "#/definitions/EditWikiPageOptions"
             }
           }
         ],
@@ -23314,6 +23406,85 @@
         "responses": {
           "200": {
             "$ref": "#/responses/Hook"
+          }
+        }
+      }
+    },
+    "/user/hooks/{id}/deliveries": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "List the deliveries of the authenticated user's hook",
+        "operationId": "userListHookDeliveries",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/user/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Get a delivery of the authenticated user's hook",
+        "operationId": "userGetHookDelivery",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "uuid of the delivery",
+            "name": "uuid",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/responses/error"
           }
         }
       }
@@ -28390,6 +28561,9 @@
     "CreateMilestoneOption": {
       "description": "CreateMilestoneOption options for creating a milestone",
       "type": "object",
+      "required": [
+        "title"
+      ],
       "properties": {
         "description": {
           "description": "Description provides details about the milestone",
@@ -28958,7 +29132,7 @@
           "x-go-name": "State"
         },
         "target_url": {
-          "description": "TargetURL is the URL to link to for more details",
+          "description": "TargetURL is the http(s) or relative URL to link to for more details",
           "type": "string",
           "x-go-name": "TargetURL"
         }
@@ -29217,7 +29391,7 @@
           "x-go-name": "Message"
         },
         "title": {
-          "description": "page title. leave empty to keep unchanged",
+          "description": "page title.",
           "type": "string",
           "x-go-name": "Title"
         }
@@ -30279,6 +30453,11 @@
           "type": "boolean",
           "x-go-name": "IgnoreWhitespaceConflicts"
         },
+        "immutable_releases": {
+          "description": "Whether newly published releases are immutable, existing ones lock when next saved as published",
+          "type": "boolean",
+          "x-go-name": "ImmutableReleases"
+        },
         "internal_tracker": {
           "$ref": "#/definitions/InternalTracker"
         },
@@ -30483,11 +30662,6 @@
           "type": "boolean",
           "x-go-name": "AllowGitHook"
         },
-        "allow_import_local": {
-          "description": "Whether the user can import local repositories",
-          "type": "boolean",
-          "x-go-name": "AllowImportLocal"
-        },
         "description": {
           "description": "The user's personal description or bio",
           "type": "string",
@@ -30572,6 +30746,27 @@
           "description": "The user's personal website URL",
           "type": "string",
           "x-go-name": "Website"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EditWikiPageOptions": {
+      "type": "object",
+      "properties": {
+        "content_base64": {
+          "description": "content must be base64 encoded",
+          "type": "string",
+          "x-go-name": "ContentBase64"
+        },
+        "message": {
+          "description": "optional commit message summarizing the change",
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "title": {
+          "description": "page title. leave empty to keep unchanged",
+          "type": "string",
+          "x-go-name": "Title"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -33522,6 +33717,10 @@
           "type": "string",
           "x-go-name": "HTMLURL"
         },
+        "in_merge_queue": {
+          "type": "boolean",
+          "x-go-name": "InMergeQueue"
+        },
         "merged": {
           "type": "boolean",
           "x-go-name": "HasMerged"
@@ -33895,6 +34094,11 @@
           "format": "int64",
           "x-go-name": "ID"
         },
+        "immutable": {
+          "description": "Whether the tag, target and assets are locked",
+          "type": "boolean",
+          "x-go-name": "IsImmutable"
+        },
         "name": {
           "description": "The display title of the release",
           "type": "string",
@@ -34245,6 +34449,11 @@
         "ignore_whitespace_conflicts": {
           "type": "boolean",
           "x-go-name": "IgnoreWhitespaceConflicts"
+        },
+        "immutable_releases": {
+          "description": "Whether newly published releases are immutable",
+          "type": "boolean",
+          "x-go-name": "ImmutableReleases"
         },
         "internal": {
           "type": "boolean",

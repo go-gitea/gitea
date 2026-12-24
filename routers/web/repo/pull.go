@@ -522,7 +522,6 @@ func (prInfo *pullRequestViewInfo) prepareViewOpenPullInfo(ctx *context.Context)
 		ctx.Data["IsPullWorkInProgress"] = prInfo.workInProgressPrefix != ""
 		ctx.Data["WorkInProgressPrefix"] = prInfo.workInProgressPrefix
 	}
-	ctx.Data["IsPullQueued"] = prInfo.queueEntry != nil
 }
 
 func createRequiredContextMatcher(requiredContext string) func(string) bool {
@@ -1125,7 +1124,7 @@ func MergePullRequest(ctx *context.Context) {
 		}
 	}
 
-	queued, err := mergequeue.EnqueueIfRequired(ctx, ctx.Doer, pr, form.HeadCommitID, form.ForceMerge)
+	queued, err := mergequeue.EnqueueIfRequired(ctx, ctx.Doer, pr, form.HeadCommitID, form.ForceMerge, deleteBranchAfterMerge)
 	if queued {
 		ctx.Flash.Success(ctx.Tr("repo.pulls.merge_queue.added"))
 		ctx.JSONRedirect(issue.Link())

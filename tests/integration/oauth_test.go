@@ -25,6 +25,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -50,7 +51,11 @@ func TestOAuth2AvatarFromPicture(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	defer test.MockVariableValue(&setting.OAuth2Client.UpdateAvatar, true)()
 	// the SSRF-protected avatar client blocks loopback by default; allow the loopback mock server here
-	defer test.MockVariableValue(&setting.Security.AllowedHostList, "loopback,external")()
+	defer test.MockVariableValue(&setting.Egress, setting.Egress)()
+	// lax mode allows public targets by default, allow the loopback mock server
+	rule, err := policy.NewRule(policy.RuleSpec{CIDRs: []string{"loopback"}})
+	assert.NoError(t, err)
+	setting.Egress.Default = setting.EgressPolicy{Mode: policy.Lax, Allow: []policy.Rule{rule}}
 
 	mockServer := createOAuth2MockProvider()
 	defer mockServer.Close()

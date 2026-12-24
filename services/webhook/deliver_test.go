@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/unittest"
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/egress"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
@@ -206,9 +207,10 @@ func TestWebhookDeliveryErrorType(t *testing.T) {
 
 	timeoutClient := *webhookHTTPClient
 	timeoutClient.Timeout = 50 * time.Millisecond
-	restoreAllowList := test.MockVariableValue(&setting.Webhook.AllowedHostList, "")
-	blockedClient := &http.Client{Transport: egress.NewWebhookPolicy().NewHTTPTransport()}
-	restoreAllowList()
+	restoreEgress := test.MockVariableValue(&setting.Egress, setting.Egress)
+	setting.Egress.Webhook = setting.EgressPolicy{Mode: policy.Lax}
+	blockedClient := &http.Client{Transport: egress.NewWebhookPolicy().WrapTransport(policy.DefaultHTTPTransport())}
+	restoreEgress()
 
 	for _, tc := range []struct {
 		name      string

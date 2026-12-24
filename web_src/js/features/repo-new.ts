@@ -1,6 +1,6 @@
-import {hideElem, querySingleVisibleElem, showElem, toggleElem} from '../utils/dom.ts';
-import {htmlEscape} from '../utils/html.ts';
-import {fomanticQuery} from '../modules/fomantic/base.ts';
+import {createElementFromAttrs, hideElem, querySingleVisibleElem, showElem, toggleElem} from '../utils/dom.ts';
+import {initDropdown} from '../modules/dropdown.ts';
+import type {RepoSearchResponse} from './comp/SearchRepoBox.ts';
 import {sanitizeRepoName} from './repo-common.ts';
 
 const {appSubUrl} = window.config;
@@ -8,7 +8,7 @@ const {appSubUrl} = window.config;
 function initRepoNewTemplateSearch(form: HTMLFormElement) {
   const elSubmitButton = querySingleVisibleElem<HTMLInputElement>(form, '.ui.primary.button')!;
   const elCreateRepoErrorMessage = form.querySelector('#create-repo-error-message')!;
-  const elRepoOwnerDropdown = form.querySelector('#repo_owner_dropdown')!;
+  const elRepoOwnerDropdown = form.querySelector<HTMLElement>('#repo_owner_dropdown')!;
   const elRepoTemplateDropdown = form.querySelector<HTMLInputElement>('#repo_template_search')!;
   const inputRepoTemplate = form.querySelector<HTMLInputElement>('#repo_template')!;
   const elTemplateUnits = form.querySelector('#template_units')!;
@@ -21,38 +21,29 @@ function initRepoNewTemplateSearch(form: HTMLFormElement) {
   inputRepoTemplate.addEventListener('change', checkTemplate);
   checkTemplate();
 
-  const $repoOwnerDropdown = fomanticQuery(elRepoOwnerDropdown);
-  const $repoTemplateDropdown = fomanticQuery(elRepoTemplateDropdown);
+  const repoOwnerDropdown = initDropdown(elRepoOwnerDropdown);
   const onChangeOwner = function () {
-    const ownerId = $repoOwnerDropdown.dropdown('get value');
-    const $ownerItem = $repoOwnerDropdown.dropdown('get item', ownerId);
+    const ownerId = repoOwnerDropdown.input!.value;
+    const elOwnerItem = repoOwnerDropdown.findItem(ownerId);
     hideElem(elCreateRepoErrorMessage);
     elSubmitButton.disabled = false;
-    if ($ownerItem?.length) {
-      const elOwnerItem = $ownerItem[0];
+    if (elOwnerItem) {
       elCreateRepoErrorMessage.textContent = elOwnerItem.getAttribute('data-create-repo-disallowed-prompt') ?? '';
       const hasError = Boolean(elCreateRepoErrorMessage.textContent);
       toggleElem(elCreateRepoErrorMessage, hasError);
       elSubmitButton.disabled = hasError;
     }
-    $repoTemplateDropdown.dropdown('setting', {
-      apiSettings: {
+    initDropdown(elRepoTemplateDropdown, {
+      remote: {
         url: `${appSubUrl}/repo/search?q={query}&template=true&priority_owner_id=${ownerId}`,
-        onResponse(response: {data: Array<{repository: {full_name: string, id: number}}>}) {
-          const results = [];
-          results.push({name: '', value: ''}); // empty item means not using template
-          for (const tmplRepo of response.data) {
-            results.push({
-              name: htmlEscape(tmplRepo.repository.full_name),
-              value: String(tmplRepo.repository.id),
-            });
-          }
-          return {results};
-        },
+        items: (data: RepoSearchResponse) => [
+          createElementFromAttrs('div', {class: 'item', 'data-value': ''}), // empty item means not using template
+          ...data.data.map(({repository}) => createElementFromAttrs('div', {class: 'item', 'data-value': repository.id}, repository.full_name)),
+        ],
       },
     });
   };
-  $repoOwnerDropdown.dropdown('setting', 'onChange', onChangeOwner);
+  repoOwnerDropdown.input!.addEventListener('change', onChangeOwner);
   onChangeOwner();
 }
 

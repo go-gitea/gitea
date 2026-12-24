@@ -527,7 +527,7 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 					AccessibleRepositoryCondition(opts.Actor, unit.TypePullRequests),
 				))
 			} else {
-				cond = cond.And(hasAnyEnabledUnit(unit.TypeIssues, unit.TypePullRequests))
+				cond = cond.And(HasAnyEnabledUnit(unit.TypeIssues, unit.TypePullRequests))
 			}
 		} else {
 			cond = cond.And(builder.Eq{"num_milestones": 0}.Or(builder.IsNull{"num_milestones"}))
@@ -664,7 +664,7 @@ func userAllPublicRepoCond(cond builder.Cond, ownerVisibilityLimit []structs.Vis
 		))))
 }
 
-func hasAnyEnabledUnit(unitTypes ...unit.Type) builder.Cond {
+func HasAnyEnabledUnit(unitTypes ...unit.Type) builder.Cond {
 	return builder.Exists(builder.Select("id").From("repo_unit").
 		Where(builder.Expr("repo_unit.repo_id = `repository`.id")).
 		And(builder.In("repo_unit.type", unitTypes)).
@@ -675,7 +675,7 @@ func hasAnyEnabledUnit(unitTypes ...unit.Type) builder.Cond {
 func AccessibleRepositoryCondition(user *user_model.User, unitType unit.Type) builder.Cond {
 	unitCond := builder.NewCond()
 	if unitType != unit.TypeInvalid {
-		unitCond = hasAnyEnabledUnit(unitType)
+		unitCond = HasAnyEnabledUnit(unitType)
 	}
 	if user_model.IsPublicOnlyDoer(user) && !user.IsRestricted {
 		return PublicRepoUnderPublicOwnerCond().And(unitCond)
@@ -872,6 +872,8 @@ func GetUserRepositories(ctx context.Context, opts SearchRepoOptions) (Repositor
 	cond = cond.And(builder.Eq{"owner_id": opts.OwnerID}, DoerTokenRepoCond(opts.Actor))
 	if !opts.Private {
 		cond = cond.And(builder.Eq{"is_private": false})
+	} else if opts.Actor != nil && opts.Actor.ID > 0 && !opts.Actor.IsAdmin { // system users like Actions are checked per repo by the caller, read collaborators of public user repos lack access rows
+		cond = cond.And(builder.Or(AccessibleRepositoryCondition(opts.Actor, unit.TypeInvalid), UserCollaborationRepoCond("`repository`.id", opts.Actor.ID)))
 	}
 
 	sess := db.GetEngine(ctx)

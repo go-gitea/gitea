@@ -628,7 +628,7 @@ func EditPullRequest(ctx *context.APIContext) {
 			return
 		}
 	}
-	if form.Body != nil {
+	if form.Body != nil && *form.Body != issue.Content {
 		contentVersion := issue.ContentVersion
 		if form.ContentVersion != nil {
 			contentVersion = *form.ContentVersion
@@ -988,7 +988,7 @@ func MergePullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if queued, err := mergequeue.EnqueueIfRequired(ctx, ctx.Doer, pr, form.HeadCommitID, form.ForceMerge); err != nil {
+	if queued, err := mergequeue.EnqueueIfRequired(ctx, ctx.Doer, pr, form.HeadCommitID, form.ForceMerge, deleteBranchAfterMerge); err != nil {
 		writeMergeError(ctx, err)
 		return
 	} else if queued {

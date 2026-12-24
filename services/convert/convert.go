@@ -169,7 +169,7 @@ func ToBranchProtection(ctx context.Context, bp *git_model.ProtectedBranch, repo
 		branchName = bp.RuleName
 	}
 
-	queueConfig := bp.MergeQueue.WithDefaults()
+	queueConfig := bp.MergeQueue.WithDefaults(repo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig())
 	return &api.BranchProtection{
 		BranchName:                    branchName, //nolint:staticcheck // deprecated but useful to API response
 		RuleName:                      bp.RuleName,

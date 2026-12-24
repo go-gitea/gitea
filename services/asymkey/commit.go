@@ -4,10 +4,17 @@
 package asymkey
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	"gitea.dev/models/db"
@@ -21,6 +28,20 @@ import (
 
 	"github.com/42wim/sshsig"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
+	"github.com/github/smimesign/ietf-cms/protocol"
+)
+
+const (
+	x509SignaturePrefix = "-----BEGIN SIGNED MESSAGE-----"
+	// real signatures are a few KB, while the CMS parser takes quadratic time and recursion on nested input
+	maxX509SignatureLength = 32 * 1024
+	// real signatures carry the signer and a few CAs, while each certificate may cost a signature check when building the chain
+	maxX509SignatureCertificates = 10
+)
+
+var (
+	errX509BadSignature = errors.New("bad X.509 signature")
+	errX509Untrusted    = errors.New("untrusted X.509 certificate")
 )
 
 // ParseCommitWithSignature check if signature is good against keystore.
@@ -36,7 +57,7 @@ func ParseCommitWithSignature(ctx context.Context, c *git.Commit) *asymkey_model
 	return ParseCommitWithSignatureCommitter(ctx, c, committer)
 }
 
-// ParseCommitWithSignatureCommitter parses a commit's GPG or SSH signature.
+// ParseCommitWithSignatureCommitter parses a commit's GPG, SSH or X.509 signature.
 // The caller guarantees that the committer user is related to the commit by checking its activated email addresses or no-reply address.
 // If the commit is singed by an instance key, then committer can be nil.
 // If the signature exists, even if committer is nil, the returned CommittingUser will be a non-nil fake user (e.g.: instance key)
@@ -58,6 +79,9 @@ func ParseCommitWithSignatureCommitter(ctx context.Context, c *git.Commit, commi
 	}
 	if strings.HasPrefix(c.Signature.Signature, "-----BEGIN SSH SIGNATURE-----") {
 		return parseCommitWithSSHSignature(ctx, c, committer)
+	}
+	if strings.HasPrefix(c.Signature.Signature, x509SignaturePrefix) {
+		return parseCommitWithX509Signature(c, committer)
 	}
 	return parseCommitWithGPGSignature(ctx, c, committer)
 }
@@ -452,4 +476,171 @@ func verifyCommitSignBySSHPublicKey(sig, payload string, k *asymkey_model.Public
 		SigningSSHKey:  k,
 		SigningEmail:   email,
 	}
+}
+
+func parseCommitWithX509Signature(c *git.Commit, committer *user_model.User) *asymkey_model.CommitVerification {
+	unverified := func(reason string) *asymkey_model.CommitVerification {
+		return &asymkey_model.CommitVerification{CommittingUser: committer, Reason: reason, Warning: reason == asymkey_model.X509BadSignature}
+	}
+
+	trust := setting.Repository.Signing.TrustedX509
+	if trust == nil {
+		return unverified(asymkey_model.X509VerificationDisabled)
+	}
+	if committer.ID == 0 {
+		return unverified("gpg.error.no_committer_account")
+	}
+
+	cert, err := verifyX509Signature(c.Signature.Signature, c.Signature.Payload, c.Committer.When, trust)
+	if err != nil {
+		log.Debug("Failed to verify the X.509 signature of commit %s: %v", c.ID, err)
+		switch {
+		case errors.Is(err, errX509BadSignature):
+			return unverified(asymkey_model.X509BadSignature)
+		case errors.Is(err, errX509Untrusted):
+			return unverified(asymkey_model.X509UntrustedCertificate)
+		}
+		return unverified("gpg.error.extract_sign")
+	}
+	emailIdx := slices.IndexFunc(cert.EmailAddresses, func(email string) bool { return strings.EqualFold(email, c.Committer.Email) })
+	if emailIdx == -1 {
+		return unverified(asymkey_model.X509EmailMismatch)
+	}
+
+	return &asymkey_model.CommitVerification{
+		CommittingUser: committer,
+		Verified:       true,
+		// mailbox-validated certificates may have no common name
+		Reason:      fmt.Sprintf("%s / %s", committer.Name, util.IfZero(cert.Subject.CommonName, cert.EmailAddresses[emailIdx])),
+		SigningUser: committer,
+		SigningX509Cert: &asymkey_model.SigningX509Cert{
+			Issuer:      x509NameForDisplay(cert.Issuer),
+			Fingerprint: fmt.Sprintf("%x", sha256.Sum256(cert.Raw)),
+		},
+		SigningEmail: c.Committer.Email,
+	}
+}
+
+func verifyX509Signature(signature, payload string, committed time.Time, trust *setting.X509Trust) (cert *x509.Certificate, err error) {
+	// the CMS parser panics on some truncated input
+	defer func() {
+		if r := recover(); r != nil {
+			cert, err = nil, fmt.Errorf("malformed X.509 signature: %v", r)
+		}
+	}()
+
+	if len(signature) > maxX509SignatureLength {
+		return nil, errors.New("signature too large")
+	}
+	block, _ := pem.Decode([]byte(signature))
+	if block == nil || block.Type != "SIGNED MESSAGE" {
+		return nil, errors.New("no PEM encoded CMS signature")
+	}
+	contentInfo, err := protocol.ParseContentInfo(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	signedData, err := contentInfo.SignedDataContent()
+	if err != nil {
+		return nil, err
+	}
+	if len(signedData.SignerInfos) != 1 || signedData.EncapContentInfo.EContent.Bytes != nil {
+		return nil, errors.New("expected a detached signature by one signer")
+	}
+	if len(signedData.Certificates) > maxX509SignatureCertificates {
+		return nil, errors.New("too many certificates")
+	}
+	signer := signedData.SignerInfos[0]
+	certs, err := signedData.X509Certificates()
+	if err != nil {
+		return nil, err
+	}
+	cert, err = signer.FindCertificate(certs)
+	if err != nil {
+		return nil, err
+	}
+	if err = checkX509SignerSignature(signedData, signer, cert, []byte(payload)); err != nil {
+		return nil, err
+	}
+
+	intermediates := x509.NewCertPool()
+	for _, c := range certs {
+		intermediates.AddCert(c)
+	}
+	signingTime, err := signer.GetSigningTimeAttribute()
+	if err != nil {
+		return nil, err
+	}
+	signingTime = util.IfZero(signingTime, committed)
+	if signingTime.Before(committed) { // like GitLab, so the key of an expired certificate cannot sign commits dated after its expiry
+		return nil, fmt.Errorf("%w: signed before the committer date", errX509Untrusted)
+	}
+	chains, err := cert.Verify(x509.VerifyOptions{
+		Intermediates: intermediates,
+		Roots:         trust.Roots,
+		CurrentTime:   signingTime,
+		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errX509Untrusted, err)
+	}
+	if !slices.ContainsFunc(chains, func(chain []*x509.Certificate) bool { return !slices.ContainsFunc(chain, trust.IsRevoked) }) {
+		return nil, fmt.Errorf("%w: certificate revoked", errX509Untrusted)
+	}
+	// x509.Verify ignores the key usage, which RFC 8550 requires to allow signing when present
+	if cert.KeyUsage != 0 && cert.KeyUsage&(x509.KeyUsageDigitalSignature|x509.KeyUsageContentCommitment) == 0 {
+		return nil, fmt.Errorf("%w: key usage does not allow signing", errX509Untrusted)
+	}
+	return cert, nil
+}
+
+// checkX509SignerSignature checks that the signer's key signed the payload, following RFC 5652 section 5.4
+func checkX509SignerSignature(signedData *protocol.SignedData, signer protocol.SignerInfo, cert *x509.Certificate, payload []byte) error {
+	signed := payload
+	if signer.SignedAttrs != nil {
+		if contentType, err := signer.GetContentTypeAttribute(); err != nil || !contentType.Equal(signedData.EncapContentInfo.EContentType) {
+			return errors.New("invalid content type attribute")
+		}
+		hash, err := signer.Hash()
+		if err != nil {
+			return errors.New("unsupported digest algorithm")
+		}
+		digest, err := signer.GetMessageDigestAttribute()
+		if err != nil {
+			return err
+		}
+		hasher := hash.New()
+		_, _ = hasher.Write(payload)
+		if !bytes.Equal(digest, hasher.Sum(nil)) {
+			return fmt.Errorf("%w: message digest mismatch", errX509BadSignature)
+		}
+		if signed, err = signer.SignedAttrs.MarshaledForVerification(); err != nil {
+			return err
+		}
+	} else if !signedData.EncapContentInfo.IsTypeData() {
+		return errors.New("missing signed attributes")
+	}
+	algorithm := signer.X509SignatureAlgorithm()
+	if algorithm == x509.UnknownSignatureAlgorithm {
+		return errors.New("unsupported signature algorithm")
+	}
+	if err := cert.CheckSignature(algorithm, signed, signer.Signature); err != nil {
+		return fmt.Errorf("%w: %w", errX509BadSignature, err)
+	}
+	return nil
+}
+
+// x509NameForDisplay shows the common name and organization of a certificate name, as GitHub does
+func x509NameForDisplay(name pkix.Name) string {
+	var parts []string
+	if name.CommonName != "" {
+		parts = append(parts, "CN="+name.CommonName)
+	}
+	for _, org := range name.Organization {
+		parts = append(parts, "O="+org)
+	}
+	if len(parts) == 0 {
+		return name.String()
+	}
+	return strings.Join(parts, ", ")
 }
