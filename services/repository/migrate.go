@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
@@ -24,6 +25,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 )
 
 func cloneWiki(ctx context.Context, repo *repo_model.Repository, opts migration.MigrateOptions, migrateTimeout time.Duration, envs []string) (string, error) {
@@ -243,10 +245,13 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 				return repo, fmt.Errorf("error in MigrateRepositoryGitData(git config --add <remote> +refs/tags/*:refs/tags/*): %w", err)
 			}
 		} else {
+			if err = repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "num_watches", "is_empty", "default_branch", "default_wiki_branch"); err != nil {
+				return nil, err
+			}
 			if err = repo_module.UpdateRepoSize(ctx, repo); err != nil {
 				log.Error("Failed to update size for repository: %v", err)
 			}
-			if repo, err = CleanUpMigrateInfo(ctx, repo); err != nil {
+			if err = cleanUpMigrateInfo(ctx, repo); err != nil {
 				return nil, err
 			}
 		}
@@ -268,30 +273,50 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 	})
 }
 
-// CleanUpMigrateInfo finishes migrating repository and/or wiki with things that don't need to be done for mirrors.
-func CleanUpMigrateInfo(ctx context.Context, repo *repo_model.Repository) (*repo_model.Repository, error) {
+// ConvertMirrorToNormalRepository converts a pull-mirror repository into a regular repository.
+func ConvertMirrorToNormalRepository(ctx context.Context, repo *repo_model.Repository) error {
+	if err := cleanUpMigrateInfo(ctx, repo); err != nil {
+		return err
+	}
+
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
+		repo.IsMirror = false
+		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_mirror"); err != nil {
+			return err
+		}
+		return repo_model.DeleteRepoPullMirror(ctx, repo.ID)
+	}); err != nil {
+		return err
+	}
+
+	audit.Record(ctx, audit_model.RepositoryConvertMirror, repo)
+	return nil
+}
+
+// cleanUpMigrateInfo finishes migrating repository and/or wiki with things that don't need to be done for mirrors.
+func cleanUpMigrateInfo(ctx context.Context, repo *repo_model.Repository) error {
 	if err := git.CreateDelegateHooks(ctx, repo); err != nil {
-		return repo, fmt.Errorf("createDelegateHooks: %w", err)
+		return fmt.Errorf("cleanUpMigrateInfo: createDelegateHooks: %w", err)
 	}
 
 	hasWiki := HasWiki(ctx, repo)
 	if hasWiki {
 		if err := git.CreateDelegateHooks(ctx, repo.WikiStorageRepo()); err != nil {
-			return repo, fmt.Errorf("createDelegateHooks.(wiki): %w", err)
+			return fmt.Errorf("cleanUpMigrateInfo: createDelegateHooks (wiki): %w", err)
 		}
 	}
 
 	err := git.ManagedRemoteRemove(ctx, repo, "origin")
 	if err != nil && !git.IsRemoteNotExistError(err) {
-		return repo, fmt.Errorf("CleanUpMigrateInfo: %w", err)
+		return fmt.Errorf("cleanUpMigrateInfo: %w", err)
 	}
 
 	if hasWiki {
 		err = git.ManagedRemoteRemove(ctx, repo.WikiStorageRepo(), "origin")
 		if err != nil && !git.IsRemoteNotExistError(err) {
-			return repo, fmt.Errorf("cleanUpMigrateGitConfig (wiki): %w", err)
+			return fmt.Errorf("cleanUpMigrateInfo (wiki): %w", err)
 		}
 	}
 
-	return repo, UpdateRepository(ctx, repo, false)
+	return nil
 }
