@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	audit_model "gitea.dev/models/audit"
-	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	auth_module "gitea.dev/modules/auth"
 	"gitea.dev/modules/log"
@@ -28,7 +27,7 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 	if user != nil {
 		loginName = user.LoginName
 	}
-	sr := source.SearchEntry(loginName, password, source.AuthSource.Type == auth.DLDAP)
+	sr := source.SearchEntry(loginName, password, source.AuthSource.IsDLDAP())
 	if sr == nil {
 		// User is not in LDAP database, or password is invalid (direct bind)
 		return nil, user_model.ErrUserNotExist{Name: loginName, ExtraMsg: "not in LDAP database or invalid password"}
@@ -42,34 +41,23 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 		}
 		sr.Username = userName
 	}
+	if sr.Mail == "" {
+		sr.Mail = sr.Username + "@localhost.local"
+	}
 	isAttributeSSHPublicKeySet := strings.TrimSpace(source.AttributeSSHPublicKey) != ""
 
-	// Look up existing user by LoginSource + LoginName first (handles normalized usernames)
+	username := normalizeUsername(sr.Username)
 	if user == nil {
-		var has bool
-		var err error
-		user, has, err = user_model.GetIndividualUserByLoginSource(ctx, source.AuthSource.Type, source.AuthSource.ID, loginName)
-		if err != nil {
+		candidate, err := user_model.GetIndividualUserByName(ctx, username)
+		if err != nil && !user_model.IsErrUserNotExist(err) {
 			return nil, err
 		}
-		if !has {
-			user = nil
+		if candidate != nil && directoryUsername(candidate) == strings.ToLower(sr.Username) { // names can collide after normalization
+			user = candidate
 		}
 	}
 
-	// Fallback to looking up existing user by LDAP username
-	if user == nil {
-		if isExist, err := user_model.IsUserExist(ctx, 0, sr.Username); err != nil {
-			return nil, err
-		} else if isExist {
-			user, err = user_model.GetUserByName(ctx, sr.Username)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	// Update User admin/restricted flag if user exists
+	// Update User admin flag if exist
 	if user != nil && !user.ProhibitLogin {
 		opts := &user_service.UpdateOptions{}
 		if source.AdminFilter != "" && user.IsAdmin != sr.IsAdmin {
@@ -94,19 +82,13 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 			}
 		}
 	} else {
-		username, err := resolveLDAPUsername(ctx, sr.Username)
-		if err != nil {
-			return nil, err
-		}
-		mail := sr.Mail
-		if mail == "" {
-			mail = username + "@localhost.local"
+		if username != sr.Username && source.SearchEntry(sr.Username, password, source.AuthSource.IsDLDAP()) != nil {
+			userName = sr.Username // the entered name can be an alias like the email
 		}
 		user = &user_model.User{
-			LowerName:   strings.ToLower(username),
 			Name:        username,
 			FullName:    composeFullName(sr.Name, sr.Surname, sr.Username),
-			Email:       mail,
+			Email:       sr.Mail,
 			LoginType:   source.AuthSource.Type,
 			LoginSource: source.AuthSource.ID,
 			LoginName:   userName,
@@ -117,7 +99,7 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 			IsActive:     optional.Some(true),
 		}
 
-		err = user_model.CreateUser(ctx, user, &user_model.Meta{}, overwriteDefault)
+		err := user_model.CreateUser(ctx, user, &user_model.Meta{}, overwriteDefault)
 		if err != nil {
 			return user, err
 		}

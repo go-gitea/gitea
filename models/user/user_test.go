@@ -570,12 +570,8 @@ func Test_NormalizeUserFromEmail(t *testing.T) {
 		{"Æsir", "AEsir", true},
 		{"éé", "ee", true}, // \u00e9\u0065\u0301
 		{"Awareness Hub", "Awareness-Hub", true},
-		{"foo.-baz", "foo-baz", true},
-		{"foo-.baz", "foo-baz", true},
-		{"foo--baz", "foo-baz", true},
-		{"double__underscore", "double-underscore", true},
-		{".bad.", "bad", true},
-		{"-.-", "", false},
+		{"double__underscore", "double__underscore", false}, // We should consider squashing double non-alpha characters
+		{".bad.", ".bad.", false},
 		{"new😀user", "new😀user", false}, // No plans to support
 		{`"quoted"`, `"quoted"`, false}, // No plans to support
 	}

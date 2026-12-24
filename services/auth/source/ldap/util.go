@@ -4,10 +4,14 @@
 package ldap
 
 import (
-	"context"
+	"regexp"
+	"strings"
+	"sync"
 
 	user_model "gitea.dev/models/user"
 )
+
+var consecutiveSeparators = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`[-._]{2,}`) })
 
 // composeFullName composes a firstname surname or username
 func composeFullName(firstname, surname, username string) string {
@@ -23,23 +27,14 @@ func composeFullName(firstname, surname, username string) string {
 	}
 }
 
-// resolveLDAPUsername returns rawUsername if it is already a usable Gitea username.
-// Otherwise it attempts to normalize rawUsername and returns the normalized name only
-// if it is usable and not already taken by another user.
-func resolveLDAPUsername(ctx context.Context, rawUsername string) (string, error) {
-	if user_model.IsUsableUsername(rawUsername) == nil {
-		return rawUsername, nil
+func normalizeUsername(username string) string {
+	return strings.Trim(consecutiveSeparators().ReplaceAllLiteralString(username, "-"), "-._")
+}
+
+// directoryUsername returns the lowercase LDAP username, LoginName alone can also be an alias like the email
+func directoryUsername(user *user_model.User) string {
+	if strings.EqualFold(normalizeUsername(user.LoginName), user.Name) {
+		return strings.ToLower(user.LoginName)
 	}
-	normalized, err := user_model.NormalizeUserName(rawUsername)
-	if err != nil || normalized == "" || user_model.IsUsableUsername(normalized) != nil {
-		return rawUsername, nil
-	}
-	exists, err := user_model.IsUserExist(ctx, 0, normalized)
-	if err != nil {
-		return "", err
-	}
-	if exists {
-		return rawUsername, nil
-	}
-	return normalized, nil
+	return user.LowerName
 }

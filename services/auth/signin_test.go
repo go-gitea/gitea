@@ -5,12 +5,15 @@ package auth
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/test"
+	"gitea.dev/services/auth/source/ldap"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +47,31 @@ func TestUserSignIn_BotCannotSignIn(t *testing.T) {
 
 	_, _, err := UserSignIn(t.Context(), "test-bot", "")
 	assert.ErrorAs(t, err, &user_model.ErrUserNotExist{})
+}
+
+func TestUserSignIn_LDAPNormalizedUsername(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	require.NoError(t, auth_model.CreateSource(t.Context(), &auth_model.Source{Type: auth_model.LDAP, Name: "ldap", IsActive: true, Cfg: &ldap.Source{}}))
+	defer test.MockVariableValue(&ldap.MockedSearchEntry, func(_ *ldap.Source, name, _ string, _ bool) *ldap.SearchResult {
+		switch strings.ToLower(name) {
+		case "foo.-baz", "foo.-baz@example.com":
+			return &ldap.SearchResult{Username: "Foo.-Baz"}
+		case "foo-baz@example.com":
+			return &ldap.SearchResult{Username: "foo-baz"}
+		}
+		return nil
+	})()
+
+	created, _, err := UserSignIn(t.Context(), "foo.-baz@example.com", "")
+	require.NoError(t, err)
+	assert.Equal(t, "Foo-Baz", created.Name)
+
+	found, _, err := UserSignIn(t.Context(), "foo.-baz", "")
+	require.NoError(t, err)
+	assert.Equal(t, created.ID, found.ID)
+
+	_, _, err = UserSignIn(t.Context(), "foo-baz@example.com", "")
+	assert.ErrorAs(t, err, &user_model.ErrEmailAddressNotExist{})
 }
 
 func TestSkipTwoFactorForPasswordSignIn(t *testing.T) {
