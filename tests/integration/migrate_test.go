@@ -225,6 +225,7 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	assert.Equal(t, owner.ID, migratedRepo.OwnerID)
 	assert.Equal(t, structs.GiteaService, migratedRepo.OriginalServiceType)
 	assert.Equal(t, cloneAddr, migratedRepo.OriginalURL)
+	assert.False(t, migratedRepo.IsEmpty)
 
 	migratedRepo.OriginalURL = paddedCredentialAddr
 	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))

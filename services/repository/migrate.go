@@ -161,7 +161,6 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 		// if releases migration are not requested, we will sync all tags here
 		// otherwise, the releases sync will be done out of this function
 		if !opts.Releases {
-			repo.IsMirror = opts.Mirror
 			if _, err = repo_module.SyncReleasesWithTags(ctx, repo, gitRepo); err != nil {
 				log.Error("Failed to synchronize tags to releases for repository: %v", err)
 			}
@@ -226,15 +225,6 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 				return repo, fmt.Errorf("InsertOne: %w", err)
 			}
 
-			repo.IsMirror = true
-			if err = repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "num_watches", "is_empty", "default_branch", "default_wiki_branch", "is_mirror"); err != nil {
-				return nil, err
-			}
-
-			if err = repo_module.UpdateRepoSize(ctx, repo); err != nil {
-				log.Error("Failed to update size for repository: %v", err)
-			}
-
 			// this is necessary for sync local tags from remote
 			configName := fmt.Sprintf("remote.%s.fetch", mirrorModel.GetRemoteName())
 			stdout, _, err := gitcmd.NewCommand("config").
@@ -244,16 +234,15 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 				log.Error("MigrateRepositoryGitData(git config --add <remote> +refs/tags/*:refs/tags/*) in %v: Stdout: %s\nError: %v", repo, stdout, err)
 				return repo, fmt.Errorf("error in MigrateRepositoryGitData(git config --add <remote> +refs/tags/*:refs/tags/*): %w", err)
 			}
-		} else {
-			if err = repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "num_watches", "is_empty", "default_branch", "default_wiki_branch"); err != nil {
-				return nil, err
-			}
-			if err = repo_module.UpdateRepoSize(ctx, repo); err != nil {
-				log.Error("Failed to update size for repository: %v", err)
-			}
-			if err = cleanUpMigrateInfo(ctx, repo); err != nil {
-				return nil, err
-			}
+		} else if err := cleanUpMigrateInfo(ctx, repo); err != nil {
+			return nil, err
+		}
+
+		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "num_watches", "is_empty", "default_branch", "default_wiki_branch"); err != nil {
+			return nil, err
+		}
+		if err := repo_module.UpdateRepoSize(ctx, repo); err != nil {
+			log.Error("Failed to update size for repository: %v", err)
 		}
 
 		var enableRepoUnits []repo_model.RepoUnit
@@ -273,7 +262,6 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 	})
 }
 
-// ConvertMirrorToNormalRepository converts a pull-mirror repository into a regular repository.
 func ConvertMirrorToNormalRepository(ctx context.Context, repo *repo_model.Repository) error {
 	if err := cleanUpMigrateInfo(ctx, repo); err != nil {
 		return err
@@ -295,28 +283,17 @@ func ConvertMirrorToNormalRepository(ctx context.Context, repo *repo_model.Repos
 
 // cleanUpMigrateInfo finishes migrating repository and/or wiki with things that don't need to be done for mirrors.
 func cleanUpMigrateInfo(ctx context.Context, repo *repo_model.Repository) error {
-	if err := git.CreateDelegateHooks(ctx, repo); err != nil {
-		return fmt.Errorf("cleanUpMigrateInfo: createDelegateHooks: %w", err)
+	storageRepos := []git.RepositoryFacade{repo}
+	if HasWiki(ctx, repo) {
+		storageRepos = append(storageRepos, repo.WikiStorageRepo())
 	}
-
-	hasWiki := HasWiki(ctx, repo)
-	if hasWiki {
-		if err := git.CreateDelegateHooks(ctx, repo.WikiStorageRepo()); err != nil {
-			return fmt.Errorf("cleanUpMigrateInfo: createDelegateHooks (wiki): %w", err)
+	for _, storageRepo := range storageRepos {
+		if err := git.CreateDelegateHooks(ctx, storageRepo); err != nil {
+			return fmt.Errorf("cleanUpMigrateInfo: createDelegateHooks: %w", err)
+		}
+		if err := git.ManagedRemoteRemove(ctx, storageRepo, "origin"); err != nil && !git.IsRemoteNotExistError(err) {
+			return fmt.Errorf("cleanUpMigrateInfo: %w", err)
 		}
 	}
-
-	err := git.ManagedRemoteRemove(ctx, repo, "origin")
-	if err != nil && !git.IsRemoteNotExistError(err) {
-		return fmt.Errorf("cleanUpMigrateInfo: %w", err)
-	}
-
-	if hasWiki {
-		err = git.ManagedRemoteRemove(ctx, repo.WikiStorageRepo(), "origin")
-		if err != nil && !git.IsRemoteNotExistError(err) {
-			return fmt.Errorf("cleanUpMigrateInfo (wiki): %w", err)
-		}
-	}
-
 	return nil
 }

@@ -183,13 +183,7 @@ func TestMirrorPull(t *testing.T) {
 
 		t.Run("ConvertToNormal", func(t *testing.T) {
 			ctx := t.Context()
-			defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
-
-			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{
-				ID:          mirrorRepo.ID,
-				Description: "updated concurrently",
-			}, "description"))
-
+			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{ID: mirrorRepo.ID, Description: "updated concurrently"}, "description"))
 			require.NoError(t, repo_service.ConvertMirrorToNormalRepository(ctx, mirrorRepo))
 
 			converted := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
