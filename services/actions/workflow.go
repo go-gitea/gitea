@@ -6,6 +6,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"unicode/utf8"
 
 	"gitea.dev/actionslib/pkg/exprparser"
 	"gitea.dev/actionslib/pkg/model"
@@ -116,6 +117,12 @@ func DispatchActionWorkflow(ctx reqctx.RequestContext, doer *user_model.User, re
 		return 0, util.ErrorWrapTranslatable(
 			util.NewNotExistErrorf("ref %q doesn't exist", ref),
 			"form.target_ref_not_exist", ref,
+		)
+	}
+	if utf8.RuneCountInString(refName.String()) > actions_model.MaxRunRefLength { // the full ref is stored in action_run.ref
+		return 0, util.ErrorWrapTranslatable(
+			util.NewInvalidArgumentErrorf("ref name %q is too long", ref),
+			"form.target_ref_too_long", ref,
 		)
 	}
 

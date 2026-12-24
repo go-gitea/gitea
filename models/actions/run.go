@@ -28,6 +28,9 @@ import (
 	"xorm.io/builder"
 )
 
+// MaxRunRefLength is the character limit of the Ref column, VARCHAR(255) by default.
+const MaxRunRefLength = 255
+
 // ActionRun represents a run of a workflow file
 type ActionRun struct {
 	ID                int64

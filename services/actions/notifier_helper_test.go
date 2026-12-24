@@ -163,13 +163,23 @@ func TestNotifySkipsLongRefName(t *testing.T) {
 	commitID, err := git.GetFullCommitID(ctx, repo, workflowRef)
 	require.NoError(t, err)
 
-	for _, tagName := range []string{strings.Repeat("a", 200), strings.Repeat("b", 256)} {
+	for _, tagName := range []string{
+		strings.Repeat("a", 200),
+		strings.Repeat("b", 256),
+		strings.Repeat("c", actions_model.MaxRunRefLength-len("refs/tags/")),
+		strings.Repeat("d", actions_model.MaxRunRefLength-len("refs/tags/")+1),
+	} {
 		new(actionsNotifier).CreateRef(ctx, doer, repo, git.RefNameFromTag(tagName), commitID)
 	}
 	runs, err := db.Find[actions_model.ActionRun](ctx, actions_model.FindRunOptions{RepoID: repo.ID, WorkflowID: "create.yml"})
 	require.NoError(t, err)
-	require.Len(t, runs, 1)
-	assert.Equal(t, "refs/tags/"+strings.Repeat("a", 200), runs[0].Ref)
+	require.Len(t, runs, 2) // no run for the names whose full ref doesn't fit into the database
+	refs := make([]string, 0, len(runs))
+	for _, run := range runs {
+		refs = append(refs, run.Ref)
+	}
+	assert.Contains(t, refs, "refs/tags/"+strings.Repeat("a", 200))
+	assert.Contains(t, refs, "refs/tags/"+strings.Repeat("c", actions_model.MaxRunRefLength-len("refs/tags/")))
 }
 
 func TestMergeQueueWorkflowEvents(t *testing.T) {
