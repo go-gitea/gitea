@@ -795,11 +795,9 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 			})
 			deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeWiki)
 		} else if *opts.HasWiki && opts.ExternalWiki == nil && !unit_model.TypeWiki.UnitGlobalDisabled() {
-			config := &repo_model.UnitConfig{}
 			units = append(units, repo_model.RepoUnit{
 				RepoID: repo.ID,
 				Type:   unit_model.TypeWiki,
-				Config: config,
 			})
 			deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeExternalWiki)
 		} else if !*opts.HasWiki {
@@ -905,14 +903,15 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 		}
 	}
 
-	if opts.HasReleases != nil && !unit_model.TypeReleases.UnitGlobalDisabled() {
-		if *opts.HasReleases {
-			units = append(units, repo_model.RepoUnit{
-				RepoID: repo.ID,
-				Type:   unit_model.TypeReleases,
-			})
-		} else {
+	if !unit_model.TypeReleases.UnitGlobalDisabled() {
+		if opts.HasReleases != nil && !*opts.HasReleases {
 			deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeReleases)
+		} else if opts.HasReleases != nil || (opts.ImmutableReleases != nil && repo.UnitEnabled(ctx, unit_model.TypeReleases)) {
+			unit := *repo.MustGetUnit(ctx, unit_model.TypeReleases) // copied, so the rewritten row keeps its public access settings
+			unit.ID = 0
+			config := unit.ReleasesConfig()
+			config.ImmutableReleases = optional.FromPtr(opts.ImmutableReleases).ValueOrDefault(config.ImmutableReleases) && !repo.IsMirror
+			units = append(units, unit)
 		}
 	}
 

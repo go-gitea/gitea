@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
@@ -198,20 +199,15 @@ func SyncReleasesWithTags(ctx context.Context, repo *repo_model.Repository, gitR
 
 		dbReleasesByID := make(map[int64]*shortRelease, len(dbReleases))
 		dbReleasesByTag := make(map[string]*shortRelease, len(dbReleases))
+		lowerTagNames := make(container.Set[string], len(dbReleases))
 		for _, release := range dbReleases {
 			dbReleasesByID[release.ID] = release
 			dbReleasesByTag[release.TagName] = release
+			lowerTagNames.Add(strings.ToLower(release.TagName))
 		}
 
 		inserts, deletes, updates := calcSync(tags, dbReleases)
 		syncResults = make([]*SyncResult, 0, len(inserts)+len(deletes)+len(updates))
-		for _, tag := range inserts {
-			syncResults = append(syncResults, &SyncResult{
-				RefName:     git.RefNameFromTag(tag.Name),
-				OldCommitID: "",
-				NewCommitID: tag.Object.RefName(),
-			})
-		}
 		for _, deleteID := range deletes {
 			release := dbReleasesByID[deleteID]
 			if release == nil {
@@ -238,12 +234,25 @@ func SyncReleasesWithTags(ctx context.Context, repo *repo_model.Repository, gitR
 		//
 		// make release set identical to upstream tags
 		//
+		// only delete tags releases, before inserting so a renamed case variant frees its name
+		if len(deletes) > 0 {
+			if _, err := db.GetEngine(ctx).Where("repo_id=?", repo.ID).
+				In("id", deletes).
+				Delete(&repo_model.Release{}); err != nil {
+				return fmt.Errorf("unable to delete tags for pull-mirror Repo[%d:%s/%s]: %w", repo.ID, repo.OwnerName, repo.Name, err)
+			}
+		}
+
 		for _, tag := range inserts {
+			if taken, err := repo_model.IsTagNameTakenByCaseVariant(ctx, repo, lowerTagNames, tag.Name); err != nil {
+				return err
+			} else if taken {
+				continue
+			}
 			release := repo_model.Release{
-				RepoID:       repo.ID,
-				TagName:      tag.Name,
-				LowerTagName: strings.ToLower(tag.Name),
-				Sha1:         tag.Object.String(),
+				RepoID:  repo.ID,
+				TagName: tag.Name,
+				Sha1:    tag.Object.String(),
 				// NOTE: ignored, The NumCommits value is calculated and cached on demand when the UI requires it.
 				NumCommits:    -1,
 				CreatedUnix:   tagTimeStamp(util.IfZero(tag.CommitDate, tag.Tagger.When)),
@@ -253,19 +262,15 @@ func SyncReleasesWithTags(ctx context.Context, repo *repo_model.Repository, gitR
 			if err := db.Insert(ctx, release); err != nil {
 				return fmt.Errorf("unable insert tag %s for pull-mirror Repo[%d:%s/%s]: %w", tag.Name, repo.ID, repo.OwnerName, repo.Name, err)
 			}
-		}
-
-		// only delete tags releases
-		if len(deletes) > 0 {
-			if _, err := db.GetEngine(ctx).Where("repo_id=?", repo.ID).
-				In("id", deletes).
-				Delete(&repo_model.Release{}); err != nil {
-				return fmt.Errorf("unable to delete tags for pull-mirror Repo[%d:%s/%s]: %w", repo.ID, repo.OwnerName, repo.Name, err)
-			}
+			syncResults = append(syncResults, &SyncResult{
+				RefName:     git.RefNameFromTag(tag.Name),
+				OldCommitID: "",
+				NewCommitID: tag.Object.RefName(),
+			})
 		}
 
 		for _, tag := range updates {
-			if _, err := db.GetEngine(ctx).Where("repo_id = ? AND lower_tag_name = ?", repo.ID, strings.ToLower(tag.Name)).
+			if _, err := db.GetEngine(ctx).Where("repo_id = ? AND tag_name = ?", repo.ID, tag.Name).
 				Cols("sha1", "created_unix", "published_unix").
 				Update(&repo_model.Release{
 					Sha1:          tag.Object.String(),

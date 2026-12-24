@@ -25,6 +25,7 @@ import (
 	"gitea.dev/services/audit"
 	"gitea.dev/services/auth"
 	"gitea.dev/services/auth/source/db"
+	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/services/auth/source/smtp"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
@@ -238,7 +239,7 @@ func DeleteAccount(ctx *context.Context) {
 		switch {
 		case user_model.IsErrUserNotExist(err):
 			ctx.JSONError(ctx.Tr("form.user_not_exist"))
-		case errors.Is(err, smtp.ErrUnsupportedLoginType):
+		case errors.Is(err, smtp.ErrUnsupportedLoginType), errors.Is(err, oauth2.ErrAuthSourceNotActivated):
 			ctx.JSONError(ctx.Tr("form.unsupported_login_type"))
 		case errors.As(err, &db.ErrUserPasswordNotSet{}):
 			ctx.JSONError(ctx.Tr("form.unset_password"))

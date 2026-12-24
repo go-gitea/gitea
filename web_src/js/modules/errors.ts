@@ -37,7 +37,7 @@ export function showGlobalErrorMessage(msg: string, msgType: Intent = 'error', d
   // merge duplicated messages into "the message (count)" format
   const msgCount = Number(msgContainer.getAttribute(`data-global-error-msg-count`)) + 1;
   msgContainer.setAttribute(`data-global-error-msg-compact`, msgCompact);
-  msgContainer.setAttribute(`data-global-error-msg-count`, msgCount.toString());
+  msgContainer.setAttribute(`data-global-error-msg-count`, String(msgCount));
 
   const msgElem = msgContainer.querySelector('details')!;
   const msgSummary = msgElem.querySelector('summary')!;
