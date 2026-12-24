@@ -12,9 +12,8 @@ import (
 	"gitea.dev/services/repository/files"
 )
 
-func toApplyDiffPatchOptions(opts *files.ChangeRepoFilesOptions, content string) *files.ApplyDiffPatchOptions {
+func toApplyDiffPatchOptions(opts *files.ChangeRepoFilesOptions) *files.ApplyDiffPatchOptions {
 	return &files.ApplyDiffPatchOptions{
-		Content:   content,
 		Message:   opts.Message,
 		OldBranch: opts.OldBranch,
 		NewBranch: opts.NewBranch,
@@ -57,7 +56,8 @@ func ApplyDiffPatch(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 	apiOpts, changeRepoFileOpts := getAPIChangeRepoFileOptions[*api.ApplyDiffPatchFileOptions](ctx)
-	opts := toApplyDiffPatchOptions(changeRepoFileOpts, apiOpts.Content)
+	opts := toApplyDiffPatchOptions(changeRepoFileOpts)
+	opts.Content = apiOpts.Content
 	opts.Message = util.IfZero(opts.Message, "apply-patch")
 
 	fileResponse, err := files.ApplyDiffPatch(ctx, ctx.Repo.Repository, ctx.Doer, opts)

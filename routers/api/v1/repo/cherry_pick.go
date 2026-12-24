@@ -11,7 +11,6 @@ import (
 	"gitea.dev/services/repository/files"
 )
 
-// CherryPick handles API call for cherry-picking a commit
 func CherryPick(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/commits/{sha}/cherry-pick repository repoCherryPick
 	// ---
@@ -52,7 +51,6 @@ func CherryPick(ctx *context.APIContext) {
 	cherryPickOrRevert(ctx, false)
 }
 
-// RevertCommit handles API call for reverting a commit
 func RevertCommit(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/commits/{sha}/revert repository repoRevertCommit
 	// ---
@@ -95,9 +93,9 @@ func RevertCommit(ctx *context.APIContext) {
 
 func cherryPickOrRevert(ctx *context.APIContext, revert bool) {
 	apiOpts, changeRepoFileOpts := getAPIChangeRepoFileOptions[*api.CherryPickOptions](ctx)
-	opts := toApplyDiffPatchOptions(changeRepoFileOpts, ctx.PathParam("sha"))
+	opts := toApplyDiffPatchOptions(changeRepoFileOpts)
 	opts.DryRun = apiOpts.DryRun
-	fileResponse, err := files.CherryPick(ctx, ctx.Repo.Repository, ctx.Doer, revert, opts)
+	fileResponse, err := files.CherryPick(ctx, ctx.Repo.Repository, ctx.Doer, ctx.PathParam("sha"), revert, opts)
 	if err != nil {
 		handleChangeRepoFilesError(ctx, err)
 	} else if apiOpts.DryRun {

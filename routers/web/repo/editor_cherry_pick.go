@@ -46,12 +46,11 @@ func CherryPickPost(ctx *context.Context) {
 	}
 
 	defaultCommitMessage := util.Iif(parsed.form.Revert, ctx.Locale.TrString("repo.commit.revert-header", fromCommitID), ctx.Locale.TrString("repo.commit.cherry-pick-header", fromCommitID))
-	if _, err := files.CherryPick(ctx, ctx.Repo.Repository, ctx.Doer, parsed.form.Revert, &files.ApplyDiffPatchOptions{
+	if _, err := files.CherryPick(ctx, ctx.Repo.Repository, ctx.Doer, fromCommitID, parsed.form.Revert, &files.ApplyDiffPatchOptions{
 		LastCommitID: parsed.form.LastCommit,
 		OldBranch:    parsed.OldBranchName,
 		NewBranch:    parsed.NewBranchName,
 		Message:      parsed.GetCommitMessage(defaultCommitMessage),
-		Content:      fromCommitID,
 		Author:       parsed.GitCommitter,
 		Committer:    parsed.GitCommitter,
 	}); err != nil {

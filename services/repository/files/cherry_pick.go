@@ -32,7 +32,7 @@ func (err ErrCommitIDDoesNotMatch) Error() string {
 }
 
 // CherryPick cherry-picks or reverts a commit to the given repository, merge commits are applied relative to their first parent
-func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *user_model.User, revert bool, opts *ApplyDiffPatchOptions) (*structs.FileResponse, error) {
+func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *user_model.User, commitID string, revert bool, opts *ApplyDiffPatchOptions) (*structs.FileResponse, error) {
 	gitRepo, err := git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
 		return nil, err
@@ -43,13 +43,16 @@ func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *us
 	}
 	defer t.Close()
 
-	commit, err := t.GetCommit(ctx, strings.TrimSpace(opts.Content))
+	commit, err := gitRepo.GetCommit(ctx, commitID)
 	if err != nil {
 		return nil, err
 	}
 	parent, err := commit.ParentID(0)
 	if err != nil {
-		parent = git.ObjectFormatFromName(repo.ObjectFormatName).EmptyTree()
+		parent, err = git.CommitTree(ctx, t.gitRepo, doer.NewGitSig(), doer.NewGitSig(), commit.ID.Type().EmptyTree().String(), git.CommitTreeOpts{}) // git < 2.45 can not merge trees
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	base, right := parent.String(), commit.ID.String()
@@ -74,14 +77,17 @@ func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *us
 		return nil, util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "nothing_has_been_changed")
 	}
 
-	opts.Message = util.IfZero(opts.Message, defaultCherryPickMessage(commit, revert))
+	opts.Message = util.IfZero(opts.Message, defaultCherryPickMessage(commit, makeGitUserSignature(doer, opts.Author, opts.Committer), revert))
 	return gitPatchCommitPush(ctx, t, repo, gitRepo, doer, treeHash, opts)
 }
 
-func defaultCherryPickMessage(commit *git.Commit, revert bool) string {
+func defaultCherryPickMessage(commit *git.Commit, author *git.Signature, revert bool) string {
 	if revert {
 		return "Revert \"" + commit.MessageTitle() + "\"\n\nThis reverts commit " + commit.ID.String() + "."
 	}
 	message := commit.MessageTitle() + "\n\n" + git.CommitMessageMerge(commit.MessageBody(), "(cherry picked from commit "+commit.ID.String()+")")
+	if commit.Author.String() == author.String() {
+		return message
+	}
 	return git.CommitMessageAddTrailer(message, git.CoAuthoredByTrailer, commit.Author.String())
 }
