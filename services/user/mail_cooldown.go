@@ -7,114 +7,76 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"time"
 
+	audit_model "gitea.dev/models/audit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/globallock"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
+	"gitea.dev/services/mailer"
 )
 
 const (
-	authMailCooldownSeconds    = 3 * 60
+	mailCooldownSeconds        = 3 * timeutil.Minute
 	verificationMailDailyLimit = 50
 )
 
-type VerificationMailResult int
-
-const (
-	VerificationMailAllowed VerificationMailResult = iota + 1
-	VerificationMailCooldown
-	VerificationMailDailyLimitReached
-)
-
-// keyed by ID because users can rename themselves
 func verificationMailCooldownKey(u *user_model.User) string {
-	return fmt.Sprintf("verification_mail_cooldown_%d", u.ID)
+	return fmt.Sprintf("verification_mail_cooldown_%d", u.ID) // not the name, renaming must not end the cooldown
 }
 
-// password resets need their own cooldown: anyone can request them, so a shared one could be used
-// to stop the user from verifying an email address
-func passwordResetMailCooldownKey(u *user_model.User) string {
-	return fmt.Sprintf("password_reset_mail_cooldown_%d", u.ID)
-}
-
-// the date is part of the key so that the count starts over every day (UTC)
-func verificationMailCountKey(u *user_model.User) string {
-	return fmt.Sprintf("verification_mail_count_%d_%s", u.ID, timeutil.TimeStampNow().AsTimeInLocation(time.UTC).Format(time.DateOnly))
-}
-
-func getVerificationMailCount(key string) int {
-	value, _ := cache.GetCache().Get(key)
-	count, _ := strconv.Atoi(value)
-	return count
-}
-
-func putVerificationMailCount(key string, count int) error {
-	return cache.GetCache().Put(key, strconv.Itoa(count), 24*60*60)
-}
-
-// AcquireVerificationMail must be called before sending a mail that verifies an email address of the user.
-// The mail may only be sent if the result is VerificationMailAllowed.
-func AcquireVerificationMail(ctx context.Context, u *user_model.User) (result VerificationMailResult, err error) {
-	key := verificationMailCooldownKey(u)
-	err = globallock.LockAndDo(ctx, key, func(ctx context.Context) error {
-		countKey := verificationMailCountKey(u)
-		count := getVerificationMailCount(countKey)
+// AcquireVerificationMail must succeed before a verification mail is sent to the user
+func AcquireVerificationMail(ctx context.Context, u *user_model.User) error {
+	cooldownKey := verificationMailCooldownKey(u)
+	return globallock.LockAndDo(ctx, cooldownKey, func(ctx context.Context) error {
+		countKey := fmt.Sprintf("verification_mail_count_%d_%s", u.ID, timeutil.TimeStampNow().FormatDate())
+		value, _ := cache.GetCache().Get(countKey)
+		count, _ := strconv.Atoi(value)
 		if count >= verificationMailDailyLimit {
-			result = VerificationMailDailyLimitReached
-			return nil
+			return util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "auth.verification_mail_daily_limit")
 		}
-		if cache.GetCache().IsExist(key) {
-			result = VerificationMailCooldown
-			return nil
+		if IsVerificationMailCooldownActive(u) {
+			return util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "auth.resent_limit_prompt")
 		}
-		if err := putVerificationMailCount(countKey, count+1); err != nil {
+		if err := cache.GetCache().Put(countKey, strconv.Itoa(count+1), timeutil.Day); err != nil {
 			return err
 		}
-		if err := cache.GetCache().Put(key, "1", authMailCooldownSeconds); err != nil {
-			return err
-		}
-		result = VerificationMailAllowed
-		return nil
-	})
-	return result, err
-}
-
-// ReleaseVerificationMail undoes a successful AcquireVerificationMail when no mail was sent
-func ReleaseVerificationMail(ctx context.Context, u *user_model.User) error {
-	key := verificationMailCooldownKey(u)
-	return globallock.LockAndDo(ctx, key, func(ctx context.Context) error {
-		cache.Remove(key)
-		countKey := verificationMailCountKey(u)
-		return putVerificationMailCount(countKey, max(getVerificationMailCount(countKey)-1, 0))
+		return cache.GetCache().Put(cooldownKey, "1", mailCooldownSeconds)
 	})
 }
 
-// AcquirePasswordResetMail must be called before sending a password reset mail to the user.
-// It returns false if a mail was requested recently and no other may be sent yet.
-// Password resets have no daily limit: anyone can request them, so it could be used to lock out the user.
-func AcquirePasswordResetMail(ctx context.Context, u *user_model.User) (acquired bool, err error) {
-	key := passwordResetMailCooldownKey(u)
-	err = globallock.LockAndDo(ctx, key, func(ctx context.Context) error {
-		if cache.GetCache().IsExist(key) {
-			return nil
-		}
-		if err := cache.GetCache().Put(key, "1", authMailCooldownSeconds); err != nil {
-			return err
-		}
-		acquired = true
-		return nil
-	})
-	return acquired, err
-}
-
-// IsVerificationMailCooldownActive reports whether the user has to wait before requesting another verification mail
 func IsVerificationMailCooldownActive(u *user_model.User) bool {
 	return cache.GetCache().IsExist(verificationMailCooldownKey(u))
 }
 
-// ResetVerificationMailCooldown allows the user to request another verification mail immediately
 func ResetVerificationMailCooldown(u *user_model.User) {
 	cache.Remove(verificationMailCooldownKey(u))
+}
+
+// SendPasswordResetMail sends nothing if the primary address is unconfirmed or the cooldown is active
+func SendPasswordResetMail(ctx context.Context, u *user_model.User) error {
+	primaryEmail, err := user_model.GetPrimaryEmailAddressOfUser(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	if !u.IsActive || (setting.Service.RegisterEmailConfirm && !primaryEmail.IsActivated) {
+		return nil
+	}
+	key := fmt.Sprintf("password_reset_mail_cooldown_%d", u.ID) // not shared with verification mails, anyone can request a reset
+	return globallock.LockAndDo(ctx, key, func(ctx context.Context) error {
+		if cache.GetCache().IsExist(key) {
+			return nil
+		}
+		if err := cache.GetCache().Put(key, "1", mailCooldownSeconds); err != nil {
+			return err
+		}
+		mailer.SendResetPasswordMail(u)
+		// the request is unauthenticated, so the affected account is the only actor
+		// we can name; the recorded IP address carries the forensic signal
+		audit.RecordAs(ctx, u, audit_model.UserPasswordResetRequest, u)
+		return nil
+	})
 }

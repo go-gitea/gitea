@@ -141,28 +141,13 @@ func EmailPost(ctx *context.Context) {
 			ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
 			return
 		}
-		if email.IsActivated {
+		if email.IsActivated || (email.IsPrimary && ctx.Doer.IsActive && !setting.Service.RegisterEmailConfirm) {
 			log.Debug("Send activation failed: email %s is already activated for user: %-v", email.Email, ctx.Doer)
 			ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
 			return
 		}
-		if email.IsPrimary && ctx.Doer.IsActive && !setting.Service.RegisterEmailConfirm {
-			log.Debug("Send activation failed: email %s is already activated for user: %-v", email.Email, ctx.Doer)
-			ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
-			return
-		}
-		result, err := user.AcquireVerificationMail(ctx, ctx.Doer)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		switch result {
-		case user.VerificationMailCooldown:
-			log.Debug("Send activation failed: activation still pending for user: %-v", ctx.Doer)
-			ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
-			return
-		case user.VerificationMailDailyLimitReached:
-			ctx.JSONError(ctx.Tr("auth.verification_mail_daily_limit"))
+		if err := user.AcquireVerificationMail(ctx, ctx.Doer); err != nil {
+			ctx.JSONErrorAuto(err)
 			return
 		}
 		if email.IsPrimary {
@@ -183,29 +168,16 @@ func EmailPost(ctx *context.Context) {
 		return
 	}
 
-	needConfirm := setting.Service.RegisterEmailConfirm
-	if needConfirm {
-		result, err := user.AcquireVerificationMail(ctx, ctx.Doer)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		switch result {
-		case user.VerificationMailCooldown:
-			ctx.JSONErrorWithField(ctx.Tr("settings.can_not_add_email_activations_pending"), "Email")
-			return
-		case user.VerificationMailDailyLimitReached:
-			ctx.JSONErrorWithField(ctx.Tr("auth.verification_mail_daily_limit"), "Email")
+	if setting.Service.RegisterEmailConfirm {
+		if err := user.AcquireVerificationMail(ctx, ctx.Doer); err != nil {
+			ctx.JSONErrorAuto(err)
 			return
 		}
 	}
 
 	if err := user.AddEmailAddresses(ctx, ctx.Doer, []string{form.Email}); err != nil {
-		if needConfirm {
-			// no mail was sent, let the user correct the address
-			if err := user.ReleaseVerificationMail(ctx, ctx.Doer); err != nil {
-				log.Error("ReleaseVerificationMail: %v", err)
-			}
+		if setting.Service.RegisterEmailConfirm {
+			user.ResetVerificationMailCooldown(ctx.Doer) // no mail was sent
 		}
 		if user_model.IsErrEmailAlreadyUsed(err) {
 			ctx.JSONErrorWithField(ctx.Tr("form.email_been_used"), "Email")
@@ -218,7 +190,7 @@ func EmailPost(ctx *context.Context) {
 	}
 
 	// Send confirmation email
-	if needConfirm {
+	if setting.Service.RegisterEmailConfirm {
 		mailer.SendActivateEmailMail(ctx.Doer, form.Email)
 		ctx.Flash.Info(ctx.Tr("settings.add_email_confirmation_sent", form.Email, timeutil.MinutesToFriendly(setting.Service.ActiveCodeLives, ctx.Locale)))
 	} else {

@@ -22,7 +22,6 @@ import (
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
-	"gitea.dev/services/mailer"
 	user_service "gitea.dev/services/user"
 )
 
@@ -79,30 +78,10 @@ func ForgotPasswdPost(ctx *context.Context) {
 		return
 	}
 
-	// the mail goes to the primary address, but the user can also be found by the noreply address or another address
-	primaryEmail, err := user_model.GetPrimaryEmailAddressOfUser(ctx, u.ID)
-	if err != nil && !errors.Is(err, util.ErrNotExist) {
+	if err := user_service.SendPasswordResetMail(ctx, u); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if primaryEmail == nil || !primaryEmail.IsActivated {
-		renderForgotPasswordMessage(ctx, msg)
-		return
-	}
-
-	if acquired, err := user_service.AcquirePasswordResetMail(ctx, u); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	} else if !acquired {
-		renderForgotPasswordMessage(ctx, msg)
-		return
-	}
-
-	mailer.SendResetPasswordMail(u)
-
-	// the request is unauthenticated, so the affected account is the only actor
-	// we can name; the recorded IP address carries the forensic signal
-	audit.RecordAs(ctx, u, audit_model.UserPasswordResetRequest, u)
 
 	renderForgotPasswordMessage(ctx, msg)
 }

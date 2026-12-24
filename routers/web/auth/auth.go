@@ -754,17 +754,12 @@ func renderActivationPromptMessage(ctx *context.Context, msg template.HTML) {
 }
 
 func sendActivateEmail(ctx *context.Context, u *user_model.User) {
-	result, err := user_service.AcquireVerificationMail(ctx, u)
-	if err != nil {
+	err := user_service.AcquireVerificationMail(ctx, u)
+	if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+		renderActivationPromptMessage(ctx, msg)
+		return
+	} else if err != nil {
 		ctx.ServerErrorAuto(err)
-		return
-	}
-	switch result {
-	case user_service.VerificationMailCooldown:
-		renderActivationPromptMessage(ctx, ctx.Locale.Tr("auth.resent_limit_prompt"))
-		return
-	case user_service.VerificationMailDailyLimitReached:
-		renderActivationPromptMessage(ctx, ctx.Locale.Tr("auth.verification_mail_daily_limit"))
 		return
 	}
 

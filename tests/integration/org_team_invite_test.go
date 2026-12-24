@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/test"
 	"gitea.dev/services/mailer"
 	sender_service "gitea.dev/services/mailer/sender"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -219,6 +220,8 @@ func TestOrgTeamEmailInvite(t *testing.T) {
 
 		user, err := user_model.GetUserByName(t.Context(), "doesnotexist")
 		assert.NoError(t, err)
+
+		defer user_service.ResetVerificationMailCooldown(user)
 
 		activationCode := user_model.GenerateUserTimeLimitCode(&user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeActivateAccount}, user)
 		activateURL := "/user/activate?code=" + activationCode
