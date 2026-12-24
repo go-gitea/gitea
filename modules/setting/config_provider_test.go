@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/modules/consts"
+	"gitea.dev/modules/test"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -103,6 +106,7 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	assert.Equal(t, "[foo]\nk1 = a\nk2 = b\n", string(bs))
 
 	// load existing file and save
+	assert.NoError(t, os.Chmod(testFile, 0o644))
 	cfg, err = NewConfigProviderFromFile(testFile)
 	assert.NoError(t, err)
 	assert.Equal(t, "a", cfg.Section("foo").Key("k1").String())
@@ -112,6 +116,11 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	bs, err = os.ReadFile(testFile)
 	assert.NoError(t, err)
 	assert.Equal(t, "[foo]\nk1 = a\n\n[bar]\nk1 = b\n", string(bs))
+	if !consts.IsWindows {
+		fi, err := os.Stat(testFile)
+		assert.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
+	}
 }
 
 func TestDisableSaving(t *testing.T) {
@@ -148,4 +157,16 @@ hour = 1h
 	assert.EqualValues(t, 0, cfg.Section("").Key("zero").MustDuration(9999))
 	assert.Equal(t, time.Hour, cfg.Section("").Key("hour").MustDuration(9999))
 	assert.Equal(t, time.Duration(9999), cfg.Section("").Key("def").MustDuration(9999))
+}
+
+func TestRemovedSection(t *testing.T) {
+	defer test.MockVariableValue(&StartupProblems, nil)()
+
+	cfg, err := NewConfigProviderFromData("[federation]\nENABLED = true\n[empty]\n;KEY = 1\n")
+	assert.NoError(t, err)
+	removedSection(cfg, "other", "x")
+	assert.Empty(t, StartupProblems)
+	removedSection(cfg, "federation", "x")
+	removedSection(cfg, "empty", "x")
+	assert.Len(t, StartupProblems, 2)
 }

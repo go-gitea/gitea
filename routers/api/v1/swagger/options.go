@@ -54,6 +54,9 @@ type swaggerParameterBodies struct {
 	CreateKeyOption api.CreateKeyOption
 
 	// in:body
+	CreateDeployKeyOption api.CreateDeployKeyOption
+
+	// in:body
 	CreateDeployKeyTokenOption api.CreateDeployKeyTokenOption
 
 	// in:body
@@ -85,6 +88,9 @@ type swaggerParameterBodies struct {
 	EditPullRequestOption api.EditPullRequestOption
 	// in:body
 	MergePullRequestOption forms.MergePullRequestForm
+
+	// in:body
+	AddToMergeQueueOption api.AddToMergeQueueOption
 
 	// in:body
 	CreateReleaseOption api.CreateReleaseOption
@@ -184,6 +190,9 @@ type swaggerParameterBodies struct {
 	SubmitPullReviewOptions api.SubmitPullReviewOptions
 
 	// in:body
+	UpdatePullReviewOptions api.UpdatePullReviewOptions
+
+	// in:body
 	DismissPullReviewOptions api.DismissPullReviewOptions
 
 	// in:body
@@ -209,6 +218,9 @@ type swaggerParameterBodies struct {
 
 	// in:body
 	CreateWikiPageOptions api.CreateWikiPageOptions
+
+	// in:body
+	EditWikiPageOptions api.EditWikiPageOptions
 
 	// in:body
 	CreatePushMirrorOption api.CreatePushMirrorOption

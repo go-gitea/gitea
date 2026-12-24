@@ -75,6 +75,71 @@ func GetHook(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, apiHook)
 }
 
+func ListDeliveries(ctx *context.APIContext) {
+	// swagger:operation GET /user/hooks/{id}/deliveries user userListHookDeliveries
+	// ---
+	// summary: List the deliveries of the authenticated user's hook
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: id
+	//   in: path
+	//   description: id of the hook
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: page
+	//   in: query
+	//   description: page number of results to return (1-based)
+	//   type: integer
+	// - name: limit
+	//   in: query
+	//   description: page size of results
+	//   type: integer
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/HookDeliveryList"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	hookID := ctx.PathParamInt64("id")
+	if _, err := utils.GetOwnerHook(ctx, ctx.Doer.ID, hookID); err != nil {
+		return
+	}
+	utils.ListHookDeliveries(ctx, hookID)
+}
+
+func GetDelivery(ctx *context.APIContext) {
+	// swagger:operation GET /user/hooks/{id}/deliveries/{uuid} user userGetHookDelivery
+	// ---
+	// summary: Get a delivery of the authenticated user's hook
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: id
+	//   in: path
+	//   description: id of the hook
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: uuid
+	//   in: path
+	//   description: uuid of the delivery
+	//   type: string
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/HookDelivery"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	hookID := ctx.PathParamInt64("id")
+	if _, err := utils.GetOwnerHook(ctx, ctx.Doer.ID, hookID); err != nil {
+		return
+	}
+	utils.GetHookDelivery(ctx, hookID)
+}
+
 // CreateHook create a hook for the authenticated user
 func CreateHook(ctx *context.APIContext) {
 	// swagger:operation POST /user/hooks user userCreateHook

@@ -9,9 +9,11 @@ import (
 
 	"gitea.dev/models/db"
 	project_model "gitea.dev/models/project"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/optional"
 
 	"xorm.io/builder"
 )
@@ -263,11 +265,22 @@ func (issues IssueList) LoadPullRequests(ctx context.Context) error {
 		return fmt.Errorf("IssueList.LoadPullRequests: %w", err)
 	}
 
+	var openPullIDs []int64
 	for _, issue := range issues {
 		issue.PullRequest = pullRequestMaps[issue.ID]
 		if issue.PullRequest != nil {
 			issue.PullRequest.Issue = issue
+			if !issue.IsClosed {
+				openPullIDs = append(openPullIDs, issue.PullRequest.ID)
+			}
 		}
+	}
+	queued, err := pull_model.GetQueuedPullIDs(ctx, openPullIDs)
+	if err != nil {
+		return fmt.Errorf("IssueList.LoadPullRequests: %w", err)
+	}
+	for _, pr := range pullRequestMaps {
+		pr.isInMergeQueue = optional.Some(queued.Contains(pr.ID))
 	}
 	return nil
 }

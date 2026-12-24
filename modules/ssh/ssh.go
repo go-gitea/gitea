@@ -5,6 +5,7 @@ package ssh
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/pem"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -249,6 +251,9 @@ func publicKeyHandler(ctx context.Context, conn gossh.ConnMetadata, key gossh.Pu
 
 // Listen starts an SSH server listening on given port.
 func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
+	if err := createHostKeys(setting.SSH.ServerHostKeys); err != nil {
+		log.Warn("Failed to create SSH host keys: %v", err)
+	}
 	hostKeyFiles := make([]string, 0, len(setting.SSH.ServerHostKeys))
 	for _, key := range setting.SSH.ServerHostKeys {
 		_, err := os.Stat(key)
@@ -262,14 +267,10 @@ func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
 	}
 
 	if len(hostKeyFiles) == 0 {
-		hostKeyDir := filepath.Dir(setting.SSH.ServerHostKeys[0])
-		err := os.MkdirAll(hostKeyDir, os.ModePerm)
+		var err error
+		hostKeyFiles, err = InitDefaultHostKeys(filepath.Dir(setting.SSH.ServerHostKeys[0]))
 		if err != nil {
-			log.Error("Failed to create dir %s: %v", hostKeyDir, err)
-		}
-		hostKeyFiles, err = InitDefaultHostKeys(hostKeyDir)
-		if err != nil {
-			log.Fatal("Failed to generate private key: %v", err)
+			log.Fatal("Failed to initialize host keys: %v", err)
 		}
 	}
 
@@ -278,7 +279,7 @@ func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
 		pemBytes, err := os.ReadFile(keyFile)
 		if err == nil {
 			var signer gossh.Signer
-			if signer, err = gossh.ParsePrivateKey(pemBytes); err == nil {
+			if signer, err = parseHostSigner(pemBytes); err == nil {
 				log.Info("Adding SSH host key: %s", keyFile)
 				hostSigners = append(hostSigners, signer)
 				continue
@@ -294,7 +295,7 @@ func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
 	srv := &sshServer{
 		addr:        net.JoinHostPort(host, strconv.Itoa(port)),
 		hostSigners: hostSigners,
-		config:      gossh.Config{Ciphers: ciphers, KeyExchanges: keyExchanges, MACs: macs},
+		config:      withSecureDefaults(gossh.Config{Ciphers: ciphers, KeyExchanges: keyExchanges, MACs: macs}),
 	}
 
 	go func() {
@@ -312,39 +313,91 @@ func GenKeyPair(keyPath string, keyType generate.SSHKeyType, bits int) error {
 	if err != nil {
 		return err
 	}
-
-	public := gossh.MarshalAuthorizedKey(publicKey)
-	privateKeyBuf := &bytes.Buffer{}
-	err = pem.Encode(privateKeyBuf, privateKeyPEM)
-	if err != nil {
-		return err
-	}
-
-	err = os.WriteFile(keyPath, privateKeyBuf.Bytes(), 0o600)
-	if err != nil {
-		return err
-	}
-
-	return os.WriteFile(keyPath+".pub", public, 0o644)
+	return writeKeyPair(keyPath, publicKey, privateKeyPEM, os.O_TRUNC)
 }
+
+func writeKeyPair(keyPath string, publicKey gossh.PublicKey, privateKeyPEM *pem.Block, flag int) error {
+	f, err := os.OpenFile(keyPath, os.O_WRONLY|os.O_CREATE|flag, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(pem.EncodeToMemory(privateKeyPEM))
+	if err = cmp.Or(err, f.Close()); err != nil {
+		return err
+	}
+	return os.WriteFile(keyPath+".pub", gossh.MarshalAuthorizedKey(publicKey), 0o644)
+}
+
+// withSecureDefaults drops SHA-1 from x/crypto's defaults, remove once https://github.com/golang/go/issues/56561 does
+func withSecureDefaults(config gossh.Config) gossh.Config {
+	var defaults gossh.Config
+	defaults.SetDefaults()
+	isSHA1 := func(algo string) bool { return strings.Contains(algo, "sha1") }
+	config.KeyExchanges = util.IfEmpty(config.KeyExchanges, slices.DeleteFunc(defaults.KeyExchanges, isSHA1))
+	config.MACs = util.IfEmpty(config.MACs, slices.DeleteFunc(defaults.MACs, isSHA1))
+	return config
+}
+
+// parseHostSigner drops SHA-1 from RSA host keys, remove once https://github.com/golang/go/issues/56561 does
+func parseHostSigner(pemBytes []byte) (gossh.Signer, error) {
+	signer, err := gossh.ParsePrivateKey(pemBytes)
+	if err != nil {
+		return nil, err
+	}
+	if algoSigner, ok := signer.(gossh.AlgorithmSigner); ok && signer.PublicKey().Type() == gossh.KeyAlgoRSA {
+		return gossh.NewSignerWithAlgorithms(algoSigner, []string{gossh.KeyAlgoRSASHA256, gossh.KeyAlgoRSASHA512})
+	}
+	return signer, nil
+}
+
+var defaultHostKeyTypes = []generate.SSHKeyType{generate.SSHKeyRSA, generate.SSHKeyECDSA, generate.SSHKeyED25519, generate.SSHKeyMLDSA44Ed25519}
 
 // InitDefaultHostKeys mirrors how ssh-keygen -A operates
 // it runs checks if public and private keys are already defined and creates new ones if not present
 // key naming does not follow the OpenSSH convention due to existing settings being gitea.{KeyType} so generation follows gitea convention
 func InitDefaultHostKeys(path string) (keyFiles []string, _ error) {
-	var errs []error
-	keyTypes := []generate.SSHKeyType{generate.SSHKeyRSA, generate.SSHKeyECDSA, generate.SSHKeyED25519}
-	for _, keyType := range keyTypes {
-		keyPath := filepath.Join(path, "gitea."+string(keyType))
-		_, errStatPriv := os.Stat(keyPath)
-		if errStatPriv != nil {
-			err := GenKeyPair(keyPath, keyType, 0)
-			if err != nil {
-				errs = append(errs, err)
-				continue
-			}
-		}
-		keyFiles = append(keyFiles, keyPath)
+	for _, keyType := range defaultHostKeyTypes {
+		keyFiles = append(keyFiles, filepath.Join(path, "gitea."+string(keyType)))
 	}
-	return keyFiles, errors.Join(errs...)
+	if err := createHostKeys(keyFiles); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(keyFiles, func(keyPath string) bool {
+		_, err := os.Stat(keyPath)
+		return err != nil
+	}), nil
+}
+
+func createHostKeys(keyPaths []string) error {
+	var errs []error
+	for _, keyPath := range keyPaths {
+		keyType, isGitea := strings.CutPrefix(filepath.Base(keyPath), "gitea.")
+		if !isGitea || !slices.Contains(defaultHostKeyTypes, generate.SSHKeyType(keyType)) {
+			continue
+		}
+		if _, err := os.Stat(keyPath); errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, createHostKey(keyPath, generate.SSHKeyType(keyType)))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func createHostKey(keyPath string, keyType generate.SSHKeyType) error {
+	if err := os.MkdirAll(filepath.Dir(keyPath), 0o700); err != nil {
+		return err
+	}
+	publicKey, privateKeyPEM, err := generate.NewSSHKey(keyType, 0)
+	if errors.Is(err, errors.ErrUnsupported) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	err = writeKeyPair(keyPath, publicKey, privateKeyPEM, os.O_EXCL)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err == nil {
+		log.Info("Generated SSH host key %s", keyPath)
+	}
+	return err
 }

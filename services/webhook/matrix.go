@@ -205,7 +205,7 @@ func (m matrixConvertor) Review(p *api.PullRequestPayload, event webhook_module.
 	var text string
 
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return MatrixPayload{}, err
@@ -259,6 +259,11 @@ func (m matrixConvertor) Status(p *api.CommitStatusPayload) (MatrixPayload, erro
 func (m matrixConvertor) WorkflowRun(p *api.WorkflowRunPayload) (MatrixPayload, error) {
 	text, _ := getWorkflowRunPayloadInfo(p, htmlLinkFormatter, true)
 
+	return m.newPayload(text)
+}
+
+func (m matrixConvertor) MergeGroup(payload *api.MergeGroupPayload) (MatrixPayload, error) {
+	text, _, _ := getMergeGroupPayloadInfo(payload, htmlLinkFormatter, true)
 	return m.newPayload(text)
 }
 

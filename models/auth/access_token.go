@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"gitea.dev/models/db"
+	"gitea.dev/modules/base"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -23,9 +25,10 @@ type AccessToken struct {
 	Name           string
 	Token          string `xorm:"-"`
 	TokenHash      string `xorm:"UNIQUE"` // sha256 of token
-	TokenSalt      string
+	TokenSalt      string // only set for legacy pbkdf2 hashes
 	TokenLastEight string `xorm:"INDEX token_last_eight"`
 	Scope          AccessTokenScope
+	ExpiresUnix    timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 
 	CreatedUnix       timeutil.TimeStamp `xorm:"INDEX created"`
 	UpdatedUnix       timeutil.TimeStamp `xorm:"INDEX updated"`
@@ -36,21 +39,22 @@ type AccessToken struct {
 // AfterLoad is invoked from XORM after setting the values of all fields of this object.
 func (t *AccessToken) AfterLoad() {
 	t.HasUsed = t.UpdatedUnix > t.CreatedUnix
-	t.HasRecentActivity = t.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
+	t.HasRecentActivity = t.HasUsed && t.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
 }
 
 func init() {
 	db.RegisterModel(new(AccessToken))
 }
 
-// setNewTokenValue generates a fresh random token value and fills in its salt, hash, and last-eight.
+func GenerateToken() (token, hash, lastEight string) {
+	token = hex.EncodeToString(util.CryptoRandomBytes(20))
+	return token, base.EncodeSha256(token), token[len(token)-8:]
+}
+
+// setNewTokenValue generates a fresh random token value and fills in its hash and last-eight.
 func (t *AccessToken) setNewTokenValue() {
-	salt := util.CryptoRandomString(10)
-	token := util.CryptoRandomBytes(20)
-	t.TokenSalt = salt
-	t.Token = hex.EncodeToString(token)
-	t.TokenHash = HashToken(t.Token, t.TokenSalt)
-	t.TokenLastEight = t.Token[len(t.Token)-8:]
+	t.Token, t.TokenHash, t.TokenLastEight = GenerateToken()
+	t.TokenSalt = ""
 }
 
 // NewAccessToken creates new access token.
@@ -61,7 +65,7 @@ func NewAccessToken(ctx context.Context, t *AccessToken) error {
 }
 
 // RegenerateAccessToken regenerates the token value of an existing access token owned by userID, keeping its name and scope.
-func RegenerateAccessToken(ctx context.Context, id, userID int64) (*AccessToken, error) {
+func RegenerateAccessToken(ctx context.Context, id, userID int64, expiresUnix timeutil.TimeStamp) (*AccessToken, error) {
 	t := &AccessToken{}
 	has, err := db.GetEngine(ctx).Where("id=? AND uid=?", id, userID).Get(t)
 	if err != nil {
@@ -71,7 +75,8 @@ func RegenerateAccessToken(ctx context.Context, id, userID int64) (*AccessToken,
 	}
 
 	t.setNewTokenValue()
-	if _, err := db.GetEngine(ctx).ID(t.ID).Cols("token_hash", "token_salt", "token_last_eight").NoAutoTime().Update(t); err != nil {
+	t.ExpiresUnix = expiresUnix
+	if _, err := db.GetEngine(ctx).ID(t.ID).Cols("token_hash", "token_salt", "token_last_eight", "expires_unix").NoAutoTime().Update(t); err != nil {
 		return nil, err
 	}
 	return t, nil
@@ -86,44 +91,41 @@ func (t *AccessToken) DisplayPublicOnly() bool {
 	return publicOnly
 }
 
-// GetAccessTokenBySHA returns access token by given token value
+// GetAccessTokenBySHA returns the unexpired access token by given token value
 func GetAccessTokenBySHA(ctx context.Context, token string) (*AccessToken, error) {
 	if len(token) < 8 {
 		return nil, util.NewNotExistErrorf("access token not found")
 	}
 
-	cacheKey := "access:" + token
-	lastEight := token[len(token)-8:]
-	if cached, _ := TokenCache().Get(cacheKey); cached != nil {
-		// Re-get the token from the db in case it has been deleted or regenerated in the intervening period
-		accessToken := &AccessToken{}
-		has, err := db.GetEngine(ctx).ID(cached.TokenID).Get(accessToken)
-		if err != nil {
-			return nil, err
-		}
-		if has && util.CryptoConstTimeEqual(accessToken.TokenHash, cached.TokenHash) {
-			return accessToken, nil
-		}
-		// either the token has been deleted or changed, invalidate the cache
-		TokenCache().Remove(cacheKey)
-	}
-
 	var tokens []AccessToken
-	err := db.GetEngine(ctx).Table(&AccessToken{}).Where("token_last_eight = ?", lastEight).Find(&tokens)
-	if err != nil {
+	if err := db.GetEngine(ctx).Where("token_last_eight = ?", token[len(token)-8:]).Find(&tokens); err != nil {
 		return nil, err
-	} else if len(tokens) == 0 {
-		return nil, util.NewNotExistErrorf("access token not found")
 	}
-
 	for _, t := range tokens {
-		tempHash := HashToken(token, t.TokenSalt)
-		if util.CryptoConstTimeEqual(t.TokenHash, tempHash) {
-			TokenCache().Add(cacheKey, &TokenCacheItem{TokenID: t.ID, TokenHash: t.TokenHash})
+		if VerifyToken(ctx, &t, token, t.TokenSalt, t.TokenHash) {
+			if t.ExpiresUnix.IsExpired() {
+				return nil, util.NewNotExistErrorf("access token has expired")
+			}
 			return &t, nil
 		}
 	}
 	return nil, util.NewNotExistErrorf("access token not found")
+}
+
+// VerifyToken checks a token against its row's hash and replaces a legacy pbkdf2 hash with sha256 unless the token was regenerated meanwhile.
+func VerifyToken(ctx context.Context, bean any, token, salt, hash string) bool {
+	tokenHash := base.EncodeSha256(token)
+	if len(hash) == len(tokenHash) {
+		return util.CryptoConstTimeEqual(hash, tokenHash)
+	}
+	if !util.CryptoConstTimeEqual(hash, HashToken(token, salt)) {
+		return false
+	}
+	if _, err := db.GetEngine(ctx).Table(bean).Where("token_hash = ?", hash).NoAutoTime().
+		Update(map[string]any{"token_hash": tokenHash, "token_salt": ""}); err != nil {
+		log.Error("VerifyToken: %v", err)
+	}
+	return true
 }
 
 // AccessTokenByNameExists checks if a token name has been used already by a user.
@@ -152,9 +154,15 @@ func (opts ListAccessTokensOptions) ToOrders() string {
 	return "created_unix DESC"
 }
 
-// UpdateAccessToken updates information of access token.
-func UpdateAccessToken(ctx context.Context, t *AccessToken) error {
-	_, err := db.GetEngine(ctx).ID(t.ID).AllCols().Update(t)
+// TouchAccessToken records a token use at most once a minute, re-checked in SQL so concurrent stale copies write once.
+func TouchAccessToken(ctx context.Context, t *AccessToken) error {
+	now := timeutil.TimeStampNow()
+	cutoff := now.AddDuration(-time.Minute)
+	if t.UpdatedUnix > t.CreatedUnix && t.UpdatedUnix > cutoff {
+		return nil
+	}
+	_, err := db.GetEngine(ctx).Where("id = ? AND (updated_unix <= created_unix OR updated_unix <= ?)", t.ID, cutoff).
+		Cols("updated_unix").NoAutoTime().Update(&AccessToken{UpdatedUnix: max(now, t.CreatedUnix+1)})
 	return err
 }
 

@@ -6,9 +6,7 @@ package git
 
 import (
 	"context"
-	"errors"
 	"io"
-	"os/exec"
 	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
@@ -114,10 +112,8 @@ func (c *Commit) HasPreviousCommit(ctx context.Context, gitRepo *Repository, obj
 	if err == nil {
 		return true, nil
 	}
-	if exitError, ok := errors.AsType[*exec.ExitError](err); ok {
-		if exitError.ProcessState.ExitCode() == 1 && len(exitError.Stderr) == 0 {
-			return false, nil
-		}
+	if gitcmd.IsErrorExitCode(err, 1) {
+		return false, nil
 	}
 	return false, err
 }
@@ -158,13 +154,19 @@ type SearchCommitsOptions struct {
 	All                 bool
 }
 
+const maxSearchCommitsTerms = 64
+
 // NewSearchCommitsOptions construct a SearchCommitsOption from a space-delimited search string
 func NewSearchCommitsOptions(searchString string, forAllRefs bool) SearchCommitsOptions {
 	var keywords, authors, committers []string
 	var after, before string
 
+	termCount := 0
 	fields := strings.FieldsSeq(searchString)
 	for k := range fields {
+		if termCount++; termCount > maxSearchCommitsTerms {
+			break
+		}
 		switch {
 		case strings.HasPrefix(k, "author:"):
 			authors = append(authors, strings.TrimPrefix(k, "author:"))
@@ -194,11 +196,6 @@ func (c *Commit) SearchCommits(ctx context.Context, gitRepo *Repository, opts Se
 	return gitRepo.searchCommits(ctx, c.ID, opts)
 }
 
-// GetFilesChangedSinceCommit get all changed file names between pastCommit to current revision
-func (c *Commit) GetFilesChangedSinceCommit(ctx context.Context, gitRepo *Repository, pastCommit string) ([]string, error) {
-	return gitRepo.GetFilesChangedBetween(ctx, pastCommit, c.ID.String())
-}
-
 // FileChangedSinceCommit Returns true if the file given has changed since the past commit
 // YOU MUST ENSURE THAT pastCommit is a valid commit ID.
 func (c *Commit) FileChangedSinceCommit(ctx context.Context, gitRepo *Repository, filename, pastCommit string) (bool, error) {
@@ -212,20 +209,15 @@ func (c *Commit) GetFileContent(ctx context.Context, gitRepo *Repository, filena
 		return "", err
 	}
 
+	if limit > 0 {
+		return entry.Blob(gitRepo).GetBlobContent(ctx, int64(limit))
+	}
+
 	r, err := entry.Blob(gitRepo).DataAsync(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer r.Close()
-
-	if limit > 0 {
-		bs := make([]byte, limit)
-		n, err := util.ReadAtMost(r, bs)
-		if err != nil {
-			return "", err
-		}
-		return string(bs[:n]), nil
-	}
 
 	bytes, err := io.ReadAll(r)
 	if err != nil {
@@ -249,13 +241,43 @@ func GetFullCommitID(ctx context.Context, repo RepositoryFacade, shortID string)
 	return strings.TrimSpace(commitID), nil
 }
 
-func AddObjectMessageArgument(cmd *gitcmd.Command, typ ObjectType, message string) error {
+// CleanupObjectMessage formats a message like "git stripspace", accepting any EOL style
+func CleanupObjectMessage(message string) string {
+	var sb strings.Builder
+	pendingBlank := false
+	for line := range strings.SplitSeq(util.NormalizeStringEOL(message), "\n") {
+		line = strings.TrimRight(line, " \t")
+		if line == "" {
+			pendingBlank = sb.Len() > 0
+			continue
+		}
+		if pendingBlank {
+			sb.WriteByte('\n')
+			pendingBlank = false
+		}
+		sb.WriteString(line)
+		sb.WriteByte('\n')
+	}
+	return sb.String()
+}
+
+// PrepareObjectMessage cleans up a message and validates the result for storing in a git object
+func PrepareObjectMessage(typ ObjectType, message string) (string, error) {
+	message = CleanupObjectMessage(message)
 	if len(message) > 512*1024 {
 		// It doesn't make sense to store very large messages in git objects,
 		// and it never succeeded in the past due to the command line argument limit (e.g.: 128K on Linux).
 		// If any real world user would complain about the limit, let them explain why, then make the limit configurable.
-		return util.NewInvalidArgumentErrorf("git %s message is too long", typ)
+		return "", util.NewInvalidArgumentErrorf("git %s message is too long", typ)
 	}
-	cmd.AddArguments("--file=-").WithStdinBytes([]byte(message))
+	return message, nil
+}
+
+func AddObjectMessageArgument(cmd *gitcmd.Command, typ ObjectType, message string) error {
+	message, err := PrepareObjectMessage(typ, message)
+	if err != nil {
+		return err
+	}
+	cmd.AddArguments("--cleanup=verbatim", "--file=-").WithStdinBytes(message)
 	return nil
 }

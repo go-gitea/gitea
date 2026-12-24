@@ -12,6 +12,11 @@ import (
 	"gitea.dev/modules/jsonlimit"
 )
 
+// InternalServerErrorPrefix starts user messages of failures on Gitea's side
+const InternalServerErrorPrefix = "Internal Server"
+
+const InternalServerConnectionError = InternalServerErrorPrefix + " Connection Error"
+
 // ResponseText is used to get the response as text, instead of parsing it as JSON.
 type ResponseText struct {
 	Text string
@@ -55,7 +60,7 @@ func (re responseError) Error() string {
 func requestJSONResp[T any](req *httplib.ClientRequest, res *T) (ret *T, extra ResponseExtra) {
 	resp, err := req.Response()
 	if err != nil {
-		extra.UserMsg = "Internal Server Connection Error"
+		extra.UserMsg = InternalServerConnectionError
 		extra.Error = fmt.Errorf("unable to contact gitea %q: %w", req.GoString(), err)
 		return nil, extra
 	}
@@ -67,13 +72,13 @@ func requestJSONResp[T any](req *httplib.ClientRequest, res *T) (ret *T, extra R
 	if resp.StatusCode/100 != 2 {
 		var respErr Response
 		if err := jsonlimit.DecodeWithLimit(resp.Body, 100*1024*1024, &respErr); err != nil {
-			extra.UserMsg = "Internal Server Error Decoding Failed"
+			extra.UserMsg = InternalServerErrorPrefix + " Error Decoding Failed"
 			extra.Error = fmt.Errorf("unable to decode error response %q: %w", req.GoString(), err)
 			return nil, extra
 		}
 		extra.UserMsg = respErr.UserMsg
 		if extra.UserMsg == "" {
-			extra.UserMsg = "Internal Server Error (no message for end users)"
+			extra.UserMsg = InternalServerErrorPrefix + " Error (no message for end users)"
 		}
 		extra.Error = responseError{statusCode: resp.StatusCode, errorString: respErr.Err}
 		return res, extra
@@ -85,7 +90,7 @@ func requestJSONResp[T any](req *httplib.ClientRequest, res *T) (ret *T, extra R
 		// get the whole response as a text string
 		bs, err := io.ReadAll(resp.Body)
 		if err != nil {
-			extra.UserMsg = "Internal Server Response Reading Failed"
+			extra.UserMsg = InternalServerErrorPrefix + " Response Reading Failed"
 			extra.Error = fmt.Errorf("unable to read response %q: %w", req.GoString(), err)
 			return nil, extra
 		}
@@ -98,7 +103,7 @@ func requestJSONResp[T any](req *httplib.ClientRequest, res *T) (ret *T, extra R
 		return nil, extra
 	} else if err := jsonlimit.DecodeWithLimit(resp.Body, 100*1024*1024, res); err != nil {
 		// decode the response into the given struct
-		extra.UserMsg = "Internal Server Response Decoding Failed"
+		extra.UserMsg = InternalServerErrorPrefix + " Response Decoding Failed"
 		extra.Error = fmt.Errorf("unable to decode response %q: %w", req.GoString(), err)
 		return nil, extra
 	}

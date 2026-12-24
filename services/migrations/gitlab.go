@@ -713,10 +713,11 @@ func (g *GitlabDownloader) GetPullRequests(ctx context.Context, page, perPage in
 				RepoName:  g.repoName,
 				OwnerName: pr.Author.Username,
 			},
-			PatchURL:     pr.WebURL + ".patch",
-			ForeignIndex: pr.IID,
-			Context:      gitlabIssueContext{IsMergeRequest: true},
-			IsDraft:      pr.Draft,
+			PatchURL:      pr.WebURL + ".patch",
+			ForeignIndex:  pr.IID,
+			Context:       gitlabIssueContext{IsMergeRequest: true},
+			IsDraft:       pr.Draft,
+			HeadUntrusted: pr.SourceProjectID != pr.TargetProjectID,
 		})
 
 		// SECURITY: Ensure that the PR is safe

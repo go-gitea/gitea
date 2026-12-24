@@ -2,6 +2,7 @@ import {env} from 'node:process';
 import {test, expect} from '@playwright/test';
 import {
   login, apiCreateRepo, apiCreateIssue, apiCreateProject, apiDeleteRepo, createProject, createProjectColumn, randomString,
+  waitForSortable,
 } from './utils.ts';
 import type {Page} from '@playwright/test';
 
@@ -10,6 +11,7 @@ const projectCards = (page: Page, column: string) => page.locator('.project-colu
 async function dragProjectCardToTop(page: Page, title: string, column: string) {
   const card = page.locator('.issue-card', {hasText: title});
   const cards = projectCards(page, column);
+  await waitForSortable(cards);
   const moved = page.waitForResponse((resp) => resp.url().endsWith('/move'));
   await card.hover();
   await page.mouse.down();
@@ -25,13 +27,7 @@ test('assign issue to project and change column', async ({page}) => {
   const repoName = `e2e-issue-project-${randomString(8)}`;
   const user = env.GITEA_TEST_E2E_USER;
   await Promise.all([login(page), apiCreateRepo(page.request, {name: repoName, autoInit: false})]);
-  await page.goto(`/${user}/${repoName}/projects/new`);
-  await page.locator('input[name="title"]').fill('Kanban Board');
-  await page.getByRole('button', {name: 'Create Project'}).click();
-  const projectLink = page.locator('.milestone-list a', {hasText: 'Kanban Board'}).first();
-  await expect(projectLink).toBeVisible();
-  const href = await projectLink.getAttribute('href');
-  const projectID = href!.split('/').pop()!;
+  const projectID = String(await apiCreateProject(page.request, user, repoName, 'Kanban Board'));
   // columns created via POST because the web UI uses modals that are hard to drive
   await Promise.all([
     ...['Backlog', 'In Progress', 'Done'].map((title) => createProjectColumn(page.request, user, repoName, projectID, title)),
