@@ -216,6 +216,7 @@ func Deliver(ctx context.Context, t *webhook_model.HookTask) error {
 
 	req, body, err := newRequest(ctx, w, t)
 	if err != nil {
+		t.ResponseInfo.Body = fmt.Sprintf("Delivery: %v", err)
 		return fmt.Errorf("cannot create http request for webhook %s[%d %s]: %w", w.Type, w.ID, w.URL, err)
 	}
 

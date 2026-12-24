@@ -221,6 +221,7 @@ func TestWebhookDeliveryErrorType(t *testing.T) {
 		{"blocked", blockedClient, stalled.URL, webhook_model.HookDeliveryErrorBlocked},
 		{"timeout", &timeoutClient, stalled.URL, webhook_model.HookDeliveryErrorTimeout},
 		{"connection", webhookHTTPClient, closed.URL, webhook_model.HookDeliveryErrorConnection},
+		{"invalid request", webhookHTTPClient, "http://[", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer test.MockVariableValue(&webhookHTTPClient, tc.client)()
@@ -234,6 +235,7 @@ func TestWebhookDeliveryErrorType(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, stored.ResponseInfo)
 			assert.Equal(t, tc.errorType, stored.ResponseInfo.ErrorType)
+			assert.NotEmpty(t, stored.ResponseInfo.Body)
 		})
 	}
 }

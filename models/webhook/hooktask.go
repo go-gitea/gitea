@@ -138,15 +138,12 @@ func (t *HookTask) BeforeUpdate() {
 
 // AfterLoad updates the webhook object upon setting a column
 func (t *HookTask) AfterLoad() {
-	if len(t.RequestContent) == 0 {
-		return
+	if len(t.RequestContent) > 0 {
+		t.RequestInfo = &HookRequest{}
+		if err := json.Unmarshal([]byte(t.RequestContent), t.RequestInfo); err != nil {
+			log.Error("Unmarshal RequestContent[%d]: %v", t.ID, err)
+		}
 	}
-
-	t.RequestInfo = &HookRequest{}
-	if err := json.Unmarshal([]byte(t.RequestContent), t.RequestInfo); err != nil {
-		log.Error("Unmarshal RequestContent[%d]: %v", t.ID, err)
-	}
-
 	if len(t.ResponseContent) > 0 {
 		t.ResponseInfo = &HookResponse{}
 		if err := json.Unmarshal([]byte(t.ResponseContent), t.ResponseInfo); err != nil {
