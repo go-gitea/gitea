@@ -117,7 +117,8 @@ const mediaTypeDownload = "application/octet-stream" // the GitHub SDK also asks
 // limitJSON limits the API responses of a migration source, but not the requested downloads.
 func limitJSON(transport http.RoundTripper) http.RoundTripper {
 	const maxSize = 100 * 1024 * 1024
-	const maxElements = 100 * 1000 // far above one page of any source, or all data of one issue
+	// OneDev returns all comments and changes of an issue in one unpaginated response, so the cap must cover all data of one issue.
+	const maxElements = 1000 * 1000
 	return roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		resp, err := transport.RoundTrip(req)
 		if err == nil && req.Header.Get("Accept") != mediaTypeDownload {

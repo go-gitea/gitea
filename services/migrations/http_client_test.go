@@ -69,7 +69,8 @@ func TestAuthTransportSendsCredentialsToSameHostOnly(t *testing.T) {
 }
 
 func TestMigrationAPIResponseLimit(t *testing.T) {
-	body := "[" + strings.Repeat("{},", 100*1000) + "{}]"
+	// each "{}" counts as one container plus one separator, so 500k of them exceed the 1M element cap
+	body := "[" + strings.Repeat("{},", 500*1000) + "{}]"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/version") {
 			_, _ = io.WriteString(w, `{"version":"1.27.0"}`)
@@ -96,7 +97,7 @@ func TestMigrationAPIResponseLimit(t *testing.T) {
 		"gogs":   NewGogsDownloader(ctx, server.URL, "", "", "", "owner", "repo"),
 	} {
 		_, err := downloader.GetLabels(ctx)
-		assert.ErrorContains(t, err, "too many array elements", name)
+		assert.ErrorContains(t, err, "too many elements", name)
 	}
 
 	for name, client := range map[string]*http.Client{"gitea": gitea.httpClient, "gitlab": gitlab.client.HTTPClient()} {
