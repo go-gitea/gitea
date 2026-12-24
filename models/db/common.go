@@ -14,15 +14,12 @@ import (
 
 // toDatabaseLower lowercases like the database's LOWER function, which only handles ASCII on SQLite
 func toDatabaseLower(value string) string {
-	// ToLowerASCII is about 7% faster than ToUpperASCII (according to Golang's benchmark)
 	if setting.Database.Type.IsSQLite3() {
 		return util.ToLowerASCII(value)
 	}
 	return strings.ToLower(value)
 }
 
-// BuildCaseInsensitiveLike returns a case-insensitive LIKE condition for the given key and value.
-// Cast the search value and the database column value to the same case for case-insensitive matching.
 func BuildCaseInsensitiveLike(key, value string) builder.Cond {
 	return builder.Like{"LOWER(" + key + ")", toDatabaseLower(value)}
 }
@@ -39,7 +36,6 @@ func BuildWildcardLike(key, pattern string) builder.Cond {
 	return builder.Expr(key+" LIKE ? ESCAPE '!'", strings.NewReplacer("!", "!!", "%", "!%", "_", "!_", "[", "![", "*", "%").Replace(pattern))
 }
 
-// BuildCaseInsensitiveIn returns a condition to check if the given value is in the given values case-insensitively.
 func BuildCaseInsensitiveIn(key string, values []string) builder.Cond {
 	incaseValues := make([]string, len(values))
 	for i, value := range values {
