@@ -51,6 +51,10 @@
   padding: inherit;
 }
 
+.diff-line-link:not([href]) {
+  cursor: auto;
+}
+
 .code-diff .diff-review-table .diff-range-highlight :is(.lines-num, .lines-escape, .lines-type-marker, .lines-code) {
   background: var(--color-highlight-bg);
 }
@@ -239,7 +243,7 @@
   display: flex;
 }
 
-.code-suggestion-cell {
+.code-suggestion-row > div {
   padding: 0 8px;
 }
 
@@ -249,10 +253,7 @@
 }
 
 .code-suggestion .code-inner {
-  padding: 0;
-  font-size: inherit;
   white-space: pre;
-  background: none;
 }
 
 .code-comment-range {

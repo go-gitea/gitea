@@ -19,9 +19,7 @@ import {initImageDiff} from './imagediff.ts';
 import DiffCommitSelector from '../components/DiffCommitSelector.vue';
 import {registerAsyncHashChangeListener} from '../modules/hashchange.ts';
 import {initRepoCodeSuggestion} from './repo-code-suggestion.ts';
-import {
-  initRepoDiffReview, isDiffLineSelected, parseDiffLineHash, setDiffLineSelection, showDiffLines, type DiffLineHash,
-} from './repo-diff-review.ts';
+import {initRepoDiffReview, isDiffLineSelected, parseDiffLineHash, setDiffLineSelection, showDiffLines} from './repo-diff-review.ts';
 import {initRichDiffContext} from './rich-diff-context.ts';
 import {subscribeUserEvent} from '../modules/worker.ts';
 
@@ -195,20 +193,21 @@ function showSourceView(el: Element) {
   if (hiddenView) document.querySelector<HTMLElement>(`.file-view-toggle[data-toggle-selector="#${CSS.escape(hiddenView.id)}"]`)!.click();
 }
 
-async function scrollToDiffLines(box: HTMLElement, lineRange: DiffLineHash, hash: string) {
-  if (box.getAttribute('data-folded') === 'true') setFileFolding(box, box.querySelector('.fold-file')!, false);
+async function scrollToDiffLines(box: HTMLElement, hash: string) {
   const loadButton = box.querySelector('[data-global-click="diffLoadFileBody"]');
   if (loadButton) await diffLoadFileBody(loadButton);
   const table = box.querySelector('.diff-review-table');
   if (!table) return;
   showSourceView(table);
-  await showDiffLines(table, lineRange, hash);
+  await showDiffLines(table, hash);
 }
 
 async function onLocationHashChange() {
   // try to scroll to the target element by the current hash
   const currentHash = window.location.hash;
-  const lineRange = parseDiffLineHash(currentHash);
+  const lines = parseDiffLineHash(currentHash);
+  const targetElementId = lines?.fileId ?? currentHash.substring(1);
+  diffTreeStore().selectedItem = `#${targetElementId}`;
   if (isDiffLineSelected(currentHash)) return;
   setDiffLineSelection();
   if (!currentHash.startsWith('#diff-') && !currentHash.startsWith('#issuecomment-')) return;
@@ -217,11 +216,11 @@ async function onLocationHashChange() {
   const attrAutoScrollRunning = 'data-auto-scroll-running';
   if (document.body.hasAttribute(attrAutoScrollRunning)) return;
 
-  const targetElementId = lineRange ? `diff-${lineRange.fileHash}` : currentHash.substring(1);
   while (currentHash === window.location.hash) {
     const targetElement = document.querySelector<HTMLElement>(`#${CSS.escape(targetElementId)}`);
     if (targetElement) {
-      if (lineRange) return scrollToDiffLines(targetElement, lineRange, currentHash);
+      if (targetElement.getAttribute('data-folded') === 'true') setFileFolding(targetElement, targetElement.querySelector('.fold-file')!, false);
+      if (lines) return scrollToDiffLines(targetElement, currentHash);
       showSourceView(targetElement);
       // need to change hash to re-trigger ":target" CSS selector, let's manually scroll to it
       targetElement.scrollIntoView();

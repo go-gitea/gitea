@@ -53,7 +53,6 @@ type Heights = {
 type ComboMarkdownEditorOptions = {
   editorHeights?: Heights,
   easyMDEOptions?: Omit<EasyMDE.Options, 'toolbar'> & {toolbar?: ReadonlyArray<string>},
-  easyMDEToolbarButton?: HTMLButtonElement,
 };
 
 type ComboMarkdownEditorTextarea = HTMLTextAreaElement & {_giteaComboMarkdownEditor: ComboMarkdownEditor};
@@ -314,10 +313,8 @@ export class ComboMarkdownEditor {
   replaceSelection(transform: (value: string, start: number, end: number) => {text: string, cursor: number}) {
     if (this.easyMDE) {
       const editor = this.easyMDE.codemirror;
-      const from = editor.getCursor('from');
-      const to = editor.getCursor('to');
-      const {text, cursor} = transform(editor.getValue(), editor.indexFromPos(from), editor.indexFromPos(to));
-      editor.replaceRange(text, from, to);
+      const {text, cursor} = transform(this.value(), editor.indexFromPos(editor.getCursor('from')), editor.indexFromPos(editor.getCursor('to')));
+      editor.replaceSelection(text);
       editor.setCursor(editor.posFromIndex(cursor));
       editor.focus();
     } else {
@@ -339,13 +336,13 @@ export class ComboMarkdownEditor {
   parseEasyMDEToolbar(easyMde: typeof EasyMDE, actions: ReadonlyArray<string>) {
     this.easyMDEToolbarActions = this.easyMDEToolbarActions || easyMDEToolbarActions(easyMde, this);
     const processed: EasyMdeToolbarAction[] = [];
-    const extraButton = this.options.easyMDEToolbarButton;
-    if (extraButton) {
+    const suggestionButton = this.container.querySelector<HTMLElement>('.markdown-button-code-suggestion');
+    if (suggestionButton) {
       processed.push({
-        name: 'gitea-extra-toolbar-button',
-        action: () => extraButton.click(),
-        icon: extraButton.innerHTML,
-        title: extraButton.getAttribute('aria-label')!,
+        name: 'gitea-code-suggestion',
+        action: () => suggestionButton.click(),
+        icon: suggestionButton.innerHTML,
+        title: suggestionButton.getAttribute('aria-label')!,
       }, '|');
     }
     for (const action of actions) {

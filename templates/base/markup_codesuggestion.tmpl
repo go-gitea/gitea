@@ -4,9 +4,9 @@
 		<div class="code-suggestion-lines chroma code-diff-unified">
 			{{range .Rows}}
 				<div class="code-suggestion-row {{.Class}}">
-					<div class="code-suggestion-cell lines-num">{{.Line}}</div>
-					<div class="code-suggestion-cell lines-type-marker">{{.Marker}}</div>
-					<div class="code-suggestion-cell lines-code"><code class="code-inner">{{.Content}}</code></div>
+					<div class="lines-num">{{.Line}}</div>
+					<div class="lines-type-marker">{{.Marker}}</div>
+					<div class="lines-code"><div class="code-inner">{{.Content}}</div></div>
 				</div>
 			{{end}}
 		</div>

@@ -1,89 +1,99 @@
-import {registerGlobalInitFunc, registerGlobalSelectorFunc} from '../modules/observer.ts';
+import {registerGlobalInitFunc} from '../modules/observer.ts';
 import {performFetchActionRequest, performFetchActionTrigger} from '../modules/fetch-action.ts';
 import {applyAreYouSure} from '../modules/are-you-sure.ts';
-import {trString} from '../modules/i18n.ts';
-import {addDelegatedEventListener, createElementFromAttrs, createElementFromHTML, showElem} from '../utils/dom.ts';
+import {addDelegatedEventListener, createElementFromHTML} from '../utils/dom.ts';
 import {html} from '../utils/html.ts';
 import {getComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 import {initCommentEditor} from './repo-code-suggestion.ts';
 
-type DiffLine = `${'L' | 'R'}${number}`;
-export type DiffLineHash = {fileHash: string; start: DiffLine; end: DiffLine};
-type Endpoint = {row: HTMLTableRowElement; line: DiffLine};
-type DiffCommentRange = {start: Endpoint; end: Endpoint};
+type DiffRange = {start: HTMLAnchorElement; end: HTMLAnchorElement}; // the links of two line numbers
 
 const lineLink = '.diff-line-link';
 const commentButton = '.add-code-comment';
 const commentedRange = '.conversation-holder[data-range-start]';
 
-let selection: {table: Element; range: DiffCommentRange; anchor: Endpoint} | undefined;
-let drag: {start: Endpoint; end?: Endpoint} | undefined;
+let selection: DiffRange & {anchor: HTMLAnchorElement} | undefined;
+let drag: {start: HTMLAnchorElement; end?: HTMLAnchorElement} | undefined;
 
-export function parseDiffLineHash(hash: string): DiffLineHash | undefined {
-  const match = /^#diff-([0-9a-f]{40})([LR][1-9]\d*)(?:-([LR][1-9]\d*))?$/.exec(hash);
-  if (!match) return;
-  const start = match[2] as DiffLine;
-  return {fileHash: match[1], start, end: (match[3] as DiffLine | undefined) ?? start};
+/** lines of the old side are negative, like in the backend */
+export function parseDiffLineHash(hash: string) {
+  const match = /^#(diff-[0-9a-f]{40})([LR][1-9]\d*)(?:-([LR][1-9]\d*))?$/.exec(hash);
+  if (!match) return null;
+  const [, fileId, start, end = start] = match;
+  const toLine = (name: string) => Number(name.replace('R', '').replace('L', '-'));
+  return {fileId, start: toLine(start), end: toLine(end)};
 }
 
-function toEndpoint(link: HTMLAnchorElement): Endpoint {
-  return {row: link.closest('tr')!, line: parseDiffLineHash(link.hash)!.start};
+function rowOf(el: Element) {
+  return el.closest('tr')!;
 }
 
-function orderRange(start: Endpoint, end: Endpoint): DiffCommentRange {
-  if (start.row === end.row ? start.line[0] > end.line[0] :
-    start.row.compareDocumentPosition(end.row) & Node.DOCUMENT_POSITION_PRECEDING) {
-    return {start: end, end: start};
+function lineOf(link: HTMLAnchorElement) {
+  return parseDiffLineHash(link.hash)!.start;
+}
+
+function sideOf(link: HTMLAnchorElement) {
+  return lineOf(link) < 0 ? 'left' : 'right';
+}
+
+function linkOnSide(el: Element, side: string) {
+  return rowOf(el).querySelector<HTMLAnchorElement>(`.lines-num-${side === 'left' ? 'old' : 'new'} ${lineLink}`)!;
+}
+
+function buttonLink(button: Element) {
+  return linkOnSide(button, button.getAttribute('data-side')!);
+}
+
+function orderRange(start: HTMLAnchorElement, end: HTMLAnchorElement): DiffRange {
+  const isReversed = start.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_PRECEDING;
+  return isReversed ? {start: end, end: start} : {start, end};
+}
+
+function findDiffLine(table: Element, line: number) {
+  const name = `${line < 0 ? 'L' : 'R'}${Math.abs(line)}`;
+  return table.querySelector<HTMLAnchorElement>(`${lineLink}[href$="${CSS.escape(name)}"]`);
+}
+
+function findDiffLineExpander(table: Element, line: number) {
+  const side = line < 0 ? 'left' : 'right';
+  const number = Math.abs(line);
+  for (const button of table.querySelectorAll<HTMLElement>('.code-expander-button')) {
+    const {searchParams} = new URL(button.getAttribute('data-fetch-url')!, window.location.href);
+    const last = Number(searchParams.get(`last_${side}`));
+    const next = Number(searchParams.get(side));
+    if (number <= last || number > next) continue;
+    const upButton = button.nextElementSibling as HTMLElement | null;
+    return upButton && next - number < number - last ? upButton : button;
   }
-  return {start, end};
+  return null;
 }
 
-function findDiffLine(table: Element, line: DiffLine) {
-  return table.querySelector<HTMLAnchorElement>(`${lineLink}[href$="${CSS.escape(line)}"]`);
+function resolveDiffRange(table: Element, startLine: number, endLine: number) {
+  const start = findDiffLine(table, startLine);
+  const end = findDiffLine(table, endLine);
+  return start && end && orderRange(start, end);
 }
 
-function findDiffLineExpander(table: Element, line: DiffLine) {
-  const side = line[0] === 'L' ? 'left' : 'right';
-  const number = Number(line.slice(1));
-  for (const gap of table.querySelectorAll('.code-expander-buttons')) {
-    const buttons = gap.querySelectorAll<HTMLElement>('.code-expander-button');
-    if (!buttons.length) continue;
-    const {searchParams: params} = new URL(buttons[0].getAttribute('data-fetch-url')!, window.location.href);
-    const last = Number(params.get(`last_${side}`));
-    const first = Number(params.get(side));
-    const isTail = params.get('left_hunk_size') === '0' && params.get('right_hunk_size') === '0';
-    if (number <= last || number > first || (number === first && !isTail)) continue;
-    return buttons.length === 1 || number - last <= first - number ? buttons[0] : buttons[1];
-  }
-  return undefined;
-}
-
-function resolveDiffRange(table: Element, start: DiffLine, end: DiffLine): DiffCommentRange | undefined {
-  const first = findDiffLine(table, start);
-  const last = findDiffLine(table, end);
-  if (!first || !last) return;
-  return orderRange(toEndpoint(first), toEndpoint(last));
-}
-
-function diffRangeHash({start, end}: DiffCommentRange) {
-  return `#${start.row.closest('.diff-file-box')!.id}${start.line}${start.line === end.line ? '' : `-${end.line}`}`;
+function diffRangeHash({start, end}: DiffRange) {
+  return start === end ? start.hash : `${start.hash}-${/[LR]\d+$/.exec(end.hash)![0]}`;
 }
 
 export function isDiffLineSelected(hash: string) {
-  return selection !== undefined && diffRangeHash(selection.range) === hash;
+  return selection !== undefined && diffRangeHash(selection) === hash;
 }
 
-export function setDiffLineSelection(range?: DiffCommentRange, anchor = range?.start) {
-  const previous = selection?.table;
-  selection = range && {table: range.start.row.closest('table')!, range, anchor: anchor!};
-  if (previous) highlightDiffRanges(previous);
-  if (selection) highlightDiffRanges(selection.table);
+export function setDiffLineSelection(range?: DiffRange, anchor = range?.start) {
+  const previous = selection;
+  selection = range && {...range, anchor: anchor!};
+  for (const link of [previous?.start, range?.start]) {
+    if (link) highlightDiffRanges(link.closest('table')!);
+  }
 }
 
-export async function showDiffLines(table: Element, {start, end}: DiffLineHash, hash: string) {
+export async function showDiffLines(table: Element, hash: string) {
+  const {start, end} = parseDiffLineHash(hash)!;
   for (const line of [start, end]) {
     while (!findDiffLine(table, line)) {
-      if (hash !== window.location.hash) return;
       const button = findDiffLineExpander(table, line);
       if (!button) return;
       await performFetchActionTrigger(button, 'load');
@@ -94,62 +104,39 @@ export async function showDiffLines(table: Element, {start, end}: DiffLineHash, 
   const range = resolveDiffRange(table, start, end)!;
   setDiffLineSelection(range);
   window.history.scrollRestoration = 'manual';
-  range.start.row.scrollIntoView({block: 'start'});
+  rowOf(range.start).scrollIntoView();
 }
 
-function signedLine(line: DiffLine) {
-  return `${line[0] === 'L' ? '-' : ''}${line.slice(1)}`;
-}
-
-function rangeLine(holder: Element, attribute: string): DiffLine {
-  const line = Number(holder.getAttribute(attribute));
-  return `${line < 0 ? 'L' : 'R'}${Math.abs(line)}`;
-}
-
-function canComment({row, line}: Endpoint) {
-  const side = line[0] === 'L' ? 'left' : 'right';
-  return row.querySelector(`${commentButton}[data-side="${CSS.escape(side)}"]`) !== null;
-}
-
-function onSide(endpoint: Endpoint, side: 'old' | 'new') {
-  return toEndpoint(endpoint.row.querySelector<HTMLAnchorElement>(`.lines-num-${side} ${lineLink}`)!);
-}
-
-function commentRange({start, end}: DiffCommentRange, target: Endpoint) {
+function commentRange({start, end}: DiffRange, target: HTMLAnchorElement): DiffRange {
   const single = {start: target, end: target};
-  if (start.row === end.row && (start.line === end.line || end.row.matches('.same-code'))) return single;
-  if (end.row.matches('.same-code') && !canComment(end)) {
-    end = onSide(end, end.line[0] === 'L' ? 'new' : 'old');
+  const isContext = (link: HTMLAnchorElement) => rowOf(link).matches('.same-code');
+  if (isContext(end)) {
+    if (rowOf(start) === rowOf(end)) return single;
+    if (!isContext(start) && sideOf(start) === 'right') end = linkOnSide(end, 'right');
   }
-  if (start.line[0] !== end.line[0]) {
-    if (start.row.matches('.same-code')) {
-      start = onSide(start, end.line[0] === 'L' ? 'old' : 'new');
-    } else if (start.line[0] === 'R') {
-      if (!end.row.matches('.same-code')) return single;
-      end = onSide(end, 'new');
-    }
-  }
-  return canComment(end) ? {start, end} : single;
+  if (isContext(start)) start = linkOnSide(start, sideOf(end));
+  return sideOf(start) === 'right' && sideOf(end) === 'left' ? single : {start, end};
 }
 
 function highlightDiffRanges(table: Element) {
-  function paint(range?: DiffCommentRange) {
-    if (!range || !table.contains(range.start.row)) return;
-    for (let row: Element | null = range.start.row; row; row = row.nextElementSibling) {
+  function paint(range?: DiffRange | null) {
+    if (!range || !table.contains(range.start)) return;
+    const lastRow = rowOf(range.end);
+    for (let row: Element = rowOf(range.start); ; row = row.nextElementSibling!) {
       if (!row.matches('.tag-code, .add-comment')) row.classList.add('diff-range-highlight');
-      if (row === range.end.row) break;
+      if (row === lastRow) return;
     }
   }
 
   for (const row of table.querySelectorAll('.diff-range-highlight')) row.classList.remove('diff-range-highlight');
-  paint(drag?.end ? commentRange(orderRange(drag.start, drag.end), drag.end) : selection?.range);
+  paint(drag?.end ? commentRange(orderRange(drag.start, drag.end), drag.end) : selection);
   for (const holder of table.querySelectorAll(`${commentedRange}:is(.diff-comment-draft, :hover, :focus-within)`)) {
-    paint(resolveDiffRange(table, rangeLine(holder, 'data-range-start'), rangeLine(holder, 'data-range-end')));
+    paint(resolveDiffRange(table, Number(holder.getAttribute('data-range-start')), Number(holder.getAttribute('data-range-end'))));
   }
 }
 
 function initDiffSelection(table: HTMLTableElement) {
-  const split = table.closest('.code-diff-split') !== null;
+  const isSplit = table.closest('.code-diff-split') !== null;
   const body = table.tBodies[0];
   let suppressClick = false;
 
@@ -159,58 +146,33 @@ function initDiffSelection(table: HTMLTableElement) {
     }
   }).observe(body, {childList: true, subtree: true});
 
-  function select(range: DiffCommentRange, anchor: Endpoint) {
+  function select(range: DiffRange, anchor: HTMLAnchorElement) {
     setDiffLineSelection(range, anchor);
     window.location.hash = diffRangeHash(range);
   }
 
-  function buttonEndpoint(button: HTMLElement): Endpoint {
-    const side = button.getAttribute('data-side') === 'left' ? 'L' : 'R';
-    return {row: button.closest('tr')!, line: `${side}${Number(button.getAttribute('data-idx'))}`};
-  }
+  async function openDiffComment({start, end}: DiffRange) {
+    const row = rowOf(end);
+    const side = sideOf(end);
+    const commentCell = () => row.nextElementSibling?.querySelector(`.add-comment-${side}`);
+    const openEditor = commentCell()?.querySelector('.diff-comment-draft .combo-markdown-editor');
+    if (openEditor) return getComboMarkdownEditor(openEditor)!.focus();
 
-  async function openDiffComment({start, end}: DiffCommentRange) {
-    const {row, line} = end;
-    const side = line[0] === 'L' ? 'left' : 'right';
-    const isRange = start.line !== line;
-    let commentRow = row.nextElementSibling;
-    if (!commentRow?.classList.contains('add-comment')) {
-      commentRow = createElementFromAttrs('tr', {class: 'add-comment'});
-      commentRow.innerHTML = split ?
-        html`<td class="add-comment-left" colspan="4"></td><td class="add-comment-right" colspan="4"></td>` :
-        html`<td class="add-comment-left add-comment-right" colspan="5"></td>`;
-      row.after(commentRow);
-    }
-
-    const cell = commentRow.querySelector(`.add-comment-${side}`)!;
-    const openDraft = cell.querySelector('.diff-comment-draft');
-    if (openDraft) return getComboMarkdownEditor(openDraft.querySelector('.combo-markdown-editor'))?.focus();
-    const draft = createElementFromAttrs('div', {
-      class: 'conversation-holder diff-comment-draft',
-      'data-range-start': isRange ? signedLine(start.line) : null,
-      'data-range-end': isRange ? signedLine(line) : null,
-    });
-    cell.append(draft);
-    const response = await performFetchActionRequest(draft, {
+    const button = row.querySelector<HTMLElement>(`${commentButton}[data-side="${CSS.escape(side)}"]`)!;
+    const response = await performFetchActionRequest(button, {
       method: 'GET',
-      url: table.getAttribute('data-new-comment-url')!,
+      url: `${table.getAttribute('data-new-comment-url')!}&start_line=${lineOf(start)}&line=${lineOf(end)}`,
       loadingIndicator: '$this',
     });
-    if (!response) return draft.remove();
-    draft.append(...createElementFromHTML(await response.text()).children);
-
-    const form = draft.querySelector<HTMLFormElement>('form')!;
-    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
-    field('line').value = line.slice(1);
-    field('start_line').value = isRange ? signedLine(start.line) : '';
-    field('side').value = side === 'left' ? 'previous' : 'proposed';
-    field('path').value = table.getAttribute('data-path')!;
-    if (isRange) {
-      const label = form.querySelector('.diff-comment-lines')!;
-      showElem(label);
-      const sameSide = start.line[0] === line[0];
-      label.textContent = trString(label.getAttribute('data-text-lines')!, sameSide ? start.line.slice(1) : start.line, sameSide ? line.slice(1) : line);
+    if (!response) return;
+    const draft = createElementFromHTML(await response.text());
+    if (!commentCell()) {
+      row.after(createElementFromHTML(isSplit ?
+        html`<tr class="add-comment"><td class="add-comment-left" colspan="4"></td><td class="add-comment-right" colspan="4"></td></tr>` :
+        html`<tr class="add-comment"><td class="add-comment-left add-comment-right" colspan="5"></td></tr>`));
     }
+    commentCell()!.append(draft);
+    const form = draft.querySelector('form')!;
     (await initCommentEditor(form)).focus();
     applyAreYouSure(form);
   }
@@ -218,49 +180,43 @@ function initDiffSelection(table: HTMLTableElement) {
   addDelegatedEventListener<HTMLAnchorElement, MouseEvent>(table, 'click', lineLink, (link, e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault();
-    const end = toEndpoint(link);
-    const start = e.shiftKey && selection?.table === table ? selection.anchor : end;
-    select(orderRange(start, end), start);
+    const anchor = e.shiftKey && selection && table.contains(selection.anchor) ? selection.anchor : link;
+    select(orderRange(anchor, link), anchor);
     window.getSelection()!.removeAllRanges();
   });
 
   addDelegatedEventListener<HTMLButtonElement, MouseEvent>(table, 'click', commentButton, (button, e) => {
     e.preventDefault();
     if (suppressClick && e.detail) return;
-    const endpoint = buttonEndpoint(button);
-    const single = {start: endpoint, end: endpoint};
-    const active = selection?.range;
-    if (active?.end.row !== endpoint.row) return openDiffComment(single);
-
-    const range = active.end.line === endpoint.line || endpoint.row.matches('.same-code') ? commentRange(active, endpoint) : single;
-    if (range.start.line === range.end.line && (active.start.line !== endpoint.line || active.end.line !== endpoint.line)) {
-      select(single, endpoint);
+    const target = buttonLink(button);
+    let range = {start: target, end: target};
+    if (selection && rowOf(selection.end) === rowOf(target)) {
+      if (selection.end === target || rowOf(target).matches('.same-code')) range = commentRange({start: selection.start, end: target}, target);
+      if (range.start === range.end) select(range, target);
     }
-    return openDiffComment(range);
+    openDiffComment(range);
   });
 
-  function pointerTarget(e: PointerEvent): Endpoint | undefined {
+  function pointerTarget(e: PointerEvent) {
     const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest('td');
-    if (cell?.parentElement?.parentElement !== body || cell.parentElement.matches('.tag-code, .add-comment')) return;
-    const column = split ? (cell.cellIndex < 4 ? '.lines-code-old' : '.lines-code-new') : '.lines-code';
-    const button = cell.parentElement.querySelector<HTMLElement>(`${column} ${commentButton}`);
-    return button ? buttonEndpoint(button) : undefined;
+    if (!cell || !table.contains(cell)) return;
+    const column = isSplit ? `.lines-code-${cell.cellIndex < 4 ? 'old' : 'new'}` : '.lines-code';
+    const button = rowOf(cell).querySelector(`${column} ${commentButton}`);
+    return button ? buttonLink(button) : undefined;
   }
 
-  table.addEventListener('pointerdown', (e) => {
+  addDelegatedEventListener<HTMLButtonElement, PointerEvent>(table, 'pointerdown', commentButton, (button, e) => {
     if (e.button !== 0) return;
-    suppressClick = false;
-    const button = (e.target as Element).closest<HTMLElement>(commentButton);
-    if (!button) return;
     e.preventDefault();
     button.setPointerCapture(e.pointerId);
-    drag = {start: buttonEndpoint(button)};
+    suppressClick = false;
+    drag = {start: buttonLink(button)};
   });
 
   table.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const end = pointerTarget(e);
-    if (end?.line === drag.end?.line) return;
+    if (end === drag.end) return;
     drag.end = end;
     highlightDiffRanges(table);
   });
@@ -269,11 +225,11 @@ function initDiffSelection(table: HTMLTableElement) {
     if (!drag) return;
     const {start} = drag;
     const end = pointerTarget(e);
-    suppressClick = end?.line !== start.line;
-    if (!end || !suppressClick) return;
+    suppressClick = end !== start;
+    if (!end || end === start) return;
     drag = undefined;
     const range = commentRange(orderRange(start, end), end);
-    select(range, range.start.row === start.row ? range.start : range.end);
+    select(range, start);
     openDiffComment(range);
   });
 
@@ -288,14 +244,5 @@ function initDiffSelection(table: HTMLTableElement) {
 }
 
 export function initRepoDiffReview() {
-  registerGlobalSelectorFunc('.diff-review-table td.lines-num > span[rel^="diff-"]', (marker) => {
-    if (marker.nextElementSibling?.matches(lineLink)) return;
-    const cell = marker.parentElement!;
-    cell.classList.add('tw-relative');
-    marker.after(createElementFromAttrs('a', {
-      class: 'diff-line-link silenced', href: `#${marker.getAttribute('rel')!}`, 'data-line-num': cell.getAttribute('data-line-num'),
-    }));
-    cell.removeAttribute('data-line-num');
-  });
   registerGlobalInitFunc('initDiffSelection', initDiffSelection);
 }

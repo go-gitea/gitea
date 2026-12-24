@@ -1,4 +1,5 @@
-<div class="conversation-holder">
+{{$comment := .NewReviewComment}}
+<div class="conversation-holder diff-comment-draft"{{if ne $comment.CodeStartLine $comment.Line}} data-range-start="{{$comment.CodeStartLine}}" data-range-end="{{$comment.Line}}"{{end}}>
 	<div class="field comment-code-cloud">
 		{{template "repo/diff/comment_form"}}
 	</div>

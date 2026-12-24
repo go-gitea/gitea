@@ -14,7 +14,6 @@ import (
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	pull_model "gitea.dev/models/pull"
-	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
@@ -57,8 +56,15 @@ func RenderNewCodeCommentForm(ctx *context.Context) {
 	ctx.Data["PageIsPullFiles"] = true
 	ctx.Data["Issue"] = issue
 	ctx.Data["CurrentReview"] = currentReview
-	ctx.Data["ReviewCommitID"] = ctx.FormString("commit_id") // the displayed commit, the line numbers refer to it
-	ctx.Data["CanSuggestCode"] = ctx.FormBool("all_commits") && ctx.Repo.Permission.CanRead(unit.TypeCode)
+	ctx.Data["IsShowingAllCommits"] = ctx.FormBool("all_commits")
+	ctx.Data["NewReviewComment"] = &issues_model.Comment{
+		TreePath: ctx.FormString("path"),
+		Line:     ctx.FormInt64("line"),
+		CommentMetaData: &issues_model.CommentMetaData{
+			CodeCommitID:  ctx.FormString("commit_id"), // the displayed commit, the line numbers refer to it
+			CodeStartLine: ctx.FormInt64("start_line"),
+		},
+	}
 	upload.AddUploadContext(ctx, "comment")
 	ctx.HTML(http.StatusOK, tplNewComment)
 }

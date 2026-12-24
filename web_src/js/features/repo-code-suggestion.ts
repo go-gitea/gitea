@@ -1,57 +1,39 @@
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
-import {hideElem, queryElems, toggleElem} from '../utils/dom.ts';
+import {queryElems, toggleElem} from '../utils/dom.ts';
 import {getComboMarkdownEditor, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 
 export function codeSuggestionInsertion(value: string, start: number, end: number, source: string) {
-  let fenceLength = 3;
-  for (const [backticks] of source.matchAll(/`+/g)) {
-    fenceLength = Math.max(fenceLength, backticks.length + 1);
-  }
-  const fence = '`'.repeat(fenceLength);
+  const fence = '`'.repeat(Math.max(3, ...Array.from(source.matchAll(/`+/g), ([backticks]) => backticks.length + 1)));
   const prefix = start > 0 && value[start - 1] !== '\n' ? '\n' : '';
   const suffix = end < value.length && value[end] !== '\n' ? '\n' : '';
   const opening = `${prefix}${fence}suggestion\n${source}`;
   return {text: `${opening}\n${fence}${suffix}`, cursor: start + opening.length};
 }
 
-function codeSuggestionAnchor(form: HTMLFormElement) {
+function codeSuggestionSourceUrl(form: HTMLFormElement) {
   // the edit form of a comment uses the lines of its conversation's reply form
-  const lineForm = form.closest('.comment-code-cloud')?.querySelector<HTMLFormElement>('.comment-form') ?? form;
-  const sourceUrl = lineForm.getAttribute('data-code-suggestion-source-url');
-  if (!sourceUrl) return null;
-  const input = (name: string) => (lineForm.elements.namedItem(name) as HTMLInputElement).value;
-  const startLine = input('start_line');
-  const start = Number(startLine);
-  if (!(start > 0 || (start === 0 && input('side') === 'proposed'))) return null;
-  return {sourceUrl, params: new URLSearchParams({
-    path: input('path'),
-    start_line: startLine,
-    line: input('line'),
-    commit_id: input('latest_commit_id'),
-  })};
+  return (form.closest('.comment-code-cloud')?.querySelector('.comment-form') ?? form).getAttribute('data-code-suggestion-source-url');
 }
 
 export function initCommentEditor(form: HTMLFormElement) {
   const container = form.querySelector<HTMLElement>('.combo-markdown-editor')!;
   const editor = getComboMarkdownEditor(container);
   if (editor) return editor;
-  const button = form.querySelector<HTMLButtonElement>('.markdown-button-code-suggestion');
-  const anchor = button && codeSuggestionAnchor(form);
-  if (!anchor) {
-    if (button) hideElem(button.parentElement!);
-    return initComboMarkdownEditor(container);
+  const sourceUrl = codeSuggestionSourceUrl(form);
+  if (sourceUrl) {
+    container.setAttribute('data-preview-url', container.getAttribute('data-preview-url')! + sourceUrl.slice(sourceUrl.indexOf('?')));
+  } else {
+    container.querySelector('.markdown-button-code-suggestion')?.parentElement!.remove();
   }
-  container.setAttribute('data-preview-url', `${container.getAttribute('data-preview-url')!}?${anchor.params}`);
-  return initComboMarkdownEditor(container, {easyMDEToolbarButton: button});
+  return initComboMarkdownEditor(container);
 }
 
 async function onInsertCodeSuggestion(button: HTMLButtonElement) {
-  const {sourceUrl, params} = codeSuggestionAnchor(button.form!)!;
-  const response = await performFetchActionRequest(button, {method: 'GET', url: `${sourceUrl}?${params}`});
+  const response = await performFetchActionRequest(button, {method: 'GET', url: codeSuggestionSourceUrl(button.form!)!});
   if (!response) return;
-  const code = await response.text();
-  getComboMarkdownEditor(button.closest('.combo-markdown-editor'))!.replaceSelection((value, start, end) => codeSuggestionInsertion(value, start, end, code));
+  const source = await response.text();
+  getComboMarkdownEditor(button.closest('.combo-markdown-editor'))!.replaceSelection((value, start, end) => codeSuggestionInsertion(value, start, end, source));
 }
 
 const batch = new Set<string>();

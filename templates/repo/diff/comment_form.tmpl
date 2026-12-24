@@ -1,24 +1,22 @@
 {{$root := ctx.RootData -}}
 {{$replyReviewComment := $.ReplyReviewComment -}}{{/* can be nil */ -}}
+{{$comment := or $replyReviewComment $root.NewReviewComment -}}
 {{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived) -}}
 {{if $canAddComment}}
-	{{$canSuggest := $root.CanSuggestCode}}
-	{{with $replyReviewComment}}
-		{{$canSuggest = and (gt .CodeStartLine 0) .CodeCommitID ($root.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
-	{{end}}
+	{{$canSuggest := and (or $replyReviewComment $root.IsShowingAllCommits) (gt $comment.CodeStartLine 0) $comment.CodeCommitID ($root.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
 	<form class="ui form {{if $replyReviewComment}}tw-hidden comment-form{{end}}" action="{{$root.Issue.Link}}/files/reviews/comments" method="post"
-		{{if $canSuggest}}data-code-suggestion-source-url="{{$root.Issue.Link}}/files/reviews/suggestion_source"{{end}}>
+		{{if $canSuggest}}data-code-suggestion-source-url="{{$root.Issue.Link}}/files/reviews/suggestion_source?{{QueryBuild "path" $comment.TreePath "start_line" $comment.CodeStartLine "line" $comment.Line "commit_id" $comment.CodeCommitID}}"{{end}}>
 		<input type="hidden" name="origin" value="{{if $root.PageIsPullFiles}}diff{{else}}timeline{{end}}">
-		<input type="hidden" name="latest_commit_id" value="{{with $replyReviewComment}}{{.CodeCommitID}}{{else}}{{$root.ReviewCommitID}}{{end}}">
-		<input type="hidden" name="side" value="{{$replyReviewComment.DiffSide}}">
-		<input type="hidden" name="start_line" value="{{with $replyReviewComment}}{{if ne .CodeStartLine .Line}}{{.CodeStartLine}}{{end}}{{end}}">
-		<input type="hidden" name="line" value="{{$replyReviewComment.UnsignedLine}}">
-		<input type="hidden" name="path" value="{{$replyReviewComment.TreePath}}">
+		<input type="hidden" name="latest_commit_id" value="{{$comment.CodeCommitID}}">
+		<input type="hidden" name="side" value="{{$comment.DiffSide}}">
+		<input type="hidden" name="start_line" value="{{$comment.CodeStartLine}}">
+		<input type="hidden" name="line" value="{{$comment.UnsignedLine}}">
+		<input type="hidden" name="path" value="{{$comment.TreePath}}">
 		<input type="hidden" name="diff_start_cid">
 		<input type="hidden" name="diff_end_cid">
 		<input type="hidden" name="diff_base_cid">
 		{{if not $replyReviewComment}}
-			<div class="field diff-comment-lines tw-hidden" data-text-lines="{{ctx.Locale.TrString "repo.diff.comment.lines"}}"></div>
+			{{template "repo/diff/comment_range" $comment}}
 		{{end}}
 		<div class="field">
 		{{template "shared/combomarkdowneditor" (dict
