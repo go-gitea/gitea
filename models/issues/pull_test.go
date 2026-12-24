@@ -52,6 +52,7 @@ func TestPullRequest(t *testing.T) {
 	t.Run("Migrate_InsertPullRequests", testMigrateInsertPullRequests)
 	t.Run("PullRequestsClosedRecentSortType", testPullRequestsClosedRecentSortType)
 	t.Run("LoadRequestedReviewers", testLoadRequestedReviewers)
+	t.Run("MergeBlockedByUnresolvedConversations", testMergeBlockedByUnresolvedConversations)
 }
 
 func testPullRequestLoadAttributes(t *testing.T) {
@@ -531,4 +532,33 @@ func testCodeOwnerSectionsAndAnnotations(t *testing.T) {
 	require.Len(t, rules, 1)
 	assert.True(t, match(rules[0], "file#name"))
 	assert.False(t, rules[0].ReviewRequest.Value())
+}
+
+func testMergeBlockedByUnresolvedConversations(t *testing.T) {
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 1})
+	review := &issues_model.Review{IssueID: pr.IssueID, Type: issues_model.ReviewTypePending}
+	require.NoError(t, db.Insert(t.Context(), review))
+	addCodeComment := func(line int64) *issues_model.Comment {
+		comment := &issues_model.Comment{Type: issues_model.CommentTypeCode, IssueID: pr.IssueID, ReviewID: review.ID, Line: line, Invalidated: true}
+		require.NoError(t, db.Insert(t.Context(), comment))
+		return comment
+	}
+	isBlocked := func() bool {
+		return issues_model.MergeBlockedByUnresolvedConversations(t.Context(), &git_model.ProtectedBranch{ProtectedBranchConfig: git_model.ProtectedBranchConfig{BlockOnUnresolvedConversations: true}}, pr)
+	}
+
+	addCodeComment(1)
+	reply := addCodeComment(1)
+	assert.False(t, isBlocked())
+
+	review.Type = issues_model.ReviewTypeComment
+	_, err := db.GetEngine(t.Context()).ID(review.ID).Cols("type").Update(review)
+	require.NoError(t, err)
+	assert.True(t, isBlocked())
+	assert.False(t, issues_model.MergeBlockedByUnresolvedConversations(t.Context(), &git_model.ProtectedBranch{}, pr))
+
+	require.NoError(t, issues_model.MarkConversation(t.Context(), reply, &user_model.User{ID: 1}, true))
+	assert.False(t, isBlocked())
+	addCodeComment(-1)
+	assert.True(t, isBlocked())
 }

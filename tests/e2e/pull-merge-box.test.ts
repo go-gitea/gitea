@@ -1,7 +1,8 @@
 import {env} from 'node:process';
 import {test, expect, type APIRequestContext} from '@playwright/test';
 import {
-  apiCreateBranchProtection, apiCreateFiles, apiCreatePR, apiCreateRepo, apiHeaders, assertNoJsError, login, randomString,
+  apiCreateBranchProtection, apiCreateFiles, apiCreatePR, apiCreateRepo, apiCreateReview, apiHeaders, assertNoJsError, login,
+  randomString,
 } from './utils.ts';
 
 const owner = env.GITEA_TEST_E2E_USER;
@@ -80,5 +81,27 @@ test('branch deleted by a merge can be restored from the timeline', async ({page
   await page.goto(prLink);
   await page.getByRole('button', {name: 'Restore branch'}).click();
   await expect(page.getByText('Branch "feat" has been restored.')).toBeVisible();
+  await assertNoJsError(page);
+});
+
+test('merge box follows the conversation state', async ({page, request}) => {
+  const [prLink] = await Promise.all([
+    apiCreateMergeablePR(request, (repo) => apiCreateBranchProtection(request, owner, repo, 'main', {block_on_unresolved_conversations: true})),
+    login(page),
+  ]);
+  const [repo, , index] = prLink.split('/').slice(2);
+  await apiCreateReview(request, owner, repo, Number(index), {comments: [{path: 'feat.txt', body: 'conversation', new_position: 1}]});
+  await page.goto(prLink);
+  const blocker = page.getByText('This pull request is blocked because it has unresolved conversations.');
+  const conversation = page.locator('.conversation-holder');
+  await conversation.getByRole('button', {name: 'Resolve conversation'}).click();
+  await expect(blocker).toBeHidden();
+  await conversation.getByRole('button', {name: 'Show resolved'}).click();
+  await conversation.getByRole('button', {name: 'Unresolve conversation'}).click();
+  await expect(blocker).toBeVisible();
+  await conversation.locator('.comment-header-right .dropdown').click();
+  await page.getByRole('menuitem', {name: 'Delete'}).click();
+  await page.getByRole('dialog').getByRole('button', {name: 'Confirm'}).click();
+  await expect(blocker).toBeHidden();
   await assertNoJsError(page);
 });

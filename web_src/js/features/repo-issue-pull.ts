@@ -2,7 +2,7 @@ import {createApp, type App, type Component} from 'vue';
 import {GET} from '../modules/fetch.ts';
 import {shouldTriggerAreYouSure} from '../modules/are-you-sure.ts';
 import {createTippy, getAttachedTippyInstance} from '../modules/tippy.ts';
-import {addDelegatedEventListener, createElementFromHTML, activePageTimerRefresh} from '../utils/dom.ts';
+import {addDelegatedEventListener, createElementFromHTML, activePageTimerRefresh, type ActivePageTimer} from '../utils/dom.ts';
 
 const reloadingIntervalAttr = 'data-pull-merge-box-reloading-interval';
 
@@ -13,6 +13,7 @@ class PullMergeBox {
   private chosenMergeStyle = '';
   private mergeFormComponent?: Component;
   private mergeFormApp?: App;
+  private timer?: ActivePageTimer;
 
   constructor(el: HTMLElement) {
     this.el = el;
@@ -23,10 +24,15 @@ class PullMergeBox {
       toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
     });
     await this.initContent();
-    activePageTimerRefresh({
+    this.timer = activePageTimerRefresh({
       interval: () => this.el.isConnected ? Number(this.el.getAttribute(reloadingIntervalAttr)) : 0,
       callback: () => this.refresh(),
     });
+  }
+
+  async reload() {
+    await this.refresh();
+    this.timer?.start(); // the refreshed box may need polling, e.g. for an imminent auto merge
   }
 
   private async initContent() {
@@ -109,6 +115,13 @@ class PullMergeBox {
   }
 }
 
+let pullMergeBox: PullMergeBox | undefined;
+
 export function initRepoPullMergeBox(el: HTMLElement) {
-  return new PullMergeBox(el).init();
+  pullMergeBox = new PullMergeBox(el);
+  return pullMergeBox.init();
+}
+
+export function reloadRepoPullMergeBox() {
+  return pullMergeBox?.reload();
 }

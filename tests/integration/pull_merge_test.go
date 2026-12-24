@@ -959,11 +959,12 @@ func TestPullAutoMergeAfterCommitStatusSucceedAndApproval(t *testing.T) {
 
 		// Change master branch to protected
 		req := NewRequestWithValues(t, "POST", "/user2/repo1/settings/branches/edit", map[string]string{
-			"rule_name":             "master",
-			"enable_push":           "true",
-			"enable_status_check":   "true",
-			"status_check_contexts": "gitea/actions",
-			"required_approvals":    "1",
+			"rule_name":                         "master",
+			"enable_push":                       "true",
+			"enable_status_check":               "true",
+			"status_check_contexts":             "gitea/actions",
+			"required_approvals":                "1",
+			"block_on_unresolved_conversations": "true",
 		})
 		baseSession.MakeRequest(t, req, http.StatusOK)
 
@@ -984,7 +985,17 @@ func TestPullAutoMergeAfterCommitStatusSucceedAndApproval(t *testing.T) {
 		assert.NoError(t, err)
 		sha, err := baseGitRepo.GetRefCommitID(t.Context(), pr.GetGitHeadRefName())
 		assert.NoError(t, err)
+		require.NoError(t, pr.LoadIssue(t.Context()))
+		firstComment, err := pull_service.CreateCodeComment(t.Context(), forkUser, baseGitRepo, pr.Issue, 1, "Please resolve", "README.md", false, 0, sha, nil)
+		require.NoError(t, err)
+		secondComment, err := pull_service.CreateCodeComment(t.Context(), baseUser, baseGitRepo, pr.Issue, 1, "Please resolve this too", "README.md", false, 0, sha, nil)
+		require.NoError(t, err)
 		baseGitRepo.Close()
+
+		for _, style := range []string{"split", "unified"} {
+			resp := baseSession.MakeRequest(t, NewRequestf(t, "GET", "/user2/repo1/pulls/%d/files?style=%s", pr.Index, style), http.StatusOK)
+			assert.Equal(t, 2, NewHTMLParser(t, resp.Body).Find(`.conversation-holder[data-path="README.md"][data-side="right"][data-idx="1"]`).Length(), "diff style %s", style)
+		}
 
 		err = commitstatus_service.CreateCommitStatus(t.Context(), baseRepo, baseUser, sha, &git_model.CommitStatus{
 			State:     commitstatus.CommitStatusSuccess,
@@ -1002,6 +1013,20 @@ func TestPullAutoMergeAfterCommitStatusSucceedAndApproval(t *testing.T) {
 
 		// approve the PR from non-author
 		testSubmitReview(t, baseSession, "user2", "repo1", strconv.Itoa(int(pr.Index)), sha, "approve", http.StatusOK)
+
+		require.NoError(t, automergequeue.AutoMergeQueue.FlushWithContext(t.Context(), 5*time.Second))
+		pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
+		assert.False(t, pr.HasMerged)
+
+		for _, comment := range []*issues_model.Comment{secondComment, firstComment} {
+			commentID := strconv.FormatInt(comment.ID, 10)
+			resp := baseSession.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/issues/resolve_conversation", map[string]string{
+				"comment_id": commentID,
+				"action":     "Resolve",
+				"origin":     "timeline",
+			}), http.StatusOK)
+			assert.Equal(t, commentID, NewHTMLParser(t, resp.Body).Find(".resolve-conversation").AttrOr("data-comment-id", ""))
+		}
 
 		assert.Eventually(t, func() bool {
 			pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})

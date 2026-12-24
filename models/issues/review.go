@@ -895,30 +895,23 @@ func RemoveTeamReviewRequest(ctx context.Context, issue *Issue, reviewer *organi
 }
 
 // MarkConversation Add or remove Conversation mark for a code comment
-func MarkConversation(ctx context.Context, comment *Comment, doer *user_model.User, isResolve bool) (err error) {
+func MarkConversation(ctx context.Context, comment *Comment, doer *user_model.User, isResolve bool) error {
 	if comment.Type != CommentTypeCode {
 		return nil
 	}
 
-	if isResolve {
-		if comment.ResolveDoerID != 0 {
-			return nil
-		}
-
-		if _, err = db.GetEngine(ctx).Exec("UPDATE `comment` SET resolve_doer_id=? WHERE id=?", doer.ID, comment.ID); err != nil {
-			return err
-		}
-	} else {
-		if comment.ResolveDoerID == 0 {
-			return nil
-		}
-
-		if _, err = db.GetEngine(ctx).Exec("UPDATE `comment` SET resolve_doer_id=? WHERE id=?", 0, comment.ID); err != nil {
-			return err
-		}
+	var first Comment // the given comment can be a reply
+	if _, err := db.GetEngine(ctx).Cols("id", "type", "resolve_doer_id").
+		Where(builder.Eq{"issue_id": comment.IssueID, "type": CommentTypeCode, "review_id": comment.ReviewID, "tree_path": comment.TreePath, "line": comment.Line}).
+		Asc("created_unix", "id").
+		Get(&first); err != nil {
+		return err
 	}
-
-	return nil
+	if first.IsResolved() == isResolve {
+		return nil
+	}
+	_, err := db.GetEngine(ctx).Exec("UPDATE `comment` SET resolve_doer_id=? WHERE id=?", util.Iif(isResolve, doer.ID, 0), first.ID)
+	return err
 }
 
 // CanMarkConversation  Add or remove Conversation mark for a code comment permission check

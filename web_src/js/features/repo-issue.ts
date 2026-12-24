@@ -21,6 +21,7 @@ import {ignoreAreYouSure} from '../modules/are-you-sure.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
+import {reloadRepoPullMergeBox} from './repo-issue-pull.ts';
 
 const {appSubUrl} = window.config;
 
@@ -114,6 +115,7 @@ export function initRepoIssueCommentDelete() {
 
     // only pr review comments have the "conversation-holder" element, so if it's not found, we can return early
     if (!conversationHolder) return;
+    reloadRepoPullMergeBox();
 
     // Check if this was a pending comment for a review, and if so, update the pending comment counter in the review box button.
     if (deletedComment?.querySelector('.pending-label')) {
@@ -134,11 +136,9 @@ export function initRepoIssueCommentDelete() {
       if (parentTr) {
         // allow to add a new comment on the same line after deleting the existing comments
         // previous element is the "tr" for the code line, and it contains the "add-code-comment" button
-        const isLineSame = parentTr.getAttribute('data-line-type') === 'same';
-        const side = conversationHolder.getAttribute('data-side')!;
-        const selector = isLineSame ? '.add-code-comment' : `.add-code-comment[data-side=${CSS.escape(side)}]`;
-        const addCodeCommentButtons = parentTr.previousElementSibling!.querySelectorAll(selector);
-        toggleElemClass(addCodeCommentButtons, 'tw-invisible', false);
+        const sideSelector = parentTr.getAttribute('data-line-type') === 'same' ? '' : `[data-side=${CSS.escape(conversationHolder.getAttribute('data-side')!)}]`;
+        const addCodeCommentButtons = parentTr.previousElementSibling!.querySelectorAll(`.add-code-comment${sideSelector}`);
+        toggleElemClass(addCodeCommentButtons, 'tw-invisible', Boolean(parentTr.querySelector(`.conversation-holder${sideSelector} .comment`)));
       }
       conversationHolder.remove();
     }

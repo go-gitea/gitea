@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 
@@ -883,6 +884,22 @@ func MergeBlockedByOfficialReviewRequests(ctx context.Context, protectBranch *gi
 // MergeBlockedByOutdatedBranch returns true if merge is blocked by an outdated head branch
 func MergeBlockedByOutdatedBranch(protectBranch *git_model.ProtectedBranch, pr *PullRequest) bool {
 	return protectBranch.BlockOnOutdatedBranch && !protectBranch.RequireMergeQueue && pr.CommitsBehind > 0 // the queue tests against the latest base
+}
+
+func MergeBlockedByUnresolvedConversations(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) bool {
+	if !protectBranch.BlockOnUnresolvedConversations {
+		return false
+	}
+	var comments CommentList
+	if err := db.GetEngine(ctx).Cols("type", "review_id", "tree_path", "line", "resolve_doer_id").
+		Where(builder.Eq{"issue_id": pr.IssueID, "type": CommentTypeCode}).
+		And(builder.In("review_id", builder.Select("id").From("review").Where(builder.Eq{"issue_id": pr.IssueID}.And(builder.Neq{"type": ReviewTypePending})))).
+		Asc("created_unix", "id").
+		Find(&comments); err != nil {
+		log.Error("MergeBlockedByUnresolvedConversations: %v", err)
+		return true
+	}
+	return slices.ContainsFunc(comments.Conversations(), func(conversation CommentList) bool { return !conversation[0].IsResolved() })
 }
 
 // InsertPullRequests inserted pull requests
