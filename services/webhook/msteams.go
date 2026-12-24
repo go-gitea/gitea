@@ -187,7 +187,7 @@ func (m msteamsConvertor) PullRequest(p *api.PullRequestPayload) (MSTeamsPayload
 	title, _, extraMarkdown, color := getPullRequestPayloadInfo(p, noneLinkFormatter, false)
 
 	facts := []*MSTeamsFact{
-		{"Pull request:", fmt.Sprintf("[#%d](%s)", p.Index, pullRequestHTMLURL(p))},
+		{"Pull request:", fmt.Sprintf("[#%d](%s)", p.PullRequest.Index, p.PullRequest.HTMLURL)},
 	}
 
 	if (p.Action == api.HookIssueReviewRequested || p.Action == api.HookIssueReviewRequestRemoved) && p.RequestedReviewer != nil {
@@ -203,7 +203,7 @@ func (m msteamsConvertor) PullRequest(p *api.PullRequestPayload) (MSTeamsPayload
 		p.Sender,
 		title,
 		extraMarkdown,
-		pullRequestHTMLURL(p),
+		p.PullRequest.HTMLURL,
 		color,
 		facts...,
 	), nil

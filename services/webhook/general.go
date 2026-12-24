@@ -32,37 +32,10 @@ func htmlLinkFormatter(url, text string) string {
 	return fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(url), html.EscapeString(text))
 }
 
-// pullRequestHTMLURL returns the pull request URL, deriving it from the
-// repository and index when the payload carries no pull request (a deleted
-// pull request is stored with a null pull_request).
-func pullRequestHTMLURL(p *api.PullRequestPayload) string {
-	if p.PullRequest != nil && p.PullRequest.HTMLURL != "" {
-		return p.PullRequest.HTMLURL
-	}
-	return fmt.Sprintf("%s/pulls/%d", p.Repository.HTMLURL, p.Index)
-}
-
-func pullRequestTitle(p *api.PullRequestPayload) string {
-	if p.PullRequest == nil {
-		return ""
-	}
-	return p.PullRequest.Title
-}
-
-func pullRequestBody(p *api.PullRequestPayload) string {
-	if p.PullRequest == nil {
-		return ""
-	}
-	return p.PullRequest.Body
-}
-
 // getPullRequestInfo gets the information for a pull request
 func getPullRequestInfo(p *api.PullRequestPayload) (title, link, by, operator, operateResult, assignees string) {
-	title = fmt.Sprintf("[PullRequest-%s #%d]: %s\n%s", p.Repository.FullName, p.Index, p.Action, pullRequestTitle(p))
-	var assignList []*api.User
-	if p.PullRequest != nil {
-		assignList = p.PullRequest.Assignees
-	}
+	title = fmt.Sprintf("[PullRequest-%s #%d]: %s\n%s", p.Repository.FullName, p.PullRequest.Index, p.Action, p.PullRequest.Title)
+	assignList := p.PullRequest.Assignees
 	assignStringList := make([]string, len(assignList))
 
 	for i, user := range assignList {
@@ -80,14 +53,10 @@ func getPullRequestInfo(p *api.PullRequestPayload) (title, link, by, operator, o
 			operateResult = fmt.Sprintf("%s unassigned this for %s", p.Sender.UserName, names)
 		}
 	case api.HookIssueMilestoned:
-		if p.PullRequest != nil && p.PullRequest.Milestone != nil {
-			operateResult = fmt.Sprintf("%s/milestone/%d", p.Repository.HTMLURL, p.PullRequest.Milestone.ID)
-		}
+		operateResult = fmt.Sprintf("%s/milestone/%d", p.Repository.HTMLURL, p.PullRequest.Milestone.ID)
 	}
-	link = pullRequestHTMLURL(p)
-	if p.PullRequest != nil && p.PullRequest.Poster != nil {
-		by = "PullRequest by " + p.PullRequest.Poster.UserName
-	}
+	link = p.PullRequest.HTMLURL
+	by = "PullRequest by " + p.PullRequest.Poster.UserName
 	if len(assignStringList) > 0 {
 		assignees = "Assignees: " + strings.Join(assignStringList, ", ")
 	}
@@ -212,17 +181,17 @@ func getIssuesPayloadInfo(p *api.IssuePayload, linkFormatter linkFormatter, with
 
 func getPullRequestPayloadInfo(p *api.PullRequestPayload, linkFormatter linkFormatter, withSender bool) (text, issueTitle, extraMarkdown string, color int) {
 	color = yellowColor
-	issueTitle = fmt.Sprintf("#%d %s", p.Index, pullRequestTitle(p))
-	titleLink := linkFormatter(pullRequestHTMLURL(p), issueTitle)
+	issueTitle = fmt.Sprintf("#%d %s", p.Index, p.PullRequest.Title)
+	titleLink := linkFormatter(p.PullRequest.URL, issueTitle)
 	repoLink := linkFormatter(p.Repository.HTMLURL, p.Repository.FullName)
 
 	switch p.Action {
 	case api.HookIssueOpened:
 		text = fmt.Sprintf("[%s] Pull request opened: %s", repoLink, titleLink)
-		extraMarkdown = pullRequestBody(p)
+		extraMarkdown = p.PullRequest.Body
 		color = greenColor
 	case api.HookIssueClosed:
-		if p.PullRequest != nil && p.PullRequest.HasMerged {
+		if p.PullRequest.HasMerged {
 			text = fmt.Sprintf("[%s] Pull request merged: %s", repoLink, titleLink)
 			color = purpleColor
 		} else {
@@ -233,7 +202,7 @@ func getPullRequestPayloadInfo(p *api.PullRequestPayload, linkFormatter linkForm
 		text = fmt.Sprintf("[%s] Pull request re-opened: %s", repoLink, titleLink)
 	case api.HookIssueEdited:
 		text = fmt.Sprintf("[%s] Pull request edited: %s", repoLink, titleLink)
-		extraMarkdown = pullRequestBody(p)
+		extraMarkdown = p.PullRequest.Body
 	case api.HookIssueAssigned:
 		text = fmt.Sprintf("[%s] Pull request assigned: %s", repoLink, titleLink)
 		if names := getChangedAssigneeNames(p.Changes, p.Action, linkFormatter); names != "" {
@@ -252,12 +221,9 @@ func getPullRequestPayloadInfo(p *api.PullRequestPayload, linkFormatter linkForm
 	case api.HookIssueSynchronized:
 		text = fmt.Sprintf("[%s] Pull request synchronized: %s", repoLink, titleLink)
 	case api.HookIssueMilestoned:
-		text = fmt.Sprintf("[%s] Pull request milestoned: %s", repoLink, titleLink)
-		if p.PullRequest != nil && p.PullRequest.Milestone != nil {
-			mileStoneLink := fmt.Sprintf("%s/milestone/%d", p.Repository.HTMLURL, p.PullRequest.Milestone.ID)
-			text = fmt.Sprintf("[%s] Pull request milestoned to %s: %s", repoLink,
-				linkFormatter(mileStoneLink, p.PullRequest.Milestone.Title), titleLink)
-		}
+		mileStoneLink := fmt.Sprintf("%s/milestone/%d", p.Repository.HTMLURL, p.PullRequest.Milestone.ID)
+		text = fmt.Sprintf("[%s] Pull request milestoned to %s: %s", repoLink,
+			linkFormatter(mileStoneLink, p.PullRequest.Milestone.Title), titleLink)
 	case api.HookIssueDemilestoned:
 		text = fmt.Sprintf("[%s] Pull request milestone cleared: %s", repoLink, titleLink)
 	case api.HookIssueReviewed:

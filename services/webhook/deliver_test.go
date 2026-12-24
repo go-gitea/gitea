@@ -238,6 +238,23 @@ func TestWebhookDeliveryErrorType(t *testing.T) {
 	}
 }
 
+func TestWebhookDeliverRequestPanic(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	hook := &webhook_model.Webhook{RepoID: 3, Type: webhook_module.SLACK, Meta: "{}", IsActive: true}
+	require.NoError(t, webhook_model.CreateWebhook(t.Context(), hook))
+	task, err := webhook_model.CreateHookTask(t.Context(), &webhook_model.HookTask{
+		HookID:         hook.ID,
+		EventType:      webhook_module.HookEventPullRequest,
+		PayloadContent: `{"pull_request":null}`,
+		PayloadVersion: 2,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, Deliver(t.Context(), task))
+	stored := unittest.AssertExistsAndLoadBean(t, &webhook_model.HookTask{ID: task.ID})
+	assert.False(t, stored.IsDeliveryWaitingForResult())
+}
+
 func TestWebhookDeliverSpecificTypes(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 

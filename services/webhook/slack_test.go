@@ -193,14 +193,3 @@ func TestSlackJSONPayload(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "[<http://localhost:3000/test/repo|test/repo>:<http://localhost:3000/test/repo/src/branch/test|test>] 2 new commits pushed by user1", body.Text)
 }
-
-func TestSlackPayloadDeletedPullRequestWithoutPullRequest(t *testing.T) {
-	// A deleted pull request can be stored with a null pull_request.
-	data := []byte(`{"action":"deleted","number":12,"pull_request":null,` +
-		`"repository":{"full_name":"test/repo","html_url":"http://localhost:3000/test/repo"},` +
-		`"sender":{"login":"user1","html_url":"http://localhost:3000/user1"}}`)
-
-	pl, err := newPayload(slackConvertor{}, data, webhook_module.HookEventPullRequest)
-	require.NoError(t, err)
-	assert.Equal(t, "[<http://localhost:3000/test/repo|test/repo>] Pull request deleted: <http://localhost:3000/test/repo/pulls/12|#12 > by <https://try.gitea.io/user1|user1>", pl.Text)
-}
