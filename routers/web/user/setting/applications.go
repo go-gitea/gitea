@@ -14,7 +14,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
-	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/common"
 	"gitea.dev/services/audit"
@@ -69,16 +68,6 @@ func NewAccessTokensPanel(ctx *context.Context, owner *user_model.User, link str
 	return panel
 }
 
-// parseAccessTokenExpires responds with an error if the submitted expiration date is invalid or has passed
-func parseAccessTokenExpires(ctx *context.Context, date string) (expiresUnix timeutil.TimeStamp, ok bool) {
-	expiresUnix, err := common.ParseDeadlineDateToEndOfDay(date)
-	if err != nil || (expiresUnix != 0 && expiresUnix <= timeutil.TimeStampNow()) {
-		ctx.JSONErrorWithField(ctx.Tr("settings.token_expires_invalid"), "expires")
-		return 0, false
-	}
-	return expiresUnix, true
-}
-
 // CreateAccessToken handles the panel's create form, which posts to the panel link
 func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
 	form := context.GetFetchActionForm[*forms.NewAccessTokenForm](ctx)
@@ -104,7 +93,7 @@ func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
 		return
 	}
 
-	expiresUnix, ok := parseAccessTokenExpires(ctx, form.Expires)
+	expiresUnix, ok := common.ParseExpiresDate(ctx, form.Expires)
 	if !ok {
 		return
 	}
@@ -199,7 +188,7 @@ func ApplicationsRegenerateToken(ctx *context.Context) {
 
 // RegenerateAccessToken regenerates an access token belonging to owner
 func RegenerateAccessToken(ctx *context.Context, owner *user_model.User) {
-	expiresUnix, ok := parseAccessTokenExpires(ctx, ctx.FormString("expires"))
+	expiresUnix, ok := common.ParseExpiresDate(ctx, ctx.FormString("expires"))
 	if !ok {
 		return
 	}

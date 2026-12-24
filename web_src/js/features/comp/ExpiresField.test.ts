@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import {initAccessTokenExpires} from './user-settings.ts';
+import {initExpiresField} from './ExpiresField.ts';
 
 function setupExpires(date: string) {
   document.body.innerHTML = `
@@ -11,13 +11,13 @@ function setupExpires(date: string) {
         <option value="custom"></option>
       </select>
       <input type="date" name="expires" value="${date}">
-      <span class="access-token-expires-preview"><relative-time></relative-time></span>
+      <span class="expires-field-preview"><relative-time></relative-time></span>
       <p class="help"></p>
     </div>`;
-  initAccessTokenExpires(document.querySelector('div')!);
+  initExpiresField(document.querySelector('div')!);
   const select = document.querySelector('select')!;
   const input = document.querySelector('input')!;
-  const preview = document.querySelector('.access-token-expires-preview')!;
+  const preview = document.querySelector('.expires-field-preview')!;
   const previewDate = () => dayjs(preview.querySelector('relative-time')!.getAttribute('datetime')).format('YYYY-MM-DD HH:mm');
   const isVisible = (el: Element) => !el.classList.contains('tw-hidden');
   const state = () => ({value: input.value, required: input.required, input: isVisible(input), preview: isVisible(preview) ? previewDate() : null});
@@ -29,7 +29,7 @@ function setupExpires(date: string) {
   return {select, state, pick};
 }
 
-test('initAccessTokenExpires', () => {
+test('initExpiresField', () => {
   vi.useFakeTimers({now: new Date(2027, 0, 31, 12)});
   const {select, state, pick} = setupExpires('');
   expect(select.value).toBe('never');

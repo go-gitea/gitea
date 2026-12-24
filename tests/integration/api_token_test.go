@@ -77,7 +77,8 @@ func TestAPITokens(t *testing.T) {
 		}
 		past, sooner, soon, later := time.Now().Add(-time.Hour), time.Now().Add(time.Minute), time.Now().Add(time.Hour), time.Now().Add(2*time.Hour)
 
-		create(t, "past", userPassword, &past, http.StatusBadRequest)
+		create(t, "past", userPassword, &past, http.StatusUnprocessableEntity)
+		create(t, "year-10000", userPassword, new(time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("", -12*3600))), http.StatusUnprocessableEntity)
 		never := create(t, "never", userPassword, nil, http.StatusCreated)
 		assert.Nil(t, never.ExpiresAt)
 		expiring := create(t, "expiring", userPassword, &soon, http.StatusCreated)
@@ -90,6 +91,7 @@ func TestAPITokens(t *testing.T) {
 		for _, token := range DecodeJSON(t, resp, []*api.AccessToken{}) {
 			listed[token.Name] = token.ExpiresAt
 		}
+		assert.Contains(t, listed, "never")
 		assert.Nil(t, listed["never"])
 		assert.Equal(t, soon.Unix(), listed["expiring"].Unix())
 

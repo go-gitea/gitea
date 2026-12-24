@@ -9,14 +9,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/audit"
@@ -123,13 +121,11 @@ func CreateAccessToken(ctx *context.APIContext) {
 	}
 	t.Scope = scope
 
-	if form.ExpiresAt != nil {
-		if !form.ExpiresAt.After(time.Now()) {
-			ctx.APIError(http.StatusBadRequest, "access token expiry must be in the future")
-			return
-		}
-		t.ExpiresUnix = timeutil.TimeStamp(form.ExpiresAt.Unix())
+	expiresUnix, ok := utils.ParseExpiresAt(ctx, form.ExpiresAt)
+	if !ok {
+		return
 	}
+	t.ExpiresUnix = expiresUnix
 
 	// a token-authenticated request must not mint a token with a broader scope than its own
 	apiTokenScope, hasApiTokenScope := user_model.GetDoerTokenScope(ctx.Doer)
