@@ -356,7 +356,7 @@ func (repo *Repository) commitsBefore(ctx context.Context, id ObjectID, limit in
 
 	commits := make([]*Commit, 0, len(formattedLog))
 	for _, commit := range formattedLog {
-		branches, err := getCommitBranchNames(ctx, repo, commit.ID.String(), 2, nil)
+		branches, err := getCommitRefNames(ctx, repo, commit.ID.String(), 2, BranchPrefix)
 		if err != nil {
 			return nil, err
 		}
@@ -379,12 +379,11 @@ func (repo *Repository) getCommitsBeforeLimit(ctx context.Context, id ObjectID, 
 	return repo.commitsBefore(ctx, id, num)
 }
 
-func getCommitBranchNames(ctx context.Context, repo RepositoryFacade, commitID string, limit int, env []string) ([]string, error) {
+func getCommitRefNames(ctx context.Context, repo RepositoryFacade, commitID string, limit int, refPrefixes ...string) ([]string, error) {
 	stdout, _, err := gitcmd.NewCommand("for-each-ref", "--format=%(refname:strip=2)").
 		AddOptionFormat("--count=%d", limit).
 		AddOptionValues("--contains", commitID).
-		AddArguments(BranchPrefix).
-		WithEnv(env).
+		AddDynamicArguments(refPrefixes...).
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
@@ -439,12 +438,8 @@ func IsCommitInBranch(ctx context.Context, repo gitrepo.RepositoryFacade, commit
 
 // IsCommitInBranchOrTag checks if any branch or tag contains the commit.
 func IsCommitInBranchOrTag(ctx context.Context, repo gitrepo.RepositoryFacade, commitID string) (bool, error) {
-	stdout, _, err := gitcmd.NewCommand("for-each-ref", "--count=1", "--format=%(refname)").
-		AddOptionValues("--contains", commitID).
-		AddArguments(BranchPrefix, TagPrefix).
-		WithRepo(repo).
-		RunStdString(ctx)
-	return stdout != "", err
+	refNames, err := getCommitRefNames(ctx, repo, commitID, 1, BranchPrefix, TagPrefix)
+	return len(refNames) > 0, err
 }
 
 // getCommitBranchStart returns the commit where the branch diverged

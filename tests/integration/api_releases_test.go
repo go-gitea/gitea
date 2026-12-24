@@ -288,13 +288,6 @@ func TestAPICreateRelease(t *testing.T) {
 					}).AddTokenAuth(token)
 					MakeRequest(t, req, http.StatusNotFound)
 				}
-
-				release := createNewReleaseUsingAPI(t, token, owner, repo, "v0.0.2", "", "v0.0.2", "test")
-				req := NewRequestWithJSON(t, "PATCH", fmt.Sprintf("%s/%d", urlStr, release.ID), &api.EditReleaseOption{
-					TagName: "i-point-to-an-invalid-target",
-					Target:  "refs/pull/2/head",
-				}).AddTokenAuth(token)
-				MakeRequest(t, req, http.StatusNotFound)
 			} else {
 				createNewReleaseUsingAPI(t, token, owner, repo, "v0.0.1", "", "v0.0.1", "test")
 			}

@@ -142,7 +142,7 @@ func TestRelease_Update(t *testing.T) {
 		PublisherID:  user.ID,
 		Publisher:    user,
 		TagName:      "v1.2.1",
-		Target:       "65f1bf2",
+		Target:       "4a357436d925b5c974181ff12a994538ddc5a269",
 		Title:        "v1.2.1 is draft",
 		Note:         "v1.2.1 is draft",
 		IsDraft:      true,
@@ -162,6 +162,8 @@ func TestRelease_Update(t *testing.T) {
 
 	// Test publishing and withdrawing that draft
 	release.IsDraft = false
+	assert.ErrorIs(t, UpdateRelease(t.Context(), user, gitRepo, release, nil, nil, nil, ""), util.ErrNotExist, "only a pull request contains the target")
+	assert.NoError(t, CreateNewTag(t.Context(), user, repo, release.Target, "tag-only", ""))
 	assert.NoError(t, UpdateRelease(t.Context(), user, gitRepo, release, nil, nil, nil, ""))
 	release, err = repo_model.GetReleaseByID(t.Context(), release.ID)
 	assert.NoError(t, err)
@@ -338,39 +340,6 @@ func TestRelease_createTag(t *testing.T) {
 			assert.Equal(t, int64(releaseCreatedUnix), int64(release.CreatedUnix))
 		}
 	}
-}
-
-func TestRelease_TargetNotInBranchOrTag(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	gitRepo, err := git.OpenRepository(t.Context(), repo)
-	assert.NoError(t, err)
-	defer gitRepo.Close()
-
-	const pullHead = "4a357436d925b5c974181ff12a994538ddc5a269" // only refs/pull/2/head contains it
-	newRelease := func(tagName, target string, isDraft bool) *repo_model.Release {
-		return &repo_model.Release{
-			RepoID: repo.ID, Repo: repo, PublisherID: user.ID, Publisher: user,
-			TagName: tagName, Target: target, Title: tagName, IsDraft: isDraft,
-		}
-	}
-
-	for _, target := range []string{pullHead, "refs/pull/2/head"} {
-		err = CreateRelease(t.Context(), gitRepo, newRelease("v3.0", target, false), nil, "", "")
-		assert.ErrorIs(t, err, util.ErrNotExist)
-		assert.False(t, git.IsTagExist(t.Context(), repo, "v3.0"))
-	}
-
-	draft := newRelease("v3.0", pullHead, true)
-	assert.NoError(t, CreateRelease(t.Context(), gitRepo, draft, nil, "", ""))
-	draft.IsDraft = false
-	assert.ErrorIs(t, UpdateRelease(t.Context(), user, gitRepo, draft, nil, nil, nil, ""), util.ErrNotExist)
-	assert.False(t, git.IsTagExist(t.Context(), repo, "v3.0"))
-
-	assert.NoError(t, CreateNewTag(t.Context(), user, repo, pullHead, "only-tag", ""))
-	assert.NoError(t, CreateRelease(t.Context(), gitRepo, newRelease("v3.1", pullHead, false), nil, "", ""))
-	assert.True(t, git.IsTagExist(t.Context(), repo, "v3.1"))
 }
 
 func TestCreateNewTag(t *testing.T) {

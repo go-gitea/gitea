@@ -138,11 +138,11 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 			if err != nil {
 				return err
 			}
-			if !rel.IsTag { // the git repository also has commits which aren't part of the code yet, e.g. from unmerged pull requests
+			if !rel.IsTag { // unlike tags, releases can be created without code write access
 				if contained, err := git.IsCommitInBranchOrTag(ctx, rel.Repo, commit.ID.String()); err != nil {
 					return err
 				} else if !contained {
-					return git.ErrNotExist{ID: target}
+					return util.NewNotExistErrorf("target %q is not in any branch or tag", target)
 				}
 			}
 
