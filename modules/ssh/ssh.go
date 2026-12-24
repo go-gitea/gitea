@@ -328,7 +328,7 @@ func writeKeyPair(keyPath string, publicKey gossh.PublicKey, privateKeyPEM *pem.
 	return os.WriteFile(keyPath+".pub", gossh.MarshalAuthorizedKey(publicKey), 0o644)
 }
 
-// withSecureDefaults fills unset lists with x/crypto's defaults, without SHA-1
+// withSecureDefaults drops SHA-1 from x/crypto's defaults, remove once https://github.com/golang/go/issues/56561 does
 func withSecureDefaults(config gossh.Config) gossh.Config {
 	var defaults gossh.Config
 	defaults.SetDefaults()
@@ -338,7 +338,7 @@ func withSecureDefaults(config gossh.Config) gossh.Config {
 	return config
 }
 
-// parseHostSigner restricts RSA keys to SHA-2 signatures, by default x/crypto also offers SHA-1
+// parseHostSigner drops SHA-1 from RSA host keys, remove once https://github.com/golang/go/issues/56561 does
 func parseHostSigner(pemBytes []byte) (gossh.Signer, error) {
 	signer, err := gossh.ParsePrivateKey(pemBytes)
 	if err != nil {
