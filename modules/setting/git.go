@@ -62,7 +62,8 @@ var Git = struct {
 }
 
 type GitConfigType struct {
-	Options map[string]string // git config key is case-insensitive, always use lower-case
+	Options         map[string]string // git config key is case-insensitive, always use lower-case
+	ShortHashLength int
 }
 
 func (c *GitConfigType) SetOption(key, val string) {
@@ -74,7 +75,8 @@ func (c *GitConfigType) GetOption(key string) string {
 }
 
 var GitConfig = GitConfigType{
-	Options: make(map[string]string),
+	Options:         make(map[string]string),
+	ShortHashLength: 10,
 }
 
 func loadGitFrom(rootCfg ConfigProvider) {

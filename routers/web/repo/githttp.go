@@ -28,7 +28,6 @@ import (
 	"gitea.dev/modules/log"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/structs"
 	"gitea.dev/services/context"
 	repo_service "gitea.dev/services/repository"
 
@@ -138,19 +137,12 @@ func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 	// Only public pulls don't need auth: repo must exist, not require-sign-in
 	canAnonymousPull := false
 	if isPull && repoExist && !setting.Service.RequireSignInViewStrict {
-		// allow anonymous pulls if owner is public and repo is public (not private)
-		if owner.Visibility == structs.VisibleTypePublic && !repo.IsPrivate {
-			canAnonymousPull = true
+		anonPerm, err := access_model.GetDoerRepoPermission(ctx, repo, nil)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return nil
 		}
-		// then check "public anonymous access" permission
-		if !canAnonymousPull && ctx.Doer == nil {
-			anonPerm, err := access_model.GetDoerRepoPermission(ctx, repo, nil)
-			if err != nil {
-				ctx.ServerErrorAuto(err)
-				return nil
-			}
-			canAnonymousPull = anonPerm.CanAccess(accessMode, unitType)
-		}
+		canAnonymousPull = anonPerm.CanAccess(accessMode, unitType)
 	}
 
 	// check access
@@ -249,18 +241,6 @@ func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 		if err != nil {
 			log.Debug("PushCreateRepo: %v", err)
 			ctx.Status(http.StatusNotFound) // TODO: need to refactor PushCreateRepo and its returned errors
-			return nil
-		}
-	}
-
-	if isWiki {
-		// Ensure the wiki is enabled before we allow access to it
-		if _, err := repo.GetUnit(ctx, unit.TypeWiki); err != nil {
-			if repo_model.IsErrUnitTypeNotExist(err) {
-				ctx.PlainText(http.StatusForbidden, "repository wiki is disabled")
-				return nil
-			}
-			ctx.ServerErrorAuto(err)
 			return nil
 		}
 	}

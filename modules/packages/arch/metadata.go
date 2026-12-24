@@ -47,7 +47,7 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	// https://man.archlinux.org/man/PKGBUILD.5
 	ret.namePattern = regexp.MustCompile(`\A[a-zA-Z0-9@._+-]+\z`)
 	// (epoch:pkgver-pkgrel)
-	ret.versionPattern = regexp.MustCompile(`\A(?:\d:)?[\w.+~]+(?:-[-\w.+~]+)?\z`)
+	ret.versionPattern = regexp.MustCompile(`\A(?:\d+:)?[\w.+~]+(?:-[-\w.+~]+)?\z`)
 	return ret
 })
 
@@ -161,7 +161,7 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 			if err != nil {
 				return nil, err
 			}
-		} else if !strings.HasPrefix(hd.FileInfo().Name(), ".") {
+		} else if !strings.HasPrefix(hd.Name, ".") { // like repo-add, skip only the metadata files in the archive root
 			if strings.ContainsAny(hd.Name, "\n\r") {
 				continue // a newline would forge extra lines in the pacman index
 			}

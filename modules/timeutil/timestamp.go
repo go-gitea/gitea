@@ -97,6 +97,11 @@ func (ts TimeStamp) FormatDate() string {
 	return ts.Format("2006-01-02")
 }
 
+// IsExpired treats 0 as never expiring
+func (ts TimeStamp) IsExpired() bool {
+	return ts != 0 && ts <= TimeStampNow()
+}
+
 // IsZero is zero time
 func (ts TimeStamp) IsZero() bool {
 	return int64(ts) == 0 || int64(ts) == timeZeroUnix
