@@ -158,13 +158,12 @@ function initDiffSelection(table: HTMLTableElement) {
     if (end.row.matches('.same-code') && !canComment(end)) {
       end = onSide(end, end.line[0] === 'L' ? 'new' : 'old');
     }
-    if (start.line[0] === 'R' && end.line[0] === 'L') {
+    if (start.line[0] !== end.line[0]) {
       if (start.row.matches('.same-code')) {
-        start = onSide(start, 'old');
-      } else if (end.row.matches('.same-code')) {
+        start = onSide(start, end.line[0] === 'L' ? 'old' : 'new');
+      } else if (start.line[0] === 'R') {
+        if (!end.row.matches('.same-code')) return single;
         end = onSide(end, 'new');
-      } else {
-        return single;
       }
     }
     return canComment(end) ? {start, end} : single;
@@ -221,7 +220,7 @@ function initDiffSelection(table: HTMLTableElement) {
 
   addDelegatedEventListener<HTMLButtonElement, MouseEvent>(table, 'click', commentButton, (button, e) => {
     e.preventDefault();
-    if (suppressClick) return;
+    if (suppressClick && e.detail) return;
     const endpoint = buttonEndpoint(button);
     const single = {start: endpoint, end: endpoint};
     const active = selection?.range;

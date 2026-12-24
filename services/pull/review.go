@@ -88,7 +88,7 @@ func syncCodeComment(ctx context.Context, gitRepo *git.Repository, hunkCache *ca
 }
 
 // SyncCodeComments moves code comments along with their lines after a push and invalidates those whose lines changed
-func SyncCodeComments(ctx context.Context, pr *issues_model.PullRequest, headCommitID string) error {
+func SyncCodeComments(ctx context.Context, pr *issues_model.PullRequest) error {
 	comments, err := db.Find[issues_model.Comment](ctx, issues_model.FindCommentsOptions{
 		ListOptions: db.ListOptionsAll,
 		Type:        issues_model.CommentTypeCode,
@@ -106,6 +106,10 @@ func SyncCodeComments(ctx context.Context, pr *issues_model.PullRequest, headCom
 		return err
 	}
 	defer gitRepo.Close()
+	headCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+	if err != nil {
+		return err
+	}
 
 	hunkCache := cache.NewEphemeralCache()
 	for _, comment := range comments {

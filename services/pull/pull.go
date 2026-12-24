@@ -481,7 +481,7 @@ func syncReopenedPullHead(ctx context.Context, pr *issues_model.PullRequest, pus
 	} else if created {
 		notify_service.PullRequestPushCommits(ctx, pusher, pr, comment)
 	}
-	if err := SyncCodeComments(ctx, pr, newCommitID); err != nil {
+	if err := SyncCodeComments(ctx, pr); err != nil {
 		log.Error("SyncCodeComments: %v", err)
 	}
 	return nil
@@ -628,7 +628,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 								log.Error("Update merge base for %-v: %v", pr, err)
 							}
 						}
-						if err := SyncCodeComments(ctx, pr, opts.NewCommitID); err != nil {
+						if err := SyncCodeComments(ctx, pr); err != nil {
 							log.Error("SyncCodeComments: %v", err)
 						}
 						if changed {

@@ -167,7 +167,7 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		}))
 		newHead, err := gitRepo.GetRefCommitID(ctx, headRef)
 		require.NoError(t, err)
-		require.NoError(t, pull_service.SyncCodeComments(ctx, pr, newHead))
+		require.NoError(t, pull_service.SyncCodeComments(ctx, pr))
 
 		moved = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: moved.ID})
 		assert.False(t, moved.Invalidated)

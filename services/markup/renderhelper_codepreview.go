@@ -31,6 +31,7 @@ var (
 	maxCodePreviewsPerRequest = 20         // up to 10 MiB of preview HTML per request
 	maxCodePreviewSize        = 64 * 1024  // fits 140 lines averaging 450 bytes each
 	maxCodePreviewOutputSize  = 512 * 1024 // allows 8x expansion for highlighting and HTML markup
+	maxCodeSuggestionLines    = uint64(1000)
 )
 
 type codePreviewCountKey struct{}
@@ -153,7 +154,7 @@ func getCodeSuggestionSource(ctx context.Context, anchor markup.CodeSuggestionAn
 		return markup.CodeSuggestionSource{}, util.ErrNotExist
 	}
 	original, err := ReadCodeSuggestionOriginal(ctx, webCtx.Repo.GitRepo, anchor)
-	if err != nil || len(original) > maxCodePreviewSize {
+	if err != nil || len(original) > maxCodePreviewSize || anchor.EndLine-anchor.StartLine >= maxCodeSuggestionLines {
 		return markup.CodeSuggestionSource{}, cmp.Or[error](err, util.ErrNotExist)
 	}
 	return markup.CodeSuggestionSource{
