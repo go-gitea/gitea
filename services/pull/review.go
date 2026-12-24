@@ -71,7 +71,7 @@ func syncCodeComment(ctx context.Context, gitRepo *git.Repository, hunkCache *ca
 		return nil
 	}
 	startLine, line, err := followCodeLines(ctx, gitRepo, hunkCache, comment, commitID)
-	if err != nil && !isErrBlameInvalidated(err) {
+	if err != nil {
 		return err
 	}
 	if line == 0 {
@@ -95,8 +95,8 @@ func SyncCodeComments(ctx context.Context, pr *issues_model.PullRequest) error {
 		Invalidated: optional.Some(false),
 		IssueID:     pr.IssueID,
 	})
-	if err != nil {
-		return fmt.Errorf("find code comments: %w", err)
+	if err != nil || len(comments) == 0 {
+		return err
 	}
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return err
@@ -125,7 +125,6 @@ func SyncCodeComments(ctx context.Context, pr *issues_model.PullRequest) error {
 	return nil
 }
 
-// ReplyToCodeComment adds a comment to the conversation of an existing code comment
 func ReplyToCodeComment(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, parent *issues_model.Comment, content string, attachments []string) (*issues_model.Comment, error) {
 	if err := checkReviewerNotBlocked(ctx, doer, issue); err != nil {
 		return nil, err

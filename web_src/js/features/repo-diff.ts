@@ -18,9 +18,9 @@ import {applyFiltersToFileBoxes, type DiffFileTreeLocale, diffTreeStore} from '.
 import {initImageDiff} from './imagediff.ts';
 import DiffCommitSelector from '../components/DiffCommitSelector.vue';
 import {registerAsyncHashChangeListener} from '../modules/hashchange.ts';
+import {initRepoCodeSuggestion} from './repo-code-suggestion.ts';
 import {
-  findDiffLine, findDiffLineExpander, initRepoDiffReview, isDiffLineSelected, parseDiffLineHash, resolveDiffRange,
-  setDiffLineSelection, type DiffLineHash,
+  initRepoDiffReview, isDiffLineSelected, parseDiffLineHash, setDiffLineSelection, showDiffLines, type DiffLineHash,
 } from './repo-diff-review.ts';
 import {initRichDiffContext} from './rich-diff-context.ts';
 import {subscribeUserEvent} from '../modules/worker.ts';
@@ -193,30 +193,19 @@ async function diffLoadFileBody(el: Element) {
   }
 }
 
-async function scrollToDiffLines(box: HTMLElement, {start, end}: DiffLineHash, hash: string) {
+function showSourceView(el: Element) {
+  const hiddenView = el.closest('.file-body.tw-hidden'); // e.g. a comment in the source view while rendered is shown
+  if (hiddenView) document.querySelector<HTMLElement>(`.file-view-toggle[data-toggle-selector="#${CSS.escape(hiddenView.id)}"]`)!.click();
+}
+
+async function scrollToDiffLines(box: HTMLElement, lineRange: DiffLineHash, hash: string) {
   if (box.getAttribute('data-folded') === 'true') setFileFolding(box, box.querySelector('.fold-file')!, false);
   const loadButton = box.querySelector('[data-global-click="diffLoadFileBody"]');
   if (loadButton) await diffLoadFileBody(loadButton);
-  const table = box.querySelector<HTMLTableElement>('.diff-review-table');
+  const table = box.querySelector('.diff-review-table');
   if (!table) return;
-
-  for (const line of [start, end]) {
-    while (!findDiffLine(table, line)) {
-      const button = findDiffLineExpander(table, line);
-      if (!button) return;
-      await performFetchActionTrigger(button, 'load');
-      if (button.isConnected) return;
-    }
-  }
-  if (hash !== window.location.hash) return;
-  const resolved = resolveDiffRange(table, start, end)!;
-  const source = table.closest('.code-diff')!;
-  if (source.classList.contains('tw-hidden')) {
-    box.querySelector<HTMLButtonElement>(`[data-toggle-selector="${CSS.escape(`#${source.id}`)}"]`)!.click();
-  }
-  setDiffLineSelection(resolved);
-  window.history.scrollRestoration = 'manual';
-  resolved.start.row.scrollIntoView({block: 'start'});
+  showSourceView(table);
+  await showDiffLines(table, lineRange, hash);
 }
 
 async function onLocationHashChange() {
@@ -236,8 +225,7 @@ async function onLocationHashChange() {
     const targetElement = document.querySelector<HTMLElement>(`#${CSS.escape(targetElementId)}`);
     if (targetElement) {
       if (lineRange) return scrollToDiffLines(targetElement, lineRange, currentHash);
-      const elHiddenView = targetElement.closest('.file-body.tw-hidden'); // e.g. a comment in the source view while rendered is shown
-      if (elHiddenView) document.querySelector<HTMLElement>(`.file-view-toggle[data-toggle-selector="#${CSS.escape(elHiddenView.id)}"]`)!.click();
+      showSourceView(targetElement);
       // need to change hash to re-trigger ":target" CSS selector, let's manually scroll to it
       targetElement.scrollIntoView();
       document.body.setAttribute(attrAutoScrollRunning, 'true');
@@ -295,6 +283,7 @@ function initDiffCommitSelect(el: HTMLElement) {
 
 export function initRepoDiffView() {
   initRepoDiffReview();
+  initRepoCodeSuggestion();
   initRepoDiffConversationForm(); // such form appears on the "conversation" page and "diff" page
   registerGlobalEventFunc('click', 'diffLoadMoreFiles', (el) => { diffLoadMoreFiles(el) });
   registerGlobalEventFunc('click', 'diffLoadFileBody', diffLoadFileBody);

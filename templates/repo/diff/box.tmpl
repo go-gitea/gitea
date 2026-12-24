@@ -249,7 +249,7 @@
 
 	{{if and (not $.Repository.IsArchived) (not .DiffNotAvailable)}}
 		{{if .PageIsPullFiles}}
-			{{template "repo/diff/code_suggestion_modal" dict "HeadCommitID" $.CompareInfo.HeadCommitID "Origin" "diff"}}
+			{{template "repo/diff/code_suggestion_modal" dict "HeadCommitID" $.CompareInfo.HeadCommitID}}
 		{{end}}
 		<template id="issue-comment-editor-template">
 			<form class="ui form comment">

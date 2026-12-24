@@ -25,17 +25,9 @@ import (
 
 const codeSuggestionReasonPrefix = "repo.diff.suggestion.not_appliable."
 
-var ErrCodeSuggestionHeadChanged = util.ErrorWrapTranslatable(util.ErrAlreadyExist, codeSuggestionReasonPrefix+"head_changed")
-
-type codeSuggestionRejection string
-
-func (reason codeSuggestionRejection) Error() string { return string(reason) }
-
-func (reason codeSuggestionRejection) Unwrap() error { return util.ErrUnprocessableContent }
-
 func rejectCodeSuggestion(reason string) error {
-	rejection := codeSuggestionRejection(codeSuggestionReasonPrefix + reason)
-	return util.ErrorWrapTranslatable(rejection, string(rejection))
+	key := codeSuggestionReasonPrefix + reason
+	return util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "%s", key), key)
 }
 
 type CodeSuggestionVersion struct {
@@ -49,22 +41,11 @@ type CodeSuggestionChanges struct {
 	Conversations issues_model.CommentList
 }
 
-type codeSuggestionPath struct {
-	commitID string
-	path     string
-}
-
-type codeSuggestionBlob struct {
-	id        string
-	content   []byte
-	rejection error
-}
-
 type codeSuggestionLoader struct {
-	pr           *issues_model.PullRequest
-	headRepo     *git.Repository
-	headCommitID string
-	cache        *cache.EphemeralCache
+	pr         *issues_model.PullRequest
+	headRepo   *git.Repository
+	headCommit *git.Commit
+	cache      *cache.EphemeralCache
 }
 
 func openCodeSuggestionLoader(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) (*codeSuggestionLoader, error) {
@@ -96,42 +77,31 @@ func openCodeSuggestionLoader(ctx context.Context, doer *user_model.User, pr *is
 	if err != nil {
 		return nil, err
 	}
-	headCommitID, err := headRepo.GetBranchCommitID(ctx, pr.HeadBranch)
+	headCommit, err := headRepo.GetBranchCommit(ctx, pr.HeadBranch)
 	if err != nil {
 		headRepo.Close()
 		return nil, err
 	}
-	return &codeSuggestionLoader{pr: pr, headRepo: headRepo, headCommitID: headCommitID, cache: cache.NewEphemeralCache()}, nil
+	return &codeSuggestionLoader{pr: pr, headRepo: headRepo, headCommit: headCommit, cache: cache.NewEphemeralCache()}, nil
 }
 
-func (loader *codeSuggestionLoader) getBlob(ctx context.Context, key codeSuggestionPath) (codeSuggestionBlob, error) {
-	blob, err := cache.GetWithEphemeralCache(ctx, loader.cache, "blob", key, loader.readBlob)
-	return blob, cmp.Or(err, blob.rejection)
-}
-
-func (loader *codeSuggestionLoader) readBlob(ctx context.Context, key codeSuggestionPath) (codeSuggestionBlob, error) {
-	commit, err := cache.GetWithEphemeralCache(ctx, loader.cache, "commit", key.commitID, loader.headRepo.GetCommit)
-	var entry *git.TreeEntry
-	if err == nil {
-		entry, err = commit.GetTreeEntryByPath(ctx, loader.headRepo, key.path)
-	}
-	switch {
-	case errors.Is(err, util.ErrNotExist):
-		return codeSuggestionBlob{rejection: rejectCodeSuggestion("outdated")}, nil
-	case err != nil:
-		return codeSuggestionBlob{}, err
-	case !entry.IsRegular() && !entry.IsExecutable(), entry.GetSize(ctx, loader.headRepo) > setting.UI.MaxDisplayFileSize:
-		return codeSuggestionBlob{rejection: rejectCodeSuggestion("unsupported_file")}, nil
-	}
-
-	content, err := entry.Blob(loader.headRepo).GetBlobBytes(ctx, setting.UI.MaxDisplayFileSize+1)
-	if err != nil {
-		return codeSuggestionBlob{}, err
-	}
-	if !utf8.Valid(content) {
-		return codeSuggestionBlob{rejection: rejectCodeSuggestion("unsupported_file")}, nil
-	}
-	return codeSuggestionBlob{id: entry.ID.String(), content: content}, nil
+func (loader *codeSuggestionLoader) readHeadFile(ctx context.Context, path string) ([]byte, error) {
+	return cache.GetWithEphemeralCache(ctx, loader.cache, "headFile", path, func(ctx context.Context, path string) ([]byte, error) {
+		entry, err := loader.headCommit.GetTreeEntryByPath(ctx, loader.headRepo, path)
+		switch {
+		case errors.Is(err, util.ErrNotExist):
+			return nil, rejectCodeSuggestion("outdated")
+		case err != nil:
+			return nil, err
+		case !entry.IsRegular() && !entry.IsExecutable(), entry.GetSize(ctx, loader.headRepo) > setting.UI.MaxDisplayFileSize:
+			return nil, rejectCodeSuggestion("unsupported_file")
+		}
+		content, err := entry.Blob(loader.headRepo).GetBlobBytes(ctx, setting.UI.MaxDisplayFileSize+1)
+		if err == nil && !utf8.Valid(content) {
+			err = rejectCodeSuggestion("unsupported_file")
+		}
+		return content, err
+	})
 }
 
 type codeSuggestionEdit struct {
@@ -143,6 +113,8 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 	switch {
 	case loader.pr.Issue.IsClosed:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("closed")
+	case comment.Invalidated:
+		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("outdated")
 	case comment.Line <= 0 || comment.CodeStartLine() <= 0:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("deleted_line")
 	case len(suggestions) != 1:
@@ -153,8 +125,8 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 	} else if comment.Review.Type == issues_model.ReviewTypePending {
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("pending")
 	}
-	comments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
-		ReviewID: comment.ReviewID, TreePath: comment.TreePath, Line: comment.Line, Type: issues_model.CommentTypeCode,
+	comments, err := cache.GetWithEphemeralCache(ctx, loader.cache, "reviewComments", comment.ReviewID, func(ctx context.Context, reviewID int64) (issues_model.CommentList, error) {
+		return issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{ReviewID: reviewID, Type: issues_model.CommentTypeCode})
 	})
 	conversation := comments.CodeConversation(comment)
 	if err != nil || len(conversation) == 0 {
@@ -168,34 +140,32 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 }
 
 func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *issues_model.Comment, suggestion string) (codeSuggestionEdit, error) {
-	original, err := loader.getBlob(ctx, codeSuggestionPath{comment.CodeCommitID(), comment.TreePath})
+	content, err := loader.readHeadFile(ctx, comment.TreePath)
 	if err != nil {
 		return codeSuggestionEdit{}, err
 	}
-	blob, err := loader.getBlob(ctx, codeSuggestionPath{loader.headCommitID, comment.TreePath})
+	startLine, endLine, err := followCodeLines(ctx, loader.headRepo, loader.cache, comment, loader.headCommit.ID.String())
 	if err != nil {
 		return codeSuggestionEdit{}, err
+	} else if endLine == 0 {
+		return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
 	}
-	startLine, endLine := comment.CodeStartLine(), comment.Line
-	if original.id != blob.id {
-		startLine, endLine, err = followCodeLines(ctx, loader.headRepo, loader.cache, comment, loader.headCommitID)
-		if err != nil {
-			return codeSuggestionEdit{}, err
-		} else if endLine == 0 {
-			return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
-		}
-	}
-	return validateSuggestionLines(blob.content, startLine, endLine, suggestion)
+	return validateSuggestionLines(content, startLine, endLine, suggestion)
 }
 
 // followCodeLines returns the first and last line of a code comment in another commit, or zeros if one of them changed
 func followCodeLines(ctx context.Context, gitRepo *git.Repository, hunkCache *cache.EphemeralCache, comment *issues_model.Comment, commitID string) (startLine, endLine int64, _ error) {
+	if comment.CodeCommitID() == commitID {
+		return comment.CodeStartLine(), comment.Line, nil
+	}
 	type hunksKey struct{ oldCommitID, newCommitID, path string }
 	hunks, err := cache.GetWithEphemeralCache(ctx, hunkCache, "diffHunks", hunksKey{comment.CodeCommitID(), commitID, comment.TreePath},
 		func(ctx context.Context, key hunksKey) ([]git.FileDiffHunk, error) {
 			return git.GetFileDiffHunks(ctx, gitRepo, key.oldCommitID, key.newCommitID, key.path)
 		})
-	if err != nil {
+	if isErrBlameInvalidated(err) {
+		return 0, 0, nil
+	} else if err != nil {
 		return 0, 0, err
 	}
 	startLine, endLine = comment.CodeStartLine(), followCodeLine(hunks, comment.Line)
@@ -311,12 +281,14 @@ func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue 
 		if err == nil {
 			err = comment.LoadPoster(ctx)
 		}
-		rejection, ok := errors.AsType[codeSuggestionRejection](err)
-		if err != nil && !ok {
+		if err != nil && !errors.Is(err, util.ErrUnprocessableContent) {
 			log.Error("LoadCodeSuggestionStates: validate comment %d: %v", comment.ID, err)
 			continue
 		}
-		comment.CodeSuggestion = &issues_model.CodeSuggestionState{Reason: string(rejection)}
+		comment.CodeSuggestion = &issues_model.CodeSuggestionState{}
+		if err != nil {
+			comment.CodeSuggestion.Reason = err.Error()
+		}
 	}
 }
 
@@ -326,28 +298,17 @@ func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr
 		return nil, err
 	}
 	defer loader.headRepo.Close()
-	if loader.headCommitID != expectedHead {
-		return nil, ErrCodeSuggestionHeadChanged
+	if loader.headCommit.ID.String() != expectedHead {
+		return nil, util.ErrorWrapTranslatable(util.ErrAlreadyExist, codeSuggestionReasonPrefix+"head_changed")
 	}
 
-	ids := make([]int64, len(versions))
-	for index, version := range versions {
-		ids[index] = version.CommentID
-	}
-	commentsByID, err := issues_model.FindCodeCommentsByIDs(ctx, pr.IssueID, ids)
-	if err != nil {
-		return nil, err
-	}
 	changes := &CodeSuggestionChanges{Files: make(map[string][]byte)}
 	edits := make(map[string][]codeSuggestionEdit)
 	for _, version := range versions {
-		comment := commentsByID[version.CommentID]
-		if comment == nil {
-			return nil, util.ErrNotExist
-		}
-		if err := comment.LoadReview(ctx); err != nil {
+		comment, err := issues_model.GetCommentByID(ctx, version.CommentID)
+		if err != nil {
 			return nil, err
-		} else if comment.Review.Type == issues_model.ReviewTypePending && comment.Review.ReviewerID != doer.ID {
+		} else if comment.IssueID != pr.IssueID || comment.Type != issues_model.CommentTypeCode {
 			return nil, util.ErrNotExist
 		}
 		if version.ContentVersion != comment.ContentVersion {
@@ -365,8 +326,11 @@ func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr
 		return nil, err
 	}
 	for path, fileEdits := range edits {
-		blob, _ := loader.getBlob(ctx, codeSuggestionPath{loader.headCommitID, path})
-		if changes.Files[path], err = spliceCodeSuggestions(blob.content, fileEdits); err != nil {
+		content, err := loader.readHeadFile(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		if changes.Files[path], err = spliceCodeSuggestions(content, fileEdits); err != nil {
 			return nil, err
 		}
 	}

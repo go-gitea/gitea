@@ -14,7 +14,7 @@ import {ignoreAreYouSure} from '../modules/are-you-sure.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
-import {initCommentEditor} from './repo-diff-review.ts';
+import {initCommentEditor} from './repo-code-suggestion.ts';
 
 const {appSubUrl} = window.config;
 

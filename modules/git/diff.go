@@ -38,7 +38,7 @@ func GetRawDiff(ctx context.Context, repo *Repository, commitID string, diffType
 // GetFileDiffCutAroundLine cuts the old or new part of the diff of a file around a specific line number
 func GetFileDiffCutAroundLine(
 	ctx context.Context, repo *Repository, startCommit, endCommit, treePath string,
-	line int64, old bool, numbersOfLine int, startLines ...int64,
+	line int64, old bool, numbersOfLine int, startLine int64,
 ) (ret string, retErr error) {
 	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, startCommit, endCommit, RawDiffNormal, treePath)
 	if err != nil {
@@ -47,7 +47,7 @@ func GetFileDiffCutAroundLine(
 	stdoutReader, stdoutClose := cmd.MakeStdoutPipe()
 	defer stdoutClose()
 	cmd.WithPipelineFunc(func(ctx gitcmd.Context) error {
-		ret, err = CutDiffAroundLine(stdoutReader, line, old, numbersOfLine, startLines...)
+		ret, err = CutDiffAroundLine(stdoutReader, line, old, numbersOfLine, startLine)
 		return err
 	})
 	return ret, cmd.RunWithStderr(ctx)
@@ -59,12 +59,12 @@ type FileDiffHunk struct {
 }
 
 func parseFileDiffHunk(header string) FileDiffHunk {
+	number := func(field string) int64 {
+		value, _ := strconv.ParseInt(cmp.Or(field, "1"), 10, 64)
+		return value
+	}
 	fields := globalVars().hunkRegex.FindStringSubmatch(header)
-	oldStart, _ := strconv.ParseInt(fields[1], 10, 64)
-	oldCount, _ := strconv.ParseInt(cmp.Or(fields[3], "1"), 10, 64)
-	newStart, _ := strconv.ParseInt(fields[4], 10, 64)
-	newCount, _ := strconv.ParseInt(cmp.Or(fields[6], "1"), 10, 64)
-	return FileDiffHunk{OldStart: oldStart, OldCount: oldCount, NewStart: newStart, NewCount: newCount}
+	return FileDiffHunk{OldStart: number(fields[1]), OldCount: number(fields[2]), NewStart: number(fields[3]), NewCount: number(fields[4])}
 }
 
 // GetFileDiffHunks returns the changes of a file without context, an addition starts at the old line that follows it

@@ -22,7 +22,7 @@ func TestSpliceCodeSuggestionsRejectsOverlap(t *testing.T) {
 		{start: 6, end: 19},
 		{start: 0, end: 13},
 	})
-	assert.ErrorIs(t, err, codeSuggestionRejection(codeSuggestionReasonPrefix+"overlap"))
+	assert.EqualError(t, err, codeSuggestionReasonPrefix+"overlap")
 }
 
 func TestFollowCodeLine(t *testing.T) {

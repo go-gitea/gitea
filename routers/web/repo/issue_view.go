@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strconv"
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -618,11 +617,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		comment.Issue = issue
 
 		if comment.Type == issues_model.CommentTypeComment || comment.Type == issues_model.CommentTypeReview {
-			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
-				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-			})
-			comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
-			if err != nil {
+			if err = comment.RenderContent(ctx, issue.Repo); err != nil {
 				ctx.ServerErrorAuto(err)
 				return
 			}
@@ -689,11 +684,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 				return
 			}
 		} else if comment.Type.HasContentSupport() {
-			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
-				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-			})
-			comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
-			if err != nil {
+			if err = comment.RenderContent(ctx, issue.Repo); err != nil {
 				ctx.ServerErrorAuto(err)
 				return
 			}

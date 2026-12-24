@@ -1,5 +1,5 @@
 import {handleCommentReply} from './repo-issue.ts';
-import {initCommentEditor} from './repo-diff-review.ts';
+import {initCommentEditor} from './repo-code-suggestion.ts';
 import {getComboMarkdownEditor, ComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 import {POST} from '../modules/fetch.ts';
 import {showErrorToast} from '../modules/toast.ts';

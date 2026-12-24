@@ -8,13 +8,12 @@ import (
 	"html/template"
 	"strings"
 
-	"gitea.dev/modules/charset"
-	"gitea.dev/modules/highlight"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
+	giteautil "gitea.dev/modules/util"
 
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
-	"github.com/yuin/goldmark/util"
 )
 
 const codeSuggestionAttribute = "gitea-code-suggestion"
@@ -29,19 +28,18 @@ func isCodeSuggestionFence(fenced *ast.FencedCodeBlock, source []byte) bool {
 }
 
 func codeSuggestionReplacement(fenced ast.Node, source []byte) string {
-	replacement := strings.ReplaceAll(string(fenced.Lines().Value(source)), "\r\n", "\n")
+	replacement := string(fenced.Lines().Value(source))
 	if replacement == "\n" { // clearing the prefilled code deletes the lines
 		return ""
 	}
 	return replacement
 }
 
-// ParseCodeSuggestions returns the replacement text of every code suggestion block in the markdown content, in document order
 func ParseCodeSuggestions(content string) (suggestions []string) {
 	if !strings.Contains(strings.ToLower(content), "suggestion") {
 		return nil
 	}
-	source := []byte(content)
+	source := giteautil.NormalizeEOL([]byte(content))
 	doc := goldmarkDefaultParser().Parse(text.NewReader(source))
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if fenced, ok := n.(*ast.FencedCodeBlock); ok && entering && isCodeSuggestionFence(fenced, source) {
@@ -52,38 +50,13 @@ func ParseCodeSuggestions(content string) (suggestions []string) {
 	return suggestions
 }
 
-func (r *HTMLRenderer) renderCodeSuggestion(w util.BufWriter, anchor markup.CodeSuggestionAnchor, suggestion markup.CodeSuggestionSource, replacement string) error {
-	if err := r.internalVar.Value.FormatWithSafeAttrsf(w,
-		`<div class="code-suggestion"><div class="code-suggestion-heading">%s</div><div class="code-suggestion-diff unicode-escaped"><div class="code-suggestion-lines chroma code-diff-unified">`,
-		suggestion.Locale.Tr("repo.diff.suggestion.suggested_change")); err != nil {
-		return err
+func renderCodeSuggestion(ctx *markup.RenderContext, fenced *ast.FencedCodeBlock, source []byte) template.HTML {
+	if ctx.RenderOptions.CodeSuggestion == nil || !isCodeSuggestionFence(fenced, source) {
+		return ""
 	}
-	lexer := highlight.DetectChromaLexerByFileName(anchor.FilePath, "")
-	highlightLines := func(code string) (lines []template.HTML) {
-		if code != "" {
-			for _, line := range highlight.UnsafeSplitHighlightedLines(highlight.RenderCodeByLexer(lexer, code)) {
-				lines = append(lines, template.HTML(line))
-			}
-		}
-		return lines
+	rendered, err := markup.DefaultRenderHelperFuncs.RenderCodeSuggestion(ctx, *ctx.RenderOptions.CodeSuggestion, codeSuggestionReplacement(fenced, source))
+	if err != nil {
+		log.Error("Unable to render code suggestion: %v", err)
 	}
-	deletions, additions := highlightLines(suggestion.Original), highlightLines(replacement)
-	for lineIndex := range min(len(deletions), len(additions)) {
-		deletions[lineIndex], additions[lineIndex] = suggestion.HighlightLinePair(deletions[lineIndex], additions[lineIndex])
-	}
-	for _, change := range []struct {
-		class, marker string
-		lines         []template.HTML
-	}{{"del-code", "-", deletions}, {"add-code", "+", additions}} {
-		for lineIndex, line := range change.lines {
-			_, line = charset.EscapeControlHTML(line, suggestion.Locale)
-			if err := r.internalVar.Value.FormatWithSafeAttrsf(w,
-				`<div class="code-suggestion-row %s"><div class="code-suggestion-cell lines-num">%d</div><div class="code-suggestion-cell lines-type-marker">%s</div><div class="code-suggestion-cell lines-code"><code class="code-inner">%s</code></div></div>`,
-				change.class, anchor.StartLine+uint64(lineIndex), change.marker, line); err != nil {
-				return err
-			}
-		}
-	}
-	_, err := w.WriteString("</div></div></div>")
-	return err
+	return rendered
 }

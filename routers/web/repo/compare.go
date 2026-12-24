@@ -783,7 +783,7 @@ func ExcerptBlob(ctx *context.Context) {
 			ctx.Data["PageIsPullFiles"] = true
 			ctx.Data["AfterCommitID"] = diffBlobExcerptData.AfterCommitID
 
-			allComments, err := issues_model.FetchCodeComments(ctx, issue, ctx.Doer, ctx.FormBool("show_outdated"))
+			allComments, err := issues_model.FetchCodeComments(ctx, issue, ctx.Doer, filePath, ctx.FormBool("show_outdated"))
 			if err != nil {
 				log.Error("FetchCodeComments error: %v", err)
 			} else {

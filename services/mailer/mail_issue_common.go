@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html/template"
 	"maps"
 	"strconv"
 	"strings"
@@ -67,9 +68,11 @@ func composeIssueCommentMessages(ctx context.Context, comment *mailComment, lang
 		reviewType = comment.Comment.Review.Type
 	}
 
+	renderContent := func(content string) (template.HTML, error) {
+		return markdown.RenderString(renderhelper.NewRenderContextRepoComment(ctx, comment.Issue.Repo).WithUseAbsoluteLink(true), content)
+	}
 	// This is the body of the new issue or comment, not the mail body
-	rctx := renderhelper.NewRenderContextRepoComment(ctx, comment.Issue.Repo).WithUseAbsoluteLink(true)
-	body, err := markdown.RenderString(rctx, comment.Content)
+	body, err := renderContent(comment.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -95,11 +98,9 @@ func composeIssueCommentMessages(ctx context.Context, comment *mailComment, lang
 		for _, lines := range comment.Comment.Review.CodeComments {
 			for _, comments := range lines {
 				for _, codeComment := range comments {
-					if len(markdown.ParseCodeSuggestions(codeComment.Content)) != 0 {
-						codeComment = new(*codeComment)
-						if err := codeComment.RenderContent(ctx, comment.Issue.Repo, false); err != nil {
-							return nil, err
-						}
+					codeComment = new(*codeComment)
+					if codeComment.RenderedContent, err = renderContent(codeComment.Content); err != nil {
+						return nil, err
 					}
 					reviewComments = append(reviewComments, codeComment)
 				}

@@ -475,7 +475,7 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 		apply := func(ids, head string, status int) {
 			t.Helper()
 			session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/suggestions/apply", map[string]string{
-				"origin": "diff", "comment_ids": ids, "head_commit_id": head, "commit_summary": "Apply suggestion",
+				"comment_ids": ids, "head_commit_id": head, "commit_summary": "Apply suggestion",
 			}), status)
 		}
 		assertCommit := func(parent, expected string) string {

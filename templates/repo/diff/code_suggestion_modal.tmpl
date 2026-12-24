@@ -3,7 +3,6 @@
 		<dialog class="modal-dialog">
 			<div class="header">{{ctx.Locale.Tr "repo.diff.suggestion.commit"}}</div>
 			<form class="content ui form form-fetch-action" method="post" action="{{ctx.RootData.Issue.Link}}/suggestions/apply">
-				<input type="hidden" name="origin" value="{{.Origin}}">
 				<input type="hidden" name="head_commit_id" value="{{.HeadCommitID}}">
 				<input type="hidden" name="comment_ids">
 				<div class="field">

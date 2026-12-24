@@ -22,7 +22,6 @@ import (
 	"gitea.dev/modules/public"
 	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/translation"
 	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
 
@@ -57,12 +56,6 @@ type StandalonePageOptions struct {
 type CodeSuggestionAnchor struct {
 	CommitID, FilePath string
 	StartLine, EndLine uint64
-}
-
-type CodeSuggestionSource struct {
-	Locale            translation.Locale
-	Original          string
-	HighlightLinePair func(deletion, addition template.HTML) (template.HTML, template.HTML)
 }
 
 type RenderOptions struct {

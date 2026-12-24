@@ -1,11 +1,9 @@
-import {registerGlobalEventFunc, registerGlobalInitFunc, registerGlobalSelectorFunc} from '../modules/observer.ts';
-import {performFetchActionRequest} from '../modules/fetch-action.ts';
+import {registerGlobalInitFunc, registerGlobalSelectorFunc} from '../modules/observer.ts';
+import {performFetchActionRequest, performFetchActionTrigger} from '../modules/fetch-action.ts';
 import {trString} from '../modules/i18n.ts';
-import {
-  addDelegatedEventListener, createElementFromAttrs, createElementFromHTML, hideElem, showElem, toggleElem,
-} from '../utils/dom.ts';
+import {addDelegatedEventListener, createElementFromAttrs, createElementFromHTML, showElem} from '../utils/dom.ts';
 import {html} from '../utils/html.ts';
-import {getComboMarkdownEditor, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
+import {initCommentEditor} from './repo-code-suggestion.ts';
 
 type DiffLine = `${'L' | 'R'}${number}`;
 export type DiffLineHash = {fileHash: string; start: DiffLine; end: DiffLine};
@@ -14,9 +12,12 @@ type DiffCommentRange = {start: Endpoint; end: Endpoint};
 
 const lineLink = '.diff-line-link';
 const commentButton = '.add-code-comment';
+const savedRange = '.conversation-holder[data-range-start]';
 
-const repainters = new WeakMap<HTMLTableElement, () => void>();
-let selection: {table: HTMLTableElement; range: DiffCommentRange; anchor: Endpoint} | undefined;
+let selection: {table: Element; range: DiffCommentRange; anchor: Endpoint} | undefined;
+let drag: {start: Endpoint; end?: Endpoint} | undefined;
+let hovered: Element | null = null;
+let focused: Element | null = null;
 
 export function parseDiffLineHash(hash: string): DiffLineHash | undefined {
   const match = /^#diff-([0-9a-f]{40})([LR][1-9]\d*)(?:-([LR][1-9]\d*))?$/.exec(hash);
@@ -37,11 +38,11 @@ function orderRange(start: Endpoint, end: Endpoint): DiffCommentRange {
   return {start, end};
 }
 
-export function findDiffLine(table: Element, line: DiffLine) {
+function findDiffLine(table: Element, line: DiffLine) {
   return table.querySelector<HTMLAnchorElement>(`${lineLink}[href$="${CSS.escape(line)}"]`);
 }
 
-export function findDiffLineExpander(table: Element, line: DiffLine) {
+function findDiffLineExpander(table: Element, line: DiffLine) {
   const side = line[0] === 'L' ? 'left' : 'right';
   const number = Number(line.slice(1));
   for (const gap of table.querySelectorAll('.code-expander-buttons')) {
@@ -57,7 +58,7 @@ export function findDiffLineExpander(table: Element, line: DiffLine) {
   return undefined;
 }
 
-export function resolveDiffRange(table: Element, start: DiffLine, end: DiffLine): DiffCommentRange | undefined {
+function resolveDiffRange(table: Element, start: DiffLine, end: DiffLine): DiffCommentRange | undefined {
   const first = findDiffLine(table, start);
   const last = findDiffLine(table, end);
   if (!first || !last) return;
@@ -75,8 +76,24 @@ export function isDiffLineSelected(hash: string) {
 export function setDiffLineSelection(range?: DiffCommentRange, anchor = range?.start) {
   const previous = selection?.table;
   selection = range && {table: range.start.row.closest('table')!, range, anchor: anchor!};
-  if (previous && previous !== selection?.table) repainters.get(previous)?.();
-  if (selection) repainters.get(selection.table)?.();
+  if (previous) highlightDiffRanges(previous);
+  if (selection) highlightDiffRanges(selection.table);
+}
+
+export async function showDiffLines(table: Element, {start, end}: DiffLineHash, hash: string) {
+  for (const line of [start, end]) {
+    while (!findDiffLine(table, line)) {
+      const button = findDiffLineExpander(table, line);
+      if (!button) return;
+      await performFetchActionTrigger(button, 'load');
+      if (button.isConnected) return;
+    }
+  }
+  if (hash !== window.location.hash) return;
+  const range = resolveDiffRange(table, start, end)!;
+  setDiffLineSelection(range);
+  window.history.scrollRestoration = 'manual';
+  range.start.row.scrollIntoView({block: 'start'});
 }
 
 function signedDiffLine(number: number): DiffLine {
@@ -87,47 +104,38 @@ function sideLine(side: string, line: string): DiffLine {
   return `${side === 'previous' || side === 'left' ? 'L' : 'R'}${Number(line)}`;
 }
 
+function highlightDiffRanges(table: Element) {
+  function paint(range?: DiffCommentRange) {
+    if (!range || !table.contains(range.start.row)) return;
+    for (let row: Element | null = range.start.row; row; row = row.nextElementSibling) {
+      if (!row.matches('.tag-code, .add-comment')) row.classList.add('diff-range-highlight');
+      if (row === range.end.row) break;
+    }
+  }
+
+  for (const row of table.querySelectorAll('.diff-range-highlight')) row.classList.remove('diff-range-highlight');
+  paint(drag?.end ? orderRange(drag.start, drag.end) : selection?.range);
+  for (const form of table.querySelectorAll<HTMLFormElement>('.diff-comment-draft form')) {
+    const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
+    const start = Number(field('start_line'));
+    if (start) paint(resolveDiffRange(table, signedDiffLine(start), sideLine(field('side'), field('line'))));
+  }
+  for (const holder of [hovered, focused]) {
+    if (!holder || !table.contains(holder)) continue;
+    paint(resolveDiffRange(table, signedDiffLine(Number(holder.getAttribute('data-range-start'))),
+      signedDiffLine(Number(holder.getAttribute('data-range-end')))));
+  }
+}
+
 function initDiffSelection(table: HTMLTableElement) {
   const split = table.closest('.code-diff-split') !== null;
   const body = table.tBodies[0];
-  let hovered: Element | null = null;
-  let focused: Element | null = null;
-  let drag: {start: Endpoint; end?: Endpoint} | undefined;
   let suppressClick = false;
 
-  function repaint() {
-    const rows = new Set<Element>();
-    function paint(range?: DiffCommentRange) {
-      if (!range) return;
-      for (let row: Element | null = range.start.row; row; row = row.nextElementSibling) {
-        if (!row.matches('.tag-code, .add-comment')) rows.add(row);
-        if (row === range.end.row) break;
-      }
-    }
-    if (drag?.end) paint(orderRange(drag.start, drag.end));
-    else if (selection?.table === table) paint(selection.range);
-
-    for (const form of table.querySelectorAll<HTMLFormElement>('.diff-comment-draft form')) {
-      const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
-      const start = Number(field('start_line'));
-      if (start) paint(resolveDiffRange(table, signedDiffLine(start), sideLine(field('side'), field('line'))));
-    }
-    for (const holder of new Set([hovered, focused])) {
-      if (!holder || !table.contains(holder)) continue;
-      paint(resolveDiffRange(table, signedDiffLine(Number(holder.getAttribute('data-range-start'))),
-        signedDiffLine(Number(holder.getAttribute('data-range-end')))));
-    }
-    for (const row of body.querySelectorAll(':scope > .diff-range-highlight')) {
-      if (!rows.has(row)) row.classList.remove('diff-range-highlight');
-    }
-    for (const row of rows) row.classList.add('diff-range-highlight');
-  }
-
-  repainters.set(table, repaint);
   new MutationObserver((mutations) => {
     if (mutations.some(({target}) => target === body ||
       (target instanceof Element && target.matches('.add-comment-left, .add-comment-right, .diff-comment-lines')))) {
-      queueMicrotask(repaint);
+      highlightDiffRanges(table);
     }
   }).observe(body, {childList: true, subtree: true});
 
@@ -256,7 +264,7 @@ function initDiffSelection(table: HTMLTableElement) {
     const end = pointerTarget(e);
     if (end?.line === drag.end?.line) return;
     drag.end = end;
-    repaint();
+    highlightDiffRanges(table);
   });
 
   table.addEventListener('pointerup', (e) => {
@@ -273,10 +281,9 @@ function initDiffSelection(table: HTMLTableElement) {
 
   table.addEventListener('lostpointercapture', () => {
     drag = undefined;
-    repaint();
+    highlightDiffRanges(table);
   });
 
-  const savedRange = '.conversation-holder[data-range-start]';
   for (const event of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
     addDelegatedEventListener<HTMLElement, PointerEvent | FocusEvent>(table, event, savedRange, (holder, e) => {
       const related = e.relatedTarget instanceof Element ? e.relatedTarget.closest(savedRange) : null;
@@ -284,72 +291,9 @@ function initDiffSelection(table: HTMLTableElement) {
       const active = event === 'pointerout' || event === 'focusout' ? related : holder;
       if (e instanceof FocusEvent) focused = active;
       else hovered = active;
-      repaint();
+      highlightDiffRanges(table);
     });
   }
-}
-
-export function codeSuggestionInsertion(value: string, start: number, end: number, source: string) {
-  let fenceLength = 3;
-  for (const [backticks] of source.matchAll(/`+/g)) {
-    fenceLength = Math.max(fenceLength, backticks.length + 1);
-  }
-  const fence = '`'.repeat(fenceLength);
-  const prefix = start > 0 && value[start - 1] !== '\n' ? '\n' : '';
-  const suffix = end < value.length && value[end] !== '\n' ? '\n' : '';
-  const opening = `${prefix}${fence}suggestion\n${source}`;
-  return {text: `${opening}\n${fence}${suffix}`, cursor: start + opening.length};
-}
-
-function codeSuggestionAnchor(form: HTMLFormElement) {
-  // the edit form of a comment uses the lines of its conversation's reply form
-  const lineForm = form.closest('.comment-code-cloud')?.querySelector<HTMLFormElement>('.comment-form') ?? form;
-  const sourceUrl = lineForm.getAttribute('data-code-suggestion-source-url');
-  if (!sourceUrl) return null;
-  const input = (name: string) => (lineForm.elements.namedItem(name) as HTMLInputElement).value;
-  const startLine = input('start_line');
-  const start = Number(startLine);
-  if (!(start > 0 || (start === 0 && input('side') === 'proposed'))) return null;
-  return {sourceUrl, params: new URLSearchParams({
-    path: input('path'),
-    start_line: startLine,
-    line: input('line'),
-    commit_id: input('latest_commit_id'),
-  })};
-}
-
-export function initCommentEditor(form: HTMLFormElement) {
-  const container = form.querySelector<HTMLElement>('.combo-markdown-editor')!;
-  const editor = getComboMarkdownEditor(container);
-  if (editor) return editor;
-  const button = form.querySelector<HTMLButtonElement>('.markdown-button-code-suggestion');
-  const anchor = button && codeSuggestionAnchor(form);
-  if (!anchor) {
-    if (button) hideElem(button.parentElement!);
-    return initComboMarkdownEditor(container);
-  }
-  container.setAttribute('data-preview-url', `${container.getAttribute('data-preview-url')!}?${anchor.params}`);
-  return initComboMarkdownEditor(container, {easyMDEToolbarButton: button});
-}
-
-async function onInsertCodeSuggestion(button: HTMLButtonElement) {
-  const {sourceUrl, params} = codeSuggestionAnchor(button.form!)!;
-  const response = await performFetchActionRequest(button, {method: 'GET', url: `${sourceUrl}?${params}`});
-  if (!response) return;
-  const code = await response.text();
-  getComboMarkdownEditor(button.closest('.combo-markdown-editor'))!.replaceSelection((value, start, end) => codeSuggestionInsertion(value, start, end, code));
-}
-
-const batch = new Set<string>();
-
-function updateCodeSuggestionControls(controls: Element) {
-  const queued = batch.has(controls.getAttribute('data-suggestion')!);
-  const [singleActions, batchActions] = controls.children;
-  toggleElem(singleActions, !queued);
-  toggleElem(batchActions, queued);
-  const commitButton = batchActions.querySelector('.show-modal')!;
-  commitButton.setAttribute('data-modal-comment_ids', Array.from(batch).join(','));
-  commitButton.querySelector('.label')!.textContent = String(batch.size);
 }
 
 export function initRepoDiffReview() {
@@ -362,14 +306,4 @@ export function initRepoDiffReview() {
     }));
   });
   registerGlobalInitFunc('initDiffSelection', initDiffSelection);
-
-  registerGlobalEventFunc('click', 'onInsertCodeSuggestion', onInsertCodeSuggestion);
-
-  registerGlobalInitFunc('initCodeSuggestionControls', updateCodeSuggestionControls);
-
-  registerGlobalEventFunc('click', 'toggleCodeSuggestionBatch', (button) => {
-    const suggestion = button.closest('.code-suggestion-controls')!.getAttribute('data-suggestion')!;
-    if (!batch.delete(suggestion)) batch.add(suggestion);
-    for (const controls of document.querySelectorAll('.code-suggestion-controls')) updateCodeSuggestionControls(controls);
-  });
 }

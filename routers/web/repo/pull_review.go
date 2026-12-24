@@ -22,6 +22,7 @@ import (
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
+	"gitea.dev/routers/common"
 	"gitea.dev/services/context"
 	"gitea.dev/services/context/upload"
 	"gitea.dev/services/forms"
@@ -62,9 +63,8 @@ func RenderNewCodeCommentForm(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplNewComment)
 }
 
-// RenderCodeSuggestionSource responds with the raw code a new suggestion replaces, to prefill it in the comment editor
 func RenderCodeSuggestionSource(ctx *context.Context) {
-	original, err := markup_service.ReadCodeSuggestionOriginal(ctx, ctx.Repo.GitRepo, markup_service.CodeSuggestionAnchorFromForm(ctx.Base))
+	original, err := markup_service.ReadCodeSuggestionOriginal(ctx, ctx.Repo.GitRepo, common.CodeSuggestionAnchorFromForm(ctx.Base))
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -209,17 +209,6 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 		return
 	}
 	ctx.Data["Issue"] = comment.Issue
-	if err = comment.Issue.LoadPullRequest(ctx); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	pullHeadCommitID, err := ctx.Repo.GitRepo.GetRefCommitID(ctx, comment.Issue.PullRequest.GetGitHeadRefName())
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.Data["AfterCommitID"] = pullHeadCommitID
-	ctx.Data["ReviewCommitID"] = pullHeadCommitID // it's questionable why it only needs the head commit ID but not correct "AfterCommitID" (single commit review)
 	pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, comment.Issue, comments)
 	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
 		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
@@ -476,7 +465,6 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 	ctx.JSONOK()
 }
 
-// ApplyCodeSuggestions commits the suggestions of code comments to the head branch of the pull request
 func ApplyCodeSuggestions(ctx *context.Context) {
 	pr, err := issues_model.GetPullRequestByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
 	if err != nil {
@@ -507,9 +495,5 @@ func ApplyCodeSuggestions(ctx *context.Context) {
 		return
 	}
 
-	if form.Origin == "diff" {
-		ctx.JSONRedirect(pr.Issue.Link() + "/files")
-	} else {
-		ctx.JSONRedirect(pr.Issue.Link() + "#" + issues_model.CommentHashTag(suggestions[0].CommentID))
-	}
+	ctx.JSONRedirect("")
 }

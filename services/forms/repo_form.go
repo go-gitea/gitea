@@ -595,10 +595,8 @@ type AddDeployTokenForm struct {
 	IsWritable bool
 }
 
-// ApplyCodeSuggestionsForm applies the suggestions of code comments to the head branch of a pull request in one commit
 type ApplyCodeSuggestionsForm struct {
 	middleware.FormDefaultValidator
-	Origin        string `binding:"Required;In(timeline,diff)"`
 	CommentIDs    string `form:"comment_ids" binding:"Required"`
 	HeadCommitID  string `binding:"Required"`
 	CommitSummary string `binding:"Required;MaxSize(100)"`

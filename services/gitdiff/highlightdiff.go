@@ -94,7 +94,6 @@ type highlightCodeDiff struct {
 	diffCodeClose       rune
 }
 
-// HighlightDiffLinePair marks the changed parts of a deleted and an added line of highlighted code
 func HighlightDiffLinePair(deletion, addition template.HTML) (template.HTML, template.HTML) {
 	return newHighlightCodeDiff().diffLineWithHighlight(deletion, addition)
 }

@@ -5,6 +5,7 @@
 package common
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"path"
@@ -18,7 +19,6 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
-	markup_service "gitea.dev/services/markup"
 )
 
 // RenderMarkup renders markup text for the /markup and /markdown endpoints
@@ -88,7 +88,7 @@ func RenderMarkup(ctx *context.Base, ctxRepo *context.Repository, mode, text, ur
 			FootnoteContextID:   "preview",
 		})
 		rctx = rctx.WithMarkupType(markdown.MarkupName)
-		rctx.RenderOptions.CodeSuggestion = new(markup_service.CodeSuggestionAnchorFromForm(ctx))
+		rctx.RenderOptions.CodeSuggestion = new(CodeSuggestionAnchorFromForm(ctx))
 	case "wiki":
 		rctx = renderhelper.NewRenderContextRepoWiki(ctx, repoModel, renderhelper.RepoWikiOptions{DeprecatedOwnerName: repoOwnerName, DeprecatedRepoName: repoName})
 		rctx = rctx.WithMarkupType(markdown.MarkupName)
@@ -117,5 +117,15 @@ func renderMarkupError(ctx *context.Base, err error) {
 	} else {
 		log.Error("RenderMarkup: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, "failed to render markup")
+	}
+}
+
+func CodeSuggestionAnchorFromForm(ctx *context.Base) markup.CodeSuggestionAnchor {
+	line := uint64(ctx.FormInt64("line"))
+	return markup.CodeSuggestionAnchor{
+		CommitID:  ctx.FormString("commit_id"),
+		FilePath:  ctx.FormString("path"),
+		StartLine: cmp.Or(uint64(ctx.FormInt64("start_line")), line),
+		EndLine:   line,
 	}
 }
