@@ -218,4 +218,12 @@ func TestAutoSignIn(t *testing.T) {
 		require.False(t, succeeded)
 		assert.Contains(t, resp.Header().Get("Set-Cookie"), setting.CookieRememberName+"=;")
 	})
+
+	t.Run("RemembersSSPI", func(t *testing.T) {
+		ctx, _ := contexttest.MockContext(t, "/user/login?remember=true", contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid")})
+		contexttest.LoadUser(t, ctx, 2)
+		ctx.Data["AuthedMethod"] = "sspi"
+		SignIn(ctx)
+		unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{UserID: 2, SignInMethod: "sspi"})
+	})
 }

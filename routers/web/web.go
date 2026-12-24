@@ -154,7 +154,7 @@ func newWebAuthMiddleware() *AuthMiddleware {
 
 		if enableSSPI {
 			// it MUST be the last, see the comment of SSPI
-			group.Add(&auth_service.SSPI{CreateSession: !isSessionless})
+			group.Add(&auth_service.SSPI{})
 		}
 
 		ar, err := common.AuthShared(ctx.Base, ctx.Session, group)

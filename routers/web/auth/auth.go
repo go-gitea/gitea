@@ -283,6 +283,11 @@ func SignIn(ctx *context.Context) {
 		return
 	}
 	if ctx.IsSigned {
+		if ctx.Data["AuthedMethod"] == (&auth_service.SSPI{}).Name() { // SSPI only authenticates, the session starts here
+			_ = ctx.Session.Set(session.KeySignInMethod, ctx.Data["AuthedMethod"])
+			handleSignIn(ctx, ctx.Doer, rememberMeOrDefault(ctx))
+			return
+		}
 		redirectAfterAuth(ctx)
 		return
 	}

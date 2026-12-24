@@ -186,7 +186,6 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		}
 	})
 
-	// TestOAuth2CallbackReactivationGating exercises the gate in handleOAuth2SignIn:
 	// an inactive user can only be reactivated when who was disabled by auto-sync
 	t.Run("OAuth2CallbackReactivationGating", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
@@ -316,13 +315,13 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				Name:         "user in both admin and restricted groups",
 				IsAdmin:      true,
 				IsRestricted: true,
-				SourceName:   "test-group-claims-manual-linking",
+				SourceName:   "test-group-claims-link",
 			},
 			{
 				Name:         "no groups",
 				IsAdmin:      false,
 				IsRestricted: false,
-				SourceName:   "test-no-groups-manual-linking",
+				SourceName:   "test-no-groups-link",
 			},
 		}
 

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	auth_model "gitea.dev/models/auth"
-	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -80,8 +79,8 @@ func RegenerateAuthToken(ctx context.Context, t *auth_model.AuthToken) (*auth_mo
 		UserID:            t.UserID,
 		ExpiresUnix:       timeutil.TimeStampNow().AddDuration(time.Duration(setting.LogInRememberDays*24) * time.Hour),
 	}
-	if t.SignInMethod == session.SignInMethodOAuth2 {
-		newToken.ExpiresUnix = min(newToken.ExpiresUnix, t.ExpiresUnix) // provider claims and groups are only checked on a new sign-in
+	if t.SignInMethod != "" {
+		newToken.ExpiresUnix = min(newToken.ExpiresUnix, t.ExpiresUnix) // OAuth2 and SSPI accounts are only checked on a new sign-in
 	}
 
 	updated, err := auth_model.UpdateAuthTokenByID(ctx, newToken, t.TokenHash)
