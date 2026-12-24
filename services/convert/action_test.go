@@ -236,6 +236,11 @@ func TestToActionRunner_Metadata(t *testing.T) {
 			wantScope: "user",
 		},
 		{
+			name:      "bot user",
+			runner:    &actions_model.ActionRunner{OwnerID: 4, Owner: &user_model.User{Type: user_model.UserTypeBot}},
+			wantScope: "user",
+		},
+		{
 			name:      "repo",
 			runner:    &actions_model.ActionRunner{RepoID: 2},
 			wantScope: "repo",

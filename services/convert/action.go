@@ -605,7 +605,7 @@ func ToActionRunner(runner *actions_model.ActionRunner) *api.ActionRunner {
 		switch runner.Owner.Type {
 		case user_model.UserTypeOrganization:
 			res.Scope = "org"
-		case user_model.UserTypeIndividual:
+		case user_model.UserTypeIndividual, user_model.UserTypeBot:
 			res.Scope = "user"
 		}
 	}
