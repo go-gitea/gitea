@@ -46,9 +46,9 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 
 			targetRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 			targetIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: targetRepo.ID, Index: 1})
-			dependencyRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+			dependencyRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 			assert.True(t, dependencyRepo.IsPrivate)
-			dependencyIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: dependencyRepo.ID, Index: 1})
+			dependencyIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: dependencyRepo.ID, Index: 2})
 
 			enableRepoDependencies(t, targetIssue.RepoID)
 			enableRepoDependencies(t, dependencyRepo.ID)
@@ -64,8 +64,8 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 
 			url := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/dependencies", "user2", "repo1", targetIssue.Index)
 			dependencyMeta := &api.IssueMeta{
-				Owner: "org3",
-				Name:  "repo3",
+				Owner: "user2",
+				Name:  "repo2",
 				Index: dependencyIssue.Index,
 			}
 
@@ -96,8 +96,8 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 				return MakeRequest(t, req, http.StatusNotFound).Body.String()
 			}
 			hiddenBody := notFoundBody(url, dependencyMeta)
-			assert.Equal(t, hiddenBody, notFoundBody(url, &api.IssueMeta{Owner: "org3", Name: "repo3", Index: 999}))
-			assert.Equal(t, hiddenBody, notFoundBody(url, &api.IssueMeta{Owner: "org3", Name: "no-such-repo", Index: 1}))
+			assert.Equal(t, hiddenBody, notFoundBody(url, &api.IssueMeta{Owner: "user2", Name: "repo2", Index: 999}))
+			assert.Equal(t, hiddenBody, notFoundBody(url, &api.IssueMeta{Owner: "user2", Name: "no-such-repo", Index: 1}))
 			assert.Equal(t, hiddenBody, notFoundBody("/api/v1/repos/user2/repo1/issues/999/dependencies", dependencyMeta))
 
 			// add user40 as a collaborator to dependency repository with read permission
@@ -112,6 +112,17 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 			checkDependency(http.StatusCreated, method == "POST")
 		})
 	}
+
+	t.Run("CreateCrossOwner", func(t *testing.T) {
+		session := loginUser(t, "user2")
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteIssue)
+		req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues/1/dependencies", &api.IssueMeta{Owner: "org3", Name: "repo3", Index: 1})
+		MakeRequest(t, req.AddTokenAuth(token), http.StatusBadRequest)
+
+		req = NewRequestWithValues(t, "POST", "/user2/repo1/issues/1/dependency/add", map[string]string{"newDependency": "6"})
+		resp := session.MakeRequest(t, req, http.StatusBadRequest)
+		assert.Equal(t, "Both issues must be in repositories of the same owner.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+	})
 
 	t.Run("WebDelete", func(t *testing.T) {
 		assert.NoError(t, unittest.LoadFixtures())

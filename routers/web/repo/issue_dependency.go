@@ -162,6 +162,10 @@ func AddDependency(ctx *context.Context) {
 			ctx.JSONError(ctx.Locale.TrString("error.permission_denied"))
 			return
 		}
+		if issue.Repo.OwnerID != dep.Repo.OwnerID {
+			ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_dep_not_same_owner"))
+			return
+		}
 	}
 
 	// Check if issue and dependency is the same

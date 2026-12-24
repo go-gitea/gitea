@@ -521,6 +521,11 @@ func createIssueDependency(ctx *context.APIContext, target, dependency *issues_m
 		return
 	}
 
+	if target.Repo.OwnerID != dependency.Repo.OwnerID {
+		ctx.APIError(http.StatusBadRequest, "both issues must be in repositories of the same owner")
+		return
+	}
+
 	err := issues_model.CreateIssueDependency(ctx, ctx.Doer, target, dependency)
 	if err != nil {
 		ctx.APIErrorInternal(err)
