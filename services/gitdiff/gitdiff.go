@@ -163,19 +163,6 @@ func (d *DiffLine) GetHTMLDiffLineType() string {
 	}
 }
 
-// CanComment returns whether a line can get commented
-func (d *DiffLine) CanComment() bool {
-	return len(d.Comments) == 0 && d.Type != DiffLineSection
-}
-
-// GetCommentSide returns the comment side of the first comment, if not set returns empty string
-func (d *DiffLine) GetCommentSide() string {
-	if len(d.Comments) == 0 {
-		return ""
-	}
-	return d.Comments[0].DiffSide()
-}
-
 // GetLineTypeMarker returns the line type marker
 func (d *DiffLine) GetLineTypeMarker() string {
 	if d.Content == "" {
@@ -266,7 +253,7 @@ func (d *DiffLine) RenderBlobExcerptButtons(fileNameHash string, data *DiffBlobE
 }
 
 // FillHiddenCommentIDsForDiffLine finds comment IDs that are in the hidden range of an expand button
-func FillHiddenCommentIDsForDiffLine(line *DiffLine, lineComments map[int64][]*issues_model.Comment) {
+func FillHiddenCommentIDsForDiffLine(line *DiffLine, lineComments map[int64]issues_model.CommentList) {
 	if line.Type != DiffLineSection {
 		return
 	}

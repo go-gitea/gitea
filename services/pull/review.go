@@ -16,6 +16,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/cache"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
@@ -49,55 +50,112 @@ func (err ErrDismissRequestOnClosedPR) Unwrap() error {
 // ErrSubmitReviewOnClosedPR represents an error when a user tries to submit an approve or reject review associated to a closed or merged PR.
 var ErrSubmitReviewOnClosedPR = errors.New("can't submit review for a closed or merged PR")
 
-// checkInvalidation checks if the line of code comment got changed by another commit.
+// checkInvalidation checks if the line of a code comment without a commit got changed by another commit.
 // If the line got changed the comment is going to be invalidated.
-func checkInvalidation(ctx context.Context, c *issues_model.Comment, repo *repo_model.Repository, branch string) error {
+func checkInvalidation(ctx context.Context, c *issues_model.Comment, repo *repo_model.Repository, headCommitID string) error {
 	// FIXME differentiate between previous and proposed line
-	commitID, err := git.LineBlameCommitID(ctx, repo, branch, c.TreePath, uint(c.UnsignedLine()))
-	if isErrBlameInvalidated(err) {
-		c.Invalidated = true
-		return issues_model.UpdateCommentInvalidate(ctx, c)
-	}
-	if err != nil {
+	commitID, err := git.LineBlameCommitID(ctx, repo, headCommitID, c.TreePath, uint(c.UnsignedLine()))
+	if err != nil && !isErrBlameInvalidated(err) {
 		return err
 	}
-	if c.CommitSHA != "" && c.CommitSHA != commitID {
+	if err != nil || c.CommitSHA != "" && c.CommitSHA != commitID {
 		c.Invalidated = true
-		return issues_model.UpdateCommentInvalidate(ctx, c)
+		return issues_model.UpdateCodeCommentPosition(ctx, c)
 	}
 	return nil
 }
 
-// InvalidateCodeComments will look up the prs for code comments which got invalidated by change
-func InvalidateCodeComments(ctx context.Context, prs issues_model.PullRequestList, repo *repo_model.Repository, branch string) error {
-	if len(prs) == 0 {
+func syncCodeComment(ctx context.Context, gitRepo *git.Repository, hunkCache *cache.EphemeralCache, pr *issues_model.PullRequest, comment *issues_model.Comment, headCommitID string) error {
+	commitID := util.Iif(comment.Line < 0, pr.MergeBase, headCommitID)
+	if comment.CodeCommitID() == commitID {
 		return nil
 	}
-	issueIDs := prs.GetIssueIDs()
+	startLine, line, err := followCodeLines(ctx, gitRepo, hunkCache, comment, commitID)
+	if err != nil && !isErrBlameInvalidated(err) {
+		return err
+	}
+	if line == 0 {
+		comment.Invalidated = true
+		return issues_model.UpdateCodeCommentPosition(ctx, comment)
+	}
+	if line != comment.Line {
+		if comment.Patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, pr.MergeBase, headCommitID, comment.TreePath, line, startLine); err != nil {
+			return err
+		}
+	}
+	comment.Line, comment.CommentMetaData.CodeStartLine, comment.CommentMetaData.CodeCommitID = line, startLine, commitID
+	return issues_model.UpdateCodeCommentPosition(ctx, comment)
+}
 
-	codeComments, err := db.Find[issues_model.Comment](ctx, issues_model.FindCommentsOptions{
+// SyncCodeComments moves code comments along with their lines after a push and invalidates those whose lines changed
+func SyncCodeComments(ctx context.Context, pr *issues_model.PullRequest, headCommitID string) error {
+	comments, err := db.Find[issues_model.Comment](ctx, issues_model.FindCommentsOptions{
 		ListOptions: db.ListOptionsAll,
 		Type:        issues_model.CommentTypeCode,
 		Invalidated: optional.Some(false),
-		IssueIDs:    issueIDs,
+		IssueID:     pr.IssueID,
 	})
 	if err != nil {
-		return fmt.Errorf("find code comments: %v", err)
+		return fmt.Errorf("find code comments: %w", err)
 	}
-	for _, comment := range codeComments {
-		if err := checkInvalidation(ctx, comment, repo, branch); err != nil {
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		return err
+	}
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
+	if err != nil {
+		return err
+	}
+	defer gitRepo.Close()
+
+	hunkCache := cache.NewEphemeralCache()
+	for _, comment := range comments {
+		if comment.CodeCommitID() == "" {
+			err = checkInvalidation(ctx, comment, pr.BaseRepo, headCommitID)
+		} else {
+			err = syncCodeComment(ctx, gitRepo, hunkCache, pr, comment, headCommitID)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// CreateCodeComment creates a code comment in a review on the code line:
-// When pendingReview=false:
-// * no replyReviewID: create a new review and add the comment to it, and submit the review
-// * replyReviewID is set: add the comment to the existing submitted review
-// When pendingReview=true: get current pending review or create a new one, and add the comment to it
-func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, issue *issues_model.Issue, line int64, content, treePath string, pendingReview bool, replyReviewID int64, latestCommitID string, attachments []string, startLines ...int64) (_ *issues_model.Comment, err error) {
+// ReplyToCodeComment adds a comment to the conversation of an existing code comment
+func ReplyToCodeComment(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, parent *issues_model.Comment, content string, attachments []string) (*issues_model.Comment, error) {
+	if err := checkReviewerNotBlocked(ctx, doer, issue); err != nil {
+		return nil, err
+	}
+	review, err := issues_model.GetReviewByID(ctx, parent.ReviewID)
+	if err != nil {
+		return nil, err
+	} else if review.IssueID != issue.ID || (review.Type == issues_model.ReviewTypePending && review.ReviewerID != doer.ID) {
+		return nil, issues_model.ErrReviewNotExist{ID: review.ID}
+	}
+
+	comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
+		Type: issues_model.CommentTypeCode, Doer: doer, Repo: issue.Repo, Issue: issue, Content: content, Attachments: attachments,
+		ReviewID: review.ID, TreePath: parent.TreePath, LineNum: parent.Line, CodeStartLine: parent.CodeStartLine(),
+		CodeCommitID: parent.CodeCommitID(), CodeThreadID: parent.CodeThreadID(),
+		CommitSHA: parent.CommitSHA, Invalidated: parent.Invalidated, Patch: parent.Patch,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	mentions, err := issues_model.FindAndUpdateIssueMentions(ctx, issue, doer, comment.Content)
+	if err != nil {
+		return nil, err
+	}
+
+	notify_service.CreateIssueComment(ctx, doer, issue.Repo, issue, comment, mentions)
+
+	return comment, nil
+}
+
+// CreateCodeComment starts a conversation on a code line in the current pending review, creating it if necessary.
+// When pendingReview=false the review gets submitted.
+func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, issue *issues_model.Issue, line int64, content, treePath string, pendingReview bool, latestCommitID string, attachments []string, startLines ...int64) (_ *issues_model.Comment, err error) {
 	if latestCommitID != "" {
 		fullCommitID, err := gitRepo.ConvertToGitID(ctx, latestCommitID)
 		if err != nil {
@@ -116,41 +174,7 @@ func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.
 		return nil, util.NewInvalidArgumentErrorf("invalid code comment line range %d to %d", startLine, line)
 	}
 
-	replyToSubmittedReview := !pendingReview && replyReviewID != 0
-	if replyToSubmittedReview {
-		// It's not part of a review; maybe a reply to a review comment or a single comment.
-		// Check if there are reviews for that line already; if there are, this is a reply
-		if replyToSubmittedReview, err = issues_model.ReviewExists(ctx, issue, treePath, line); err != nil {
-			return nil, err
-		}
-	}
-
-	// Comments that are replies don't require a review header to show up in the issue view
-	// Add the code comment to existing submitted review
-	if replyToSubmittedReview {
-		replyReview, err := issues_model.GetReviewByID(ctx, replyReviewID)
-		if err != nil {
-			return nil, err
-		} else if replyReview.IssueID != issue.ID || (replyReview.Type == issues_model.ReviewTypePending && replyReview.ReviewerID != doer.ID) {
-			return nil, issues_model.ErrReviewNotExist{ID: replyReviewID}
-		}
-
-		comment, err := createCodeComment(ctx, &opts, replyReview, latestCommitID)
-		if err != nil {
-			return nil, err
-		}
-
-		mentions, err := issues_model.FindAndUpdateIssueMentions(ctx, issue, doer, comment.Content)
-		if err != nil {
-			return nil, err
-		}
-
-		notify_service.CreateIssueComment(ctx, doer, issue.Repo, issue, comment, mentions)
-
-		return comment, nil
-	}
-
-	// If no existing submitted review, create a pending review and its comment in a single transaction
+	// Create a pending review and its comment in a single transaction
 	// to avoid failed code comment creation leaving a pending review without any comments
 	comment, err := db.WithTx2(ctx, func(ctx context.Context) (*issues_model.Comment, error) {
 		curReview, err := issues_model.GetCurrentReview(ctx, doer, issue)
@@ -206,22 +230,6 @@ func checkReviewerNotBlocked(ctx context.Context, doer *user_model.User, issue *
 func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOptions, review *issues_model.Review, latestCommitID string) (*issues_model.Comment, error) {
 	opts.ReviewID = review.ID
 	line, treePath, issue := opts.LineNum, opts.TreePath, opts.Issue
-	comments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
-		ReviewID:    review.ID,
-		Line:        line,
-		TreePath:    treePath,
-		Type:        issues_model.CommentTypeCode,
-		ListOptions: db.ListOptions{PageSize: 1, Page: 1},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("createCodeComment: find first comment for review %d line %d path %s: %w", review.ID, line, treePath, err)
-	}
-	if len(comments) > 0 {
-		first := comments[0]
-		opts.CodeStartLine, opts.CodeCommitID = first.CodeStartLine(), first.CodeCommitID()
-		opts.CommitSHA, opts.Invalidated, opts.Patch = first.CommitSHA, first.Invalidated, first.Patch
-		return issues_model.CreateComment(ctx, opts)
-	}
 	if err := issue.LoadPullRequest(ctx); err != nil {
 		return nil, fmt.Errorf("LoadPullRequest: %w", err)
 	}

@@ -23,8 +23,6 @@ import (
 	"gitea.dev/modules/util"
 )
 
-const CodeSuggestionsBatchCommitMessage = "Apply batched suggestions from code review"
-
 const codeSuggestionReasonPrefix = "repo.diff.suggestion.not_appliable."
 
 var ErrCodeSuggestionHeadChanged = util.ErrorWrapTranslatable(util.ErrAlreadyExist, codeSuggestionReasonPrefix+"head_changed")
@@ -155,9 +153,10 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 	} else if comment.Review.Type == issues_model.ReviewTypePending {
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("pending")
 	}
-	conversation, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
+	comments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
 		ReviewID: comment.ReviewID, TreePath: comment.TreePath, Line: comment.Line, Type: issues_model.CommentTypeCode,
 	})
+	conversation := comments.CodeConversation(comment)
 	if err != nil || len(conversation) == 0 {
 		return codeSuggestionEdit{}, nil, cmp.Or(err, rejectCodeSuggestion("outdated"))
 	} else if conversation[0].IsResolved() {
@@ -169,8 +168,7 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 }
 
 func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *issues_model.Comment, suggestion string) (codeSuggestionEdit, error) {
-	anchor := codeSuggestionPath{comment.CodeCommitID(), comment.TreePath}
-	original, err := loader.getBlob(ctx, anchor)
+	original, err := loader.getBlob(ctx, codeSuggestionPath{comment.CodeCommitID(), comment.TreePath})
 	if err != nil {
 		return codeSuggestionEdit{}, err
 	}
@@ -180,22 +178,40 @@ func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *i
 	}
 	startLine, endLine := comment.CodeStartLine(), comment.Line
 	if original.id != blob.id {
-		hunks, err := cache.GetWithEphemeralCache(ctx, loader.cache, "diffHunks", anchor,
-			func(ctx context.Context, key codeSuggestionPath) ([]git.FileDiffHunk, error) {
-				return git.GetFileDiffHunks(ctx, loader.headRepo, key.commitID, loader.headCommitID, key.path)
-			})
+		startLine, endLine, err = followCodeLines(ctx, loader.headRepo, loader.cache, comment, loader.headCommitID)
 		if err != nil {
 			return codeSuggestionEdit{}, err
-		}
-		startLine, endLine = currentCodeSuggestionLine(hunks, startLine), currentCodeSuggestionLine(hunks, endLine)
-		if startLine == 0 || endLine == 0 {
+		} else if endLine == 0 {
 			return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
 		}
 	}
 	return validateSuggestionLines(blob.content, startLine, endLine, suggestion)
 }
 
-func currentCodeSuggestionLine(hunks []git.FileDiffHunk, line int64) int64 {
+// followCodeLines returns the first and last line of a code comment in another commit, or zeros if one of them changed
+func followCodeLines(ctx context.Context, gitRepo *git.Repository, hunkCache *cache.EphemeralCache, comment *issues_model.Comment, commitID string) (startLine, endLine int64, _ error) {
+	type hunksKey struct{ oldCommitID, newCommitID, path string }
+	hunks, err := cache.GetWithEphemeralCache(ctx, hunkCache, "diffHunks", hunksKey{comment.CodeCommitID(), commitID, comment.TreePath},
+		func(ctx context.Context, key hunksKey) ([]git.FileDiffHunk, error) {
+			return git.GetFileDiffHunks(ctx, gitRepo, key.oldCommitID, key.newCommitID, key.path)
+		})
+	if err != nil {
+		return 0, 0, err
+	}
+	startLine, endLine = comment.CodeStartLine(), followCodeLine(hunks, comment.Line)
+	if startLine > 0 || comment.Line < 0 { // the start of a range across both sides refers to the merge base
+		startLine = followCodeLine(hunks, startLine)
+	}
+	if startLine == 0 || endLine == 0 {
+		return 0, 0, nil
+	}
+	return startLine, endLine, nil
+}
+
+func followCodeLine(hunks []git.FileDiffHunk, line int64) int64 {
+	if line < 0 {
+		return -followCodeLine(hunks, -line)
+	}
 	current := line
 	for _, hunk := range hunks {
 		if hunk.OldStart+hunk.OldCount <= line {

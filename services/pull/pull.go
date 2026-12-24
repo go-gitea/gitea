@@ -481,8 +481,8 @@ func syncReopenedPullHead(ctx context.Context, pr *issues_model.PullRequest, pus
 	} else if created {
 		notify_service.PullRequestPushCommits(ctx, pusher, pr, comment)
 	}
-	if err := InvalidateCodeComments(ctx, issues_model.PullRequestList{pr}, pr.HeadRepo, pr.HeadBranch); err != nil {
-		log.Error("InvalidateCodeComments: %v", err)
+	if err := SyncCodeComments(ctx, pr, newCommitID); err != nil {
+		log.Error("SyncCodeComments: %v", err)
 	}
 	return nil
 }
@@ -613,9 +613,6 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			if err = headBranchPRs.LoadAttributes(ctx); err != nil {
 				log.Error("PullRequestList.LoadAttributes: %v", err)
 			}
-			if invalidationErr := InvalidateCodeComments(ctx, headBranchPRs, repo, opts.Branch); invalidationErr != nil {
-				log.Error("InvalidateCodeComments: %v", invalidationErr)
-			}
 			if err == nil {
 				for _, pr := range headBranchPRs {
 					objectFormat := git.ObjectFormatFromName(pr.BaseRepo.ObjectFormatName)
@@ -630,6 +627,9 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 							if _, err := pr.UpdateColsIfNotMerged(ctx, "merge_base"); err != nil {
 								log.Error("Update merge base for %-v: %v", pr, err)
 							}
+						}
+						if err := SyncCodeComments(ctx, pr, opts.NewCommitID); err != nil {
+							log.Error("SyncCodeComments: %v", err)
 						}
 						if changed {
 							if err := MarkReviewsAsStale(ctx, opts.Doer, pr); err != nil {

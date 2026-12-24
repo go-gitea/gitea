@@ -10,6 +10,7 @@
 * TextareaAriaLabel: aria-label attribute for the textarea
 * DropzoneParentContainer: container for file upload (leave it empty if no upload)
 * DisableAutosize: whether to disable automatic height resizing
+* CodeSuggestionButton: whether to offer a button that inserts a code suggestion
 */}}
 {{$ariaLabel := or .TextareaAriaLabel .TextareaPlaceholder}}
 {{$editorContext := .MarkdownEditorContext}}
@@ -36,10 +37,10 @@
 	{{end}}
 	<div class="ui tab active" data-tab-panel="markdown-writer">
 		<markdown-toolbar>
-			{{with .ToolbarButton}}
+			{{if .CodeSuggestionButton}}
 			<div class="markdown-toolbar-group">
-				<button type="button" class="markdown-toolbar-button markdown-toolbar-extra-button" aria-label="{{.Label}}"
-					data-tooltip-content="{{.Label}}" data-global-click="{{.Click}}">{{svg .Icon}}</button>
+				<button type="button" class="markdown-toolbar-button markdown-button-code-suggestion" aria-label="{{ctx.Locale.Tr "repo.diff.suggestion.add"}}"
+					data-tooltip-content="{{ctx.Locale.Tr "repo.diff.suggestion.add"}}" data-global-click="onInsertCodeSuggestion">{{svg "octicon-file-diff"}}</button>
 			</div>
 			{{end}}
 			<div class="markdown-toolbar-group">

@@ -27,7 +27,7 @@ func TestAttachCommentsToLines(t *testing.T) {
 		},
 	}
 
-	lineComments := map[int64][]*issues_model.Comment{
+	lineComments := map[int64]issues_model.CommentList{
 		-5: {{ID: 100, CreatedUnix: 1000}},                               // left side comment
 		10: {{ID: 200, CreatedUnix: 2000}},                               // right side comment
 		11: {{ID: 300, CreatedUnix: 1500}, {ID: 301, CreatedUnix: 2500}}, // multiple comments

@@ -25,10 +25,10 @@ func TestSpliceCodeSuggestionsRejectsOverlap(t *testing.T) {
 	assert.ErrorIs(t, err, codeSuggestionRejection(codeSuggestionReasonPrefix+"overlap"))
 }
 
-func TestCurrentCodeSuggestionLine(t *testing.T) {
+func TestFollowCodeLine(t *testing.T) {
 	hunks := []git.FileDiffHunk{{OldStart: 4, NewCount: 2}, {OldStart: 6, OldCount: 1, NewCount: 1}, {OldStart: 8, OldCount: 2}}
 	for index, expected := range []int64{1, 2, 3, 6, 7, 0, 9, 0, 0, 10} {
-		assert.Equal(t, expected, currentCodeSuggestionLine(hunks, int64(index)+1), "line %d", index+1)
+		assert.Equal(t, expected, followCodeLine(hunks, int64(index)+1), "line %d", index+1)
 	}
 }
 

@@ -687,7 +687,7 @@ func (cpi *comparePageInfoType) prepareCreatePullRequestPage(ctx *context.Contex
 }
 
 // attachCommentsToLines attaches comments to their corresponding diff lines
-func attachCommentsToLines(section *gitdiff.DiffSection, lineComments map[int64][]*issues_model.Comment) {
+func attachCommentsToLines(section *gitdiff.DiffSection, lineComments map[int64]issues_model.CommentList) {
 	for _, line := range section.Lines {
 		if comments, ok := lineComments[int64(line.LeftIdx*-1)]; ok {
 			line.Comments = append(line.Comments, comments...)
@@ -702,7 +702,7 @@ func attachCommentsToLines(section *gitdiff.DiffSection, lineComments map[int64]
 }
 
 // attachHiddenCommentIDs calculates and attaches hidden comment IDs to expand buttons
-func attachHiddenCommentIDs(section *gitdiff.DiffSection, lineComments map[int64][]*issues_model.Comment) {
+func attachHiddenCommentIDs(section *gitdiff.DiffSection, lineComments map[int64]issues_model.CommentList) {
 	for _, line := range section.Lines {
 		gitdiff.FillHiddenCommentIDsForDiffLine(line, lineComments)
 	}

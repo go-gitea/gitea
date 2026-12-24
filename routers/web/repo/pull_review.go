@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
 	"gitea.dev/services/context/upload"
@@ -92,29 +93,12 @@ func CreateCodeComment(ctx *context.Context) {
 		return
 	}
 
-	signedLine := form.Line
-	if form.Side == "previous" {
-		signedLine *= -1
-	}
-
 	var attachments []string
 	if setting.Attachment.Enabled {
 		attachments = form.Files
 	}
 
-	comment, err := pull_service.CreateCodeComment(ctx,
-		ctx.Doer,
-		ctx.Repo.GitRepo,
-		issue,
-		signedLine,
-		form.Content,
-		form.TreePath,
-		!form.SingleReview,
-		form.Reply,
-		form.LatestCommitID,
-		attachments,
-		form.StartLine,
-	)
+	comment, err := createCodeCommentFromForm(ctx, issue, form, attachments)
 	if err != nil {
 		ctx.JSONErrorAuto(err)
 		return
@@ -129,6 +113,19 @@ func CreateCodeComment(ctx *context.Context) {
 	log.Trace("Comment created: %-v #%d[%d] Comment[%d]", ctx.Repo.Repository, issue.Index, issue.ID, comment.ID)
 
 	renderConversation(ctx, comment, form.Origin)
+}
+
+func createCodeCommentFromForm(ctx *context.Context, issue *issues_model.Issue, form *forms.CodeCommentForm, attachments []string) (*issues_model.Comment, error) {
+	if form.Reply != 0 {
+		parent, err := issues_model.GetCommentByID(ctx, form.Reply)
+		if err != nil {
+			return nil, err
+		}
+		return pull_service.ReplyToCodeComment(ctx, ctx.Doer, issue, parent, form.Content, attachments)
+	}
+	line := util.Iif(form.Side == "previous", -form.Line, form.Line)
+	return pull_service.CreateCodeComment(ctx, ctx.Doer, ctx.Repo.GitRepo, issue, line, form.Content, form.TreePath,
+		!form.SingleReview, form.LatestCommitID, attachments, form.StartLine)
 }
 
 // UpdateResolveConversation add or remove an Conversation resolved mark
@@ -191,6 +188,7 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	comments = comments.CodeConversation(comment)
 	if len(comments) == 0 {
 		// if the comments are empty (deleted, outdated, etc), it's better to tell the users that it is outdated
 		ctx.HTML(http.StatusOK, tplConversationOutdated)

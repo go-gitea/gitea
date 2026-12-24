@@ -457,7 +457,7 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 		suggest := func(line int64, replacement string) string {
 			t.Helper()
 			comment, err := pull_service.CreateCodeComment(ctx, reviewer, gitRepo, pr.Issue, line,
-				"```suggestion\n"+replacement+"\n```", treePath, false, 0, initialHead, nil)
+				"```suggestion\n"+replacement+"\n```", treePath, false, initialHead, nil)
 			require.NoError(t, err)
 			return fmt.Sprintf("%d:%d", comment.ID, comment.ContentVersion)
 		}

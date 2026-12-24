@@ -11,7 +11,7 @@
 </colgroup>
 {{range $section := $file.Sections}}
 	{{range $line := $section.Lines}}
-		<tr class="{{$line.GetHTMLDiffLineType}}-code" data-line-type="{{$line.GetHTMLDiffLineType}}">
+		<tr class="{{$line.GetHTMLDiffLineType}}-code">
 			{{if $line.IsDiffLineSection}}
 				{{if $diffBlobExcerptData}}
 					<td colspan="2" class="lines-num">{{$line.RenderBlobExcerptButtons $file.NameHash $diffBlobExcerptData}}</td>
@@ -33,7 +33,7 @@
 			{{else}}
 				<td class="chroma lines-code{{if (not $line.RightIdx)}} lines-code-old{{end}}">
 					{{- if $canAddComment -}}
-						<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment add-code-comment-{{if $line.RightIdx}}right{{else}}left{{end}}{{if (not $line.CanComment)}} tw-invisible{{end}}" data-side="{{if $line.RightIdx}}right{{else}}left{{end}}" data-idx="{{if $line.RightIdx}}{{$line.RightIdx}}{{else}}{{$line.LeftIdx}}{{end}}">
+						<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment add-code-comment-{{if $line.RightIdx}}right{{else}}left{{end}}" data-side="{{if $line.RightIdx}}right{{else}}left{{end}}" data-idx="{{if $line.RightIdx}}{{$line.RightIdx}}{{else}}{{$line.LeftIdx}}{{end}}">
 							{{- svg "octicon-plus" -}}
 						</button>
 					{{- end -}}
@@ -42,9 +42,9 @@
 			{{end}}
 		</tr>
 		{{if $line.Comments}}
-			<tr class="add-comment" data-line-type="{{$line.GetHTMLDiffLineType}}">
+			<tr class="add-comment">
 				<td class="add-comment-left add-comment-right" colspan="5">
-					{{template "repo/diff/conversation" dict "comments" $line.Comments}}
+					{{template "repo/diff/conversations" dict "comments" $line.Comments}}
 				</td>
 			</tr>
 		{{end}}

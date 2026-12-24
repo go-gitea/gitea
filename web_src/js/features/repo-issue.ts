@@ -1,7 +1,7 @@
 import {errorMessage} from '../modules/errors.ts';
 import {createTippy} from '../modules/tippy.ts';
 import {
-  addDelegatedEventListener, createElementFromAttrs, hideElem, queryElems, showElem, toggleElem, toggleElemClass,
+  addDelegatedEventListener, createElementFromAttrs, hideElem, queryElems, showElem, toggleElem,
 } from '../utils/dom.ts';
 import {setFileFolding} from './file-fold.ts';
 import {ComboMarkdownEditor, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
@@ -14,7 +14,7 @@ import {ignoreAreYouSure} from '../modules/are-you-sure.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
-import {initCodeCommentEditor} from './repo-diff-review.ts';
+import {initCommentEditor} from './repo-diff-review.ts';
 
 const {appSubUrl} = window.config;
 
@@ -121,21 +121,7 @@ export function initRepoIssueCommentDelete() {
     }
 
     // If the conversation holder has no more comments, remove it.
-    if (!conversationHolder.querySelector('.comment')) {
-      // the conversation holder could appear either on the "Conversation" page, or the "Files Changed" page
-      // on the Conversation page, there is no parent "tr", so no need to do anything for "add-code-comment" button
-      const parentTr = conversationHolder.closest('tr[data-line-type]');
-      if (parentTr) {
-        // allow to add a new comment on the same line after deleting the existing comments
-        // previous element is the "tr" for the code line, and it contains the "add-code-comment" button
-        const isLineSame = parentTr.getAttribute('data-line-type') === 'same';
-        const side = conversationHolder.getAttribute('data-side')!;
-        const selector = isLineSame ? '.add-code-comment' : `.add-code-comment[data-side=${CSS.escape(side)}]`;
-        const addCodeCommentButtons = parentTr.previousElementSibling!.querySelectorAll(selector);
-        toggleElemClass(addCodeCommentButtons, 'tw-invisible', false);
-      }
-      conversationHolder.remove();
-    }
+    if (!conversationHolder.querySelector('.comment')) conversationHolder.remove();
 
     // Check if there is no review content, move the time avatar upward to avoid overlapping the content below.
     if (!parentTimelineGroup?.querySelector('.timeline-item.comment') && !parentTimelineItem?.querySelector('.conversation-holder')) {
@@ -183,7 +169,7 @@ export async function handleCommentReply(el: HTMLElement) {
 
   hideElem(el);
   showElem(form);
-  const editor = await initCodeCommentEditor(form);
+  const editor = await initCommentEditor(form);
   editor.focus();
   return editor;
 }

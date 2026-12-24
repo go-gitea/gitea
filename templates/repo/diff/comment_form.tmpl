@@ -28,7 +28,7 @@
 			"TextareaPlaceholder" (ctx.Locale.Tr "repo.diff.comment.placeholder")
 			"DropzoneParentContainer" "form"
 			"DisableAutosize" "true"
-			"ToolbarButton" (and $canSuggest (dict "Click" "onInsertCodeSuggestion" "Label" (ctx.Locale.Tr "repo.diff.suggestion.add") "Icon" "octicon-file-diff"))
+			"CodeSuggestionButton" $canSuggest
 		)}}
 		</div>
 		{{if $root.IsAttachmentEnabled}}
@@ -41,7 +41,7 @@
 			<div class="flex-text-block tw-justify-end">
 				{{if $replyReviewComment}}
 					<button class="ui submit primary tiny button" type="submit">{{ctx.Locale.Tr "repo.diff.comment.reply"}}</button>
-					<input type="hidden" name="reply" value="{{$replyReviewComment.ReviewID}}">
+					<input type="hidden" name="reply" value="{{$replyReviewComment.ID}}">
 					<input type="hidden" name="single_review" value="true">
 				{{else}}
 					{{if $root.CurrentReview}}

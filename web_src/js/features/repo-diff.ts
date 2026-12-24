@@ -61,32 +61,10 @@ function initRepoDiffConversationForm() {
         formData.append(submitter.name, submitter.value);
       }
 
-      // on the diff page, the form is inside a "tr" and need to get the line-type ahead
-      // but on the conversation page, there is no parent "tr"
-      const trLineType = form.closest('tr')?.getAttribute('data-line-type');
       const response = await performFetchActionRequest(form, {method: 'POST', url: form.getAttribute('action')!, data: formData});
       if (!response) return;
-      const newConversationHolder = createElementFromHTML(await response.text());
-      const path = newConversationHolder.getAttribute('data-path');
-      const side = newConversationHolder.getAttribute('data-side');
-      const idx = newConversationHolder.getAttribute('data-idx');
-
-      form.closest('.conversation-holder')!.replaceWith(newConversationHolder);
+      form.closest('.conversation-holder')!.replaceWith(createElementFromHTML(await response.text()));
       (form as any) = null; // prevent further usage of the form because it should have been replaced
-
-      if (trLineType) {
-        // if there is a line-type for the "tr", it means the form is on the diff page
-        // then hide the "add-code-comment" [+] button for current code line by adding "tw-invisible" because the conversation has been added
-        let selector;
-        if (trLineType === 'same') {
-          selector = `[data-path="${path}"] .add-code-comment[data-idx="${idx}"]`;
-        } else {
-          selector = `[data-path="${path}"] .add-code-comment[data-side="${side}"][data-idx="${idx}"]`;
-        }
-        for (const el of document.querySelectorAll(selector)) {
-          el.classList.add('tw-invisible');
-        }
-      }
 
       // the default behavior is to add a pending review, so if no submitter, it also means "pending_review"
       if (!submitter || submitter?.matches('button[name="pending_review"]')) {

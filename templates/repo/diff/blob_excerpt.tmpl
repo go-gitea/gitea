@@ -2,7 +2,7 @@
 {{$canCreateComment := and ctx.RootData.SignedUserID $diffBlobExcerptData.PullIssueIndex}}
 {{if $.IsSplitStyle}}
 	{{range $line := $.section.Lines}}
-	<tr class="{{.GetHTMLDiffLineType}}-code line-expanded" data-line-type="{{.GetHTMLDiffLineType}}">
+	<tr class="{{.GetHTMLDiffLineType}}-code line-expanded">
 		{{if $line.IsDiffLineSection}}
 			<td class="lines-num lines-num-old">{{$line.RenderBlobExcerptButtons $.FileNameHash $diffBlobExcerptData}}</td>
 			<td colspan="7" class="lines-code lines-code-old">
@@ -17,7 +17,7 @@
 			<td class="lines-code lines-code-old">
 				{{/* ATTENTION: BLOB-EXCERPT-COMMENT-RIGHT: here it intentionally use "right" side to comment, because the backend code depends on the assumption that the comment only happens on right side*/}}
 				{{- if and $canCreateComment $line.RightIdx -}}
-					<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment {{if (not $line.CanComment)}} tw-invisible{{end}}" data-side="right" data-idx="{{$line.RightIdx}}">
+					<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment" data-side="right" data-idx="{{$line.RightIdx}}">
 						{{- svg "octicon-plus" -}}
 					</button>
 				{{- end -}}
@@ -32,7 +32,7 @@
 			<td class="lines-type-marker lines-type-marker-new">{{if $line.RightIdx}}<span class="tw-font-mono" data-type-marker=""></span>{{end}}</td>
 			<td class="lines-code lines-code-new">
 				{{- if and $canCreateComment $line.RightIdx -}}
-					<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment {{if (not $line.CanComment)}} tw-invisible{{end}}" data-side="right" data-idx="{{$line.RightIdx}}">
+					<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment" data-side="right" data-idx="{{$line.RightIdx}}">
 						{{- svg "octicon-plus" -}}
 					</button>
 				{{- end -}}
@@ -45,23 +45,19 @@
 		{{end}}
 	</tr>
 	{{if $line.Comments}}
-		<tr class="add-comment" data-line-type="{{.GetHTMLDiffLineType}}">
+		<tr class="add-comment">
 			<td class="add-comment-left" colspan="4">
-				{{if eq $line.GetCommentSide "previous"}}
-					{{template "repo/diff/conversation" dict "comments" $line.Comments}}
-				{{end}}
+				{{template "repo/diff/conversations" dict "comments" $line.Comments "side" "previous"}}
 			</td>
 			<td class="add-comment-right" colspan="4">
-				{{if eq $line.GetCommentSide "proposed"}}
-					{{template "repo/diff/conversation" dict "comments" $line.Comments}}
-				{{end}}
+				{{template "repo/diff/conversations" dict "comments" $line.Comments "side" "proposed"}}
 			</td>
 		</tr>
 	{{end}}
 	{{end}}
 {{else}}
 	{{range $line := $.section.Lines}}
-	<tr class="{{.GetHTMLDiffLineType}}-code line-expanded" data-line-type="{{.GetHTMLDiffLineType}}">
+	<tr class="{{.GetHTMLDiffLineType}}-code line-expanded">
 		{{if $line.IsDiffLineSection}}
 			<td colspan="2" class="lines-num">{{$line.RenderBlobExcerptButtons $.FileNameHash $diffBlobExcerptData}}</td>
 		{{else}}
@@ -72,8 +68,8 @@
 		<td class="lines-escape">{{ctx.RenderUtils.RenderUnicodeEscapeToggleButton $inlineDiff.EscapeStatus}}</td>
 		<td class="lines-type-marker"><span class="tw-font-mono" data-type-marker="{{$line.GetLineTypeMarker}}"></span></td>
 		<td class="lines-code{{if (not $line.RightIdx)}} lines-code-old{{end}}">
-			{{- if and $canCreateComment -}}
-				<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment add-code-comment-{{if $line.RightIdx}}right{{else}}left{{end}}{{if (not $line.CanComment)}} tw-invisible{{end}}" data-side="{{if $line.RightIdx}}right{{else}}left{{end}}" data-idx="{{if $line.RightIdx}}{{$line.RightIdx}}{{else}}{{$line.LeftIdx}}{{end}}">
+			{{- if and $canCreateComment (not $line.IsDiffLineSection) -}}
+				<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment add-code-comment-{{if $line.RightIdx}}right{{else}}left{{end}}" data-side="{{if $line.RightIdx}}right{{else}}left{{end}}" data-idx="{{if $line.RightIdx}}{{$line.RightIdx}}{{else}}{{$line.LeftIdx}}{{end}}">
 					{{- svg "octicon-plus" -}}
 				</button>
 			{{- end -}}
@@ -81,9 +77,9 @@
 		</td>
 	</tr>
 	{{if $line.Comments}}
-		<tr class="add-comment" data-line-type="{{.GetHTMLDiffLineType}}">
+		<tr class="add-comment">
 			<td class="add-comment-left add-comment-right" colspan="5">
-				{{template "repo/diff/conversation" dict "comments" $line.Comments}}
+				{{template "repo/diff/conversations" dict "comments" $line.Comments}}
 			</td>
 		</tr>
 	{{end}}

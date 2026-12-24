@@ -5,6 +5,7 @@ package issues
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"gitea.dev/models/db"
@@ -18,7 +19,7 @@ import (
 )
 
 // CodeComments represents comments on code by using this structure: FILENAME -> LINE (+ == proposed; - == previous) -> COMMENTS
-type CodeComments map[string]map[int64][]*Comment
+type CodeComments map[string]map[int64]CommentList
 
 // FetchCodeComments will return a 2d-map: ["Path"]["Line"] = Comments at line
 func FetchCodeComments(ctx context.Context, issue *Issue, currentUser *user_model.User, showOutdatedComments bool) (CodeComments, error) {
@@ -43,7 +44,7 @@ func fetchCodeCommentsByReview(ctx context.Context, issue *Issue, currentUser *u
 
 	for _, comment := range comments {
 		if pathToLineToComment[comment.TreePath] == nil {
-			pathToLineToComment[comment.TreePath] = make(map[int64][]*Comment)
+			pathToLineToComment[comment.TreePath] = make(map[int64]CommentList)
 		}
 		pathToLineToComment[comment.TreePath][comment.Line] = append(pathToLineToComment[comment.TreePath][comment.Line], comment)
 	}
@@ -133,6 +134,28 @@ func FetchCodeCommentsByLine(ctx context.Context, issue *Issue, currentUser *use
 		Line:     line,
 	}
 	return findCodeComments(ctx, opts, issue, currentUser, nil, showOutdatedComments)
+}
+
+// CodeConversations groups the code comments of a line by conversation
+func (comments CommentList) CodeConversations() (conversations []CommentList) {
+	for _, comment := range comments {
+		index := slices.IndexFunc(conversations, func(conversation CommentList) bool {
+			return conversation[0].CodeThreadID() == comment.CodeThreadID()
+		})
+		if index == -1 {
+			conversations = append(conversations, CommentList{comment})
+		} else {
+			conversations[index] = append(conversations[index], comment)
+		}
+	}
+	return conversations
+}
+
+// CodeConversation returns the comments that are in the same conversation as the given one
+func (comments CommentList) CodeConversation(comment *Comment) CommentList {
+	return slices.DeleteFunc(slices.Clone(comments), func(other *Comment) bool {
+		return other.CodeThreadID() != comment.CodeThreadID()
+	})
 }
 
 type CodeSuggestionState struct{ Reason string }

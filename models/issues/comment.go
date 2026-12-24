@@ -6,6 +6,7 @@
 package issues
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -263,6 +264,7 @@ type CommentMetaData struct {
 
 	CodeCommitID  string `json:"code_commit_id,omitempty"`  // the commit whose file content the line numbers of a code comment refer to
 	CodeStartLine int64  `json:"code_start_line,omitempty"` // signed first line of a multi-line code comment, "line" is the last one
+	CodeThreadID  int64  `json:"code_thread_id,omitempty"`  // the comment that started the conversation a code comment replies to
 
 	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
 }
@@ -833,6 +835,14 @@ func (c *Comment) CodeCommitID() string {
 	return c.CommentMetaData.CodeCommitID
 }
 
+// CodeThreadID identifies a conversation among the code comments of a line, older comments without a commit share one
+func (c *Comment) CodeThreadID() int64 {
+	if c.CodeCommitID() == "" {
+		return 0
+	}
+	return cmp.Or(c.CommentMetaData.CodeThreadID, c.ID)
+}
+
 // CodeCommentLink returns the url to a comment in code
 func (c *Comment) CodeCommentLink(ctx context.Context) string {
 	err := c.LoadIssue(ctx)
@@ -903,6 +913,7 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 		meta.SpecialDoerName = opts.SpecialDoerName
 	}
 	meta.CodeCommitID = opts.CodeCommitID
+	meta.CodeThreadID = opts.CodeThreadID
 	meta.CodeStartLine = util.Iif(opts.CodeStartLine != opts.LineNum, opts.CodeStartLine, 0)
 	meta.MergeFailureMessage = opts.MergeFailureMessage
 	if meta == (CommentMetaData{}) {
@@ -1103,6 +1114,7 @@ type CreateCommentOptions struct {
 	LineNum            int64
 	CodeStartLine      int64
 	CodeCommitID       string
+	CodeThreadID       int64
 	TreePath           string
 	ReviewID           int64
 	Content            string
@@ -1219,7 +1231,7 @@ func FindComments(ctx context.Context, opts *FindCommentsOptions) (CommentList, 
 		db.SetSessionPagination(sess, opts)
 	}
 
-	// WARNING: If you change this order you will need to fix createCodeComment
+	// WARNING: code conversations rely on this order
 
 	return comments, sess.
 		Asc("comment.created_unix").
@@ -1236,9 +1248,8 @@ func CountComments(ctx context.Context, opts *FindCommentsOptions) (int64, error
 	return sess.Count(&Comment{})
 }
 
-// UpdateCommentInvalidate updates comment invalidated column
-func UpdateCommentInvalidate(ctx context.Context, c *Comment) error {
-	_, err := db.GetEngine(ctx).ID(c.ID).Cols("invalidated").Update(c)
+func UpdateCodeCommentPosition(ctx context.Context, c *Comment) error {
+	_, err := db.GetEngine(ctx).ID(c.ID).NoAutoTime().Cols("invalidated", "line", "patch", "comment_meta_data").Update(c)
 	return err
 }
 

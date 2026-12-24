@@ -814,7 +814,6 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		return
 	}
 	pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, issue, allComments)
-	ctx.Data["CodeSuggestionBatchCommitMessage"] = pull_service.CodeSuggestionsBatchCommitMessage
 
 	pb := prViewInfo.ProtectedBranchRule
 	if prViewInfo.ProtectedBranchRule != nil {

@@ -192,6 +192,14 @@ func TestCreateComment(t *testing.T) {
 	})
 }
 
+func TestCodeConversations(t *testing.T) {
+	newComment := func(id, threadID int64, commitID string) *issues_model.Comment {
+		return &issues_model.Comment{ID: id, CommentMetaData: &issues_model.CommentMetaData{CodeCommitID: commitID, CodeThreadID: threadID}}
+	}
+	comments := issues_model.CommentList{newComment(1, 0, ""), newComment(2, 0, "sha"), newComment(3, 0, ""), newComment(4, 0, "sha"), newComment(5, 2, "sha")}
+	assert.Equal(t, []issues_model.CommentList{{comments[0], comments[2]}, {comments[1], comments[4]}, {comments[3]}}, comments.CodeConversations())
+}
+
 func TestAsCommentType(t *testing.T) {
 	assert.Equal(t, issues_model.CommentTypeComment, issues_model.CommentType(0))
 	assert.Equal(t, issues_model.CommentTypeUndefined, issues_model.AsCommentType(""))

@@ -123,21 +123,8 @@ func (h *ReplyHandler) Handle(ctx context.Context, content *MailContent, doer *u
 
 		switch comment.Type {
 		case issues_model.CommentTypeCode:
-			_, err := pull_service.CreateCodeComment(
-				ctx,
-				doer,
-				nil,
-				issue,
-				comment.Line,
-				content.Content,
-				comment.TreePath,
-				false, // not pending review but a single review
-				comment.ReviewID,
-				"",
-				attachmentIDs,
-			)
-			if err != nil {
-				return fmt.Errorf("CreateCodeComment failed: %w", err)
+			if _, err := pull_service.ReplyToCodeComment(ctx, doer, issue, comment, content.Content, attachmentIDs); err != nil {
+				return fmt.Errorf("ReplyToCodeComment failed: %w", err)
 			}
 		default:
 			_, err := issue_service.CreateIssueComment(ctx, doer, issue.Repo, issue, content.Content, attachmentIDs)

@@ -94,7 +94,7 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		doerID   int64
 		commitID string
 	}{
-		{"NewSideRangeUsesLegacyContextAndSharesAnchor", 17, 5, 2, ""},
+		{"NewSideRangeAndReply", 17, 5, 2, ""},
 		{"OldSide", -15, 0, 2, ""},
 		{"UnknownReviewCommit", 17, 0, 4, strings.Repeat("a", 40)},
 	} {
@@ -102,24 +102,22 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 			doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: c.doerID})
 			issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
 			require.NoError(t, issue.LoadRepo(ctx))
-			comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, c.line, "test", treePath, true, 0, c.commitID, nil, c.start)
+			comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, c.line, "test", treePath, true, c.commitID, nil, c.start)
 			require.NoError(t, err)
 			assert.True(t, strings.HasSuffix(comment.Patch, "\n old 10\n"), "patch: %q", comment.Patch)
 			if c.start != 0 {
 				assert.Equal(t, c.start, comment.CodeStartLine())
 				assert.Equal(t, headCommit.ID.String(), comment.CodeCommitID())
 
-				next, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, c.line, "test", treePath, true, 0, mergeBase.String(), nil)
+				reply, err := pull_service.ReplyToCodeComment(ctx, doer, issue, comment, "test", nil)
 				require.NoError(t, err)
-				assert.Equal(t, comment.CodeStartLine(), next.CodeStartLine())
-				assert.Equal(t, comment.CodeCommitID(), next.CodeCommitID())
-				assert.Equal(t, comment.Patch, next.Patch)
+				assert.Equal(t, comment.CodeThreadID(), reply.CodeThreadID())
+				assert.Equal(t, comment.CodeStartLine(), reply.CodeStartLine())
+				assert.Equal(t, comment.CodeCommitID(), reply.CodeCommitID())
+				assert.Equal(t, comment.Patch, reply.Patch)
 			}
 			if c.line > 0 {
 				assert.Equal(t, lineCommitID.String(), comment.CommitSHA)
-				require.NoError(t, pull_service.InvalidateCodeComments(ctx, issues_model.PullRequestList{pr}, pr.BaseRepo, headRef))
-				comment = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: comment.ID})
-				assert.False(t, comment.Invalidated)
 			}
 		})
 	}
@@ -127,9 +125,9 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 	t.Run("PendingReviewFromBeforePush", func(t *testing.T) {
 		doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 8})
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
-		_, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, 0, mergeBase.String(), nil)
+		_, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, mergeBase.String(), nil)
 		require.NoError(t, err)
-		comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 7, "test", treePath, true, 0, headCommit.ID.String(), nil)
+		comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 7, "test", treePath, true, headCommit.ID.String(), nil)
 		require.NoError(t, err)
 		assert.Equal(t, mergeBase.String(), comment.CommitSHA)
 	})
@@ -137,9 +135,9 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 	t.Run("ReplyToOtherUsersPendingReview", func(t *testing.T) {
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
 		require.NoError(t, issue.LoadRepo(ctx))
-		pendingComment, err := pull_service.CreateCodeComment(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), gitRepo, issue, 17, "test", treePath, true, 0, "", nil)
+		pendingComment, err := pull_service.CreateCodeComment(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), gitRepo, issue, 17, "test", treePath, true, "", nil)
 		require.NoError(t, err)
-		_, err = pull_service.CreateCodeComment(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), gitRepo, issue, 17, "test", treePath, false, pendingComment.ReviewID, "", nil)
+		_, err = pull_service.ReplyToCodeComment(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), issue, pendingComment, "test", nil)
 		assert.True(t, issues_model.IsErrReviewNotExist(err), "got: %v", err)
 	})
 
@@ -148,9 +146,35 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
 		_, err := issues_model.CreateReview(ctx, issues_model.CreateReviewOptions{Type: issues_model.ReviewTypePending, Reviewer: doer, Issue: issue, CommitID: headRef + "~1"})
 		require.NoError(t, err)
-		comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, 0, "", nil)
+		comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, "", nil)
 		require.NoError(t, err)
 		assert.Equal(t, headCommit.ID.String(), comment.CommitSHA)
+	})
+
+	t.Run("FollowLinesAfterPush", func(t *testing.T) {
+		doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 9})
+		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
+		require.NoError(t, issue.LoadRepo(ctx))
+		create := func(line int64, startLines ...int64) *issues_model.Comment {
+			comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, line, "test", treePath, true, "", nil, startLines...)
+			require.NoError(t, err)
+			return comment
+		}
+		moved, changed, oldSide := create(17, 5), create(3), create(-15)
+
+		require.NoError(t, git.ForceFastImport(ctx, pr.BaseRepo, []git.FastImportCommand{
+			{Ref: headRef, From: headCommit.ID.String(), Files: []git.FastImportFile{{Path: treePath, Content: "new\n" + strings.Replace(headLines, "base 1\n", "changed\n", 1)}}},
+		}))
+		newHead, err := gitRepo.GetRefCommitID(ctx, headRef)
+		require.NoError(t, err)
+		require.NoError(t, pull_service.SyncCodeComments(ctx, pr, newHead))
+
+		moved = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: moved.ID})
+		assert.False(t, moved.Invalidated)
+		assert.Equal(t, []int64{6, 18}, []int64{moved.CodeStartLine(), moved.Line})
+		assert.Equal(t, newHead, moved.CodeCommitID())
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: changed.ID}).Invalidated)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: oldSide.ID}).Invalidated)
 	})
 }
 
@@ -175,7 +199,7 @@ func TestCreateCodeCommentUnknownCommitID(t *testing.T) {
 		// the PR head ref doesn't exist yet, so creating the comment fails
 		_, err := gitRepo.GetCommit(ctx, pr.GetGitHeadRefName())
 		require.ErrorIs(t, err, util.ErrNotExist)
-		_, err = pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, 0, "", nil)
+		_, err = pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, "", nil)
 		require.Error(t, err)
 		_, err = issues_model.GetCurrentReview(ctx, doer, issue)
 		assert.True(t, issues_model.IsErrReviewNotExist(err), "got: %v", err)
@@ -187,12 +211,12 @@ func TestCreateCodeCommentUnknownCommitID(t *testing.T) {
 		require.NoError(t, git.UpdateRef(ctx, gitRepo, pr.GetGitHeadRefName(), headCommitID))
 		// the first comment creates the pending review with the unknown commit, the second one reuses it
 		for i, commitID := range []string{strings.Repeat("a", 40), headCommitID} {
-			comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, int64(i+1), "test", treePath, true, 0, commitID, nil)
+			comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, int64(i+1), "test", treePath, true, commitID, nil)
 			require.NoError(t, err)
 			assert.Equal(t, headCommitID, comment.CommitSHA)
 		}
 
-		_, err = pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, 0, ":/.", nil)
+		_, err = pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, ":/.", nil)
 		assert.ErrorIs(t, err, util.ErrNotExist)
 
 		review, _, err := pull_service.SubmitReview(ctx, doer, gitRepo, issue, issues_model.ReviewTypeComment, "", headCommitID[:7], nil)

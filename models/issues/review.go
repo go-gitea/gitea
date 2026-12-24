@@ -464,11 +464,6 @@ func GetCurrentReview(ctx context.Context, reviewer *user_model.User, issue *Iss
 	return pendingReview, nil
 }
 
-// ReviewExists returns whether a review exists for a particular line of code in the PR
-func ReviewExists(ctx context.Context, issue *Issue, treePath string, line int64) (bool, error) {
-	return db.GetEngine(ctx).Cols("id").Exist(&Comment{IssueID: issue.ID, TreePath: treePath, Line: line, Type: CommentTypeCode})
-}
-
 // ContentEmptyErr represents an content empty error
 type ContentEmptyErr struct{}
 

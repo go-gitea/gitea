@@ -157,18 +157,23 @@ async function createReviewDiff(request: APIRequestContext) {
   return {owner, repo, index, url: `/${owner}/${repo}/pulls/${index}/files`};
 }
 
-test('applies a code suggestion from the PR diff', async ({page, request}) => {
+test('applies batched code suggestions', async ({page, request}) => {
   const [{owner, repo, index, url}] = await Promise.all([createReviewDiff(request), login(page)]);
   await apiCreateReview(request, owner, repo, index, {
-    comments: [{path: reviewFile, body: '```suggestion\nsecond revised\n```', new_position: 2}],
+    comments: [
+      {path: reviewFile, body: '```suggestion\nsecond revised\n```', new_position: 2},
+      {path: reviewFile, body: '```suggestion\nfourth revised\n```', new_position: 4},
+    ],
   });
 
   await page.goto(url);
-  await expect(page.getByText('second revised', {exact: true})).toBeVisible();
-  await page.getByRole('button', {name: 'Apply suggestion', exact: true}).click();
+  const addToBatch = page.getByRole('button', {name: 'Add suggestion to batch', exact: true});
+  await addToBatch.first().click();
+  await addToBatch.click();
+  await page.getByRole('button', {name: 'Commit suggestions 2', exact: true}).first().click();
   await page.getByRole('dialog').getByRole('button', {name: 'Commit suggestion', exact: true}).click();
-  const updatedLine = page.getByRole('row').filter({has: page.getByRole('link', {name: 'R2', exact: true})});
-  await expect(updatedLine.getByText('second revised', {exact: true})).toBeVisible();
+  const updatedLine = page.getByRole('row').filter({has: page.getByRole('link', {name: 'R4', exact: true})});
+  await expect(updatedLine.getByText('fourth revised', {exact: true})).toBeVisible();
 });
 
 test('pr diff line selection and links', async ({page, request}) => {
@@ -182,11 +187,19 @@ test('pr diff line selection and links', async ({page, request}) => {
   await page.reload();
   await expect(page.locator('tr.diff-range-highlight')).toHaveText([/second/, /third/, /fourth/]);
 
-  await page.getByRole('row').filter({has: lastLine}).getByRole('button', {name: 'Add line comment', exact: true}).click();
+  const addComment = page.getByRole('row').filter({has: lastLine}).getByRole('button', {name: 'Add line comment', exact: true});
+  await addComment.click();
   await page.getByRole('button', {name: 'Add a suggestion', exact: true}).click();
   const comment = page.getByRole('textbox', {name: 'Leave a comment', exact: true});
   await expect(comment).toHaveValue('```suggestion\nsecond\nthird\nfourth\n```');
   await comment.fill('Reviewing these lines together.');
   await page.getByRole('button', {name: 'Add single comment', exact: true}).click();
   await expect(page.getByText('Lines 2 to 4', {exact: true})).toBeVisible();
+
+  const conversations = page.getByRole('button', {name: 'Resolve conversation', exact: true});
+  await expect(conversations).toHaveCount(1);
+  await addComment.click();
+  await comment.fill('A second conversation.');
+  await page.getByRole('button', {name: 'Add single comment', exact: true}).click();
+  await expect(conversations).toHaveCount(2);
 });

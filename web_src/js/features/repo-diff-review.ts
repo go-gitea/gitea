@@ -145,7 +145,7 @@ function initDiffSelection(table: HTMLTableElement) {
 
   function canComment({row, line}: Endpoint) {
     const side = line[0] === 'L' ? 'left' : 'right';
-    return row.querySelector(`${commentButton}[data-side="${CSS.escape(side)}"]:not(.tw-invisible)`) !== null;
+    return row.querySelector(`${commentButton}[data-side="${CSS.escape(side)}"]`) !== null;
   }
 
   function onSide(endpoint: Endpoint, side: 'old' | 'new') {
@@ -176,7 +176,7 @@ function initDiffSelection(table: HTMLTableElement) {
     const isRange = start.line !== line;
     let commentRow = row.nextElementSibling;
     if (!commentRow?.classList.contains('add-comment')) {
-      commentRow = createElementFromAttrs('tr', {class: 'add-comment', 'data-line-type': row.getAttribute('data-line-type')});
+      commentRow = createElementFromAttrs('tr', {class: 'add-comment'});
       commentRow.innerHTML = split ?
         html`<td class="add-comment-left" colspan="4"></td><td class="add-comment-right" colspan="4"></td>` :
         html`<td class="add-comment-left add-comment-right" colspan="5"></td>`;
@@ -184,7 +184,7 @@ function initDiffSelection(table: HTMLTableElement) {
     }
 
     const cell = commentRow.querySelector(`.add-comment-${side}`)!;
-    if (cell.querySelector('.conversation-holder')) return;
+    if (cell.querySelector('.diff-comment-draft')) return;
     const draft = createElementFromAttrs('div', {class: 'conversation-holder diff-comment-draft'});
     cell.append(draft);
     const response = await performFetchActionRequest(draft, {
@@ -207,7 +207,7 @@ function initDiffSelection(table: HTMLTableElement) {
       const sameSide = start.line[0] === line[0];
       label.textContent = trString(label.getAttribute('data-text-lines')!, sameSide ? start.line.slice(1) : start.line, sameSide ? line.slice(1) : line);
     }
-    (await initCodeCommentEditor(form)).focus();
+    (await initCommentEditor(form)).focus();
   }
 
   addDelegatedEventListener<HTMLAnchorElement, MouseEvent>(table, 'click', lineLink, (link, e) => {
@@ -303,38 +303,39 @@ export function codeSuggestionInsertion(value: string, start: number, end: numbe
 }
 
 function codeSuggestionAnchor(form: HTMLFormElement) {
-  const input = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
+  // the edit form of a comment uses the lines of its conversation's reply form
+  const lineForm = form.closest('.comment-code-cloud')?.querySelector<HTMLFormElement>('.comment-form') ?? form;
+  const sourceUrl = lineForm.getAttribute('data-code-suggestion-source-url');
+  if (!sourceUrl) return null;
+  const input = (name: string) => (lineForm.elements.namedItem(name) as HTMLInputElement).value;
   const startLine = input('start_line');
   const start = Number(startLine);
   if (!(start > 0 || (start === 0 && input('side') === 'proposed'))) return null;
-  return new URLSearchParams({
+  return {sourceUrl, params: new URLSearchParams({
     path: input('path'),
     start_line: startLine,
     line: input('line'),
     commit_id: input('latest_commit_id'),
-  });
+  })};
 }
 
-export function initCodeCommentEditor(form: HTMLFormElement) {
+export function initCommentEditor(form: HTMLFormElement) {
   const container = form.querySelector<HTMLElement>('.combo-markdown-editor')!;
   const editor = getComboMarkdownEditor(container);
   if (editor) return editor;
-  const button = form.querySelector<HTMLButtonElement>('.markdown-toolbar-extra-button');
+  const button = form.querySelector<HTMLButtonElement>('.markdown-button-code-suggestion');
   const anchor = button && codeSuggestionAnchor(form);
   if (!anchor) {
     if (button) hideElem(button.parentElement!);
     return initComboMarkdownEditor(container);
   }
-  container.setAttribute('data-preview-url', `${container.getAttribute('data-preview-url')!}?${anchor}`);
+  container.setAttribute('data-preview-url', `${container.getAttribute('data-preview-url')!}?${anchor.params}`);
   return initComboMarkdownEditor(container, {easyMDEToolbarButton: button});
 }
 
 async function onInsertCodeSuggestion(button: HTMLButtonElement) {
-  const form = button.form!;
-  const response = await performFetchActionRequest(button, {
-    method: 'GET',
-    url: `${form.getAttribute('data-code-suggestion-source-url')!}?${codeSuggestionAnchor(form)!}`,
-  });
+  const {sourceUrl, params} = codeSuggestionAnchor(button.form!)!;
+  const response = await performFetchActionRequest(button, {method: 'GET', url: `${sourceUrl}?${params}`});
   if (!response) return;
   const code = await response.text();
   getComboMarkdownEditor(button.closest('.combo-markdown-editor'))!.replaceSelection((value, start, end) => codeSuggestionInsertion(value, start, end, code));
@@ -342,10 +343,14 @@ async function onInsertCodeSuggestion(button: HTMLButtonElement) {
 
 const batch = new Set<string>();
 
-function updateBatchToggle(batchButton: Element, toggle: Element) {
-  const queued = batch.has(toggle.getAttribute('data-suggestion')!);
-  toggle.textContent = batchButton.getAttribute(queued ? 'data-remove-text' : 'data-add-text')!;
-  toggleElem(toggle.previousElementSibling!, !queued);
+function updateCodeSuggestionControls(controls: Element) {
+  const queued = batch.has(controls.getAttribute('data-suggestion')!);
+  const [singleActions, batchActions] = controls.children;
+  toggleElem(singleActions, !queued);
+  toggleElem(batchActions, queued);
+  const commitButton = batchActions.querySelector('.show-modal')!;
+  commitButton.setAttribute('data-modal-comment_ids', Array.from(batch).join(','));
+  commitButton.querySelector('.label')!.textContent = String(batch.size);
 }
 
 export function initRepoDiffReview() {
@@ -361,20 +366,11 @@ export function initRepoDiffReview() {
 
   registerGlobalEventFunc('click', 'onInsertCodeSuggestion', onInsertCodeSuggestion);
 
-  registerGlobalInitFunc('initCodeSuggestionBatchToggle', (toggle) => {
-    const batchButton = document.querySelector('.code-suggestion-batch');
-    if (!batchButton) return;
-    updateBatchToggle(batchButton, toggle);
-    showElem(toggle);
-  });
+  registerGlobalInitFunc('initCodeSuggestionControls', updateCodeSuggestionControls);
 
-  registerGlobalEventFunc('click', 'toggleCodeSuggestionBatch', (toggle) => {
-    const batchButton = document.querySelector('.code-suggestion-batch')!;
-    const suggestion = toggle.getAttribute('data-suggestion')!;
+  registerGlobalEventFunc('click', 'toggleCodeSuggestionBatch', (button) => {
+    const suggestion = button.closest('.code-suggestion-controls')!.getAttribute('data-suggestion')!;
     if (!batch.delete(suggestion)) batch.add(suggestion);
-    updateBatchToggle(batchButton, toggle);
-    batchButton.setAttribute('data-modal-comment_ids', Array.from(batch).join(','));
-    batchButton.querySelector('.code-suggestion-batch-count')!.textContent = String(batch.size);
-    toggleElem(batchButton, batch.size > 0);
+    for (const controls of document.querySelectorAll('.code-suggestion-controls')) updateCodeSuggestionControls(controls);
   });
 }
