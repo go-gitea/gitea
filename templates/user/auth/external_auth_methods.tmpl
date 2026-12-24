@@ -16,7 +16,7 @@
 		{{if and .EnablePasskeyAuth (not .PageIsSignUp)}}
 			{{template "user/auth/webauthn_error" .}}
 			<button type="button" class="ui button signin-passkey tw-gap-3">
-				{{svg "octicon-passkey-fill" 24}} {{ctx.Locale.Tr "auth.signin_passkey"}}
+				{{svg "octicon-key" 24}} {{ctx.Locale.Tr "auth.signin_passkey"}}
 			</button>
 		{{end}}
 		{{if .ShowRememberMe}}
