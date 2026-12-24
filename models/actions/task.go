@@ -8,11 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"gitea.dev/actionslib/pkg/model"
-	"gitea.dev/actionslib/pkg/protocol"
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
@@ -460,11 +458,11 @@ func UpdateTask(ctx context.Context, task *ActionTask, cols ...string) error {
 	return err
 }
 
-func getRunIDByTaskID(ctx context.Context, taskID int64) (runID int64, _ error) {
+func getRunIDByRunnerTask(ctx context.Context, runnerID, taskID int64) (runID int64, _ error) {
 	if has, err := db.GetEngine(ctx).Cols("action_run_job.run_id").
 		Table("action_task").
 		Join("INNER", "action_run_job", "action_run_job.id = action_task.job_id").
-		Where(builder.Eq{"action_task.id": taskID}).Get(&runID); err != nil {
+		Where(builder.Eq{"action_task.id": taskID, "action_task.runner_id": runnerID}).Get(&runID); err != nil {
 		return runID, err
 	} else if !has {
 		return runID, util.ErrNotExist
@@ -472,7 +470,7 @@ func getRunIDByTaskID(ctx context.Context, taskID int64) (runID int64, _ error) 
 	return runID, nil
 }
 
-// UpdateTaskByState updates the task by the state, together with its outputs, so that no dependent job starts without them.
+// UpdateTaskByState stores the outputs and then updates the task by the state, so that no dependent job starts without them.
 // It will always update the task if the state is not final, even there is no change.
 // So it will update ActionTask.Updated to avoid the task being judged as a zombie task.
 func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.TaskState, outputs map[string]string) (*ActionTask, error) {
@@ -489,7 +487,7 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 	// Only one request can update the task because the final state needs to be calculated with all job states.
 	// Otherwise, concurrent requests with transaction will make the SQL read stale job state and result in wrong final state.
 	taskID := state.Id
-	runID, err := getRunIDByTaskID(ctx, taskID)
+	runID, err := getRunIDByRunnerTask(ctx, runnerID, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -499,24 +497,6 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 			return err
 		} else if !has {
 			return util.ErrNotExist
-		} else if runnerID != task.RunnerID {
-			return errors.New("invalid runner for task")
-		}
-
-		for key, value := range outputs {
-			if len(key) > protocol.MaxOutputKeyLength || len(value) > protocol.MaxOutputValueLength {
-				log.Warn("Ignore the output %q of task %d because its key or value is too long: %d", key, taskID, len(value))
-				continue
-			}
-			// There's another limitation on GitHub that the total of all outputs in a workflow run can be a maximum of 50 MB.
-			// We don't check the total size here because it's not easy to do, and it doesn't really worth it.
-			// See https://docs.github.com/en/actions/using-jobs/defining-outputs-for-jobs
-
-			key, value = strings.ReplaceAll(key, "\x00", " "), strings.ReplaceAll(value, "\x00", " ") // postgresql doesn't like "\x00"
-			key, value = strings.ToValidUTF8(key, " "), strings.ToValidUTF8(value, " ")               // databases reject invalid UTF-8 and a retry would never succeed
-			if err := InsertTaskOutputIfNotExist(ctx, taskID, key, value); err != nil {
-				return fmt.Errorf("store task %d output %q: %w", taskID, key, err)
-			}
 		}
 
 		if task.Status.IsDone() {
@@ -572,6 +552,7 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 		return nil
 	}
 	err = globallock.LockAndDo(ctx, fmt.Sprintf("UpdateTaskByState-run-%d", runID), func(ctx context.Context) error {
+		insertTaskOutputs(ctx, taskID, outputs) // not in the transaction, an output the database refuses must not undo the state
 		// A half-written report leaves the task done with a running job, which no retry repairs.
 		return db.WithTx(ctx, applyState)
 	})

@@ -189,7 +189,7 @@ func notify(ctx context.Context, input *notifyInput) error {
 		log.Warn("Ref of event %q is empty, will fall back to the default branch", input.Event)
 		ref = git.RefNameFromBranch(input.Repo.DefaultBranch)
 	}
-	if utf8.RuneCountInString(ref.String()) > actions_model.MaxRunRefLength { // the full ref is stored, and long names are expensive to match
+	if utf8.RuneCountInString(ref.String()) > 255 { // the full ref is stored, and long names are expensive to match
 		log.Warn("repo %s: skipped run because the ref name is too long", input.Repo.FullName())
 		return nil
 	}

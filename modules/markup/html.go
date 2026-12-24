@@ -41,8 +41,9 @@ type globalVarsType struct {
 	issueFullPattern    *regexp.Regexp
 	codePreviewPattern  *regexp.Regexp
 
-	tagCleaner *regexp.Regexp
-	nulCleaner *strings.Replacer
+	tagCleaner        *regexp.Regexp
+	nulCleaner        *strings.Replacer
+	plainAttrsPattern *regexp.Regexp
 }
 
 var globalVars = sync.OnceValue(func() *globalVarsType {
@@ -85,6 +86,9 @@ var globalVars = sync.OnceValue(func() *globalVarsType {
 	// cleans: "<foo/bar", "<any words/", ("<html", "<head", "<script", "<style", "<?", "<%")
 	v.tagCleaner = regexp.MustCompile(`(?i)<(/?\w+/\w+|/[\w ]+/|/?(html|head|script|style|%|\?)\b)`)
 	v.nulCleaner = strings.NewReplacer("\000", "")
+
+	const attr = `[^\s"'<>/=]+(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=]+))?`
+	v.plainAttrsPattern = regexp.MustCompile(`^(?:[\s/]+` + attr + `(?:[\s/]*` + attr + `)*)?[\s/]*$`)
 	return v
 })
 

@@ -8,7 +8,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -1535,8 +1534,6 @@ func SyncUserSpecificDiff(ctx context.Context, userID int64, pull *issues_model.
 	if errIgnored != nil {
 		log.Error("Could not get changed files between %s and %s for pull request %d in repo with path %s. Assuming no changes. Error: %v", review.CommitSHA, latestCommit, pull.Index, gitRepo.LogString(), errIgnored)
 	}
-	// ErrTooManyChangedFiles means files did change but the list exceeded the size limit, so mark every file as changed rather than hide the changes
-	allChanged := errors.Is(errIgnored, git.ErrTooManyChangedFiles)
 	changedFilesSet := make(map[string]struct{}, len(changedFiles))
 	for _, changedFile := range changedFiles {
 		changedFilesSet[changedFile] = struct{}{}
@@ -1547,10 +1544,7 @@ func SyncUserSpecificDiff(ctx context.Context, userID int64, pull *issues_model.
 		filename := diffFile.GetDiffFileName()
 		fileViewedState := review.UpdatedFiles[filename]
 
-		if allChanged {
-			diffFile.HasChangedSinceLastReview = true
-			filesChangedSinceLastDiff[filename] = pull_model.HasChanged
-		} else if fileViewedState == pull_model.HasChanged { // Check whether it was previously detected that the file has changed since the last review
+		if fileViewedState == pull_model.HasChanged { // Check whether it was previously detected that the file has changed since the last review
 			diffFile.HasChangedSinceLastReview = true
 			delete(changedFilesSet, filename)
 		} else if _, ok := changedFilesSet[filename]; ok { // Check explicitly whether the file has changed since the last review

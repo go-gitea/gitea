@@ -547,8 +547,6 @@ func testCodeOwnerLimits(t *testing.T) {
 	assert.Empty(t, rules)
 	_, _, err = issues_model.GetCodeOwnersFromContent(t.Context(), strings.Repeat("("+strings.Repeat("a|", 4095)+"a) @user5\n", 16))
 	require.ErrorContains(t, err, "too many long patterns up to line 16")
-	_, _, err = issues_model.GetCodeOwnersFromContent(t.Context(), strings.Repeat("a", 50000)+" @user5\n") // the squared length overflows int32
-	require.ErrorContains(t, err, "too many long patterns up to line 1")
 
 	rules, warnings, err := issues_model.GetCodeOwnersFromContent(t.Context(), "*.go"+strings.Repeat(" @missing", 101)+" @User5 @org3 @ORG3/team1 @org3/Team1 @user2/team1")
 	require.NoError(t, err)

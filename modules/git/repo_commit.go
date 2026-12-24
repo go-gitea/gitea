@@ -509,13 +509,21 @@ func (repo *Repository) getCommit(_ context.Context, id ObjectID) (*Commit, erro
 	return repo.getCommitWithBatch(batch, id)
 }
 
-func limitDiscardReader(rd BufferedReader, full, limit int64) (io.Reader, func() error) {
-	return io.LimitReader(rd, min(full, limit)), func() error {
-		if full > limit {
-			return DiscardFull(rd, full-limit)
-		}
-		return nil
+// ReadBatchCommit reads a commit from CatFileBatch.QueryContent, content above MaxGitObjectSize is dropped.
+func ReadBatchCommit(id ObjectID, rd BufferedReader, size int64) (*Commit, error) {
+	commit, err := CommitFromReader(id, io.LimitReader(rd, min(size, MaxGitObjectSize)))
+	if err != nil {
+		return nil, err
 	}
+	return commit, DiscardFull(rd, max(size-MaxGitObjectSize, 0)+1)
+}
+
+func readBatchObject(rd BufferedReader, size, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(rd, min(size, limit)))
+	if err != nil {
+		return nil, err
+	}
+	return data, DiscardFull(rd, max(size-limit, 0)+1)
 }
 
 func (repo *Repository) getCommitWithBatch(batch CatFileBatch, id ObjectID) (*Commit, error) {
@@ -531,15 +539,7 @@ func (repo *Repository) getCommitWithBatch(batch CatFileBatch, id ObjectID) (*Co
 	case "missing":
 		return nil, ErrNotExist{ID: id.String()}
 	case "tag":
-		limitReader, limitDiscard := limitDiscardReader(rd, info.Size, MaxGitObjectSize)
-		data, err := io.ReadAll(limitReader)
-		if err != nil {
-			return nil, err
-		}
-		if err = limitDiscard(); err != nil {
-			return nil, err
-		}
-		_, err = rd.Discard(1)
+		data, err := readBatchObject(rd, info.Size, MaxGitObjectSize)
 		if err != nil {
 			return nil, err
 		}
@@ -549,20 +549,7 @@ func (repo *Repository) getCommitWithBatch(batch CatFileBatch, id ObjectID) (*Co
 		}
 		return repo.getCommitWithBatch(batch, tag.Object)
 	case "commit":
-		limitReader, limitDiscard := limitDiscardReader(rd, info.Size, MaxGitObjectSize)
-		commit, err := CommitFromReader(id, limitReader)
-		if err != nil {
-			return nil, err
-		}
-		if err = limitDiscard(); err != nil {
-			return nil, err
-		}
-		_, err = rd.Discard(1)
-		if err != nil {
-			return nil, err
-		}
-
-		return commit, nil
+		return ReadBatchCommit(id, rd, info.Size)
 	default:
 		if info.Type != "blob" && info.Type != "tree" {
 			setting.PanicInDevOrTesting("Unknown cat-file object type %s for object %s in repo %s", info.Type, id.String(), repo.LogString())

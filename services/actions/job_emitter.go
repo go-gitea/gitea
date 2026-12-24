@@ -555,7 +555,8 @@ func (r *jobStatusResolver) resolve(ctx context.Context) (map[int64]actions_mode
 		slots.hold(r.jobMap[id], status)
 	}
 
-	needsResults := map[maxParallelKey]map[string]*jobparser.JobResult{} // the jobs of a matrix have the same needs
+	var needsJob *actions_model.ActionRunJob
+	var jobResults map[string]*jobparser.JobResult // kept for the next job only, the outputs can be large
 	for _, id := range r.sortedIDs {
 		status := r.statuses[id]
 		actionRunJob := r.jobMap[id]
@@ -588,10 +589,11 @@ func (r *jobStatusResolver) resolve(ctx context.Context) (map[int64]actions_mode
 			continue
 		}
 
-		needsKey := maxParallelKey{actionRunJob.ParentJobID, actionRunJob.JobID}
-		jobResults, ok := needsResults[needsKey]
-		if !ok {
+		if jobResults == nil || needsJob.ParentJobID != actionRunJob.ParentJobID || !slices.Equal(needsJob.Needs, actionRunJob.Needs) {
+			needsJob = actionRunJob
 			jobResults, err = findJobNeedsAndFillJobResults(ctx, actionRunJob)
+		} else {
+			jobResults[actionRunJob.JobID] = &jobparser.JobResult{Needs: actionRunJob.Needs}
 		}
 		if errors.Is(err, util.ErrInvalidArgument) {
 			if err := upsertJobErrorSummary(ctx, actionRunJob, "needs", err); err != nil {
@@ -602,7 +604,6 @@ func (r *jobStatusResolver) resolve(ctx context.Context) (map[int64]actions_mode
 		} else if err != nil {
 			return nil, fmt.Errorf("resolve needs of job %d: %w", id, err)
 		}
-		needsResults[needsKey] = jobResults
 
 		// decide before expanding, so failed needs skip the job instead of failing its matrix
 		shouldStartJob, err := evaluateJobIf(ctx, actionRunJob.Run, nil, actionRunJob, jobResults, r.vars, allSucceed)

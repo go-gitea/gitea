@@ -28,10 +28,9 @@ type limitedReader struct {
 	remainingBytes    int64
 	remainingElements int
 	inString, escaped bool
-	containers        []byte // the open '[' and '{'
 }
 
-// NewReader limits the size of JSON input and its total number of containers and members, short ones like "{}" take much more memory than input.
+// NewReader limits the size of JSON input and its number of containers and members, short ones like "{}" take much more memory than input.
 // Input above a limit returns an error wrapping util.ErrInvalidArgument.
 func NewReader(r io.ReadCloser, maxSize int64, maxElements int) io.ReadCloser {
 	return &limitedReader{ReadCloser: r, remainingBytes: maxSize, remainingElements: maxElements}
@@ -48,12 +47,7 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 			l.escaped, l.inString = c == '\\', c != '"'
 		case c == '"':
 			l.inString = true
-		case c == '[' || c == '{':
-			l.containers = append(l.containers, c)
-			l.remainingElements--
-		case (c == ']' || c == '}') && len(l.containers) > 0:
-			l.containers = l.containers[:len(l.containers)-1]
-		case c == ',' && len(l.containers) > 0:
+		case c == '[' || c == '{' || c == ',':
 			l.remainingElements--
 		}
 	}

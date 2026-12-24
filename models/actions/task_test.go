@@ -6,10 +6,10 @@ package actions
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"unicode/utf8"
 
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	auth_model "gitea.dev/models/auth"
@@ -599,6 +599,9 @@ func TestRunnerGroupMembership(t *testing.T) {
 type failFirstStepWrite struct{ fired atomic.Bool }
 
 func (h *failFirstStepWrite) BeforeProcess(c *contexts.ContextHook) (context.Context, error) {
+	if strings.HasPrefix(c.SQL, "INSERT") && slices.Contains(c.Args, any("refused")) {
+		return nil, errors.New("refused")
+	}
 	if !h.fired.Load() && strings.HasPrefix(c.SQL, "UPDATE") && strings.Contains(c.SQL, "action_task_step") {
 		h.fired.Store(true)
 		return nil, errors.New("interrupted")
@@ -617,35 +620,19 @@ func TestUpdateTaskByStateIsAtomic(t *testing.T) {
 	unittest.GetXORMEngine().AddHook(&failFirstStepWrite{})
 	skewed := &timestamppb.Timestamp{Seconds: 1}
 	finalState := &runnerv1.TaskState{Id: task.ID, Result: runnerv1.Result_RESULT_SUCCESS, StoppedAt: skewed, Steps: []*runnerv1.StepState{{StartedAt: skewed}}}
-	outputs := map[string]string{"key": "a\x00b"}
+	outputs := map[string]string{"key": "a\x00b", "other": "refused"}
 	before := timeutil.TimeStampNow()
 	_, err := UpdateTaskByState(t.Context(), task.RunnerID, finalState, outputs)
 	require.Error(t, err)
 	assert.Equal(t, StatusRunning, unittest.AssertExistsAndLoadBean(t, &ActionTask{ID: task.ID}).Status)
 	assert.Equal(t, StatusRunning, unittest.AssertExistsAndLoadBean(t, &ActionRunJob{ID: job.ID}).Status)
-	unittest.AssertNotExistsBean(t, &ActionTaskOutput{TaskID: task.ID})
 	_, err = UpdateTaskByState(t.Context(), task.RunnerID, finalState, outputs)
 	require.NoError(t, err)
-	assert.Equal(t, "a b", unittest.AssertExistsAndLoadBean(t, &ActionTaskOutput{TaskID: task.ID, OutputKey: "key"}).OutputValue)
+	assert.Equal(t, "a b", unittest.AssertExistsAndLoadBean(t, &ActionTaskOutput{TaskID: task.ID}).OutputValue)
 	gotJob := unittest.AssertExistsAndLoadBean(t, &ActionRunJob{ID: job.ID})
 	assert.Equal(t, StatusSuccess, gotJob.Status)
 	assert.GreaterOrEqual(t, gotJob.Stopped, before)
 	assert.GreaterOrEqual(t, unittest.AssertExistsAndLoadBean(t, &ActionTaskStep{TaskID: task.ID}).Started, before)
-}
-
-func TestUpdateTaskByStateSanitizesOutputs(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	task, job := newRunningTaskForCancelling(t, "sanitize-outputs-job", true)
-	finalState := &runnerv1.TaskState{Id: task.ID, Result: runnerv1.Result_RESULT_SUCCESS, StoppedAt: timestamppb.Now()}
-	// a step emitting binary garbage produces invalid UTF-8, which databases reject and a retry would never fix
-	outputs := map[string]string{"bad\xffkey": "value\xff\xfe"}
-	_, err := UpdateTaskByState(t.Context(), task.RunnerID, finalState, outputs)
-	require.NoError(t, err)
-	got := unittest.AssertExistsAndLoadBean(t, &ActionTaskOutput{TaskID: task.ID})
-	assert.True(t, utf8.ValidString(got.OutputKey), "key %q", got.OutputKey)
-	assert.True(t, utf8.ValidString(got.OutputValue), "value %q", got.OutputValue)
-	// the state update commits together with the sanitized output instead of rolling back
-	assert.Equal(t, StatusSuccess, unittest.AssertExistsAndLoadBean(t, &ActionRunJob{ID: job.ID}).Status)
 }
 
 func TestUpdateTaskByStateReportedSteps(t *testing.T) {

@@ -178,15 +178,8 @@ func (repo *Repository) loadTagInfoMessages(tags []*Tag) error {
 		if err != nil {
 			return err
 		}
-		limitReader, limitDiscard := limitDiscardReader(rd, info.Size, maxTagInfoObjectSize)
-		data, err := io.ReadAll(limitReader)
+		data, err := readBatchObject(rd, info.Size, maxTagInfoObjectSize)
 		if err != nil {
-			return err
-		}
-		if err = limitDiscard(); err != nil {
-			return err
-		}
-		if _, err = rd.Discard(1); err != nil {
 			return err
 		}
 		_, message, _ := bytes.Cut(data, []byte("\n\n")) // the message follows the headers
@@ -359,15 +352,7 @@ func (repo *Repository) getTag(ctx context.Context, tagID ObjectID, name string)
 	}
 
 	// then we need to parse the tag and load the commit
-	limitReader, limitDiscard := limitDiscardReader(rd, info.Size, MaxGitObjectSize)
-	data, err := io.ReadAll(limitReader)
-	if err != nil {
-		return nil, err
-	}
-	if err = limitDiscard(); err != nil {
-		return nil, err
-	}
-	_, err = rd.Discard(1)
+	data, err := readBatchObject(rd, info.Size, MaxGitObjectSize)
 	if err != nil {
 		return nil, err
 	}

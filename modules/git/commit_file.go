@@ -30,12 +30,8 @@ func NewCommitFileStatus() *CommitFileStatus {
 // Shared trees can make the file list of a commit much larger than the repository.
 var maxCommitFileStatusSize = 2 * 1024 * 1024
 
-// errCommitFileStatusLimit stops the scanner when the list exceeds maxCommitFileStatusSize,
-// distinct from the bufio.ErrTooLong the scanner itself returns for a single too-long path.
-var errCommitFileStatusLimit = errors.New("commit file list exceeds the size limit")
-
 // GetCommitFileStatus returns file status of commit in given repository.
-// If the list cannot be completed, the files read so far are returned together with ErrTooManyChangedFiles.
+// Only the first files are returned if the commit changes too many.
 func GetCommitFileStatus(ctx context.Context, repo RepositoryFacade, commitID string) (*CommitFileStatus, error) {
 	cmd := gitcmd.NewCommand("log", "--name-status", "-m", "--pretty=format:", "--first-parent", "--no-renames", "-z", "-1").
 		AddDynamicArguments(commitID).WithRepo(repo)
@@ -48,7 +44,7 @@ func GetCommitFileStatus(ctx context.Context, repo RepositoryFacade, commitID st
 		}
 		size += len(chunk) + 16 // with the string header
 		if size > maxCommitFileStatusSize {
-			return errCommitFileStatusLimit
+			return bufio.ErrTooLong
 		}
 		file := string(chunk)
 		switch modifier[0] {
@@ -62,10 +58,8 @@ func GetCommitFileStatus(ctx context.Context, repo RepositoryFacade, commitID st
 		modifier = ""
 		return nil
 	})
-	if errors.Is(err, errCommitFileStatusLimit) || errors.Is(err, bufio.ErrTooLong) {
-		// the size limit was exceeded, or a single path is longer than the scanner buffer: the list is incomplete
+	if errors.Is(err, bufio.ErrTooLong) { // also returned for a path that is too long
 		log.Warn("Only the first files of commit %s in %s are listed", commitID, repo.GitRepoLocation())
-		return fileStatus, ErrTooManyChangedFiles
 	} else if err != nil {
 		return nil, err
 	}

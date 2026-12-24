@@ -13,13 +13,13 @@ import (
 	gmutil "github.com/yuin/goldmark/util"
 )
 
-// NewLimitedParser returns goldmark's parser with tables and strikethrough. It limits nested lists, nested link destinations,
-// emphasis delimiters and padded table cells, which need quadratic work or memory otherwise.
+// NewLimitedParser returns goldmark's parser with tables and strikethrough. It limits nested lists and quotes, nested link destinations,
+// expanded references, emphasis delimiters and padded table cells, which need quadratic work or memory otherwise.
 func NewLimitedParser(emphasisParser parser.InlineParser) parser.Parser {
 	blockParsers := parser.DefaultBlockParsers()
 	for i, v := range blockParsers {
-		if v.Value == parser.NewListParser() {
-			blockParsers[i].Value = &limitedListParser{parser.NewListParser()}
+		if p, ok := v.Value.(parser.BlockParser); ok && (p == parser.NewListParser() || p == parser.NewBlockquoteParser()) {
+			blockParsers[i].Value = &limitedBlockParser{p}
 		}
 	}
 	linkParser := parser.NewLinkParser()
@@ -41,15 +41,15 @@ func NewLimitedParser(emphasisParser parser.InlineParser) parser.Parser {
 	)
 }
 
-const maxOpenBlocksForList = 200 // each list level opens two blocks
+const maxOpenBlocks = 200 // each list level opens two blocks
 
-// limitedListParser treats deeper list markers as text, goldmark scans the rest of the line again for each marker.
-type limitedListParser struct {
+// limitedBlockParser treats deeper list and quote markers as text.
+type limitedBlockParser struct {
 	parser.BlockParser
 }
 
-func (p *limitedListParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
-	if len(pc.OpenedBlocks()) >= maxOpenBlocksForList {
+func (p *limitedBlockParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	if len(pc.OpenedBlocks()) >= maxOpenBlocks {
 		return nil, parser.NoChildren
 	}
 	return p.BlockParser.Open(parent, reader, pc)
@@ -68,7 +68,30 @@ func (p *limitedLinkParser) Parse(parent ast.Node, block text.Reader, pc parser.
 	if destination, ok := bytes.CutPrefix(line, []byte("](")); ok && !isLinkDestinationAllowed(destination) {
 		return nil
 	}
-	return p.InlineParser.Parse(parent, block, pc)
+	return p.InlineParser.Parse(parent, block, &limitedReferenceContext{pc, max(minReferencesSize, len(block.Source()))})
+}
+
+const minReferencesSize = 100 * 1024 // the same as in cmark
+
+var referencesSizeKey = parser.NewContextKey()
+
+// limitedReferenceContext finds no more references when their copies together exceed the size of the document.
+type limitedReferenceContext struct {
+	parser.Context
+	maxSize int
+}
+
+func (c *limitedReferenceContext) Reference(label string) (parser.Reference, bool) {
+	reference, ok := c.Context.Reference(label)
+	if !ok {
+		return nil, false
+	}
+	size, _ := c.Get(referencesSizeKey).(int)
+	if size += len(reference.Destination()) + len(reference.Title()); size > c.maxSize {
+		return nil, false
+	}
+	c.Set(referencesSizeKey, size)
+	return reference, true
 }
 
 func isLinkDestinationAllowed(destination []byte) bool {
@@ -120,7 +143,7 @@ func (p limitedDelimiterParser) Parse(parent ast.Node, reader text.Reader, pc pa
 	return node
 }
 
-const maxPaddedTableCells = 512 * 1024 // per document, the same as in cmark-gfm
+var maxPaddedTableCells = 512 * 1024 // per document, cmark-gfm allows as many per table
 
 var paddedTableCellsKey = parser.NewContextKey()
 

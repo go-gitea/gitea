@@ -6,7 +6,6 @@ package issues
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -76,8 +75,7 @@ func parseCodeOwnerLines(data string) (lines []*codeOwnerLine, err error) {
 	section := ""
 	var owners []string
 
-	ruleCount, referenceCount := 0, 0
-	var patternCost int64 // 64-bit, the squared pattern length overflows int on 32-bit builds
+	ruleCount, patternCost, referenceCount := 0, 0, 0
 	lineNum := 0
 	for text := range strings.SplitSeq(data, "\n") {
 		lineNum++
@@ -121,7 +119,7 @@ func parseCodeOwnerLines(data string) (lines []*codeOwnerLine, err error) {
 		}
 
 		ruleCount++
-		patternCost += int64(len(tokens[0])) * int64(len(tokens[0]))
+		patternCost += len(tokens[0]) * len(tokens[0])
 		referenceCount += len(tokens) - 1
 		switch {
 		case ruleCount > maxCodeOwnerRules:
@@ -170,29 +168,26 @@ func loadCodeOwners(ctx context.Context, lines []*codeOwnerLine) (*codeOwnerLook
 		teams: make(map[int64]map[string]*org_model.Team),
 	}
 	var orgIDs []int64
-	for chunk := range slices.Chunk(userNames.Values(), db.DefaultMaxInSize) {
-		var users []*user_model.User
-		if err := db.GetEngine(ctx).In("lower_name", chunk).Find(&users); err != nil {
-			return nil, fmt.Errorf("loadCodeOwners: %w", err)
+	err := db.QueryAndProcessByChunk(userNames.Values(), func(chunk []string) (users []*user_model.User, err error) {
+		err = db.GetEngine(ctx).In("lower_name", chunk).Find(&users)
+		return users, err
+	}, func(user *user_model.User) error {
+		lookup.users[user.LowerName] = user
+		if user.IsOrganization() && orgNames.Contains(user.LowerName) {
+			orgIDs = append(orgIDs, user.ID)
+			lookup.teams[user.ID] = make(map[string]*org_model.Team)
 		}
-		for _, user := range users {
-			lookup.users[user.LowerName] = user
-			if user.IsOrganization() && orgNames.Contains(user.LowerName) {
-				orgIDs = append(orgIDs, user.ID)
-				lookup.teams[user.ID] = make(map[string]*org_model.Team)
-			}
-		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	for chunk := range slices.Chunk(orgIDs, db.DefaultMaxInSize) {
-		teams, err := org_model.GetTeamsByOrgIDs(ctx, chunk)
-		if err != nil {
-			return nil, fmt.Errorf("loadCodeOwners: %w", err)
-		}
-		for _, team := range teams {
-			lookup.teams[team.OrgID][team.Name] = team
-		}
-	}
-	return lookup, nil
+	return lookup, db.QueryAndProcessByChunk(orgIDs, func(chunk []int64) ([]*org_model.Team, error) {
+		return org_model.GetTeamsByOrgIDs(ctx, chunk)
+	}, func(team *org_model.Team) error {
+		lookup.teams[team.OrgID][team.Name] = team
+		return nil
+	})
 }
 
 // codeOwnerMatchTimeout bounds a single pattern match so a crafted pattern

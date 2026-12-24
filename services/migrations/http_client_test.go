@@ -69,7 +69,6 @@ func TestAuthTransportSendsCredentialsToSameHostOnly(t *testing.T) {
 }
 
 func TestMigrationAPIResponseLimit(t *testing.T) {
-	// each "{}" counts as one container plus one separator, so 500k of them exceed the 1M element cap
 	body := "[" + strings.Repeat("{},", 500*1000) + "{}]"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/version") {

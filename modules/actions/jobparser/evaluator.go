@@ -14,9 +14,9 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// maxEvaluatedSize is what one budget may charge together: Parse shares one budget across all expressions of a workflow,
-// the evaluators for stored jobs (if, concurrency, workflow_call outputs) get one per call. GitHub also limits the outputs of a job to 1 MiB.
-const maxEvaluatedSize = 1024 * 1024
+const evaluatedValueSize = 64 // memory of a value without its content
+
+var maxEvaluatedSize = 10 * 1024 * 1024 // the same as in GitHub's evaluator
 
 type evaluationBudget struct {
 	used int
@@ -45,7 +45,7 @@ func (b *evaluationBudget) newEvaluator(interpreter exprparser.Interpreter) expr
 func (b *evaluationBudget) spendValue(value reflect.Value) error {
 	switch value.Kind() {
 	case reflect.String:
-		return b.spend(value.Len())
+		return b.spend(evaluatedValueSize + value.Len())
 	case reflect.Interface, reflect.Pointer:
 		return b.spendValue(value.Elem())
 	case reflect.Slice, reflect.Array:
@@ -70,7 +70,7 @@ func (b *evaluationBudget) spendValue(value reflect.Value) error {
 			}
 		}
 	}
-	return b.spend(8)
+	return b.spend(evaluatedValueSize)
 }
 
 // expandMatrix first charges the values that are copied for each combination.
@@ -84,7 +84,7 @@ func (b *evaluationBudget) expandMatrix(strategy *Strategy) ([]model.MatrixCombi
 		}
 		valueCount := max(len(values.Content), 1)
 		combinations = min(combinations*valueCount, model.MaxMatrixCombinations)
-		size += 8 * countNodes(values) / valueCount
+		size += evaluatedValueSize * countNodes(values) / valueCount
 	}
 	if err := b.spend(size * combinations); err != nil {
 		return nil, err

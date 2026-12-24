@@ -619,30 +619,3 @@ func TestMarkdownCodeBlock(t *testing.T) {
 	testRender("```js ignore\ncode\n```", jsCommon)
 	testRender("    <any&content>\n", prefix+`<code class="chroma language-text">&lt;any&amp;content&gt;`+nl+`</code>`+suffix)
 }
-
-func TestMarkdownParserLimits(t *testing.T) {
-	render := func(input string) string {
-		var out strings.Builder
-		assert.NoError(t, markdown.Render(markup.NewTestRenderContext(), strings.NewReader(input), &out))
-		return out.String()
-	}
-
-	out := render(strings.Repeat("- ", 1000) + "x")
-	assert.Equal(t, 100, strings.Count(out, "<ul"))
-	assert.Contains(t, out, strings.Repeat("- ", 899)+"x")
-
-	isLink := func(destination string) bool { return strings.Contains(render("[a]("+destination+")"), "<a ") }
-	assert.True(t, isLink(strings.Repeat("(", 32)+strings.Repeat(")", 32)))
-	assert.False(t, isLink(strings.Repeat("(", 33)+strings.Repeat(")", 33)))
-	assert.True(t, isLink(`<b \<c\>>`))
-	assert.False(t, isLink("<b <c>"))
-
-	assert.Equal(t, 1001, strings.Count(render(strings.Repeat("*a* ", 1001)+"\n\n*b*"), "<em>"))
-
-	header := strings.Repeat("|a", 1000) + "\n" + strings.Repeat("|-", 1000) + "\n"
-	assert.Equal(t, 1, strings.Count(render(header+strings.Repeat("|b\n", 525)+"\n|a|b\n|-|-\n|c\n"), "<table")) // only the small table
-	assert.Contains(t, render(header+strings.Repeat("|b\n", 100)), "<table")
-	assert.NotContains(t, render(header+strings.Repeat(strings.Repeat(`\|`, 1000)+"\n", 530)), "<table") // escaped pipes are text
-	assert.Contains(t, render(strings.Repeat("a|", 1000)+strings.Repeat("\ntext", 530)+"\n\n|a\n|-\n"), "<table")
-	assert.Contains(t, render("|a|b|\n|-|-|\n"+strings.Repeat("c|d\n", 270_000)), "<table") // outer pipes are optional
-}

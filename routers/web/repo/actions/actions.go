@@ -370,7 +370,7 @@ func prepareScopedWorkflows(ctx *context.Context, curWorkflowID string, curWorkf
 			continue
 		}
 
-		entries, err := actions_service.ListScopedWorkflowNames(ctx, sourceRepo)
+		_, entries, err := actions_service.LoadParsedScopedWorkflows(ctx, sourceRepo)
 		if err != nil {
 			log.Error("scoped workflows list: parse %s: %v", sourceRepo.FullName(), err)
 			continue

@@ -608,7 +608,6 @@
   "form.org_still_own_packages": "This organization still owns one or more packages. Delete them first.",
   "form.target_branch_not_exist": "Target branch does not exist.",
   "form.target_ref_not_exist": "Target ref does not exist %s",
-  "form.target_ref_too_long": "Target ref name %s is too long, the maximum is 255 characters",
   "form.admin_cannot_delete_self": "You cannot delete yourself when you are an admin. Please remove your admin privileges first.",
   "user.change_avatar": "Change your avatar…",
   "user.joined_on": "Joined on %s",

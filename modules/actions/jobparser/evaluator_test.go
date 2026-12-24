@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gitea.dev/actionslib/pkg/model"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -17,67 +18,45 @@ import (
 )
 
 func TestEvaluationBudget(t *testing.T) {
-	inputs := map[string]any{"x": strings.Repeat("a", 100*1024)}
-
-	resolve := func(count int) error {
-		with, spec := map[string]string{}, &model.WorkflowCall{Inputs: map[string]model.WorkflowCallInput{}}
-		for i := range count {
-			name := fmt.Sprintf("v%d", i)
-			with[name] = "${{ inputs.x }}"
-			spec.Inputs[name] = model.WorkflowCallInput{Type: "string"}
-		}
-		var job Job
-		require.NoError(t, job.With.Encode(with))
-		_, err := ResolveCallerInputs("caller", &job, spec, nil, nil, nil, inputs)
-		return err
-	}
-	require.NoError(t, resolve(10))
-	require.ErrorIs(t, resolve(11), util.ErrInvalidArgument)
-
-	parse := func(name, matrix string, combinations int) error {
+	inputs := map[string]any{"x": strings.Repeat("a", 40*1024)}
+	parse := func(name, values, matrix string) error {
 		_, err := Parse(fmt.Appendf(nil, `
 on: push
 jobs:
   build:
     name: %s
     runs-on: ubuntu-latest
-    strategy: {matrix: {v: [0%s], %s}}
-`, name, strings.Repeat(", 0", combinations-1), matrix), WithGitContext(&model.GithubContext{Event: inputs}), WithInputs(inputs))
+    strategy: {matrix: {v: [%s], %s}}
+`, name, values, matrix), WithGitContext(&model.GithubContext{Event: inputs}), WithInputs(inputs))
 		return err
 	}
-	require.NoError(t, parse("${{ inputs.x }}", "", 10))
-	require.ErrorIs(t, parse("${{ inputs.x }}", "", 11), util.ErrInvalidArgument)
-	assert.ErrorIs(t, parse(strings.Repeat("a", 100*1024)+"${{ matrix.v }}", "", 11), util.ErrInvalidArgument)
-	assert.ErrorIs(t, parse("name", "w: [["+strings.Repeat("0, ", 2000)+"]]", 256), util.ErrInvalidArgument)
-	assert.ErrorIs(t, parse("name", "include: ["+strings.Repeat("{w: 0}, ", 3000)+"]", 256), util.ErrInvalidArgument)
-	assert.ErrorIs(t, parse("name", "w: [["+strings.Repeat("'${{ github }}', ", 11)+"]]", 1), util.ErrInvalidArgument)
+	repeat := strings.Repeat
 
-	parseIncludes := func(jobs, values int) error {
-		workflow := []byte("on: push\njobs:\n")
-		for job := range jobs {
-			workflow = fmt.Appendf(workflow, "  job%d:\n    runs-on: x\n    strategy:\n      matrix:\n        v: [0", job)
-			for value := range values - 1 {
-				workflow = fmt.Appendf(workflow, ", %d", value+1)
-			}
-			workflow = append(workflow, "]\n        include:\n"...)
-			for value := range values {
-				workflow = fmt.Appendf(workflow, "          - {v: %d, a: a%d, b: b%d, c: c%d}\n", value, value, value, value)
-			}
-		}
-		_, err := Parse(workflow, WithGitContext(&model.GithubContext{}))
-		return err
+	var values, includes strings.Builder
+	for i := range MaxJobNumPerRun {
+		fmt.Fprintf(&values, "%d, ", i)
+		fmt.Fprintf(&includes, "{v: %d, a: a%d, b: b%d, c: c%d}, ", i, i, i, i)
 	}
-	require.NoError(t, parseIncludes(1, 200))
-	require.NoError(t, parseIncludes(4, 64))
-	require.NoError(t, parseIncludes(1, MaxJobNumPerRun))
+	require.NoError(t, parse("name", values.String(), "include: ["+includes.String()+"]"))
 
-	// a stored job's if: is evaluated within the budget too; the sub-expressions of one if: share it,
-	// while actionslib's own memory budget only applies per Evaluate call
-	jobIf := func(value string) error {
-		job := &Job{If: yaml.Node{Kind: yaml.ScalarNode, Value: value}}
-		_, err := EvaluateJobIfExpression("job", job, nil, nil, nil, nil)
-		return err
+	defer test.MockVariableValue(&maxEvaluatedSize, 1024*1024)()
+	require.NoError(t, parse("${{ inputs.x }}", repeat("0, ", 25), ""))
+	require.ErrorIs(t, parse("${{ inputs.x }}", repeat("0, ", 26), ""), util.ErrInvalidArgument)
+	assert.ErrorIs(t, parse(repeat("a", 40*1024)+"${{ matrix.v }}", repeat("0, ", 26), ""), util.ErrInvalidArgument)
+	assert.ErrorIs(t, parse("name", repeat("0, ", 256), "w: [["+repeat("0, ", 2000)+"]]"), util.ErrInvalidArgument)
+	assert.ErrorIs(t, parse("name", "0", "w: [["+repeat("'${{ github }}', ", 26)+"]]"), util.ErrInvalidArgument)
+
+	with, spec := map[string]string{}, &model.WorkflowCall{Inputs: map[string]model.WorkflowCallInput{}}
+	for i := range 26 {
+		name := fmt.Sprintf("v%d", i)
+		with[name] = "${{ inputs.x }}"
+		spec.Inputs[name] = model.WorkflowCallInput{Type: "string"}
 	}
-	require.NoError(t, jobIf("${{ true }}"))
-	require.ErrorIs(t, jobIf(strings.Repeat("${{ true }}", 200000)), util.ErrInvalidArgument)
+	var job Job
+	require.NoError(t, job.With.Encode(with))
+	_, err := ResolveCallerInputs("caller", &job, spec, nil, nil, nil, inputs)
+	assert.ErrorIs(t, err, util.ErrInvalidArgument)
+
+	_, err = EvaluateJobIfExpression("job", &Job{If: yaml.Node{Kind: yaml.ScalarNode, Value: repeat("${{ true }}", 20000)}}, nil, nil, nil, nil)
+	assert.ErrorIs(t, err, util.ErrInvalidArgument)
 }

@@ -72,12 +72,7 @@ func findLFSFileFunc(ctx context.Context, repo *git.Repository, objectID git.Obj
 				continue
 			case "commit":
 				// Read in the commit to get its tree and in case this is one of the last used commits
-				readSize := min(info.Size, git.MaxGitObjectSize)
-				curCommit, err = git.CommitFromReader(git.MustIDFromString(commitID), io.LimitReader(batchReader, readSize))
-				if err != nil {
-					return nil, err
-				}
-				if err := git.DiscardFull(batchReader, info.Size-readSize+1); err != nil {
+				if curCommit, err = git.ReadBatchCommit(git.MustIDFromString(commitID), batchReader, info.Size); err != nil {
 					return nil, err
 				}
 
