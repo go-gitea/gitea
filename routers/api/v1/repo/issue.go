@@ -27,6 +27,7 @@ import (
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	issue_service "gitea.dev/services/issue"
+	pull_service "gitea.dev/services/pull"
 )
 
 // SearchIssues searches for issues across the repositories that the user has access to
@@ -135,11 +136,13 @@ func SearchIssues(ctx *context.APIContext) {
 	}
 
 	isClosed := common.ParseIssueFilterStateIsClosed(ctx.FormString("state"))
+	isPull := common.ParseIssueFilterTypeIsPull(ctx.FormString("type"))
 
 	repoIDs, allPublic, err := common.SearchIssuesRepoIDs(ctx, common.SearchIssuesRepoIDsOptions{
 		Doer:      ctx.Doer,
 		OwnerName: ctx.FormString("owner"),
 		TeamName:  ctx.FormString("team"),
+		IsPull:    isPull,
 	})
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrInvalidArgument) {
@@ -151,7 +154,6 @@ func SearchIssues(ctx *context.APIContext) {
 	}
 
 	keyword := ctx.FormTrim("q")
-	isPull := common.ParseIssueFilterTypeIsPull(ctx.FormString("type"))
 
 	var includedAnyLabels []int64
 	{
@@ -247,7 +249,7 @@ func SearchIssues(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	issues, err := issues_model.GetIssuesByIDs(ctx, ids, true)
+	issues, err := common.GetSearchedIssues(ctx, ctx.Doer, ids)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -980,8 +982,14 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 			return
 		}
 	} else if state == api.StateOpen && issue.IsClosed {
-		if err := issue_service.ReopenIssue(ctx, issue, ctx.Doer, ""); err != nil {
-			ctx.APIErrorInternal(err)
+		var err error
+		if issue.IsPull {
+			err = pull_service.ReopenPullRequest(ctx, issue, ctx.Doer)
+		} else {
+			err = issue_service.ReopenIssue(ctx, issue, ctx.Doer, "")
+		}
+		if err != nil {
+			ctx.APIErrorAuto(err)
 			return
 		}
 	}

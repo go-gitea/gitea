@@ -12,30 +12,22 @@ import (
 	"xorm.io/xorm"
 )
 
-func HashTeamInviteToken(ctx context.Context, x base.EngineMigration) error {
-	exist, err := x.Dialect().IsColumnExist(x.DB(), ctx, "team_invite", "token")
-	if err != nil || !exist {
-		return err
-	}
-
-	type TeamInvite struct {
+func AddTokenHashToActionRunnerToken(ctx context.Context, x base.EngineMigration) error {
+	type ActionRunnerToken struct {
 		ID        int64
-		Token     string `xorm:"<-"`
+		Token     string
 		TokenHash string `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`
 	}
 	if _, err := x.SyncWithOptions(xorm.SyncOptions{
 		IgnoreConstrains:  true,
 		IgnoreDropIndices: true,
-	}, new(TeamInvite)); err != nil {
+	}, new(ActionRunnerToken)); err != nil {
 		return err
 	}
 	return base.EngineTransaction(x, func(sess base.Session) error {
-		if err := base.IterateTableByColumn(ctx, x, sess, "id", nil, func(ctx context.Context, invite *TeamInvite) error {
-			_, err := sess.ID(invite.ID).Cols("token_hash").Update(&TeamInvite{TokenHash: base_module.EncodeSha256(invite.Token)})
+		return base.IterateTableByColumn(ctx, x, sess, "id", nil, func(ctx context.Context, token *ActionRunnerToken) error {
+			_, err := sess.ID(token.ID).Cols("token_hash").Update(&ActionRunnerToken{TokenHash: base_module.EncodeSha256(token.Token)})
 			return err
-		}); err != nil {
-			return err
-		}
-		return base.DropTableColumns(sess, "team_invite", "token")
+		})
 	})
 }

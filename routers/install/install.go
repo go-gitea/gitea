@@ -9,7 +9,6 @@ import (
 	"net/mail"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -421,13 +420,7 @@ func fillInstallConfigCleanUp(cfg setting.ConfigProvider) {
 func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigProvider, form *forms.InstallForm) bool {
 	log.Info("Save settings to custom config file %s", setting.CustomConf)
 
-	err := os.MkdirAll(filepath.Dir(setting.CustomConf), os.ModePerm)
-	if err != nil {
-		ctx.RenderWithErrDeprecated(ctx.Tr("install.save_config_failed", err), tplInstall, form)
-		return false
-	}
-
-	if err := cfg.SaveTo(setting.CustomConf); err != nil {
+	if err := cfg.Save(); err != nil {
 		ctx.RenderWithErrDeprecated(ctx.Tr("install.save_config_failed", err), tplInstall, form)
 		return false
 	}

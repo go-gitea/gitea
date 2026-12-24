@@ -9,6 +9,6 @@ import (
 	"gitea.dev/modelmigration/base"
 )
 
-func DropSession(_ context.Context, x base.EngineMigration) error {
-	return x.DropTables("session") // the renamed session cookie already ends old sessions, the schema sync recreates the table
+func DropOAuth2AuthorizationCode(_ context.Context, x base.EngineMigration) error {
+	return x.DropTables("oauth2_authorization_code") // codes expire after 10 minutes, the schema sync recreates the table
 }

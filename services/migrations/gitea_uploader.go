@@ -153,7 +153,7 @@ func (g *GiteaLocalUploader) CreateRepo(ctx context.Context, repo *base.Reposito
 		return err
 	}
 	g.repo.ObjectFormatName = objectFormat.Name()
-	return repo_model.UpdateRepositoryColsNoAutoTime(ctx, g.repo, "object_format_name")
+	return repo_model.UpdateRepositoryColsNoAutoTime(ctx, g.repo, "description", "website", "object_format_name")
 }
 
 // Close closes this uploader
@@ -812,10 +812,12 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 	if pullRequest.Issue.IsClosed && pr.Closed != nil {
 		pullRequest.Issue.ClosedUnix = timeutil.TimeStamp(pr.Closed.Unix())
 	}
-	if pullRequest.HasMerged && pr.MergedTime != nil {
-		pullRequest.MergedUnix = timeutil.TimeStamp(pr.MergedTime.Unix())
+	if pullRequest.HasMerged {
 		pullRequest.MergedCommitID = pr.MergeCommitSHA
 		pullRequest.MergerID = g.doer.ID
+		if pr.MergedTime != nil {
+			pullRequest.MergedUnix = timeutil.TimeStamp(pr.MergedTime.Unix())
+		}
 	}
 
 	// TODO: assignees

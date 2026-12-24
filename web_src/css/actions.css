@@ -75,12 +75,9 @@
   display: flex;
   padding-left: 2.5em;
 }
-.repository.actions .ui.vertical.menu details.scoped-workflow-group > .item > .gt-ellipsis {
+.scoped-workflow-group > .item > .gt-ellipsis {
+  flex: 1;
   font-size: 0.85714286em;
-}
-.repository.actions .ui.vertical.menu details.scoped-workflow-group > .item > .label {
-  margin-left: auto;
-  flex-shrink: 0;
 }
 
 .repository.actions .ui.vertical.menu details.scoped-workflow-group > summary {
@@ -94,6 +91,19 @@
 .repository.actions .ui.vertical.menu details.scoped-workflow-group > summary > .label {
   order: 2;
   margin-left: auto;
+}
+
+.item > .workflow-pin-button {
+  margin: -8px -8px -8px auto;
+  padding: 8px;
+  color: var(--color-text-light-2);
+  flex-shrink: 0;
+  visibility: hidden;
+}
+.item > .workflow-pin-button.pinned,
+.item:hover > .workflow-pin-button,
+.item:focus-within > .workflow-pin-button {
+  visibility: visible;
 }
 
 .action-view-header {
