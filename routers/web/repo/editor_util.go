@@ -101,7 +101,7 @@ func getCodeEditorConfigByEditorconfig(ctx *context_service.Context, treePath st
 	return ret
 }
 
-func editorContentWithLineEnding(content, oldContent string) string {
+func editorContentWithDominantLineEnding(content, oldContent string) string {
 	content = strings.ReplaceAll(content, "\r", "") // browsers submit form fields with CRLF
 	if strings.Count(oldContent, "\r\n")*2 > strings.Count(oldContent, "\n") {
 		return strings.ReplaceAll(content, "\n", "\r\n")

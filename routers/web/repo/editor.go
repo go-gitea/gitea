@@ -375,7 +375,7 @@ func EditFilePost(ctx *context.Context) {
 				Operation:     operation,
 				FromTreePath:  ctx.Repo.TreePath,
 				TreePath:      parsed.form.TreePath,
-				ContentReader: strings.NewReader(editorContentWithLineEnding(parsed.form.Content.Value(), oldContent)),
+				ContentReader: strings.NewReader(editorContentWithDominantLineEnding(parsed.form.Content.Value(), oldContent)),
 			},
 		},
 		Signoff:   parsed.form.Signoff,
