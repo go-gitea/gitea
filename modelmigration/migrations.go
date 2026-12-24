@@ -469,7 +469,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(390, "Add token_hash to action_runner_token", v29.AddTokenHashToActionRunnerToken),
 		newMigration(391, "Replace token with token_hash in team_invite", v29.HashTeamInviteToken),
 		newMigration(392, "Recreate oauth2_authorization_code with code_hash", v29.DropOAuth2AuthorizationCode),
-		newMigration(393, "Store database session IDs as sha256 hashes", v29.HashSessionIDs),
+		newMigration(393, "Recreate session with hashed keys", v29.DropSession),
 	}
 	return preparedMigrations
 }
