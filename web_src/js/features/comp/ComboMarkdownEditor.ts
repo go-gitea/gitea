@@ -75,7 +75,7 @@ export class ComboMarkdownEditor {
   easyMDEToolbarActions?: Record<string, EasyMdeToolbarAction>;
   easyMDEToolbarDefault!: string[];
 
-  textarea!: ComboMarkdownEditorTextarea;
+  textarea: ComboMarkdownEditorTextarea;
   textareaMarkdownToolbar!: HTMLElement;
   textareaAutosize?: ReturnType<typeof autosize>;
 
@@ -96,6 +96,7 @@ export class ComboMarkdownEditor {
     container._giteaComboMarkdownEditor = this;
     this.options = options;
     this.container = container;
+    this.textarea = container.querySelector('.markdown-text-editor')!;
   }
 
   async init() {
@@ -137,7 +138,6 @@ export class ComboMarkdownEditor {
   }
 
   setupTextarea() {
-    this.textarea = this.container.querySelector('.markdown-text-editor')!;
     this.textarea._giteaComboMarkdownEditor = this;
     this.textarea.id = generateElemId(`_combo_markdown_editor_`);
     this.textarea.addEventListener('input', () => triggerEditorContentChanged(this.container));
