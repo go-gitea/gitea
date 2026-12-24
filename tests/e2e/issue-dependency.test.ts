@@ -1,6 +1,6 @@
 import {env} from 'node:process';
 import {test, expect} from '@playwright/test';
-import {login, apiCreateRepo, apiCreateIssue, apiDeleteRepo, randomString} from './utils.ts';
+import {login, apiCreateRepo, apiCreateIssue, randomString} from './utils.ts';
 
 test('search dependency candidates', async ({page}) => {
   const repoName = `e2e-issue-dependency-${randomString(8)}`;
@@ -10,9 +10,6 @@ test('search dependency candidates', async ({page}) => {
   const [current] = await Promise.all(['Current', 'Candidate'].map((title) => apiCreateIssue(page.request, {owner: user, repo: repoName, title: `${title} ${marker}`})));
   await page.goto(`/${user}/${repoName}/issues/${current.index}`);
   const dropdown = page.locator('#new-dependency-drop-list');
-  await expect(dropdown.locator('.menu')).toBeAttached(); // created when the dropdown is initialized
-  await dropdown.click();
-  await dropdown.locator('input.search').fill(marker);
+  await dropdown.getByRole('combobox').fill(marker); // JS sets the role, so this waits for its init
   await expect(dropdown.locator('.menu .item')).toHaveText([/Candidate/]);
-  await apiDeleteRepo(page.request, user, repoName);
 });
