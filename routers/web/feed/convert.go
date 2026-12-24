@@ -17,6 +17,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
@@ -44,11 +45,11 @@ func toPullLink(ctx *context.Context, act *activities_model.Action) string {
 }
 
 func toSrcLink(ctx *context.Context, act *activities_model.Action) string {
-	return act.GetRepoAbsoluteLink(ctx) + "/src/" + util.PathEscapeSegments(act.GetBranch())
+	return act.GetRepoAbsoluteLink(ctx) + "/src/" + git.RefName(act.RefName).RefWebLinkPath()
 }
 
 func toReleaseLink(ctx *context.Context, act *activities_model.Action) string {
-	return act.GetRepoAbsoluteLink(ctx) + "/releases/tag/" + util.PathEscapeSegments(act.GetBranch())
+	return act.GetRepoAbsoluteLink(ctx) + "/releases/tag/" + util.PathEscapeSegments(act.GetTag())
 }
 
 // toAuthorEmail hides the real email address from anonymous visitors, same as convert.ToUser
@@ -225,8 +226,8 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 					)
 				}
 
-				if push.Len > 1 {
-					link = &feeds.Link{Href: fmt.Sprintf("%s/%s", setting.AppSubURL, push.CompareURL)}
+				if push.Len > 1 && push.CompareURL != "" {
+					link = &feeds.Link{Href: setting.AppURL + push.CompareURL}
 				} else if push.Len == 1 {
 					link = &feeds.Link{Href: fmt.Sprintf("%s/commit/%s", act.GetRepoAbsoluteLink(ctx), push.Commits[0].Sha1)}
 				}

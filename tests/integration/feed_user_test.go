@@ -9,11 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	activities_model "gitea.dev/models/activities"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -171,6 +174,36 @@ func TestFeedUser(t *testing.T) {
 				MakeRequest(t, reqAllowed, http.StatusOK)
 			})
 		}
+	})
+
+	t.Run("Links", func(t *testing.T) {
+		require.NoError(t, db.Insert(t.Context(), []*activities_model.Action{
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionPublishRelease, RefName: "refs/tags/v1.1"},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionMirrorSyncCreate, RefName: "refs/heads/feature/1"},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionMirrorSyncCreate, RefName: "refs/tags/v1.1"},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionCommitRepo, RefName: "refs/heads/master", Content: `{"Len":2,"CompareURL":"user2/repo1/compare/a...b"}`},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionCommitRepo, RefName: "refs/heads/develop", Content: `{"Len":2}`},
+		}))
+		feedLinks := func(link string) (links []string) {
+			var rss RSS
+			require.NoError(t, xml.Unmarshal(MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body.Bytes(), &rss))
+			links = append(links, rss.Channel.Link)
+			for _, item := range rss.Channel.Items {
+				links = append(links, item.Link)
+			}
+			return links
+		}
+		repoURL := setting.AppURL + "user2/repo1"
+		assert.Subset(t, feedLinks("/user2/repo1.rss"), []string{
+			repoURL + "/releases/tag/v1.1",
+			repoURL + "/src/branch/feature/1",
+			repoURL + "/src/tag/v1.1",
+			repoURL + "/compare/a...b",
+			repoURL + "/src/branch/develop",
+		})
+		assert.Equal(t, repoURL+"/releases", feedLinks("/user2/repo1/releases.rss")[0])
+		assert.Equal(t, repoURL+"/src/branch/master", feedLinks("/user2/repo1/rss/branch/master")[0])
+		assert.Equal(t, repoURL+"/src/branch/master/README.md", feedLinks("/user2/repo1/rss/branch/master/README.md")[0])
 	})
 
 	t.Run("RepoTagsWithoutReleasesAccess", func(t *testing.T) {

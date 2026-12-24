@@ -28,7 +28,7 @@ func showBranchFeed(ctx *context.Context, repo *repo.Repository, formatType stri
 	}
 
 	title := "Latest commits for branch " + ctx.Repo.BranchName
-	link := &feeds.Link{Href: repo.HTMLURL() + "/" + ctx.Repo.RefTypeNameSubURL()}
+	link := &feeds.Link{Href: repo.HTMLURL() + "/src/" + ctx.Repo.RefTypeNameSubURL()}
 
 	feed := &feeds.Feed{
 		Title:       title,
