@@ -4,15 +4,11 @@
 package convert
 
 import (
-	"context"
-
 	repo_model "gitea.dev/models/repo"
 	api "gitea.dev/modules/structs"
 )
 
-// ToPushMirror convert from repo_model.PushMirror and remoteAddress to api.TopicResponse
-func ToPushMirror(ctx context.Context, pm *repo_model.PushMirror) (*api.PushMirror, error) {
-	repo := pm.GetRepository(ctx)
+func ToPushMirror(repo *repo_model.Repository, pm *repo_model.PushMirror) *api.PushMirror {
 	return &api.PushMirror{
 		RepoName:       repo.Name,
 		RemoteName:     pm.RemoteName,
@@ -22,5 +18,5 @@ func ToPushMirror(ctx context.Context, pm *repo_model.PushMirror) (*api.PushMirr
 		LastError:      pm.LastError,
 		Interval:       pm.Interval.String(),
 		SyncOnCommit:   pm.SyncOnCommit,
-	}, nil
+	}
 }

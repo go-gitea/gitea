@@ -108,7 +108,9 @@ func addPushMirrorRemote(ctx context.Context, m *repo_model.PushMirror, addr str
 
 // RemovePushMirrorRemote removes the push mirror remote.
 func RemovePushMirrorRemote(ctx context.Context, m *repo_model.PushMirror) error {
-	_ = m.GetRepository(ctx)
+	if err := m.LoadRepo(ctx); err != nil {
+		return err
+	}
 	if err := git.ManagedRemoteRemove(ctx, m.Repo, m.RemoteName); err != nil && !git.IsRemoteNotExistError(err) {
 		return err
 	}
@@ -138,7 +140,7 @@ func DeleteRepoPushMirrorByID(ctx context.Context, repoID, pushMirrorID int64) e
 		return fmt.Errorf("DeletePushMirrors: %w", err)
 	}
 
-	audit.Record(ctx, audit_model.RepositoryMirrorPushRemove, pushMirror.GetRepository(ctx), "mirror_id", pushMirror.ID, "remote_address", pushMirror.RemoteAddress)
+	audit.Record(ctx, audit_model.RepositoryMirrorPushRemove, pushMirror.Repo, "mirror_id", pushMirror.ID, "remote_address", pushMirror.RemoteAddress)
 	return nil
 }
 
@@ -147,11 +149,9 @@ func SyncPushMirror(ctx context.Context, mirrorID int64) bool {
 	log.Trace("SyncPushMirror [mirror: %d]", mirrorID)
 	defer func() {
 		err := recover()
-		if err == nil {
-			return
+		if err != nil {
+			setting.PanicInDevOrTesting("PANIC when SyncPushMirror[%d]: %v", mirrorID, err)
 		}
-		// There was a panic whilst syncPushMirror...
-		log.Error("PANIC whilst syncPushMirror[%d] Panic: %v\nStacktrace: %s", mirrorID, err, log.Stack(2))
 	}()
 
 	// TODO: Handle "!exist" better
@@ -161,7 +161,10 @@ func SyncPushMirror(ctx context.Context, mirrorID int64) bool {
 		return false
 	}
 
-	_ = m.GetRepository(ctx)
+	if err := m.LoadRepo(ctx); err != nil {
+		log.Error("SyncPushMirror [mirror: %d]: unable to LoadRepo: %v", mirrorID, err)
+		return false
+	}
 
 	m.LastError = ""
 
