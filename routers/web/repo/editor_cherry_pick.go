@@ -4,10 +4,8 @@
 package repo
 
 import (
-	"bytes"
 	"net/http"
 
-	"gitea.dev/modules/git"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
@@ -48,36 +46,16 @@ func CherryPickPost(ctx *context.Context) {
 	}
 
 	defaultCommitMessage := util.Iif(parsed.form.Revert, ctx.Locale.TrString("repo.commit.revert-header", fromCommitID), ctx.Locale.TrString("repo.commit.cherry-pick-header", fromCommitID))
-	opts := &files.ApplyDiffPatchOptions{
+	if _, err := files.CherryPick(ctx, ctx.Repo.Repository, ctx.Doer, fromCommitID, parsed.form.Revert, &files.ApplyDiffPatchOptions{
 		LastCommitID: parsed.form.LastCommit,
 		OldBranch:    parsed.OldBranchName,
 		NewBranch:    parsed.NewBranchName,
 		Message:      parsed.GetCommitMessage(defaultCommitMessage),
 		Author:       parsed.GitCommitter,
 		Committer:    parsed.GitCommitter,
-	}
-
-	// First try the simple plain read-tree -m approach
-	opts.Content = fromCommitID
-	if _, err := files.CherryPick(ctx, ctx.Repo.Repository, ctx.Doer, parsed.form.Revert, opts); err != nil {
-		// Drop through to the "apply" method
-		buf := &bytes.Buffer{}
-		if parsed.form.Revert {
-			err = git.GetReverseRawDiff(ctx, ctx.Repo.Repository, fromCommitID, buf)
-		} else {
-			err = git.GetRawDiff(ctx, ctx.Repo.GitRepo, fromCommitID, git.RawDiffPatch, buf)
-		}
-		if err == nil {
-			opts.Content = buf.String()
-			_, err = files.ApplyDiffPatch(ctx, ctx.Repo.Repository, ctx.Doer, opts)
-			if err != nil {
-				err = util.ErrorWrapTranslatable(err, "repo.editor.fail_to_apply_patch")
-			}
-		}
-		if err != nil {
-			editorHandleFileOperationError(ctx, parsed.NewBranchName, err)
-			return
-		}
+	}); err != nil {
+		editorHandleFileOperationError(ctx, parsed.NewBranchName, err)
+		return
 	}
 	redirectForCommitChoice(ctx, parsed, "")
 }

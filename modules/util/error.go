@@ -19,7 +19,8 @@ var (
 	ErrPermissionDenied = errorForUser{403, "permission denied"}
 	ErrNotExist         = errorForUser{404, "resource does not exist"}
 	ErrAlreadyExist     = errorForUser{409, "resource already exists"} // 409 Conflict
-	ErrContentTooLarge  = errorForUser{413, "content exceeds limit"}   // 413 Request Entity Too Large
+	ErrConflict         = errorForUser{409, "conflict"}
+	ErrContentTooLarge  = errorForUser{413, "content exceeds limit"} // 413 Request Entity Too Large
 
 	// ErrUnprocessableContent means request content is correct, but the server is unable to process the contained instructions
 	ErrUnprocessableContent = errorForUser{422, "unprocessable content"} // 422 Unprocessable Entity
