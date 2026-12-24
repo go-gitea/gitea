@@ -437,6 +437,16 @@ func IsCommitInBranch(ctx context.Context, repo gitrepo.RepositoryFacade, commit
 	return len(stdout) > 0, nil
 }
 
+// IsCommitInBranchOrTag checks if any branch or tag contains the commit.
+func IsCommitInBranchOrTag(ctx context.Context, repo gitrepo.RepositoryFacade, commitID string) (bool, error) {
+	stdout, _, err := gitcmd.NewCommand("for-each-ref", "--count=1", "--format=%(refname)").
+		AddOptionValues("--contains", commitID).
+		AddArguments(BranchPrefix, TagPrefix).
+		WithRepo(repo).
+		RunStdString(ctx)
+	return stdout != "", err
+}
+
 // getCommitBranchStart returns the commit where the branch diverged
 func getCommitBranchStart(ctx context.Context, repo RepositoryFacade, branch, endCommitID string, env []string) (string, error) {
 	stdout, _, err := gitcmd.NewCommand("rev-list").
