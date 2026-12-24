@@ -33,7 +33,7 @@ func configParseSubModules(r io.Reader) (*ObjectCache[*SubModule], error) {
 		}
 
 		// Section header [section]
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+		if strings.HasPrefix(line, "[") {
 			if subModule != nil {
 				subModules.Set(subModule.Path, subModule)
 			}
@@ -74,36 +74,22 @@ func configParseSubModules(r io.Reader) (*ObjectCache[*SubModule], error) {
 	return subModules, nil
 }
 
-// "git submodule add" quotes paths containing "#" or ";", so read values like git does
+// git quotes values containing "#" or ";", unquoted they start a comment
 func configParseValue(s string) string {
-	var buf []byte
-	keep, quoted := 0, false // unquoted trailing whitespace is dropped
+	var value strings.Builder
+	quoted := false
 	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
+		switch c := s[i]; {
 		case c == '"':
 			quoted = !quoted
-			continue
 		case !quoted && (c == '#' || c == ';'):
-			return string(buf[:keep])
+			return strings.TrimSpace(value.String())
 		case c == '\\' && i+1 < len(s):
 			i++
-			switch c = s[i]; c {
-			case 'n':
-				c = '\n'
-			case 't':
-				c = '\t'
-			case 'b':
-				c = '\b'
-			}
-			buf = append(buf, c)
-			keep = len(buf)
-			continue
-		}
-		buf = append(buf, c)
-		if quoted || (c != ' ' && c != '\t') {
-			keep = len(buf)
+			value.WriteByte(s[i])
+		default:
+			value.WriteByte(c)
 		}
 	}
-	return string(buf[:keep])
+	return value.String()
 }
