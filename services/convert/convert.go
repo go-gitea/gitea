@@ -290,7 +290,7 @@ func ToGPGKey(key *asymkey_model.GPGKey) *api.GPGKey {
 			KeyID:             k.KeyID,
 			PublicKey:         k.Content,
 			Created:           k.CreatedUnix.AsTime(),
-			Expires:           k.ExpiredUnix.AsTime(),
+			Expires:           k.ExpiredUnix.AsTimePtr(),
 			CanSign:           k.CanSign,
 			CanEncryptComms:   k.CanEncryptComms,
 			CanEncryptStorage: k.CanEncryptStorage,
@@ -308,7 +308,7 @@ func ToGPGKey(key *asymkey_model.GPGKey) *api.GPGKey {
 		KeyID:             key.KeyID,
 		PublicKey:         key.Content,
 		Created:           key.CreatedUnix.AsTime(),
-		Expires:           key.ExpiredUnix.AsTime(),
+		Expires:           key.ExpiredUnix.AsTimePtr(),
 		Emails:            emails,
 		SubsKey:           subkeys,
 		CanSign:           key.CanSign,
@@ -347,7 +347,7 @@ func ToDeployKey(ctx context.Context, repo *repo_model.Repository, deployKey *de
 		Title:       deployKey.Name,
 		Fingerprint: deployKey.Fingerprint,
 		Created:     deployKey.CreatedUnix.AsTime(),
-		ExpiresAt:   timeStampPtr(deployKey.ExpiresUnix),
+		ExpiresAt:   deployKey.ExpiresUnix.AsTimePtr(),
 		ReadOnly:    deployKey.IsReadOnly(),
 	}
 	if deployKey.KeyType == deploykey_model.KeyTypeSSH && deployKey.LoadPublicKey(ctx) == nil {
@@ -491,7 +491,7 @@ func ToAccessToken(token *auth.AccessToken) *api.AccessToken {
 		Scopes:         token.Scope.StringSlice(),
 		Created:        token.CreatedUnix.AsTime(),
 		Updated:        token.UpdatedUnix.AsTime(),
-		ExpiresAt:      timeStampPtr(token.ExpiresUnix),
+		ExpiresAt:      token.ExpiresUnix.AsTimePtr(),
 	}
 }
 
