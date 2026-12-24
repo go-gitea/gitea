@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	auth_model "gitea.dev/models/auth"
@@ -630,6 +631,21 @@ func TestUpdateTaskByStateIsAtomic(t *testing.T) {
 	assert.Equal(t, StatusSuccess, gotJob.Status)
 	assert.GreaterOrEqual(t, gotJob.Stopped, before)
 	assert.GreaterOrEqual(t, unittest.AssertExistsAndLoadBean(t, &ActionTaskStep{TaskID: task.ID}).Started, before)
+}
+
+func TestUpdateTaskByStateSanitizesOutputs(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	task, job := newRunningTaskForCancelling(t, "sanitize-outputs-job", true)
+	finalState := &runnerv1.TaskState{Id: task.ID, Result: runnerv1.Result_RESULT_SUCCESS, StoppedAt: timestamppb.Now()}
+	// a step emitting binary garbage produces invalid UTF-8, which databases reject and a retry would never fix
+	outputs := map[string]string{"bad\xffkey": "value\xff\xfe"}
+	_, err := UpdateTaskByState(t.Context(), task.RunnerID, finalState, outputs)
+	require.NoError(t, err)
+	got := unittest.AssertExistsAndLoadBean(t, &ActionTaskOutput{TaskID: task.ID})
+	assert.True(t, utf8.ValidString(got.OutputKey), "key %q", got.OutputKey)
+	assert.True(t, utf8.ValidString(got.OutputValue), "value %q", got.OutputValue)
+	// the state update commits together with the sanitized output instead of rolling back
+	assert.Equal(t, StatusSuccess, unittest.AssertExistsAndLoadBean(t, &ActionRunJob{ID: job.ID}).Status)
 }
 
 func TestUpdateTaskByStateReportedSteps(t *testing.T) {

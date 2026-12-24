@@ -513,6 +513,7 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 			// See https://docs.github.com/en/actions/using-jobs/defining-outputs-for-jobs
 
 			key, value = strings.ReplaceAll(key, "\x00", " "), strings.ReplaceAll(value, "\x00", " ") // postgresql doesn't like "\x00"
+			key, value = strings.ToValidUTF8(key, " "), strings.ToValidUTF8(value, " ")               // databases reject invalid UTF-8 and a retry would never succeed
 			if err := InsertTaskOutputIfNotExist(ctx, taskID, key, value); err != nil {
 				return fmt.Errorf("store task %d output %q: %w", taskID, key, err)
 			}
