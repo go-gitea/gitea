@@ -36,7 +36,7 @@ func ApplyCodeSuggestions(ctx context.Context, doer *user_model.User, doerPerm a
 		return err
 	}
 
-	// the commit exists from here on, failing would tell the user otherwise
+	// the commit exists from here on, so only log errors
 	canResolve, err := issues_model.CanMarkConversation(ctx, pr.Issue, doer, doerPerm)
 	if err != nil {
 		log.Error("ApplyCodeSuggestions: CanMarkConversation for %-v: %v", pr, err)

@@ -1,6 +1,5 @@
 import {POST} from '../modules/fetch.ts';
 import {showErrorToast} from '../modules/toast.ts';
-import {parseDom} from '../utils.ts';
 
 const preventListener = (e: Event) => e.preventDefault();
 
@@ -82,12 +81,6 @@ export function initMarkupTasklist(elMarkup: HTMLElement): void {
         }
         editContentZone.setAttribute('data-content-version', data.contentVersion);
         rawContent.textContent = newContent;
-        const suggestionControls = container.querySelector('.code-suggestion-controls');
-        if (suggestionControls) { // applying requires the current content version, and may not be possible anymore
-          const newControls = parseDom(data.content, 'text/html').querySelector('.code-suggestion-controls');
-          if (newControls) suggestionControls.replaceWith(newControls);
-          else suggestionControls.remove();
-        }
       } catch (err) {
         checkbox.checked = !checkbox.checked;
         console.error('exception occurred when updating markup task list', err);

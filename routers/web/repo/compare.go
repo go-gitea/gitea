@@ -786,16 +786,16 @@ func ExcerptBlob(ctx *context.Context) {
 			allComments, err := issues_model.FetchCodeComments(ctx, issue, ctx.Doer, filePath, ctx.FormBool("show_outdated"))
 			if err != nil {
 				log.Error("FetchCodeComments error: %v", err)
+			} else if lineComments, err := gitdiff.FollowCodeComments(ctx, gitRepo, allComments[filePath], commitID); err != nil {
+				log.Error("FollowCodeComments error: %v", err)
 			} else {
-				if lineComments, ok := allComments[filePath]; ok {
-					attachCommentsToLines(section, lineComments)
-					attachHiddenCommentIDs(section, lineComments)
-					var comments issues_model.CommentList
-					for _, line := range section.Lines {
-						comments = append(comments, line.Comments...)
-					}
-					pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, issue, comments)
+				attachCommentsToLines(section, lineComments)
+				attachHiddenCommentIDs(section, lineComments)
+				var comments issues_model.CommentList
+				for _, line := range section.Lines {
+					comments = append(comments, line.Comments...)
 				}
+				pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, issue, comments)
 			}
 		}
 	}

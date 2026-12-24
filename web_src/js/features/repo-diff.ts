@@ -41,8 +41,7 @@ function initDiffFileViewToggle(el: HTMLElement) {
   }));
 }
 
-// the comment that started a conversation can have been deleted, so use the first one that is left
-function getConversationCommentId(el: Element) {
+function getConversationCommentId(el: Element) { // the comment that started it can be deleted without a reload
   return el.closest('.conversation-holder')!.querySelector('.comment')!.id.replace('issuecomment-', '');
 }
 

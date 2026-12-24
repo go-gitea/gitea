@@ -71,7 +71,7 @@ func syncCodeComment(ctx context.Context, gitRepo *git.Repository, hunkCache *ca
 	if comment.CodeCommitID() == commitID {
 		return nil
 	}
-	startLine, line, intact, err := followCodeLines(ctx, gitRepo, hunkCache, comment, commitID)
+	startLine, line, intact, err := gitdiff.FollowCodeLines(ctx, gitRepo, hunkCache, comment, commitID)
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func SyncCodeComments(ctx context.Context, pr *issues_model.PullRequest) error {
 	}
 
 	hunkCache := cache.NewEphemeralCache()
-	var errs []error // a comment that can't be followed must not keep the others on wrong lines
+	var errs []error
 	blameTimedOut := false
 	for _, comment := range comments {
 		if comment.CodeCommitID() != "" {
@@ -281,10 +281,9 @@ func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOpti
 	opts.CommitSHA = cmp.Or(opts.CommitSHA, headCommitID)
 	displayedCommitID := headCommitID
 	if latestCommitID != "" && latestCommitID != headCommitID {
-		// the ID can be of any commit in the repository, and the patch shows its code
 		if perm, err := access_model.GetDoerRepoPermission(ctx, pr.BaseRepo, opts.Doer); err != nil {
 			return nil, err
-		} else if perm.CanRead(unit.TypeCode) {
+		} else if perm.CanRead(unit.TypeCode) { // the patch shows code of that commit
 			if commit, err := gitRepo.GetCommit(ctx, latestCommitID); err == nil {
 				displayedCommitID = commit.ID.String()
 			} else if !errors.Is(err, util.ErrNotExist) {
@@ -301,7 +300,6 @@ func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOpti
 	if err != nil {
 		return nil, err
 	}
-	// the lines can have moved or changed since the displayed commit
 	return comment, syncCodeComment(ctx, gitRepo, cache.NewEphemeralCache(), pr.MergeBase, comment, headCommitID)
 }
 

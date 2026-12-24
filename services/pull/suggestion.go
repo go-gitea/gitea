@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/gitdiff"
 )
 
 const codeSuggestionReasonPrefix = "repo.diff.suggestion.not_appliable."
@@ -144,62 +145,13 @@ func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *i
 	if err != nil {
 		return codeSuggestionEdit{}, err
 	}
-	startLine, endLine, intact, err := followCodeLines(ctx, loader.headRepo, loader.cache, comment, loader.headCommit.ID.String())
+	startLine, endLine, intact, err := gitdiff.FollowCodeLines(ctx, loader.headRepo, loader.cache, comment, loader.headCommit.ID.String())
 	if err != nil {
 		return codeSuggestionEdit{}, err
-	} else if !intact { // the comment shows the lines of its commit, others must not be replaced unseen
+	} else if !intact {
 		return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
 	}
 	return validateSuggestionLines(content, startLine, endLine, suggestion)
-}
-
-// followCodeLines returns the first and last line of a code comment in another commit, or zeros if one of them changed.
-// The lines are intact if those in between didn't change either.
-func followCodeLines(ctx context.Context, gitRepo *git.Repository, hunkCache *cache.EphemeralCache, comment *issues_model.Comment, commitID string) (startLine, endLine int64, intact bool, _ error) {
-	if comment.CodeCommitID() == commitID {
-		return comment.CodeStartLine(), comment.Line, true, nil
-	}
-	type hunksKey struct{ oldCommitID, newCommitID, path string }
-	hunks, err := cache.GetWithEphemeralCache(ctx, hunkCache, "diffHunks", hunksKey{comment.CodeCommitID(), commitID, comment.TreePath},
-		func(ctx context.Context, key hunksKey) ([]git.FileDiffHunk, error) {
-			return git.GetFileDiffHunks(ctx, gitRepo, key.oldCommitID, key.newCommitID, key.path)
-		})
-	if isErrBlameInvalidated(err) {
-		return 0, 0, false, nil
-	} else if err != nil {
-		return 0, 0, false, err
-	}
-	startLine, endLine, intact = followCodeRange(hunks, comment.CodeStartLine(), comment.Line)
-	return startLine, endLine, intact, nil
-}
-
-func followCodeRange(hunks []git.FileDiffHunk, oldStartLine, oldEndLine int64) (startLine, endLine int64, intact bool) {
-	if oldEndLine < 0 {
-		startLine, endLine, intact = followCodeRange(hunks, -oldStartLine, -oldEndLine)
-		return -startLine, -endLine, intact
-	}
-	startLine, endLine = oldStartLine, followCodeLine(hunks, oldEndLine)
-	if oldStartLine > 0 { // the start of a range across both sides refers to the merge base
-		startLine = followCodeLine(hunks, oldStartLine)
-	}
-	if startLine == 0 || endLine == 0 {
-		return 0, 0, false
-	}
-	return startLine, endLine, !slices.ContainsFunc(hunks, func(hunk git.FileDiffHunk) bool {
-		return hunk.OldStart <= oldEndLine && hunk.OldStart+hunk.OldCount > oldStartLine
-	})
-}
-
-func followCodeLine(hunks []git.FileDiffHunk, line int64) int64 {
-	current := line
-	for _, hunk := range hunks {
-		if hunk.OldStart+hunk.OldCount <= line {
-			current += hunk.NewCount - hunk.OldCount
-		} else if hunk.OldStart <= line {
-			return 0
-		}
-	}
-	return current
 }
 
 func validateSuggestionLines(head []byte, startLine, endLine int64, suggestion string) (codeSuggestionEdit, error) {

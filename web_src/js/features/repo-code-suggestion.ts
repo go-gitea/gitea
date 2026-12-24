@@ -60,7 +60,6 @@ function updateAllCodeSuggestionControls() {
   for (const controls of document.querySelectorAll('.code-suggestion-controls')) updateCodeSuggestionControls(controls);
 }
 
-// comments get edited, resolved, replaced and deleted, but the batch must only have suggestions the user can still see
 function pruneCodeSuggestionBatch() {
   const removed = Array.from(batch).filter((suggestion) => !document.querySelector(`.code-suggestion-controls[data-suggestion="${CSS.escape(suggestion)}"]`));
   if (!removed.length) return;
@@ -85,7 +84,7 @@ export function initRepoCodeSuggestion() {
   registerGlobalEventFunc('click', 'toggleCodeSuggestionBatch', (button) => {
     const suggestion = button.closest('.code-suggestion-controls')!.getAttribute('data-suggestion')!;
     if (!batch.delete(suggestion)) batch.add(suggestion);
-    batchObserver.observe(document, {childList: true, subtree: true}); // only needed on pages with a batch
+    batchObserver.observe(document, {childList: true, subtree: true});
     updateAllCodeSuggestionControls();
   });
 }

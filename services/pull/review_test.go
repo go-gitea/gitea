@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/gitdiff"
 	pull_service "gitea.dev/services/pull"
 
 	"github.com/stretchr/testify/assert"
@@ -178,8 +179,8 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 			require.NoError(t, err)
 			return comment
 		}
-		slowComment := &issues_model.Comment{Type: issues_model.CommentTypeCode, PosterID: doer.ID, IssueID: issue.ID, TreePath: treePath, Line: 1} // has no commit, needs a blame
-		require.NoError(t, db.Insert(ctx, slowComment))
+		commentWithoutCommit := &issues_model.Comment{Type: issues_model.CommentTypeCode, PosterID: doer.ID, IssueID: issue.ID, TreePath: treePath, Line: 1}
+		require.NoError(t, db.Insert(ctx, commentWithoutCommit))
 		belowLongLine := create("long-line.txt", 1)
 		moved, changed, oldSide := create(treePath, 17, 5), create(treePath, 3), create(treePath, -15)
 
@@ -192,7 +193,7 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		newHead, err := gitRepo.GetRefCommitID(ctx, headRef)
 		require.NoError(t, err)
 		restoreTimeout := test.MockVariableValue(&git.BlameTimeout, time.Nanosecond)
-		err = pull_service.SyncCodeComments(ctx, pr) // still moves the other comments
+		err = pull_service.SyncCodeComments(ctx, pr)
 		restoreTimeout()
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 
@@ -204,11 +205,14 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: oldSide.ID}).Invalidated)
 		assert.EqualValues(t, 2, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: belowLongLine.ID}).Line)
 
-		// from a page that was loaded before the push
 		codeReader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 		late, err := pull_service.CreateCodeComment(ctx, codeReader, gitRepo, issue, 17, "test", treePath, true, headCommit.ID.String(), nil, 5)
 		require.NoError(t, err)
 		assert.Equal(t, []int64{6, 18}, []int64{late.CodeStartLine(), late.Line})
+
+		displayed, err := gitdiff.FollowCodeComments(ctx, gitRepo, map[int64]issues_model.CommentList{1: {create(treePath, 1)}, 18: {late}}, headCommit.ID.String())
+		require.NoError(t, err)
+		assert.Equal(t, map[int64]issues_model.CommentList{17: {late}}, displayed)
 	})
 }
 

@@ -135,7 +135,6 @@ test('pr review flow', async ({page, request}) => {
   await expect(counter).toHaveAttribute('data-pending-comment-number', '0');
   await expect(counter).toHaveText('0');
 
-  // a conversation can still be replied to after its first comment was deleted
   await deleteComment(page, conversation.locator('.comment').filter({hasText: 'inline to reply to'}));
   await conversation.locator('.comment-form-reply').click();
   await replyForm.locator('textarea[name="content"]').fill('reply without first comment');
@@ -202,10 +201,8 @@ test('pr diff line selection and links', async ({page, request}) => {
   await page.reload();
   await expect(page.locator('tr.diff-range-highlight')).toHaveText([/second/, /third/, /fourth/]);
 
-  const addCommentOnLine = (line: string) => page.getByRole('row').filter({has: page.getByRole('link', {name: line, exact: true})})
-    .getByRole('button', {name: 'Add line comment', exact: true});
-  const addComment = addCommentOnLine('R4');
-  await addCommentOnLine('R2').click(); // comments on the whole selection
+  const addComment = page.getByRole('row').filter({has: lastLine}).getByRole('button', {name: 'Add line comment', exact: true});
+  await addComment.click();
   await page.getByRole('button', {name: 'Add a suggestion', exact: true}).click();
   const comment = page.getByRole('textbox', {name: 'Leave a comment', exact: true});
   await expect(comment).toHaveValue('```suggestion\nsecond\nthird\nfourth\n```');

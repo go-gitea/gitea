@@ -41,9 +41,8 @@
   opacity: 1;
 }
 
-/* applying a suggestion moves the head and then reloads the page, its dialog stays open until then */
 .modal-page-blocked .diff-refresh-button {
-  visibility: hidden;
+  visibility: hidden; /* applying a suggestion moves the head and then reloads the page */
 }
 
 .code-diff .diff-review-table .diff-range-highlight :is(.lines-num, .lines-escape, .lines-type-marker, .lines-code) {

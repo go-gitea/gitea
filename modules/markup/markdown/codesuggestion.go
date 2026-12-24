@@ -26,11 +26,6 @@ func isCodeSuggestionFence(fenced *ast.FencedCodeBlock, source []byte) bool {
 	if fenced.Info == nil {
 		return false
 	}
-	for parent := fenced.Parent(); parent != nil; parent = parent.Parent() {
-		if parent.Kind() == ast.KindBlockquote { // quoting a suggestion in a reply doesn't suggest it again
-			return false
-		}
-	}
 	word, _, _ := bytes.Cut(fenced.Info.Segment.Value(source), []byte(" "))
 	return bytes.EqualFold(word, []byte("suggestion"))
 }
@@ -43,7 +38,7 @@ func codeSuggestionReplacement(fenced ast.Node, source []byte) string {
 	return replacement
 }
 
-// ParseCodeSuggestions returns the replacements of the fences that render shows as suggestions
+// ParseCodeSuggestions parses like render, so what is applied can't differ from what is shown
 func ParseCodeSuggestions(ctx context.Context, content string) []string {
 	if !strings.Contains(strings.ToLower(content), "suggestion") {
 		return nil

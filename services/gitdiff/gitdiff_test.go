@@ -496,9 +496,29 @@ func TestDiff_LoadComments(t *testing.T) {
 			issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 2})
 			user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 			diff := setupDefaultDiff()
-			assert.NoError(t, diff.LoadComments(t.Context(), issue, user, test.showOutdated))
+			assert.NoError(t, diff.LoadComments(t.Context(), nil, "", issue, user, test.showOutdated))
 			assert.Len(t, diff.Files[0].Sections[0].Lines[0].Comments, test.comments)
 		})
+	}
+}
+
+func TestFollowCodeRange(t *testing.T) {
+	hunks := []git.FileDiffHunk{{OldStart: 4, NewCount: 2}, {OldStart: 6, OldCount: 1, NewCount: 1}, {OldStart: 8, OldCount: 2}}
+	for _, c := range []struct {
+		start, end, newStart, newEnd int64
+		intact                       bool
+	}{
+		{1, 3, 1, 3, true},
+		{4, 5, 6, 7, true},
+		{3, 4, 3, 6, false},
+		{5, 7, 7, 9, false},
+		{7, 10, 9, 10, false},
+		{5, 6, 0, 0, false},
+		{8, 10, 0, 0, false},
+		{-5, -7, -7, -9, false},
+	} {
+		start, end, intact := followCodeRange(hunks, c.start, c.end)
+		assert.Equal(t, []any{c.newStart, c.newEnd, c.intact}, []any{start, end, intact}, "range %d to %d", c.start, c.end)
 	}
 }
 
