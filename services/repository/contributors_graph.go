@@ -209,13 +209,12 @@ func generateContributorStats(genDone chan struct{}, cache cache.StringCache, ca
 			continue
 		}
 		u := emailUsers.GetByEmail(userEmail)
-		if u != nil && !u.IsIndividual() && !u.IsTypeBot() {
-			u = nil
-		}
-		if u != nil {
+		if u != nil && (u.IsIndividual() || u.IsTypeBot()) {
 			// update userEmail with user's primary email address so
 			// that different mail addresses will linked to same account
 			userEmail = u.GetEmail()
+		} else {
+			u = nil
 		}
 		// duplicated logic
 		if _, ok := contributorsCommitStats[userEmail]; !ok {

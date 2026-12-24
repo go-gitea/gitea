@@ -39,5 +39,5 @@ func TestGitPatchPrepare(t *testing.T) {
 
 	const staleCommitID = "1111111111111111111111111111111111111111"
 	_, err = gitPatchPrepare(t.Context(), repo1, gitRepo, user2, &ApplyDiffPatchOptions{LastCommitID: staleCommitID})
-	require.Equal(t, ErrCommitIDDoesNotMatch{GivenCommitID: staleCommitID, CurrentCommitID: "65f1bf27bc3bf70f64657658635e66094edbcb4d"}, err)
+	require.Equal(t, ErrCommitIDDoesNotMatch{GivenCommitID: staleCommitID, CurrentCommitID: opts.LastCommitID}, err)
 }
