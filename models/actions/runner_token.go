@@ -33,8 +33,8 @@ import (
 // To avoid this, make it clear with {OwnerID: 0, RepoID: 1} for repo level tokens.
 type ActionRunnerToken struct {
 	ID        int64
-	Token     string                 `xorm:"UNIQUE"`                                // use TokenHash for lookups
-	TokenHash string                 `xorm:"VARCHAR(64) INDEX NOT NULL DEFAULT ''"` // sha256 of token
+	Token     string                 `xorm:"UNIQUE"`
+	TokenHash string                 `xorm:"VARCHAR(64) INDEX NOT NULL DEFAULT ''"` // sha256 of token, use it for lookups
 	OwnerID   int64                  `xorm:"index"`
 	Owner     *user_model.User       `xorm:"-"`
 	RepoID    int64                  `xorm:"index"`

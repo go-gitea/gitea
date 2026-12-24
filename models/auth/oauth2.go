@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"gitea.dev/models/db"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
@@ -416,7 +417,8 @@ type OAuth2AuthorizationCode struct {
 	ID                  int64        `xorm:"pk autoincr"`
 	Grant               *OAuth2Grant `xorm:"-"`
 	GrantID             int64
-	Code                string `xorm:"INDEX unique"`
+	Code                string `xorm:"-"`
+	CodeHash            string `xorm:"VARCHAR(64) UNIQUE NOT NULL DEFAULT ''"`
 	CodeChallenge       string
 	CodeChallengeMethod string
 	RedirectURI         string
@@ -496,7 +498,7 @@ func (code *OAuth2AuthorizationCode) ValidateCodeChallenge(verifier string) bool
 // GetOAuth2AuthorizationByCode returns an authorization by its code
 func GetOAuth2AuthorizationByCode(ctx context.Context, code string) (auth *OAuth2AuthorizationCode, err error) {
 	auth = new(OAuth2AuthorizationCode)
-	if has, err := db.GetEngine(ctx).Where("code = ?", code).Get(auth); err != nil {
+	if has, err := db.GetEngine(ctx).Where("code_hash = ?", base.EncodeSha256(code)).Get(auth); err != nil {
 		return nil, err
 	} else if !has {
 		return nil, nil //nolint:nilnil // return nil to indicate that the object does not exist
@@ -545,6 +547,7 @@ func (grant *OAuth2Grant) GenerateNewAuthorizationCode(ctx context.Context, redi
 		GrantID:             grant.ID,
 		RedirectURI:         redirectURI,
 		Code:                codeSecret,
+		CodeHash:            base.EncodeSha256(codeSecret),
 		CodeChallenge:       codeChallenge,
 		CodeChallengeMethod: codeChallengeMethod,
 		ValidUntil:          timeutil.TimeStamp(validUntil.Unix()),
