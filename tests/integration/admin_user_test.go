@@ -230,7 +230,7 @@ func TestAdminBotUser(t *testing.T) {
 		assert.Empty(t, doc.Find("#password").Nodes)
 		doc = NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/-/admin/users/%d", bot.ID)), http.StatusOK).Body)
 		assert.NotEmpty(t, doc.Find(`form[action$="/access_tokens"]`).Nodes)
-		assert.NotEmpty(t, doc.Find("dialog#regenerate-token").Nodes)
+		assert.NotEmpty(t, doc.Find("template#regenerate-token dialog").Nodes)
 	})
 
 	t.Run("EditWithoutAuthSource", func(t *testing.T) {

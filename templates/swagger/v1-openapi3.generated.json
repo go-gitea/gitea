@@ -1786,6 +1786,12 @@
             "type": "string",
             "x-go-name": "Created"
           },
+          "expires_at": {
+            "description": "The timestamp when the token expires, null if it never expires",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
           "id": {
             "description": "The unique identifier of the access token",
             "format": "int64",
@@ -4077,6 +4083,12 @@
       "CreateAccessTokenOption": {
         "description": "CreateAccessTokenOption options when create access token",
         "properties": {
+          "expires_at": {
+            "description": "When the token expires, defaults to never or to the expiry of the authenticating access token, which it cannot exceed",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
           "name": {
             "type": "string",
             "x-go-name": "Name"
@@ -4370,8 +4382,48 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "CreateDeployKeyOption": {
+        "description": "CreateDeployKeyOption options when creating a deploy key",
+        "properties": {
+          "expires_at": {
+            "description": "When the key expires, never if omitted",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
+          "key": {
+            "description": "An armored SSH key to add",
+            "type": "string",
+            "uniqueItems": true,
+            "x-go-name": "Key"
+          },
+          "read_only": {
+            "description": "Describe if the key has only read access or read/write",
+            "type": "boolean",
+            "x-go-name": "ReadOnly"
+          },
+          "title": {
+            "description": "Title of the key to add",
+            "type": "string",
+            "uniqueItems": true,
+            "x-go-name": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "key"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "CreateDeployKeyTokenOption": {
         "properties": {
+          "expires_at": {
+            "description": "When the token expires, never if omitted",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
           "read_only": {
             "description": "Describe if the token has only read access or read/write",
             "type": "boolean",
@@ -5557,6 +5609,12 @@
             "type": "string",
             "x-go-name": "CreatedAt"
           },
+          "expires_at": {
+            "description": "The timestamp when the token expires, null if it never expires",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
           "id": {
             "description": "The unique identifier of the access token",
             "format": "int64",
@@ -5661,6 +5719,12 @@
             "format": "date-time",
             "type": "string",
             "x-go-name": "Created"
+          },
+          "expires_at": {
+            "description": "ExpiresAt is the time when the deploy-key expires, null if it never expires",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
           },
           "fingerprint": {
             "description": "Fingerprint is the key's fingerprint",
@@ -28016,7 +28080,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateKeyOption"
+                "$ref": "#/components/schemas/CreateDeployKeyOption"
               }
             }
           },
