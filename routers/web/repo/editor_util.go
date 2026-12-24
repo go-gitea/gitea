@@ -101,25 +101,9 @@ func getCodeEditorConfigByEditorconfig(ctx *context_service.Context, treePath st
 	return ret
 }
 
-func getEditorconfigEndOfLine(ctx *context_service.Context, treePath string) string {
-	ec, _, err := ctx.Repo.GetEditorconfig(ctx)
-	if err != nil {
-		return ""
-	}
-	def, err := ec.GetDefinitionForFilename(treePath)
-	if err != nil {
-		return ""
-	}
-	return def.EndOfLine
-}
-
-// editorContentWithLineEnding converts the line breaks of the posted content (CRLF from a browser form) to the line ending
-// that most lines of the old content use, or to the editorconfig one on a tie (also for new files)
-func editorContentWithLineEnding(content, oldContent, editorconfigEndOfLine string) string {
-	content = strings.ReplaceAll(content, "\r", "")
-	crlf := strings.Count(oldContent, "\r\n")
-	lf := strings.Count(oldContent, "\n") - crlf
-	if crlf > lf || crlf == lf && editorconfigEndOfLine == "crlf" {
+func editorContentWithLineEnding(content, oldContent string) string {
+	content = strings.ReplaceAll(content, "\r", "") // browsers submit form fields with CRLF
+	if strings.Count(oldContent, "\r\n")*2 > strings.Count(oldContent, "\n") {
 		return strings.ReplaceAll(content, "\n", "\r\n")
 	}
 	return content

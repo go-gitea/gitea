@@ -39,11 +39,8 @@ func TestEditorUtils(t *testing.T) {
 		assert.LessOrEqual(t, testing.AllocsPerRun(1, func() { getParentTreeFields(longTreePath) }), float64(2))
 	})
 	t.Run("editorContentWithLineEnding", func(t *testing.T) {
-		posted := "a\r\nb\r\n"
-		assert.Equal(t, "a\r\nb\r\n", editorContentWithLineEnding(posted, "x\r\ny\r\n", ""))
-		assert.Equal(t, "a\r\nb\r\n", editorContentWithLineEnding(posted, "x\r\ny\r\nz\n", "lf"))
-		assert.Equal(t, "a\nb\n", editorContentWithLineEnding(posted, "x\r\ny\n", ""))
-		assert.Equal(t, "a\r\nb\r\n", editorContentWithLineEnding(posted, "x\r\ny\n", "crlf"))
-		assert.Equal(t, "a\r\nb\r\n", editorContentWithLineEnding("a\nb\n", "x\r\ny\r\n", ""))
+		assert.Equal(t, "a\nb\n", editorContentWithLineEnding("a\r\nb\r\n", ""))
+		assert.Equal(t, "a\nb\n", editorContentWithLineEnding("a\r\nb\r\n", "x\r\ny\n"))
+		assert.Equal(t, "a\r\nb\r\n", editorContentWithLineEnding("a\r\nb\r\n", "x\r\ny\r\nz\n"))
 	})
 }

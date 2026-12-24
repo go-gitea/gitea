@@ -355,21 +355,15 @@ func EditFilePost(ctx *context.Context) {
 
 	var oldContent string
 	if operation == "update" {
-		// fork-and-edit commits on a branch pushed from the base repository, not on the branch in the URL
-		commit, err := ctx.Repo.GitRepo.GetBranchCommit(ctx, parsed.OldBranchName)
-		var entry *git.TreeEntry
+		commit, err := ctx.Repo.GitRepo.GetBranchCommit(ctx, parsed.OldBranchName) // when editing in a fork, ctx.Repo.Commit is not the edited branch
 		if err == nil {
-			entry, err = commit.GetTreeEntryByPath(ctx, ctx.Repo.GitRepo, ctx.Repo.TreePath)
-		}
-		if err == nil {
-			oldContent, err = entry.Blob(ctx.Repo.GitRepo).GetBlobContent(ctx, setting.UI.MaxDisplayFileSize)
+			oldContent, err = commit.GetFileContent(ctx, ctx.Repo.GitRepo, ctx.Repo.TreePath, int(setting.UI.MaxDisplayFileSize))
 		}
 		if err != nil {
 			editorHandleFileOperationError(ctx, parsed.NewBranchName, err)
 			return
 		}
 	}
-	content := editorContentWithLineEnding(parsed.form.Content.Value(), oldContent, getEditorconfigEndOfLine(ctx, parsed.form.TreePath))
 
 	_, err := files_service.ChangeRepoFiles(ctx, ctx.Repo.Repository, ctx.Doer, &files_service.ChangeRepoFilesOptions{
 		LastCommitID: parsed.form.LastCommit,
@@ -381,7 +375,7 @@ func EditFilePost(ctx *context.Context) {
 				Operation:     operation,
 				FromTreePath:  ctx.Repo.TreePath,
 				TreePath:      parsed.form.TreePath,
-				ContentReader: strings.NewReader(content),
+				ContentReader: strings.NewReader(editorContentWithLineEnding(parsed.form.Content.Value(), oldContent)),
 			},
 		},
 		Signoff:   parsed.form.Signoff,
