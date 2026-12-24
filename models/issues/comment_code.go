@@ -147,14 +147,14 @@ func findCodeComments(ctx context.Context, opts FindCommentsOptions, issue *Issu
 	return comments[:n], nil
 }
 
-// FetchCodeCommentsByLine fetches the code comments for a given treePath and line number
-func FetchCodeCommentsByLine(ctx context.Context, issue *Issue, currentUser *user_model.User, treePath string, line, reviewID int64, showOutdatedComments bool) (CommentList, error) {
+// FetchConversation fetches the code comments of the conversation the given comment belongs to
+func FetchConversation(ctx context.Context, comment *Comment, currentUser *user_model.User, showOutdatedComments bool) (CommentList, error) {
 	opts := FindCommentsOptions{
 		Type:     CommentTypeCode,
-		IssueID:  issue.ID,
-		ReviewID: reviewID,
-		TreePath: treePath,
-		Line:     line,
+		IssueID:  comment.IssueID,
+		ReviewID: comment.ReviewID,
+		TreePath: comment.TreePath,
+		Line:     comment.Line,
 	}
-	return findCodeComments(ctx, opts, issue, currentUser, nil, showOutdatedComments)
+	return findCodeComments(ctx, opts, comment.Issue, currentUser, nil, showOutdatedComments)
 }

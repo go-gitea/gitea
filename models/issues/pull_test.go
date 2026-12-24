@@ -543,9 +543,8 @@ func testMergeBlockedByUnresolvedConversations(t *testing.T) {
 		require.NoError(t, db.Insert(t.Context(), comment))
 		return comment
 	}
-	protectBranch := &git_model.ProtectedBranch{ProtectedBranchConfig: git_model.ProtectedBranchConfig{BlockOnUnresolvedConversations: true}}
 	isBlocked := func() bool {
-		return issues_model.MergeBlockedByUnresolvedConversations(t.Context(), protectBranch, pr)
+		return issues_model.MergeBlockedByUnresolvedConversations(t.Context(), &git_model.ProtectedBranch{ProtectedBranchConfig: git_model.ProtectedBranchConfig{BlockOnUnresolvedConversations: true}}, pr)
 	}
 
 	addCodeComment(1)

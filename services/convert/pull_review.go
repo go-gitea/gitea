@@ -95,6 +95,7 @@ func ToPullReviewCommentList(ctx context.Context, review *issues_model.Review, d
 	for _, lines := range review.CodeComments {
 		for _, comments := range lines {
 			for _, comment := range comments {
+				comment.ResolveDoer = comments[0].ResolveDoer // replies share the resolve state of the first comment
 				apiComments = append(apiComments, ToPullReviewComment(ctx, comment, doer))
 			}
 		}

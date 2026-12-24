@@ -900,7 +900,7 @@ func MarkConversation(ctx context.Context, comment *Comment, doer *user_model.Us
 		return nil
 	}
 
-	var first Comment // holds the resolve state, the given comment can be a reply
+	var first Comment // the given comment can be a reply
 	if _, err := db.GetEngine(ctx).Cols("id", "type", "resolve_doer_id").
 		Where(builder.Eq{"issue_id": comment.IssueID, "type": CommentTypeCode, "review_id": comment.ReviewID, "tree_path": comment.TreePath, "line": comment.Line}).
 		Asc("created_unix", "id").

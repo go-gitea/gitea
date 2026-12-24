@@ -525,7 +525,7 @@ func MarkConversation(ctx context.Context, comment *issues_model.Comment, doer *
 		return err
 	}
 	if isResolve {
-		automergequeue.StartAutoMergeCheckByComment(ctx, comment)
+		automergequeue.StartAutoMergeCheckByIssueID(ctx, comment.IssueID)
 	}
 	return nil
 }

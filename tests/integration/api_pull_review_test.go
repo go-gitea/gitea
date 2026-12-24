@@ -479,11 +479,13 @@ func TestAPIPullReviewCommentResolveEndpoints(t *testing.T) {
 	codeComment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, pullIssue, 1, "resolve comment", "README.md", false, 0, latestCommitID, nil)
 	require.NoError(t, err)
 	require.NotNil(t, codeComment)
+	reply, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, pullIssue, 1, "reply", "README.md", false, codeComment.ReviewID, latestCommitID, nil)
+	require.NoError(t, err)
 
 	session := loginUser(t, doer.Name)
 	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 
-	resolveURL := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/comments/%d/resolve", repo.OwnerName, repo.Name, codeComment.ID)
+	resolveURL := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/comments/%d/resolve", repo.OwnerName, repo.Name, reply.ID)
 	unresolveURL := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/comments/%d/unresolve", repo.OwnerName, repo.Name, codeComment.ID)
 
 	req := NewRequest(t, http.MethodPost, resolveURL).AddTokenAuth(token)
@@ -494,6 +496,13 @@ func TestAPIPullReviewCommentResolveEndpoints(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotZero(t, updatedComment.ResolveDoerID)
 	assert.Equal(t, doer.ID, updatedComment.ResolveDoerID)
+	resp := MakeRequest(t, NewRequestf(t, http.MethodGet, "/api/v1/repos/%s/%s/pulls/%d/reviews/%d/comments", repo.OwnerName, repo.Name, pullIssue.Index, codeComment.ReviewID).AddTokenAuth(token), http.StatusOK)
+	reviewComments := DecodeJSON(t, resp, []*api.PullReviewComment{})
+	require.Len(t, reviewComments, 2)
+	for _, reviewComment := range reviewComments {
+		require.NotNil(t, reviewComment.Resolver)
+		assert.Equal(t, doer.ID, reviewComment.Resolver.ID)
+	}
 
 	// Resolving again should be idempotent
 	MakeRequest(t, req, http.StatusNoContent)

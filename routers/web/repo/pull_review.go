@@ -175,7 +175,7 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 	ctx.Data["PageIsPullFiles"] = origin == "diff"
 
 	showOutdatedComments := origin == "timeline" || GetShowOutdatedComments(ctx)
-	comments, err := issues_model.FetchCodeCommentsByLine(ctx, comment.Issue, ctx.Doer, comment.TreePath, comment.Line, comment.ReviewID, showOutdatedComments)
+	comments, err := issues_model.FetchConversation(ctx, comment, ctx.Doer, showOutdatedComments)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

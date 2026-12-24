@@ -886,7 +886,6 @@ func MergeBlockedByOutdatedBranch(protectBranch *git_model.ProtectedBranch, pr *
 	return protectBranch.BlockOnOutdatedBranch && !protectBranch.RequireMergeQueue && pr.CommitsBehind > 0 // the queue tests against the latest base
 }
 
-// MergeBlockedByUnresolvedConversations returns true if a submitted review has an unresolved conversation
 func MergeBlockedByUnresolvedConversations(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) bool {
 	if !protectBranch.BlockOnUnresolvedConversations {
 		return false
