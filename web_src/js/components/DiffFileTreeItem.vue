@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import SvgIcon from './SvgIcon.vue';
 import type {SvgName} from '../svg.ts';
-import {shallowRef} from 'vue';
+import {computed} from 'vue';
 import {type DiffStatus, type DiffTreeEntry, diffTreeStore} from '../modules/diff-file.ts';
 
 const props = defineProps<{
@@ -9,7 +9,11 @@ const props = defineProps<{
 }>();
 
 const store = diffTreeStore();
-const collapsed = shallowRef(props.item.IsViewed);
+const collapsed = computed(() => store.collapsedDirs.has(props.item.FullName));
+
+function toggleCollapsed() {
+  if (!store.collapsedDirs.delete(props.item.FullName)) store.collapsedDirs.add(props.item.FullName);
+}
 
 const diffStatusIcons: Record<DiffStatus, {name: SvgName, class: string}> = {
   '': {name: 'octicon-blocked', class: 'tw-text-red'},
@@ -26,7 +30,7 @@ const diffStatusIcons: Record<DiffStatus, {name: SvgName, class: string}> = {
 
 <template>
   <template v-if="item.EntryMode === 'tree'">
-    <div class="item-directory" :class="{ 'viewed': item.IsViewed }" :title="item.DisplayName" @click.stop="collapsed = !collapsed">
+    <div class="item-directory" :class="{ 'viewed': item.IsViewed }" :title="item.DisplayName" @click.stop="toggleCollapsed">
       <!-- directory -->
       <SvgIcon :name="collapsed ? 'octicon-chevron-right' : 'octicon-chevron-down'"/>
       <!-- eslint-disable-next-line vue/no-v-html -->

@@ -36,6 +36,7 @@ type DiffFileTree = {
   fullNameMap: Record<string, DiffTreeEntry>
   fileTreeIsVisible: boolean;
   selectedItem: string;
+  collapsedDirs: Set<string>;
   filenameFilterQuery: string;
   activeExtensions: ExtensionFilter;
 };
@@ -77,13 +78,27 @@ export function diffTreeStoreSetViewed(store: Reactive<DiffFileTree>, fullName: 
   }
 }
 
-function fillFullNameMap(map: Record<string, DiffTreeEntry>, entry: DiffTreeEntry) {
-  map[entry.FullName] = entry;
+// selects a file by its "#diff-<hash>" and opens the directories around it
+export function diffTreeStoreSelect(store: Reactive<DiffFileTree>, selectedItem: string) {
+  store.selectedItem = selectedItem;
+  // not by fullNameMap, a file and the directory that replaces it have the same name
+  const openTo = (entry: DiffTreeEntry): boolean => {
+    if (!entry.Children) return `#diff-${entry.NameHash}` === selectedItem;
+    const found = entry.Children.some(openTo);
+    if (found) store.collapsedDirs.delete(entry.FullName);
+    return found;
+  };
+  openTo(store.diffFileTree.TreeRoot);
+}
+
+function fillFullNameMap(store: Reactive<DiffFileTree>, entry: DiffTreeEntry) {
+  store.fullNameMap[entry.FullName] = entry;
   if (!entry.Children) return;
   entry.IsViewed = isEntryViewed(entry);
+  if (entry.IsViewed) store.collapsedDirs.add(entry.FullName);
   for (const child of entry.Children) {
     child.ParentEntry = entry;
-    fillFullNameMap(map, child);
+    fillFullNameMap(store, child);
   }
 }
 
@@ -94,11 +109,12 @@ export function reactiveDiffTreeStore(data: DiffFileTreeData, folderIcon: string
     folderOpenIcon,
     fileTreeIsVisible: false,
     selectedItem: '',
+    collapsedDirs: new Set(),
     filenameFilterQuery: '',
     activeExtensions: 'all',
     fullNameMap: {},
   });
-  fillFullNameMap(store.fullNameMap, data.TreeRoot);
+  fillFullNameMap(store, data.TreeRoot);
   return store;
 }
 

@@ -2806,6 +2806,7 @@
   "repo.diff.has_escaped": "This line has hidden Unicode characters",
   "repo.diff.show_file_tree": "Show file tree",
   "repo.diff.hide_file_tree": "Hide file tree",
+  "repo.diff.reveal_in_file_tree": "Reveal in file tree",
   "repo.diff.filter_files": "Filter files…",
   "repo.diff.filter_files_clear": "Clear filter",
   "repo.diff.filter_by_file_extension": "Filter by file extension",
