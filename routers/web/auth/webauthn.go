@@ -8,13 +8,14 @@ import (
 	"errors"
 	"net/http"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	wa "gitea.dev/modules/auth/webauthn"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -34,13 +35,13 @@ func WebAuthn(ctx *context.Context) {
 	// Ensure user is in a 2FA session.
 	idSess, ok := ctx.Session.Get("twofaUid").(int64)
 	if !ok {
-		ctx.ServerError("UserSignIn", errors.New("not in WebAuthn session"))
+		ctx.ServerErrorAuto(errors.New("not in WebAuthn session"))
 		return
 	}
 
 	hasTwoFactor, err := auth.HasTwoFactorByUID(ctx, idSess)
 	if err != nil {
-		ctx.ServerError("HasTwoFactorByUID", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -59,12 +60,12 @@ func WebAuthnPasskeyAssertion(ctx *context.Context) {
 	// a passkey is the only factor here
 	assertion, sessionData, err := wa.WebAuthn.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err != nil {
-		ctx.ServerError("webauthn.BeginDiscoverableLogin", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	if err := ctx.Session.Set("webauthnPasskeyAssertion", sessionData); err != nil {
-		ctx.ServerError("Session.Set", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -80,7 +81,7 @@ func WebAuthnPasskeyLogin(ctx *context.Context) {
 
 	sessionData, okData := ctx.Session.Get("webauthnPasskeyAssertion").(*webauthn.SessionData)
 	if !okData || sessionData == nil {
-		ctx.ServerError("ctx.Session.Get", errors.New("not in WebAuthn session"))
+		ctx.ServerErrorAuto(errors.New("not in WebAuthn session"))
 		return
 	}
 	defer func() {
@@ -140,27 +141,21 @@ func WebAuthnPasskeyLogin(ctx *context.Context) {
 	// Success! Get the credential and update the sign count with the new value we received.
 	dbCred, err := auth.GetWebAuthnCredentialByCredID(ctx, user.ID, cred.ID)
 	if err != nil {
-		ctx.ServerError("GetWebAuthnCredentialByCredID", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	dbCred.SignCount = cred.Authenticator.SignCount
 	if err := dbCred.UpdateSignCount(ctx); err != nil {
-		ctx.ServerError("UpdateSignCount", err)
-		return
-	}
-
-	if err := completePendingLinks(ctx, user); err != nil {
-		ctx.ServerError("completePendingLinks", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	remember := ctx.FormBool("remember")
-	if ctx.Session.Get("linkAccount") != nil { // the link page has no checkbox, the SSO sign-in being linked decides
-		remember = oauth2Remember(ctx)
-		_ = ctx.Session.Set(session.KeySignInMethod, session.SignInMethodOAuth2)
-	}
 	handleSignInFull(ctx, user, remember)
+	if ctx.Written() {
+		return
+	}
 	ctx.JSONRedirect(consumeAuthRedirectLink(ctx))
 }
 
@@ -169,23 +164,23 @@ func WebAuthnLoginAssertion(ctx *context.Context) {
 	// Ensure user is in a WebAuthn session.
 	idSess, ok := ctx.Session.Get("twofaUid").(int64)
 	if !ok || idSess == 0 {
-		ctx.ServerError("UserSignIn", errors.New("not in WebAuthn session"))
+		ctx.ServerErrorAuto(errors.New("not in WebAuthn session"))
 		return
 	}
 
 	user, err := user_model.GetUserByID(ctx, idSess)
 	if err != nil {
-		ctx.ServerError("UserSignIn", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	exists, err := auth.ExistsWebAuthnCredentialsForUID(ctx, user.ID)
 	if err != nil {
-		ctx.ServerError("UserSignIn", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if !exists {
-		ctx.ServerError("UserSignIn", errors.New("no device registered"))
+		ctx.ServerErrorAuto(errors.New("no device registered"))
 		return
 	}
 
@@ -193,12 +188,12 @@ func WebAuthnLoginAssertion(ctx *context.Context) {
 	// "discouraged" would hide credProtect protected credentials
 	assertion, sessionData, err := wa.WebAuthn.BeginLogin(webAuthnUser, webauthn.WithUserVerification(protocol.VerificationPreferred))
 	if err != nil {
-		ctx.ServerError("webauthn.BeginLogin", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	if err := ctx.Session.Set("webauthnAssertion", sessionData); err != nil {
-		ctx.ServerError("Session.Set", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.JSON(http.StatusOK, assertion)
@@ -209,17 +204,21 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 	idSess, ok := ctx.Session.Get("twofaUid").(int64)
 	sessionData, okData := ctx.Session.Get("webauthnAssertion").(*webauthn.SessionData)
 	if !ok || !okData || sessionData == nil || idSess == 0 {
-		ctx.ServerError("UserSignIn", errors.New("not in WebAuthn session"))
+		ctx.ServerErrorAuto(errors.New("not in WebAuthn session"))
 		return
 	}
 	defer func() {
 		_ = ctx.Session.Delete("webauthnAssertion")
 	}()
 
+	if rejectExpiredPendingOAuth2(ctx) {
+		return
+	}
+
 	// Load the user from the db
 	user, err := user_model.GetUserByID(ctx, idSess)
 	if err != nil {
-		ctx.ServerError("UserSignIn", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -231,6 +230,7 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 	if err != nil {
 		// Failed authentication attempt.
 		log.Info("Failed authentication attempt for %s from %s: %v", user.Name, ctx.RemoteAddr(), err)
+		audit.RecordAs(ctx, user, audit_model.UserAuthenticationFailTwoFactor, user)
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -241,6 +241,7 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 	if err != nil {
 		// Failed authentication attempt.
 		log.Info("Failed authentication attempt for %s from %s: %v", user.Name, ctx.RemoteAddr(), err)
+		audit.RecordAs(ctx, user, audit_model.UserAuthenticationFailTwoFactor, user)
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -249,6 +250,7 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 	// (This is set if the sign counter is less than the one we have stored.)
 	if cred.Authenticator.CloneWarning {
 		log.Info("Failed authentication attempt for %s from %s: cloned credential", user.Name, ctx.RemoteAddr())
+		audit.RecordAs(ctx, user, audit_model.UserAuthenticationFailTwoFactor, user)
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -256,23 +258,18 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 	// Success! Get the credential and update the sign count with the new value we received.
 	dbCred, err := auth.GetWebAuthnCredentialByCredID(ctx, user.ID, cred.ID)
 	if err != nil {
-		ctx.ServerError("GetWebAuthnCredentialByCredID", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	dbCred.SignCount = cred.Authenticator.SignCount
 	if err := dbCred.UpdateSignCount(ctx); err != nil {
-		ctx.ServerError("UpdateSignCount", err)
-		return
-	}
-
-	if err := completePendingLinks(ctx, user); err != nil {
-		ctx.ServerError("completePendingLinks", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	remember := ctx.Session.Get("twofaRemember").(bool) //nolint:forcetypeassert // must exist
-	handleSignInFull(ctx, user, remember)
-	_ = ctx.Session.Delete("twofaUid")
-	ctx.JSONRedirect(consumeAuthRedirectLink(ctx))
+	if finishTwoFactorSignIn(ctx, user, remember) {
+		ctx.JSONRedirect(consumeAuthRedirectLink(ctx))
+	}
 }

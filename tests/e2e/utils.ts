@@ -84,6 +84,13 @@ export async function apiCreateFiles(requestContext: APIRequestContext, owner: s
   }), 'apiCreateFiles');
 }
 
+export async function apiCreateWikiPage(requestContext: APIRequestContext, owner: string, repo: string, title: string, content: string, {headers}: {headers?: Record<string, string>} = {}) {
+  await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/wiki/new`, {
+    headers: headers || apiHeaders(),
+    data: {title, content_base64: globalThis.btoa(content)},
+  }), 'apiCreateWikiPage');
+}
+
 export async function apiCloseIssue(requestContext: APIRequestContext, owner: string, repo: string, issueIndex: number, {headers}: {headers?: Record<string, string>} = {}) {
   await apiRetry(() => requestContext.patch(`${baseUrl()}/api/v1/repos/${owner}/${repo}/issues/${issueIndex}`, {
     headers: headers || apiHeaders(),
@@ -103,6 +110,13 @@ export async function apiCreateBranch(requestContext: APIRequestContext, owner: 
     headers: apiHeaders(),
     data: {new_branch_name: name},
   }), 'apiCreateBranch');
+}
+
+export async function apiCreateBranchProtection(requestContext: APIRequestContext, owner: string, repo: string, ruleName: string, options: Record<string, unknown> = {}) {
+  await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/branch_protections`, {
+    headers: apiHeaders(),
+    data: {rule_name: ruleName, ...options},
+  }), 'apiCreateBranchProtection');
 }
 
 /** Create a PR via API. Returns the PR index for subsequent operations. */
@@ -130,10 +144,10 @@ export async function createProjectColumn(requestContext: APIRequestContext, own
   }), 'createProjectColumn');
 }
 
-export async function apiCreateProject(requestContext: APIRequestContext, owner: string, repo: string, title: string): Promise<number> {
+export async function apiCreateProject(requestContext: APIRequestContext, owner: string, repo: string, title: string, {templateType}: {templateType?: string} = {}): Promise<number> {
   const response = await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/projects`, {
     headers: apiHeaders(),
-    data: {title},
+    data: {title, template_type: templateType},
   }), 'apiCreateProject');
   return (await response.json()).id;
 }
@@ -238,6 +252,15 @@ export async function loginUser(page: Page, username: string) {
   return login(page, username, testUserPassword);
 }
 
+export async function signInWithPassword(page: Page, username: string) {
+  await page.waitForLoadState();
+  await page.context().clearCookies();
+  await page.goto('/user/login');
+  await page.getByLabel('Username or Email Address').fill(username);
+  await page.getByLabel('Password').fill(testUserPassword);
+  await page.getByRole('button', {name: 'Sign In', exact: true}).click();
+}
+
 export async function login(page: Page, username = env.GITEA_TEST_E2E_USER, password = env.GITEA_TEST_E2E_PASSWORD) {
   const response = await page.request.post('/user/login', {
     form: {user_name: username, password},
@@ -245,6 +268,21 @@ export async function login(page: Page, username = env.GITEA_TEST_E2E_USER, pass
   });
   const status = response.status();
   if (status !== 302 && status !== 303) throw new Error(`login as ${username} failed: HTTP ${status}`);
+}
+
+export async function waitForSortable(list: Locator) {
+  await expect.poll(() => list.evaluate((el) => Object.keys(el).some((key) => key.startsWith('Sortable')))).toBe(true);
+}
+
+export async function assertClipboardText(page: Page, text: string) {
+  // Firefox rejects a read that overlaps the page's still pending clipboard write
+  await expect.poll(() => page.evaluate(async () => {
+    try {
+      return await navigator.clipboard.readText();
+    } catch {
+      return null;
+    }
+  })).toBe(text);
 }
 
 export async function assertNoJsError(page: Page) {
@@ -261,7 +299,8 @@ export async function assertFlushWithParent(child: Locator, parent: Locator) {
 }
 
 export async function logout(page: Page) {
-  await page.context().clearCookies(); // workaround issues related to fomantic dropdown
+  await page.waitForLoadState();
+  await page.context().clearCookies();
   await page.goto('/');
   await expect(page.getByRole('link', {name: 'Sign In'})).toBeVisible();
 }

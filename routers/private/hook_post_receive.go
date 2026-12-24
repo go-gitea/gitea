@@ -4,77 +4,14 @@
 package private
 
 import (
-	"errors"
-	"fmt"
 	"net/http"
 
-	audit_model "gitea.dev/models/audit"
-	issues_model "gitea.dev/models/issues"
-	repo_model "gitea.dev/models/repo"
-	"gitea.dev/modules/git"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/private"
-	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
-	"gitea.dev/services/audit"
 	gitea_context "gitea.dev/services/context"
-	pull_service "gitea.dev/services/pull"
-	repo_service "gitea.dev/services/repository"
+	"gitea.dev/services/githook"
 )
-
-func hookPostReceiveCollectPushUpdates(opts *private.HookOptions, repo *repo_model.Repository) []*repo_module.PushUpdateOptions {
-	updates := make([]*repo_module.PushUpdateOptions, 0, len(opts.OldCommitIDs))
-	for i := range opts.OldCommitIDs {
-		refFullName := opts.RefFullNames[i]
-
-		// Only trigger activity updates for changes to branches or
-		// tags.  Updates to other refs (eg, refs/notes, refs/changes,
-		// or other less-standard refs spaces are ignored since there
-		// may be a very large number of them).
-		if refFullName.IsBranch() || refFullName.IsTag() {
-			option := &repo_module.PushUpdateOptions{
-				RefFullName:  refFullName,
-				OldCommitID:  opts.OldCommitIDs[i],
-				NewCommitID:  opts.NewCommitIDs[i],
-				PusherID:     opts.UserID,
-				PusherName:   opts.UserName,
-				RepoUserName: repo.OwnerName,
-				RepoName:     repo.Name,
-			}
-			updates = append(updates, option)
-		}
-	}
-	return updates
-}
-
-func hookPostReceiveSyncDatabaseBranches(ctx *gitea_context.PrivateContext, opts *private.HookOptions, repo *repo_model.Repository, updates []*repo_module.PushUpdateOptions) {
-	branchNames := make([]string, 0, len(updates))
-	for _, update := range updates {
-		if !update.RefFullName.IsBranch() {
-			continue
-		}
-		branchNames = append(branchNames, update.RefFullName.BranchName())
-		if !update.IsDelRef() {
-			pull_service.UpdatePullsRefs(ctx, repo, update)
-		}
-	}
-
-	if len(branchNames) == 0 {
-		return
-	}
-
-	gitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, repo)
-	if err != nil {
-		log.Error("failed to open git repo: %v", err)
-		return
-	}
-
-	if err = repo_service.SyncBranchesToDB(ctx, repo.ID, opts.UserID, gitRepo, branchNames); err != nil {
-		log.Error("failed to sync branch to DB: %v", err)
-	}
-}
 
 // HookPostReceive updates services and users
 func HookPostReceive(ctx *gitea_context.PrivateContext) {
@@ -83,161 +20,23 @@ func HookPostReceive(ctx *gitea_context.PrivateContext) {
 		setting.PanicInDevOrTesting("wiki hook-post-receive is not supported")
 		return
 	}
-
-	// In the post-receive hook, the git repo has received all changes,
-	// So even if any error happens, nothing can be stopped or undone, so the errors should be skipped
-	repo := ctx.Repo.Repository
-	updates := hookPostReceiveCollectPushUpdates(opts, repo) // first, collect updates and sync branches
-	hookPostReceiveSyncDatabaseBranches(ctx, opts, repo, updates)
-	hookPostReceiveSyncRepoDefaultBranch(ctx, opts, repo)
-	hookPostReceiveUpdateRepoByOptions(ctx, opts, repo)
-
-	// handle async updates (e.g.: notification, cache management, repo update time, etc.)
-	if err := repo_service.PushUpdates(updates...); err != nil {
-		log.Error("failed to push updates: %v", err)
-	}
-
-	hookPostReceiveRespondWithTrailer(ctx, opts, repo)
-}
-
-func hookPostReceiveUpdateRepoByOptions(ctx *gitea_context.PrivateContext, opts *private.HookOptions, repo *repo_model.Repository) {
-	isPrivate := opts.GitPushOptions.Bool(private.GitPushOptionRepoPrivate)
-	isTemplate := opts.GitPushOptions.Bool(private.GitPushOptionRepoTemplate)
-	// Handle Push Options
-	if !isPrivate.Has() && !isTemplate.Has() {
-		return
-	}
-
 	if !loadContextDoerPermission(ctx, opts.UserID, opts.UserExtDoerData) {
 		return
 	}
 
-	if !ctx.Repo.Permission.IsAdmin() {
-		return
+	receiveOpts := &githook.ReceiveOptions{
+		HookOptions: *opts,
+		Repo:        ctx.Repo.Repository,
+		GitRepo:     ctx.Repo.GitRepo,
+		Doer:        ctx.Doer,
+		Permission:  ctx.Repo.Permission,
 	}
-
-	// Only honor these options while the repo is still empty (the push-to-create
-	// case). On a populated repo a bare "git push -o repo.private=..." would
-	// silently flip visibility, bypassing the audit log, webhooks and notifications.
-	if !repo.IsEmpty {
-		return
-	}
-
-	// The repo is empty and being initialized by this push, so there is no
-	// dependent state (webhooks, notifications, visibility fan-out) to reconcile
-	// yet; setting the flags directly is sufficient in this push-to-create case.
-	if isPrivate.Has() && repo.IsPrivate != isPrivate.Value() &&
-		(isPrivate.Value() || !setting.Repository.ForcePrivate || ctx.Doer.IsAdmin) {
-		repo.IsPrivate = isPrivate.Value()
-		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_private"); err != nil {
-			log.Error("failed to update repo is_private: %v", err)
-		} else {
-			audit.RecordAs(ctx, ctx.Doer, audit_model.RepositoryVisibility, repo, "visibility", repo.IsPrivate)
-		}
-	}
-	if isTemplate.Has() && repo.IsTemplate != isTemplate.Value() {
-		repo.IsTemplate = isTemplate.Value()
-		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_template"); err != nil {
-			log.Error("failed to update repo is_template: %v", err)
-		}
-	}
-}
-
-func hookPostReceiveRespondWithTrailer(ctx *gitea_context.PrivateContext, opts *private.HookOptions, repo *repo_model.Repository) {
-	results := make([]private.HookPostReceiveBranchResult, 0, len(opts.OldCommitIDs))
-	baseRepo := repo
-	if repo.IsFork {
-		if err := repo.GetBaseRepo(ctx); err != nil {
-			ctx.PrivateInternalErrorf("failed to load base repo: %v", err)
-			return
-		}
-		if repo.BaseRepo.AllowsPulls(ctx) {
-			baseRepo = repo.BaseRepo
-		}
-	}
-
-	if !baseRepo.AllowsPulls(ctx) {
-		// We can stop there's no need to go any further
-		ctx.JSON(http.StatusOK, private.HookPostReceiveResult{})
-		return
-	}
-
-	// Now handle the pull request notification trailers
-	for i := range opts.OldCommitIDs {
-		refFullName := opts.RefFullNames[i]
-		newCommitID := opts.NewCommitIDs[i]
-
-		// If we've pushed a branch (and not deleted it)
-		if !git.IsEmptyCommitID(newCommitID) && refFullName.IsBranch() {
-			branch := refFullName.BranchName()
-
-			if branch == baseRepo.DefaultBranch && !repo.IsFork {
-				// If our branch is the default branch of an unforked repo - there's no PR to create or refer to
-				results = append(results, private.HookPostReceiveBranchResult{})
-				continue
-			}
-
-			pr, err := issues_model.GetUnmergedPullRequest(ctx, repo.ID, baseRepo.ID, branch, baseRepo.DefaultBranch, issues_model.PullRequestFlowGithub)
-			if err != nil && !errors.Is(err, util.ErrNotExist) {
-				ctx.PrivateInternalErrorf("failed to get active PR for branch %s: %v", branch, err)
-				return
-			}
-			if pr == nil {
-				results = append(results, private.HookPostReceiveBranchResult{
-					Message: setting.Git.PullRequestPushMessage && baseRepo.AllowsPulls(ctx),
-					Create:  true,
-					Branch:  branch,
-					URL:     fmt.Sprintf("%s/pulls/new/%s", repo.HTMLURL(), util.PathEscapeSegments(branch)),
-				})
-			} else {
-				results = append(results, private.HookPostReceiveBranchResult{
-					Message: setting.Git.PullRequestPushMessage && baseRepo.AllowsPulls(ctx),
-					Create:  false,
-					Branch:  branch,
-					URL:     fmt.Sprintf("%s/pulls/%d", baseRepo.HTMLURL(), pr.Index),
-				})
-			}
-		}
-	}
-	ctx.JSON(http.StatusOK, private.HookPostReceiveResult{Results: results})
-}
-
-func hookPostReceiveSyncRepoDefaultBranch(ctx *gitea_context.PrivateContext, opts *private.HookOptions, repo *repo_model.Repository) {
-	hasBranch := false
-	for _, refFullName := range opts.RefFullNames {
-		if hasBranch = refFullName.IsBranch(); hasBranch {
-			break
-		}
-	}
-	if !hasBranch {
-		return
-	}
-	gitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, repo)
+	wasEmpty := ctx.Repo.Repository.IsEmpty
+	githook.PostReceive(ctx, receiveOpts)
+	result, err := githook.PullRequestLinks(ctx, receiveOpts, wasEmpty)
 	if err != nil {
-		log.Error("failed to open git repo: %v", err)
+		ctx.PrivateInternalErrorf("%v", err)
 		return
 	}
-
-	// if default branch doesn't exist, try to guess one from existing git repo
-	_, err = gitRepo.GetBranchCommitID(ctx, repo.DefaultBranch)
-	if errors.Is(err, util.ErrNotExist) {
-		for _, guessBranchName := range []string{"main", "master"} {
-			if _, err = gitRepo.GetBranchCommitID(ctx, guessBranchName); err == nil {
-				repo.DefaultBranch = guessBranchName
-				err = repo_model.UpdateDefaultBranch(ctx, repo)
-				if err != nil {
-					log.Error("failed to update default branch: %v", err)
-					return
-				}
-				break
-			}
-		}
-	}
-
-	// if default branch was pushed, always keep the HEAD ref in sync
-	for _, refFullName := range opts.RefFullNames {
-		if refFullName.IsBranch() && refFullName.BranchName() == repo.DefaultBranch {
-			_ = git.SetDefaultBranch(ctx, repo, repo.DefaultBranch)
-		}
-	}
+	ctx.JSON(http.StatusOK, result)
 }

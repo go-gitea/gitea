@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/packages"
 	"gitea.dev/modules/test"
 
 	"github.com/dsnet/compress/bzip2"
@@ -74,6 +75,15 @@ func TestCommentsUnmarshal(t *testing.T) {
 	assert.Equal(t, "comment", c[0])
 }
 
+func TestBinariesUnmarshal(t *testing.T) {
+	for _, bin := range []string{`["bin/script"]`, `"bin/script"`} {
+		var metadata Metadata
+		require.NoError(t, json.Unmarshal([]byte(`{"bin": `+bin+`}`), &metadata))
+		assert.Equal(t, Binaries{"bin/script"}, metadata.Bin)
+	}
+	assert.Error(t, json.Unmarshal([]byte(`{"bin": {"script": "bin/script"}}`), &Metadata{}))
+}
+
 func TestParsePackage(t *testing.T) {
 	for _, tc := range []struct {
 		name, filename, content string
@@ -134,11 +144,13 @@ func TestParsePackage(t *testing.T) {
 		assertValidPackage(t, data, "", "gitea-composer-package.zip")
 	})
 
+	newBzip2Writer := func(w io.Writer) io.WriteCloser {
+		bz2Writer, _ := bzip2.NewWriter(w, nil)
+		return bz2Writer
+	}
+
 	t.Run("ValidTarBz2", func(t *testing.T) {
-		data := test.WriteTarCompression(func(w io.Writer) io.WriteCloser {
-			bz2Writer, _ := bzip2.NewWriter(w, nil)
-			return bz2Writer
-		}, map[string]string{"composer.json": buildComposerContent("1.0"), "README.md": readme}).Bytes()
+		data := test.WriteTarCompression(newBzip2Writer, map[string]string{"composer.json": buildComposerContent("1.0"), "README.md": readme}).Bytes()
 		assertValidPackage(t, data, "1.0", "gitea-composer-package.1.0.tar.bz2")
 	})
 
@@ -147,6 +159,18 @@ func TestParsePackage(t *testing.T) {
 			return gzip.NewWriter(w)
 		}, map[string]string{"composer.json": buildComposerContent(""), "README.md": readme}).Bytes()
 		assertValidPackage(t, data, "", "gitea-composer-package.tar.gz")
+	})
+
+	t.Run("DecompressionLimit", func(t *testing.T) {
+		defer test.MockVariableValue(&packages.ArchiveDecompressionFloor, 0)()
+		files := map[string]string{"dummy.txt": strings.Repeat("\x00", 1024*1024)}
+		for _, data := range [][]byte{
+			test.WriteTarCompression(gzip.NewWriter, files).Bytes(),
+			test.WriteTarCompression(newBzip2Writer, files).Bytes(),
+		} {
+			_, err := ParsePackage(bytes.NewReader(data))
+			assert.ErrorIs(t, err, packages.ErrContentTooLarge)
+		}
 	})
 
 	t.Run("ReadmeEncoding", func(t *testing.T) {

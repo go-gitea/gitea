@@ -14,9 +14,11 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 
 	"gitea.dev/modules/charset"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/packages"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
 
@@ -56,7 +58,7 @@ type Metadata struct {
 	Homepage    string            `json:"homepage,omitempty"`
 	License     Licenses          `json:"license,omitempty"`
 	Authors     []Author          `json:"authors,omitempty"`
-	Bin         []string          `json:"bin,omitempty"`
+	Bin         Binaries          `json:"bin,omitempty"`
 	Autoload    map[string]any    `json:"autoload,omitempty"`
 	AutoloadDev map[string]any    `json:"autoload-dev,omitempty"`
 	Extra       map[string]any    `json:"extra,omitempty"`
@@ -110,6 +112,18 @@ func (c *Comments) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// Binaries represents the binaries of a Composer package
+type Binaries []string
+
+// UnmarshalJSON reads from a string or array
+func (b *Binaries) UnmarshalJSON(data []byte) error {
+	if data[0] == '"' {
+		*b = make(Binaries, 1)
+		return json.Unmarshal(data, &(*b)[0])
+	}
+	return json.Unmarshal(data, (*[]string)(b))
+}
+
 // Author represents an author
 type Author struct {
 	Name     string `json:"name,omitempty"`
@@ -117,13 +131,14 @@ type Author struct {
 	Homepage string `json:"homepage,omitempty"`
 }
 
-var nameMatch = regexp.MustCompile(`\A[a-z0-9]([_\.-]?[a-z0-9]+)*/[a-z0-9](([_\.]?|-{0,2})[a-z0-9]+)*\z`)
+var nameMatch = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`\A[a-z0-9]([_\.-]?[a-z0-9]+)*/[a-z0-9](([_\.]?|-{0,2})[a-z0-9]+)*\z`)
+})
 
 type ReadSeekAt interface {
-	io.Reader
+	packages.SizedReader
 	io.ReaderAt
 	io.Seeker
-	Size() int64
 }
 
 func readPackageFileZip(r ReadSeekAt, filename string, limit int) ([]byte, error) {
@@ -147,8 +162,8 @@ func readPackageFileZip(r ReadSeekAt, filename string, limit int) ([]byte, error
 	return nil, fs.ErrNotExist
 }
 
-func readPackageFileTar(r io.Reader, filename string, limit int) ([]byte, error) {
-	tarReader := tar.NewReader(r)
+func readPackageFileTar(r io.Reader, archiveSize int64, filename string, limit int) ([]byte, error) {
+	tarReader := tar.NewReader(packages.NewArchiveLimitedReader(r, archiveSize))
 	for {
 		header, err := tarReader.Next()
 		if err == io.EOF {
@@ -202,14 +217,13 @@ func readPackageFile(pkgExt string, r ReadSeekAt, filename string, limit int) ([
 	case pkgExtZip:
 		return readPackageFileZip(r, filename, limit)
 	case pkgExtTarBz2:
-		bzip2Reader := bzip2.NewReader(r)
-		return readPackageFileTar(bzip2Reader, filename, limit)
+		return readPackageFileTar(bzip2.NewReader(r), r.Size(), filename, limit)
 	case pkgExtTarGz:
 		gzReader, err := gzip.NewReader(r)
 		if err != nil {
 			return nil, err
 		}
-		return readPackageFileTar(gzReader, filename, limit)
+		return readPackageFileTar(gzReader, r.Size(), filename, limit)
 	}
 	return nil, util.NewInvalidArgumentErrorf("not a valid package file")
 }
@@ -237,7 +251,7 @@ func ParsePackage(r ReadSeekAt, optVersion ...string) (*PackageInfo, error) {
 		return nil, err
 	}
 
-	if !nameMatch.MatchString(cj.Name) {
+	if !nameMatch().MatchString(cj.Name) {
 		return nil, ErrInvalidName
 	}
 

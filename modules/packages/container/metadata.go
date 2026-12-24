@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/packages/container/helm"
 	"gitea.dev/modules/validation"
@@ -86,6 +87,12 @@ func IsMediaTypeImageIndex(mt string) bool {
 }
 
 const maxImageConfigSize = 8 * 1024 * 1024
+
+const MaxManifestSize = 10 * 1024 * 1024 // https://github.com/opencontainers/distribution-spec/blob/main/spec.md#pushing-manifests
+
+func DecodeManifest(r io.Reader, v any) error {
+	return jsonlimit.DecodeWithLimit(r, MaxManifestSize, v)
+}
 
 // ParseImageConfig parses the metadata of an image config
 func ParseImageConfig(mediaType string, r io.Reader) (*Metadata, error) {
@@ -164,7 +171,7 @@ func parseOCIImageConfig(r io.Reader) (*Metadata, error) {
 
 func parseHelmConfig(r io.Reader) (*Metadata, error) {
 	var config helm.Metadata
-	if err := json.NewDecoder(r).Decode(&config); err != nil {
+	if err := jsonlimit.DecodeWithLimit(r, 100*1024*1024, &config); err != nil {
 		return nil, err
 	}
 

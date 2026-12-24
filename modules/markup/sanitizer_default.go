@@ -15,6 +15,29 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 )
 
+// GeneralSafeAttrs are generally safe attributes (reference: https://github.com/jch/html-pipeline)
+var GeneralSafeAttrs = []string{
+	"abbr", "accept", "accept-charset",
+	"accesskey", "action", "align", "alt",
+	"aria-describedby", "aria-hidden", "aria-label", "aria-labelledby",
+	"axis", "border", "cellpadding", "cellspacing", "char",
+	"charoff", "charset", "checked",
+	"clear", "cols", "colspan", "color",
+	"compact", "coords", "datetime", "dir",
+	"disabled", "enctype", "frame",
+	"headers", "height", "hreflang",
+	"hspace", "ismap", "label", "lang",
+	"maxlength", "media", "method",
+	"multiple", "nohref", "noshade",
+	"nowrap", "open", "prompt", "readonly", "rel", "rev",
+	"rows", "rowspan", "rules", "scope",
+	"selected", "shape", "size", "span",
+	"start", "summary", "tabindex", "target",
+	"title", "type", "usemap", "valign", "value",
+	"vspace", "width", "itemprop", "itemscope", "itemtype",
+	"data-markdown-generated-content", "data-attr-class",
+}
+
 func (st *Sanitizer) createDefaultPolicy() *bluemonday.Policy {
 	policy := bluemonday.UGCPolicy()
 
@@ -27,12 +50,14 @@ func (st *Sanitizer) createDefaultPolicy() *bluemonday.Policy {
 	// Checkboxes
 	policy.AllowAttrs("type").Matching(regexp.MustCompile(`^checkbox$`)).OnElements("input")
 	policy.AllowAttrs("checked", "disabled", "data-source-position").OnElements("input")
+	policy.AllowAttrs("for").Matching(regexp.MustCompile(`^user-content-`)).OnElements("label") // a label must not activate controls of the page
 
 	// Chroma always uses 1-2 letters for style names, we could tolerate it at the moment
 	policy.AllowAttrs("class").Matching(regexp.MustCompile(`^\w{0,2}$`)).OnElements("span")
 
-	// Line numbers on codepreview
+	// Line numbers and paste behavior on codepreview
 	policy.AllowAttrs("data-line-number").OnElements("span")
+	policy.AllowAttrs("data-paste-markdown-skip").OnElements("table")
 
 	// emoji aliases for dark theme inversion
 	policy.AllowAttrs("data-alias").OnElements("span")
@@ -102,30 +127,8 @@ func (st *Sanitizer) createDefaultPolicy() *bluemonday.Policy {
 		"encoding",
 	).OnElements(mathMLElements...)
 
-	// Allow generally safe attributes (reference: https://github.com/jch/html-pipeline)
-	generalSafeAttrs := []string{
-		"abbr", "accept", "accept-charset",
-		"accesskey", "action", "align", "alt",
-		"aria-describedby", "aria-hidden", "aria-label", "aria-labelledby",
-		"axis", "border", "cellpadding", "cellspacing", "char",
-		"charoff", "charset", "checked",
-		"clear", "cols", "colspan", "color",
-		"compact", "coords", "datetime", "dir",
-		"disabled", "enctype", "for", "frame",
-		"headers", "height", "hreflang",
-		"hspace", "ismap", "label", "lang",
-		"maxlength", "media", "method",
-		"multiple", "name", "nohref", "noshade",
-		"nowrap", "open", "prompt", "readonly", "rel", "rev",
-		"rows", "rowspan", "rules", "scope",
-		"selected", "shape", "size", "span",
-		"start", "summary", "tabindex", "target",
-		"title", "type", "usemap", "valign", "value",
-		"vspace", "width", "itemprop", "itemscope", "itemtype",
-		"data-markdown-generated-content", "data-attr-class",
-	}
 	generalSafeElements := []string{
-		"h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "br", "b", "center", "i", "strong", "em", "a", "pre", "code", "img", "tt",
+		"h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "br", "b", "center", "i", "strong", "em", "a", "pre", "code", "tt",
 		"div", "ins", "del", "sup", "sub", "p", "ol", "ul", "table", "thead", "tbody", "tfoot", "blockquote", "label",
 		"dl", "dt", "dd", "kbd", "q", "samp", "var", "hr", "ruby", "rt", "rp", "li", "tr", "td", "th", "s", "strike", "summary",
 		"details", "caption", "figure", "figcaption",
@@ -133,7 +136,8 @@ func (st *Sanitizer) createDefaultPolicy() *bluemonday.Policy {
 		"picture", "source",
 	}
 	// FIXME: Need to handle longdesc in img but there is no easy way to do it
-	policy.AllowAttrs(generalSafeAttrs...).OnElements(generalSafeElements...)
+	policy.AllowAttrs(GeneralSafeAttrs...).OnElements(append(generalSafeElements, "img")...)
+	policy.AllowAttrs("name").OnElements(generalSafeElements...) // named images can shadow browser APIs
 
 	// Custom keyword markup
 	defaultSanitizer.addSanitizerRules(policy, setting.ExternalSanitizerRules)

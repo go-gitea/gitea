@@ -79,7 +79,7 @@ type MigrateRepoForm struct {
 // RepoSettingForm form for changing repository settings
 type RepoSettingForm struct {
 	middleware.FormDefaultValidator
-	RepoName               string `binding:"TrimSpace;Required;AlphaDashDot;MaxSize(100)"`
+	RepoName               string `binding:"TrimSpace;AlphaDashDot;MaxSize(100)"`
 	Description            string `binding:"MaxSize(2048)"`
 	Website                string `binding:"ValidUrl;MaxSize(1024)"`
 	Interval               string
@@ -100,23 +100,25 @@ type RepoSettingForm struct {
 	// Advanced settings
 	EnableCode bool
 
-	EnableWiki         bool
-	EnableExternalWiki bool
-	DefaultWikiBranch  string
-	ExternalWikiURL    string
+	EnableWiki          bool
+	EnableExternalWiki  bool
+	DefaultWikiBranch   string
+	WikiFileTitleFormat string
+	ExternalWikiURL     string
 
 	EnableInternalTracker                 bool
 	EnableExternalTracker                 bool
 	ExternalTrackerURL                    string `binding:"TrimSpace"`
-	TrackerURLFormat                      string `binding:"TrimSpace"`
+	TrackerURLFormat                      string `binding:"TrimSpace;MaxSize(255)" locale:"repo.settings.tracker_url_format"`
 	TrackerIssueStyle                     string
-	ExternalTrackerRegexpPattern          string `binding:"TrimSpace"`
+	ExternalTrackerRegexpPattern          string `binding:"TrimSpace;MaxSize(255)" locale:"repo.settings.tracker_issue_style.regexp_pattern"`
 	EnableCloseIssuesViaCommitInAnyBranch bool
 
 	EnableProjects bool
 	ProjectsMode   string
 
-	EnableReleases bool
+	EnableReleases          bool
+	EnableImmutableReleases bool
 
 	EnablePackages bool
 
@@ -137,9 +139,11 @@ type RepoSettingForm struct {
 	DefaultDeleteBranchAfterMerge    bool
 	DefaultAllowMaintainerEdit       bool
 	DefaultTargetBranch              string
+	PullsCreationRestriction         string `binding:"In(reader,member,writer)"`
 	EnableTimetracker                bool
 	AllowOnlyContributorsToTrackTime bool
 	EnableIssueDependencies          bool
+	IssuesCreationRestriction        string `binding:"In(reader,member,writer)"`
 
 	// Signing Settings
 	TrustModel string
@@ -152,7 +156,7 @@ type RepoSettingForm struct {
 // ProtectBranchForm form for changing protected branch settings
 type ProtectBranchForm struct {
 	middleware.FormDefaultValidator
-	RuleName                      string `binding:"Required"`
+	RuleName                      string `binding:"Required;MaxSize(255)"`
 	RuleID                        int64
 	EnablePush                    string
 	WhitelistUsers                string
@@ -185,6 +189,15 @@ type ProtectBranchForm struct {
 	ProtectedFilePatterns         string
 	UnprotectedFilePatterns       string
 	BlockAdminMergeOverride       bool
+
+	RequireMergeQueue                      bool
+	MergeQueueMergeMethod                  string
+	MergeQueueMaxEntriesToBuild            int
+	MergeQueueMinEntriesToMerge            int
+	MergeQueueMaxEntriesToMerge            int
+	MergeQueueMinEntriesToMergeWaitMinutes int
+	MergeQueueGroupingStrategy             string
+	MergeQueueCheckResponseTimeoutMinutes  int
 }
 
 // WebhookForm form for changing web hook
@@ -209,6 +222,7 @@ type WebhookForm struct {
 	PullRequestReview        bool
 	PullRequestSync          bool
 	PullRequestReviewRequest bool
+	MergeGroup               bool
 	Wiki                     bool
 	Repository               bool
 	Release                  bool
@@ -217,7 +231,7 @@ type WebhookForm struct {
 	WorkflowRun              bool
 	WorkflowJob              bool
 	Active                   bool
-	BranchFilter             string `binding:"GlobPattern"`
+	BranchFilter             string `binding:"MaxSize(4000);GlobPattern"`
 	AuthorizationHeader      string
 	Secret                   string
 }
@@ -388,7 +402,7 @@ type EditProjectColumnForm struct {
 // CreateMilestoneForm form for creating milestone
 type CreateMilestoneForm struct {
 	middleware.FormDefaultValidator
-	Title    string `binding:"Required;MaxSize(50)"`
+	Title    string `binding:"TrimSpace;Required;MaxSize(50)"`
 	Content  string
 	Deadline string
 }
@@ -415,17 +429,18 @@ type InitializeLabelsForm struct {
 // swagger:model MergePullRequestOption
 type MergePullRequestForm struct {
 	middleware.FormDefaultValidator
-	// required: true
+	// The merge style, defaults to the default merge style of the repository
 	// enum: ["merge","rebase","rebase-merge","squash","fast-forward-only","manually-merged"]
-	Do                     string `json:"do" binding:"Required;In(merge,rebase,rebase-merge,squash,fast-forward-only,manually-merged)"`
-	MergeTitleField        string `json:"merge_title_field,omitempty"`
-	MergeMessageField      string `json:"merge_message_field,omitempty"`
-	MergeCommitID          string `json:"merge_commit_id,omitempty"` // only used for manually-merged
-	HeadCommitID           string `json:"head_commit_id,omitempty"`
-	ForceMerge             bool   `json:"force_merge,omitempty"`
-	MergeWhenChecksSucceed bool   `json:"merge_when_checks_succeed,omitempty"`
-	DeleteBranchAfterMerge *bool  `json:"delete_branch_after_merge,omitempty"`
-	HasMergeMessageField   bool   `form:"-" json:"-"`
+	Do                string `json:"do" binding:"In(merge,rebase,rebase-merge,squash,fast-forward-only,manually-merged)"`
+	MergeTitleField   string `json:"merge_title_field,omitempty"`
+	MergeMessageField string `json:"merge_message_field,omitempty"`
+	MergeCommitID     string `json:"merge_commit_id,omitempty"` // only used for manually-merged
+	HeadCommitID      string `json:"head_commit_id,omitempty"`
+	ForceMerge        bool   `json:"force_merge,omitempty"`
+	// Merge once branch protection requirements like required status checks and approvals are met. Other checks are not awaited.
+	MergeWhenChecksSucceed bool  `json:"merge_when_checks_succeed,omitempty"`
+	DeleteBranchAfterMerge *bool `json:"delete_branch_after_merge,omitempty"`
+	HasMergeMessageField   bool  `form:"-" json:"-"`
 }
 
 func (f *MergePullRequestForm) UnmarshalJSON(b []byte) error {
@@ -563,13 +578,6 @@ type EditReleaseForm struct {
 	Prerelease bool   `form:"prerelease"`
 	MakeLatest bool   `form:"make_latest"`
 	Files      []string
-}
-
-type WikiEditForm struct {
-	middleware.FormDefaultValidator
-	Title   string `binding:"TrimSpace;Required"`
-	Content string
-	Message string
 }
 
 // AddTimeManuallyForm form that adds spent time manually.

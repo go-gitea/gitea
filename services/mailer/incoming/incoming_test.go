@@ -4,13 +4,19 @@
 package incoming
 
 import (
+	"bufio"
+	"io"
+	"net"
 	"strings"
 	"testing"
 
 	"gitea.dev/modules/setting"
 
+	"github.com/emersion/go-imap"
+	"github.com/emersion/go-imap/client"
 	"github.com/jhillyerd/enmime/v2"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestIsAutomaticReply(t *testing.T) {
@@ -202,4 +208,28 @@ func TestExtractReply(t *testing.T) {
 			assert.Equal(t, c.expected, extractReply(c.input))
 		})
 	}
+}
+
+func TestSearchMessagesWithoutCharset(t *testing.T) {
+	serverConn, clientConn := net.Pipe()
+	defer serverConn.Close()
+	go func() {
+		_, _ = io.WriteString(serverConn, "* PREAUTH [CAPABILITY IMAP4rev1] ready\r\n")
+		scanner := bufio.NewScanner(serverConn)
+		for scanner.Scan() {
+			tag, cmd, _ := strings.Cut(scanner.Text(), " ")
+			if cmd == "SEARCH UNSEEN" {
+				_, _ = io.WriteString(serverConn, "* SEARCH 1 2\r\n"+tag+" OK done\r\n")
+			} else {
+				_, _ = io.WriteString(serverConn, tag+" BAD unexpected "+cmd+"\r\n")
+			}
+		}
+	}()
+
+	c, err := client.New(clientConn)
+	require.NoError(t, err)
+	c.SetState(imap.SelectedState, nil)
+	ids, err := searchMessages(c, &imap.SearchCriteria{WithoutFlags: []string{imap.SeenFlag}})
+	require.NoError(t, err)
+	assert.Equal(t, []uint32{1, 2}, ids)
 }

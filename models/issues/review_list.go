@@ -94,6 +94,9 @@ type FindReviewOptions struct {
 	ReviewerID   int64
 	OfficialOnly bool
 	Dismissed    optional.Option[bool]
+
+	Doer              *user_model.User
+	HideOthersPending bool // pending reviews are only visible to their reviewer and site admins
 }
 
 func (opts *FindReviewOptions) toCond() builder.Cond {
@@ -101,7 +104,7 @@ func (opts *FindReviewOptions) toCond() builder.Cond {
 	if opts.IssueID > 0 {
 		cond = cond.And(builder.Eq{"issue_id": opts.IssueID})
 	}
-	if opts.ReviewerID > 0 {
+	if opts.ReviewerID != 0 { // system users have negative IDs
 		cond = cond.And(builder.Eq{"reviewer_id": opts.ReviewerID})
 	}
 	if len(opts.Types) > 0 {
@@ -112,6 +115,13 @@ func (opts *FindReviewOptions) toCond() builder.Cond {
 	}
 	if opts.Dismissed.Has() {
 		cond = cond.And(builder.Eq{"dismissed": opts.Dismissed.Value()})
+	}
+	if opts.HideOthersPending {
+		if opts.Doer == nil {
+			cond = cond.And(builder.Neq{"type": ReviewTypePending})
+		} else if !opts.Doer.IsAdmin {
+			cond = cond.And(builder.Neq{"type": ReviewTypePending}.Or(builder.Eq{"reviewer_id": opts.Doer.ID}))
+		}
 	}
 	return cond
 }

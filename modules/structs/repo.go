@@ -33,6 +33,8 @@ type InternalTracker struct {
 	AllowOnlyContributorsToTrackTime bool `json:"allow_only_contributors_to_track_time"`
 	// Enable dependencies for issues and pull requests (Built-in issue tracker)
 	EnableIssueDependencies bool `json:"enable_issue_dependencies"`
+	// who is allowed to create issues: "reader" (default, any user with read access), "member" (must be a collaborator with read access) or "writer" (must be a collaborator with write access).
+	CreationRestriction *string `json:"creation_restriction" binding:"In(,reader,member,writer)"`
 }
 
 // ExternalTracker represents settings for external tracker
@@ -41,11 +43,11 @@ type ExternalTracker struct {
 	// URL of external issue tracker.
 	ExternalTrackerURL string `json:"external_tracker_url"`
 	// External Issue Tracker URL Format. Use the placeholders {user}, {repo} and {index} for the username, repository name and issue index.
-	ExternalTrackerFormat string `json:"external_tracker_format"`
+	ExternalTrackerFormat string `json:"external_tracker_format" binding:"MaxSize(255)"`
 	// External Issue Tracker Number Format, either `numeric`, `alphanumeric`, or `regexp`
 	ExternalTrackerStyle string `json:"external_tracker_style"`
 	// External Issue Tracker issue regular expression
-	ExternalTrackerRegexpPattern string `json:"external_tracker_regexp_pattern"`
+	ExternalTrackerRegexpPattern string `json:"external_tracker_regexp_pattern" binding:"MaxSize(255)"`
 }
 
 // ExternalWiki represents setting for external wiki
@@ -66,6 +68,8 @@ type Repository struct {
 	Private     bool   `json:"private"`
 	Fork        bool   `json:"fork"`
 	Template    bool   `json:"template"`
+	// Whether newly published releases are immutable
+	ImmutableReleases bool `json:"immutable_releases"`
 	// the original repository if this repository is a fork, otherwise null
 	Parent              *Repository `json:"parent,omitempty"`
 	Mirror              bool        `json:"mirror"`
@@ -122,9 +126,13 @@ type Repository struct {
 	DefaultUpdateStyle            string           `json:"default_update_style"`
 	SquashMergeCommitMessage      string           `json:"squash_merge_commit_message"`
 	DefaultAllowMaintainerEdit    bool             `json:"default_allow_maintainer_edit"`
-	AvatarURL                     string           `json:"avatar_url"`
-	Internal                      bool             `json:"internal"`
-	MirrorInterval                string           `json:"mirror_interval"`
+	// who is allowed to create pull requests: "reader", "member" or "writer"
+	PullRequestsCreationRestriction string `json:"pull_requests_creation_restriction"`
+	// who is allowed to create issues: "reader", "member" or "writer"
+	IssuesCreationRestriction string `json:"issues_creation_restriction"`
+	AvatarURL                 string `json:"avatar_url"`
+	Internal                  bool   `json:"internal"`
+	MirrorInterval            string `json:"mirror_interval"`
 	// ObjectFormatName of the underlying git repository
 	ObjectFormatName ObjectFormatName `json:"object_format_name"`
 	// swagger:strfmt date-time
@@ -185,6 +193,8 @@ type EditRepoOption struct {
 	Private *bool `json:"private,omitempty"`
 	// either `true` to make this repository a template or `false` to make it a normal repository
 	Template *bool `json:"template,omitempty"`
+	// Whether newly published releases are immutable, existing ones lock when next saved as published
+	ImmutableReleases *bool `json:"immutable_releases,omitempty"`
 	// either `true` to enable code for this repository or `false` to disable it.
 	HasCode *bool `json:"has_code,omitempty"`
 	// either `true` to enable issues for this repository or `false` to disable them.
@@ -241,6 +251,8 @@ type EditRepoOption struct {
 	SquashMergeCommitMessage *string `json:"squash_merge_commit_message,omitempty"`
 	// set to `true` to allow edits from maintainers by default
 	DefaultAllowMaintainerEdit *bool `json:"default_allow_maintainer_edit,omitempty"`
+	// who is allowed to create pull requests: "reader" (default, any user with read access), "member" (must be a collaborator with read access) or "writer" (must be a collaborator with write access).
+	PullRequestsCreationRestriction *string `json:"pull_requests_creation_restriction,omitempty" binding:"In(,reader,member,writer)"`
 	// set to `true` to archive this repository.
 	Archived *bool `json:"archived,omitempty"`
 	// set to a string like `8h30m0s` to set the mirror interval time

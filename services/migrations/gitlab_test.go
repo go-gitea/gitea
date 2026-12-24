@@ -328,6 +328,7 @@ func TestGitlabDownloadRepo(t *testing.T) {
 			Context:        gitlabIssueContext{IsMergeRequest: true},
 		},
 	}, prs)
+	assert.True(t, len(prs) > 0 && prs[0].HeadUntrusted)
 
 	rvs, err := downloader.GetReviews(ctx, &base.PullRequest{Number: 1, ForeignIndex: 1})
 	assert.NoError(t, err)
