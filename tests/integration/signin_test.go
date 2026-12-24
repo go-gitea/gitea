@@ -21,6 +21,8 @@ import (
 	"gitea.dev/modules/web/middleware"
 	"gitea.dev/routers"
 	"gitea.dev/routers/web/auth"
+	"gitea.dev/services/auth/source/oauth2"
+	"gitea.dev/services/auth/source/sspi"
 	"gitea.dev/services/context"
 	"gitea.dev/tests"
 
@@ -42,7 +44,7 @@ func testLoginFailed(t *testing.T, username, password, message string) {
 	assert.Equal(t, message, resultMsg)
 }
 
-func TestSignin(t *testing.T) {
+func TestSignIn(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
@@ -67,9 +69,20 @@ func TestSignin(t *testing.T) {
 	for _, s := range samples {
 		testLoginFailed(t, s.username, s.password, s.message)
 	}
+
+	t.Run("UnusableAuthSource", func(t *testing.T) {
+		for _, source := range []*auth_model.Source{
+			{Type: auth_model.OAuth2, Name: "test-inactive", Cfg: &oauth2.Source{}},
+			{Type: auth_model.SSPI, Name: "test-no-password-support", IsActive: true, Cfg: &sspi.Source{}},
+		} {
+			require.NoError(t, auth_model.CreateSource(t.Context(), source))
+			require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 2, LoginType: source.Type, LoginSource: source.ID}, "login_type", "login_source"))
+			testLoginFailed(t, "user2", userPassword, translation.NewLocale("en-US").TrString("form.username_password_incorrect"))
+		}
+	})
 }
 
-func TestSigninWithRememberMe(t *testing.T) {
+func TestSignInWithRememberMe(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
@@ -167,6 +180,9 @@ func TestRequireSignInView(t *testing.T) {
 			req := NewRequest(t, "GET", "/user2/repo1/src/branch/master")
 			resp := MakeRequest(t, req, http.StatusSeeOther)
 			assert.Equal(t, "/user/login?redirect_to=%2Fuser2%2Frepo1%2Fsrc%2Fbranch%2Fmaster", resp.Header().Get("Location"))
+			req = NewRequest(t, "GET", "/user2/repo1/src/branch/master").SetHeader("Sec-Fetch-Mode", "cors") // fetch request
+			resp = MakeRequest(t, req, http.StatusSeeOther)
+			assert.Equal(t, "/user/login", resp.Header().Get("Location"))
 		})
 		t.Run("UpdateTheme", func(t *testing.T) {
 			session := emptyTestSession(t)

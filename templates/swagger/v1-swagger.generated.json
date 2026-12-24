@@ -73,6 +73,142 @@
         }
       }
     },
+    "/admin/actions/runner-groups": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the global runner groups",
+        "operationId": "getAdminRunnerGroups",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroupList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get a global runner group",
+        "operationId": "getAdminRunnerGroup",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}/registration-token": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get the token registering runners into a global runner group",
+        "operationId": "adminCreateRunnerGroupRegistrationToken",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RegistrationToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}/runners": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the runners in a global runner group",
+        "operationId": "getAdminRunnerGroupRunners",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/admin/actions/runners": {
       "get": {
         "produces": [
@@ -268,6 +404,111 @@
         "responses": {
           "200": {
             "$ref": "#/responses/WorkflowRunsList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the instance-level scoped workflow sources",
+        "operationId": "getAdminScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/scoped-workflows/sources/{owner}/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a repository as an instance-level scoped workflow source",
+        "operationId": "addAdminScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repository",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Remove an instance-level scoped workflow source",
+        "operationId": "removeAdminScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repository",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -730,6 +971,86 @@
         "responses": {
           "200": {
             "$ref": "#/responses/Hook"
+          }
+        }
+      }
+    },
+    "/admin/hooks/{id}/deliveries": {
+      "get": {
+        "description": "Default hooks are only copied to new repositories and never deliver, so their list is always empty.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the deliveries of a system hook",
+        "operationId": "adminListHookDeliveries",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get a delivery of a system hook",
+        "operationId": "adminGetHookDelivery",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "uuid of the delivery",
+            "name": "uuid",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/responses/error"
           }
         }
       }
@@ -1836,6 +2157,12 @@
         "operationId": "orgGetAll",
         "parameters": [
           {
+            "type": "string",
+            "description": "keyword",
+            "name": "q",
+            "in": "query"
+          },
+          {
             "type": "integer",
             "description": "page number of results to return (1-based)",
             "name": "page",
@@ -2020,6 +2347,176 @@
         "responses": {
           "200": {
             "$ref": "#/responses/WorkflowJobsList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the runner groups an organization can use, including inherited global groups",
+        "operationId": "getOrgRunnerGroups",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "only return the groups that can run jobs of this repository of the organization",
+            "name": "visible_to_repository",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroupList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get a runner group an organization can use",
+        "operationId": "getOrgRunnerGroup",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/registration-token": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get the token registering runners into a runner group of an organization",
+        "operationId": "orgCreateRunnerGroupRegistrationToken",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RegistrationToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/runners": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the runners in a runner group an organization can use",
+        "operationId": "getOrgRunnerGroupRunners",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerList"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -2266,6 +2763,118 @@
         "responses": {
           "200": {
             "$ref": "#/responses/WorkflowRunsList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List an organization's scoped workflow sources",
+        "operationId": "getOrgScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/scoped-workflows/sources/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Add a repository of an organization as one of its scoped workflow sources",
+        "operationId": "addOrgScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Remove a scoped workflow source of an organization",
+        "operationId": "removeOrgScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -3054,6 +3663,99 @@
         }
       }
     },
+    "/orgs/{org}/hooks/{id}/deliveries": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the deliveries of an organization's hook",
+        "operationId": "orgListHookDeliveries",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get a delivery of an organization's hook",
+        "operationId": "orgGetHookDelivery",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "uuid of the delivery",
+            "name": "uuid",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/orgs/{org}/labels": {
       "get": {
         "produces": [
@@ -3236,6 +3938,64 @@
         "responses": {
           "200": {
             "$ref": "#/responses/Label"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/managed-ssh-key": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get the managed SSH key that authenticates the organization's SSH migrations and mirrors",
+        "operationId": "orgGetManagedSSHKey",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/managed-ssh-key/regenerate": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Generate a new managed SSH key for the organization, replacing the current one",
+        "operationId": "orgRegenerateManagedSSHKey",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ManagedSSHKey"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -5225,6 +5985,12 @@
             "type": "string",
             "description": "Comma-separated list of label names. Fetch only issues that have any of these labels. Non existent labels are discarded.",
             "name": "labels",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
+            "name": "exclude_labels",
             "in": "query"
           },
           {
@@ -9041,7 +9807,7 @@
           },
           {
             "type": "boolean",
-            "description": "include a list of affected files for every commit (disable for speedup, default 'true')",
+            "description": "include a list of affected files for every commit in `commits` (disable for speedup, default 'true')",
             "name": "files",
             "in": "query"
           }
@@ -10062,13 +10828,13 @@
           },
           {
             "type": "boolean",
-            "description": "show all directories and files",
+            "description": "list files and directories recursively, limited to 100,000 entries or 7 MiB of git ls-tree output before pagination. Fetch omitted subtrees separately.",
             "name": "recursive",
             "in": "query"
           },
           {
             "type": "integer",
-            "description": "page number; the 'truncated' field in the response will be true if there are still more items after this page, false if the last page",
+            "description": "page number, starting at 1. An empty page ends pagination.",
             "name": "page",
             "in": "query"
           },
@@ -10787,8 +11553,14 @@
           },
           {
             "type": "string",
-            "description": "comma separated list of label names. Fetch only issues that have any of this label names. Non existent labels are discarded.",
+            "description": "comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.",
             "name": "labels",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
+            "name": "exclude_labels",
             "in": "query"
           },
           {
@@ -14098,7 +14870,7 @@
             "name": "body",
             "in": "body",
             "schema": {
-              "$ref": "#/definitions/CreateKeyOption"
+              "$ref": "#/definitions/CreateDeployKeyOption"
             }
           }
         ],
@@ -16337,6 +17109,18 @@
             "in": "query"
           },
           {
+            "type": "string",
+            "description": "Alias of `base_branch`, for GitHub compatibility",
+            "name": "base",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Filter by head branch of the pull request, as `branch`, `owner:branch` or `owner/repo:branch`",
+            "name": "head",
+            "in": "query"
+          },
+          {
             "enum": [
               "open",
               "closed",
@@ -16591,6 +17375,7 @@
         ],
         "summary": "Get a pull request by base and head",
         "operationId": "repoGetPullRequestByBaseHead",
+        "deprecated": true,
         "parameters": [
           {
             "type": "string",
@@ -17517,6 +18302,67 @@
             "name": "id",
             "in": "path",
             "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PullReview"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Update the body of a submitted review",
+        "operationId": "repoUpdatePullReview",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the review",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdatePullReviewOptions"
+            }
           }
         ],
         "responses": {
@@ -20279,7 +21125,7 @@
             "name": "body",
             "in": "body",
             "schema": {
-              "$ref": "#/definitions/CreateWikiPageOptions"
+              "$ref": "#/definitions/EditWikiPageOptions"
             }
           }
         ],
@@ -21421,6 +22267,97 @@
         }
       }
     },
+    "/user/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "List the authenticated user's scoped workflow sources",
+        "operationId": "getUserScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/user/actions/scoped-workflows/sources/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Add a repository of the authenticated user as one of their scoped workflow sources",
+        "operationId": "addUserScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Remove a scoped workflow source of the authenticated user",
+        "operationId": "removeUserScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/user/actions/secrets/{secretname}": {
       "put": {
         "consumes": [
@@ -22486,6 +23423,85 @@
         }
       }
     },
+    "/user/hooks/{id}/deliveries": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "List the deliveries of the authenticated user's hook",
+        "operationId": "userListHookDeliveries",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/user/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Get a delivery of the authenticated user's hook",
+        "operationId": "userGetHookDelivery",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "uuid of the delivery",
+            "name": "uuid",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/user/keys": {
       "get": {
         "produces": [
@@ -22607,6 +23623,46 @@
         "responses": {
           "204": {
             "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/user/managed-ssh-key": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Get the managed SSH key that authenticates the user's SSH migrations and mirrors",
+        "operationId": "userGetManagedSSHKey",
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/user/managed-ssh-key/regenerate": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Generate a new managed SSH key for the user, replacing the current one",
+        "operationId": "userRegenerateManagedSSHKey",
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ManagedSSHKey"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -24624,6 +25680,12 @@
           "format": "date-time",
           "x-go-name": "Created"
         },
+        "expires_at": {
+          "description": "The timestamp when the token expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "id": {
           "description": "The unique identifier of the access token",
           "type": "integer",
@@ -24680,6 +25742,7 @@
           "x-go-name": "Expired"
         },
         "expires_at": {
+          "description": "The date and time when the artifact expires, null if it is kept forever",
           "type": "string",
           "format": "date-time",
           "x-go-name": "ExpiresAt"
@@ -24764,9 +25827,72 @@
           "type": "string",
           "x-go-name": "Name"
         },
+        "runner_group_id": {
+          "description": "RunnerGroupID is 0 for runners outside of a group",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "RunnerGroupID"
+        },
         "status": {
           "type": "string",
           "x-go-name": "Status"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionRunnerGroup": {
+      "description": "ActionRunnerGroup represents a runner group",
+      "type": "object",
+      "properties": {
+        "allows_public_repositories": {
+          "type": "boolean",
+          "x-go-name": "AllowsPublicRepositories"
+        },
+        "default": {
+          "type": "boolean",
+          "x-go-name": "Default"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "inherited": {
+          "description": "Inherited is true for global groups listed for an organization",
+          "type": "boolean",
+          "x-go-name": "Inherited"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "runners_url": {
+          "type": "string",
+          "x-go-name": "RunnersURL"
+        },
+        "visibility": {
+          "description": "Visibility is \"all\" when the group serves all repositories in its scope, \"selected\" otherwise",
+          "type": "string",
+          "x-go-name": "Visibility"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionRunnerGroupsResponse": {
+      "description": "ActionRunnerGroupsResponse returns runner groups",
+      "type": "object",
+      "properties": {
+        "runner_groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionRunnerGroup"
+          },
+          "x-go-name": "Entries"
+        },
+        "total_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalCount"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -24799,6 +25925,35 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/ActionRunner"
+          },
+          "x-go-name": "Entries"
+        },
+        "total_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalCount"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionScopedWorkflowSource": {
+      "description": "ActionScopedWorkflowSource represents a repository registered as a scoped workflow source",
+      "type": "object",
+      "properties": {
+        "repository": {
+          "$ref": "#/definitions/Repository"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionScopedWorkflowSourcesResponse": {
+      "description": "ActionScopedWorkflowSourcesResponse returns scoped workflow sources",
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionScopedWorkflowSource"
           },
           "x-go-name": "Entries"
         },
@@ -26085,7 +27240,7 @@
           "x-go-name": "Path"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file that already exists, required for changing existing files",
+          "description": "the blob ID (SHA) for the file that already exists, as returned in `sha` by \"Get contents\", required for changing existing files. For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         }
@@ -26656,6 +27811,9 @@
           },
           "x-go-name": "Commits"
         },
+        "merge_base_commit": {
+          "$ref": "#/definitions/Commit"
+        },
         "total_commits": {
           "type": "integer",
           "format": "int64",
@@ -26760,7 +27918,7 @@
           "x-go-name": "Path"
         },
         "sha": {
-          "description": "SHA is the Git blob or tree SHA",
+          "description": "SHA is the Git blob or tree SHA that the file APIs expect in `sha`. For Git LFS files, this is the pointer blob's SHA, not the LFS object's.",
           "type": "string",
           "x-go-name": "SHA"
         },
@@ -26800,6 +27958,12 @@
         "name"
       ],
       "properties": {
+        "expires_at": {
+          "description": "When the token expires, defaults to never or to the expiry of the authenticating access token, which it cannot exceed",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "name": {
           "type": "string",
           "x-go-name": "Name"
@@ -26812,7 +27976,6 @@
           "x-go-name": "Scopes",
           "example": [
             "all",
-            "read:activitypub",
             "write:commitstatus",
             "read:issue",
             "write:misc",
@@ -27094,12 +28257,52 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "CreateDeployKeyOption": {
+      "description": "CreateDeployKeyOption options when creating a deploy key",
+      "type": "object",
+      "required": [
+        "title",
+        "key"
+      ],
+      "properties": {
+        "expires_at": {
+          "description": "When the key expires, never if omitted",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
+        "key": {
+          "description": "An armored SSH key to add",
+          "type": "string",
+          "uniqueItems": true,
+          "x-go-name": "Key"
+        },
+        "read_only": {
+          "description": "Describe if the key has only read access or read/write",
+          "type": "boolean",
+          "x-go-name": "ReadOnly"
+        },
+        "title": {
+          "description": "Title of the key to add",
+          "type": "string",
+          "uniqueItems": true,
+          "x-go-name": "Title"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "CreateDeployKeyTokenOption": {
       "type": "object",
       "required": [
         "title"
       ],
       "properties": {
+        "expires_at": {
+          "description": "When the token expires, never if omitted",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "read_only": {
           "description": "Describe if the token has only read access or read/write",
           "type": "boolean",
@@ -27432,6 +28635,9 @@
     "CreateMilestoneOption": {
       "description": "CreateMilestoneOption options for creating a milestone",
       "type": "object",
+      "required": [
+        "title"
+      ],
       "properties": {
         "description": {
           "description": "Description provides details about the milestone",
@@ -27469,6 +28675,11 @@
           "description": "Whether the client is confidential",
           "type": "boolean",
           "x-go-name": "ConfidentialClient"
+        },
+        "enable_device_flow": {
+          "description": "Whether the client may use the device authorization flow (RFC 8628). Only public clients can.",
+          "type": "boolean",
+          "x-go-name": "EnableDeviceFlow"
         },
         "name": {
           "description": "The name of the OAuth2 application",
@@ -27995,7 +29206,7 @@
           "x-go-name": "State"
         },
         "target_url": {
-          "description": "TargetURL is the URL to link to for more details",
+          "description": "TargetURL is the http(s) or relative URL to link to for more details",
           "type": "string",
           "x-go-name": "TargetURL"
         }
@@ -28254,7 +29465,7 @@
           "x-go-name": "Message"
         },
         "title": {
-          "description": "page title. leave empty to keep unchanged",
+          "description": "page title.",
           "type": "string",
           "x-go-name": "Title"
         }
@@ -28305,6 +29516,12 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "CreatedAt"
+        },
+        "expires_at": {
+          "description": "The timestamp when the token expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
         },
         "id": {
           "description": "The unique identifier of the access token",
@@ -28389,7 +29606,7 @@
           "x-go-name": "NewBranchName"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file to delete",
+          "description": "the blob ID (SHA) for the file to delete, as returned in `sha` by \"Get contents\". For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         },
@@ -28409,6 +29626,12 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "Created"
+        },
+        "expires_at": {
+          "description": "ExpiresAt is the time when the deploy-key expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
         },
         "fingerprint": {
           "description": "Fingerprint is the key's fingerprint",
@@ -29320,6 +30543,11 @@
           "type": "boolean",
           "x-go-name": "IgnoreWhitespaceConflicts"
         },
+        "immutable_releases": {
+          "description": "Whether newly published releases are immutable, existing ones lock when next saved as published",
+          "type": "boolean",
+          "x-go-name": "ImmutableReleases"
+        },
         "internal_tracker": {
           "$ref": "#/definitions/InternalTracker"
         },
@@ -29524,11 +30752,6 @@
           "type": "boolean",
           "x-go-name": "AllowGitHook"
         },
-        "allow_import_local": {
-          "description": "Whether the user can import local repositories",
-          "type": "boolean",
-          "x-go-name": "AllowImportLocal"
-        },
         "description": {
           "description": "The user's personal description or bio",
           "type": "string",
@@ -29613,6 +30836,27 @@
           "description": "The user's personal website URL",
           "type": "string",
           "x-go-name": "Website"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EditWikiPageOptions": {
+      "type": "object",
+      "properties": {
+        "content_base64": {
+          "description": "content must be base64 encoded",
+          "type": "string",
+          "x-go-name": "ContentBase64"
+        },
+        "message": {
+          "description": "optional commit message summarizing the change",
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "title": {
+          "description": "page title. leave empty to keep unchanged",
+          "type": "string",
+          "x-go-name": "Title"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -29855,7 +31099,7 @@
           "x-go-name": "Emails"
         },
         "expires_at": {
-          "description": "The date and time when the GPG key expires",
+          "description": "The date and time when the GPG key expires, null if it never expires",
           "type": "string",
           "format": "date-time",
           "x-go-name": "Expires"
@@ -30273,7 +31517,7 @@
           "x-go-name": "SHA"
         },
         "total_count": {
-          "description": "TotalCount is the total number of entries in the tree",
+          "description": "TotalCount is the number of entries available across all pages",
           "type": "integer",
           "format": "int64",
           "x-go-name": "TotalCount"
@@ -30287,7 +31531,7 @@
           "x-go-name": "Entries"
         },
         "truncated": {
-          "description": "Truncated indicates if the response was truncated due to size",
+          "description": "Truncated is true if more entries follow this page or a limit cut the recursive listing short",
           "type": "boolean",
           "x-go-name": "Truncated"
         },
@@ -30996,6 +32240,21 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "ManagedSSHKey": {
+      "description": "ManagedSSHKey is the public half of a Gitea-managed SSH keypair used for SSH mirrors and migrations",
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "type": "string",
+          "x-go-name": "Fingerprint"
+        },
+        "public_key": {
+          "type": "string",
+          "x-go-name": "PublicKey"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "MarkdownOption": {
       "description": "MarkdownOption markdown options",
       "type": "object",
@@ -31051,15 +32310,13 @@
     "MergePullRequestOption": {
       "description": "MergePullRequestForm form for merging Pull Request",
       "type": "object",
-      "required": [
-        "do"
-      ],
       "properties": {
         "delete_branch_after_merge": {
           "type": "boolean",
           "x-go-name": "DeleteBranchAfterMerge"
         },
         "do": {
+          "description": "The merge style, defaults to the default merge style of the repository",
           "type": "string",
           "enum": [
             "merge",
@@ -31572,6 +32829,11 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "Created"
+        },
+        "enable_device_flow": {
+          "description": "Whether the client may use the device authorization flow (RFC 8628)",
+          "type": "boolean",
+          "x-go-name": "EnableDeviceFlow"
         },
         "id": {
           "description": "The unique identifier of the OAuth2 application",
@@ -32407,9 +33669,20 @@
           "x-go-name": "MergedCommitID"
         },
         "mergeable": {
-          "description": "Whether the pull request can be merged",
+          "description": "Whether the conflict check passed and the pull request is not a draft",
           "type": "boolean",
           "x-go-name": "Mergeable"
+        },
+        "mergeable_state": {
+          "description": "Whether the pull request can be merged now, omitted in lists",
+          "type": "string",
+          "enum": [
+            "clean",
+            "dirty",
+            "blocked",
+            "unknown"
+          ],
+          "x-go-name": "MergeableState"
         },
         "merged": {
           "description": "Whether the pull request has been merged",
@@ -32533,6 +33806,10 @@
         "html_url": {
           "type": "string",
           "x-go-name": "HTMLURL"
+        },
+        "in_merge_queue": {
+          "type": "boolean",
+          "x-go-name": "InMergeQueue"
         },
         "merged": {
           "type": "boolean",
@@ -32907,6 +34184,11 @@
           "format": "int64",
           "x-go-name": "ID"
         },
+        "immutable": {
+          "description": "Whether the tag, target and assets are locked",
+          "type": "boolean",
+          "x-go-name": "IsImmutable"
+        },
         "name": {
           "description": "The display title of the release",
           "type": "string",
@@ -33257,6 +34539,11 @@
         "ignore_whitespace_conflicts": {
           "type": "boolean",
           "x-go-name": "IgnoreWhitespaceConflicts"
+        },
+        "immutable_releases": {
+          "description": "Whether newly published releases are immutable",
+          "type": "boolean",
+          "x-go-name": "ImmutableReleases"
         },
         "internal": {
           "type": "boolean",
@@ -34108,7 +35395,7 @@
           "x-go-name": "NewBranchName"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file that already exists to update, or leave it empty to create a new file",
+          "description": "the blob ID (SHA) for the file that already exists to update, as returned in `sha` by \"Get contents\", or leave it empty to create a new file. For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         },
@@ -34116,6 +35403,20 @@
           "description": "Add a Signed-off-by trailer by the committer at the end of the commit log message.",
           "type": "boolean",
           "x-go-name": "Signoff"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "UpdatePullReviewOptions": {
+      "description": "UpdatePullReviewOptions are options to update the body of a submitted pull request review",
+      "type": "object",
+      "required": [
+        "body"
+      ],
+      "properties": {
+        "body": {
+          "type": "string",
+          "x-go-name": "Body"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -35123,6 +36424,12 @@
         }
       }
     },
+    "ManagedSSHKey": {
+      "description": "",
+      "schema": {
+        "$ref": "#/definitions/ManagedSSHKey"
+      }
+    },
     "MarkdownRender": {
       "description": "MarkdownRender is a rendered markdown document",
       "schema": {
@@ -35476,10 +36783,28 @@
         "$ref": "#/definitions/ActionRunner"
       }
     },
+    "RunnerGroup": {
+      "description": "RunnerGroup",
+      "schema": {
+        "$ref": "#/definitions/ActionRunnerGroup"
+      }
+    },
+    "RunnerGroupList": {
+      "description": "RunnerGroupList",
+      "schema": {
+        "$ref": "#/definitions/ActionRunnerGroupsResponse"
+      }
+    },
     "RunnerList": {
       "description": "RunnerList",
       "schema": {
         "$ref": "#/definitions/ActionRunnersResponse"
+      }
+    },
+    "ScopedWorkflowSourceList": {
+      "description": "ScopedWorkflowSourceList",
+      "schema": {
+        "$ref": "#/definitions/ActionScopedWorkflowSourcesResponse"
       }
     },
     "SearchResults": {

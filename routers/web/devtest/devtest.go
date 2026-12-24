@@ -83,6 +83,19 @@ func prepareMockDataBadgeCommitSign(ctx *context.Context) {
 	})
 	commits = append(commits, &asymkey.SignCommit{
 		Verification: &asymkey.CommitVerification{
+			Verified:        true,
+			Reason:          "name / certificate-subject",
+			SigningUser:     mockUser,
+			SigningX509Cert: &asymkey.SigningX509Cert{Issuer: "certificate-issuer", Fingerprint: "aabbccddee"},
+			TrustStatus:     "trusted",
+		},
+		UserCommit: &gituser.UserCommit{
+			AuthorUser: mockUser,
+			GitCommit:  &git.Commit{ID: git.Sha1ObjectFormat.EmptyObjectID()},
+		},
+	})
+	commits = append(commits, &asymkey.SignCommit{
+		Verification: &asymkey.CommitVerification{
 			Verified:      true,
 			Reason:        "name / key-id",
 			SigningUser:   mockUser,
@@ -314,6 +327,9 @@ func prepareMockDataUnicodeEscape(ctx *context.Context) {
 
 func TmplCommon(ctx *context.Context) {
 	prepareMockData(ctx)
+	if ctx.Written() {
+		return
+	}
 	if ctx.Req.Method == http.MethodPost && ctx.FormBool("mock_response_delay") {
 		ctx.Flash.Info(buildMockResponse("Form Submit: ", ctx), true)
 		time.Sleep(2 * time.Second)

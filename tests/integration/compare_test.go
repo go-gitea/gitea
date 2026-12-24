@@ -295,6 +295,18 @@ Hello from 2
 		assert.Equal(t, 1, htmlDoc.doc.Find(`a.item[href="/user2/repo1/compare/master...unrelated-history"]`).Length())
 		assert.Equal(t, 1, htmlDoc.doc.Find(`a.item[href="/user2/repo1/compare/master...master"]`).Length())
 		assert.Equal(t, 0, htmlDoc.doc.Find(".pullrequest-form").Length())
+
+		for _, separator := range []string{"...", ".."} {
+			req = NewRequest(t, "GET", "/api/v1/repos/user2/repo1/compare/master"+separator+"unrelated-history")
+			assert.Contains(t, MakeRequest(t, req, http.StatusOK).Body.String(), `"merge_base_commit":null`)
+		}
+	})
+
+	t.Run("HiddenHeadRepo", func(t *testing.T) {
+		session := loginUser(t, "user4")
+		respHidden := session.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/compare/master...user2/repo2:master"), http.StatusNotFound)
+		respMissing := session.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/compare/master...user2/no-such-repo:master"), http.StatusNotFound)
+		assert.JSONEq(t, respMissing.Body.String(), respHidden.Body.String())
 	})
 }
 

@@ -1,6 +1,16 @@
+{{$canPin := $.Permission.CanWrite ctx.Consts.RepoUnitTypeActions}}
 <div class="flex-container-nav">
 	<div class="ui fluid vertical menu">
 		<a class="item {{if and (not $.CurWorkflow) (not $.PageIsActionsJobQueue)}}active{{end}}" href="{{$.RepoLink}}/actions?actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">{{ctx.Locale.Tr "actions.runs.all_workflows"}}</a>
+		{{range $source := $.ScopedWorkflowGroups}}{{range $workflow := $source.PinnedWorkflows}}
+			<a class="item flex-text-block {{if and (eq $workflow.EntryName $.CurWorkflow) (eq $workflow.SourceRepoID $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{$workflow.EntryName}}&scoped_workflow_source_repo_id={{$workflow.SourceRepoID}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
+				<span class="gt-ellipsis" data-tooltip-content="{{$source.SourceRepoName}}: {{$workflow.EntryName}}">{{$workflow.DisplayName}}</span>
+				<span class="ui label tw-shrink-0">{{if $workflow.Required}}{{ctx.Locale.Tr "actions.workflow.required"}}{{else if $source.FromInstance}}{{ctx.Locale.Tr "actions.workflow.scope_global"}}{{else}}{{ctx.Locale.Tr "actions.workflow.scope_owner"}}{{end}}</span>
+				{{if $canPin}}
+					{{template "repo/actions/workflow_pin_button" dict "RepoLink" $.RepoLink "SourceRepoID" $workflow.SourceRepoID "Workflow" $workflow "IsPinned" true}}
+				{{end}}
+			</a>
+		{{end}}{{end}}
 		{{range .workflows}}{{if not .Reusable}}
 			<a class="item flex-text-block {{if and (eq .EntryName $.CurWorkflow) (not $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.EntryName}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
 				<span class="gt-ellipsis" data-tooltip-content="{{.DisplayName}}">{{.DisplayName}}</span>
@@ -11,6 +21,8 @@
 
 				{{if $.ActionsConfig.IsWorkflowDisabled .EntryName}}
 					<div class="ui red label tw-shrink-0">{{ctx.Locale.Tr "disabled"}}</div>
+				{{else if $canPin}}
+					{{template "repo/actions/workflow_pin_button" dict "RepoLink" $.RepoLink "SourceRepoID" 0 "Workflow" . "IsPinned" .Pinned}}
 				{{end}}
 			</a>
 		{{end}}{{end}}
@@ -37,7 +49,7 @@
 				</div>
 			</details>
 		{{end}}
-		{{range .ScopedWorkflowGroups}}
+		{{range .ScopedWorkflowGroups}}{{if .Workflows}}
 			<details class="item scoped-workflow-group"{{if .IsActive}} open{{end}}>
 				<summary>
 					<span class="gt-ellipsis tw-min-w-0" data-tooltip-content="{{.SourceRepoName}}">{{if .FromInstance}}{{.SourceRepoName}}{{else}}{{.SourceRepoShortName}}{{end}}</span>
@@ -51,10 +63,13 @@
 						{{else if .Disabled}}
 							<span class="ui red label">{{ctx.Locale.Tr "disabled"}}</span>
 						{{end}}
+						{{if and $canPin (not .Disabled)}}
+							{{template "repo/actions/workflow_pin_button" dict "RepoLink" $.RepoLink "SourceRepoID" .SourceRepoID "Workflow" . "IsPinned" false}}
+						{{end}}
 					</a>
 				{{end}}
 			</details>
-		{{end}}
+		{{end}}{{end}}
 		{{if .OtherWorkflows}}
 			<details class="item"{{if not $.CurWorkflowIsListed}} open{{end}}>
 				<summary data-tooltip-content="{{ctx.Locale.Tr "actions.runs.other_workflows_tooltip"}}">

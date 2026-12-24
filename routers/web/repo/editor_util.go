@@ -101,14 +101,24 @@ func getCodeEditorConfigByEditorconfig(ctx *context_service.Context, treePath st
 	return ret
 }
 
+func editorContentWithDominantLineEnding(content, oldContent string) string {
+	content = strings.ReplaceAll(content, "\r", "") // browsers submit form fields with CRLF
+	if strings.Count(oldContent, "\r\n")*2 > strings.Count(oldContent, "\n") {
+		return strings.ReplaceAll(content, "\n", "\r\n")
+	}
+	return content
+}
+
 // getParentTreeFields returns list of parent tree names and corresponding tree paths based on given treePath.
 // eg: []{"a", "b", "c"}, []{"a", "a/b", "a/b/c"}
 // or: []{""}, []{""} for the root treePath
 func getParentTreeFields(treePath string) (treeNames, treePaths []string) {
 	treeNames = strings.Split(treePath, "/")
 	treePaths = make([]string, len(treeNames))
-	for i := range treeNames {
-		treePaths[i] = strings.Join(treeNames[:i+1], "/")
+	pathLen := -1
+	for i, name := range treeNames {
+		pathLen += len(name) + 1
+		treePaths[i] = treePath[:pathLen] // Joining each prefix would copy a quadratic amount of text.
 	}
 	return treeNames, treePaths
 }
@@ -135,7 +145,8 @@ func editorPushBranchToForkedRepository(ctx context.Context, doer *user_model.Us
 		return util.NewPermissionDeniedErrorf("permission denied to read base repo %d", baseRepo.ID)
 	}
 	return git.PushManaged(ctx, baseRepo, targetRepo, git.PushOptions{
-		Branch: baseBranchName + ":" + targetBranchName,
-		Env:    repo_module.PushingEnvironment(doer, targetRepo),
+		FromCommit: git.BranchPrefix + baseBranchName,
+		ToRefName:  git.BranchPrefix + targetBranchName,
+		Env:        repo_module.PushingEnvironment(doer, targetRepo),
 	})
 }

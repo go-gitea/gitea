@@ -15,6 +15,7 @@ import (
 
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/jsonlimit"
 	packages_module "gitea.dev/modules/packages"
@@ -42,7 +43,7 @@ func GetRepositoryConfig(ctx *context.Context) {
 		groupParts = strings.Split(group, "/")
 	}
 
-	url := fmt.Sprintf("%sapi/packages/%s/rpm", setting.AppURL, ctx.Package.Owner.Name)
+	url := fmt.Sprintf("%sapi/packages/%s/rpm", httplib.GuessCurrentAppURL(ctx), ctx.Package.Owner.Name)
 
 	ctx.PlainText(http.StatusOK, `[gitea-`+strings.Join(append([]string{ctx.Package.Owner.LowerName}, groupParts...), "-")+`]
 name=`+strings.Join(append([]string{ctx.Package.Owner.Name, setting.AppName}, groupParts...), " - ")+`
@@ -365,6 +366,11 @@ func UploadErrata(ctx *context.Context) {
 		vm = &rpm_module.VersionMetadata{}
 	}
 
+	mergers := make(map[string]*rpm_module.UpdateMerger, len(vm.Updates))
+	for _, existing := range vm.Updates {
+		mergers[existing.ID] = &rpm_module.UpdateMerger{Update: existing}
+	}
+
 	now := time.Now().Format("2006-01-02 15:04:05")
 	for _, u := range updates {
 		if u == nil {
@@ -389,58 +395,19 @@ func UploadErrata(ctx *context.Context) {
 		}
 		u.PkgList = cleanPkgList
 
-		found := false
-		for i, existing := range vm.Updates {
-			if existing.ID == u.ID {
-				// Merge PkgList with deduplication
-				for _, newColl := range u.PkgList {
-					if newColl == nil {
-						continue
-					}
-					collFound := false
-					for j, existingColl := range existing.PkgList {
-						if existingColl.Short == newColl.Short {
-							// Merge packages
-							for _, newPkg := range newColl.Packages {
-								if newPkg == nil {
-									continue
-								}
-								pkgFound := false
-								for _, existingPkg := range existingColl.Packages {
-									if existingPkg.Name == newPkg.Name &&
-										existingPkg.Version == newPkg.Version &&
-										existingPkg.Release == newPkg.Release &&
-										existingPkg.Arch == newPkg.Arch {
-										pkgFound = true
-										break
-									}
-								}
-								if !pkgFound {
-									vm.Updates[i].PkgList[j].Packages = append(vm.Updates[i].PkgList[j].Packages, newPkg)
-								}
-							}
-							collFound = true
-							break
-						}
-					}
-					if !collFound {
-						vm.Updates[i].PkgList = append(vm.Updates[i].PkgList, newColl)
-					}
-				}
-				vm.Updates[i].From = u.From
-				vm.Updates[i].Status = u.Status
-				vm.Updates[i].Type = u.Type
-				vm.Updates[i].Version = u.Version
-				vm.Updates[i].Title = u.Title
-				vm.Updates[i].Severity = u.Severity
-				vm.Updates[i].Description = u.Description
-				vm.Updates[i].References = u.References
-				vm.Updates[i].Updated = &rpm_module.DateAttr{Date: now}
-				found = true
-				break
-			}
-		}
-		if !found {
+		if m, ok := mergers[u.ID]; ok {
+			// Merge PkgList with deduplication
+			m.MergePkgList(u.PkgList)
+			m.Update.From = u.From
+			m.Update.Status = u.Status
+			m.Update.Type = u.Type
+			m.Update.Version = u.Version
+			m.Update.Title = u.Title
+			m.Update.Severity = u.Severity
+			m.Update.Description = u.Description
+			m.Update.References = u.References
+			m.Update.Updated = &rpm_module.DateAttr{Date: now}
+		} else {
 			if u.Issued == nil {
 				u.Issued = &rpm_module.DateAttr{Date: now}
 			}
@@ -448,6 +415,7 @@ func UploadErrata(ctx *context.Context) {
 				u.Updated = &rpm_module.DateAttr{Date: now}
 			}
 			vm.Updates = append(vm.Updates, u)
+			mergers[u.ID] = &rpm_module.UpdateMerger{Update: u}
 		}
 	}
 

@@ -29,6 +29,7 @@ import (
 	"gitea.dev/modules/storage"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/actions"
 	actions_service "gitea.dev/services/actions"
@@ -261,11 +262,12 @@ func TestActionsArtifactV4UploadSingleFileWrongChecksum(t *testing.T) {
 	MakeRequest(t, req, http.StatusInternalServerError)
 }
 
-func TestActionsArtifactV4UploadSingleFileWithRetentionDays(t *testing.T) {
+func TestActionsArtifactV4UploadWhileCancellingWithRetentionDays(t *testing.T) {
 	defer prepareTestEnvActionsArtifacts(t)()
 
 	token, err := actions_service.CreateAuthorizationToken(48, 792, 193)
 	assert.NoError(t, err)
+	require.NoError(t, actions_model.UpdateTask(t.Context(), &actions_model.ActionTask{ID: 48, Status: actions_model.StatusCancelling}, "status"))
 
 	// acquire artifact upload url
 	req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact", toProtoJSON(&actions.CreateArtifactRequest{
@@ -588,6 +590,9 @@ func TestActionsArtifactV4DownloadSingle(t *testing.T) {
 				assert.Equal(t, entry.ContentType, resp.Header().Get("Content-Type"))
 				contentDisposition = resp.Header().Get("Content-Disposition")
 				assert.Equal(t, body, resp.Body.String())
+
+				defer timeutil.MockSet(time.Now().Add(2 * time.Hour))()
+				MakeRequest(t, NewRequest(t, "GET", finalizeResp.SignedUrl), http.StatusUnauthorized)
 			}
 			disposition, param, err := mime.ParseMediaType(contentDisposition)
 			require.NoError(t, err)

@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
+	"gitea.dev/services/convert"
 )
 
 // GetCurrentToken returns metadata about the currently authenticated token.
@@ -46,6 +47,7 @@ func GetCurrentToken(ctx *context.APIContext) {
 		Scopes:     accessToken.Scope.StringSlice(),
 		CreatedAt:  accessToken.CreatedUnix.AsTime(),
 		LastUsedAt: accessToken.UpdatedUnix.AsTime(),
+		ExpiresAt:  convert.ToAccessToken(accessToken).ExpiresAt,
 		User: &api.UserMeta{
 			ID:    user.ID,
 			Login: user.Name,

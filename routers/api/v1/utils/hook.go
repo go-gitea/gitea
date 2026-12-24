@@ -12,6 +12,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/models/webhook"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -76,6 +77,48 @@ func GetRepoHook(ctx *context.APIContext, repoID, hookID int64) (*webhook.Webhoo
 		return nil, err
 	}
 	return w, nil
+}
+
+// ListHookDeliveries lists the deliveries of a hook whose access was already checked
+func ListHookDeliveries(ctx *context.APIContext, hookID int64) {
+	listOptions := GetListOptions(ctx)
+	tasks, count, err := db.FindAndCount[webhook.HookTask](ctx, webhook.ListHookTaskOptions{
+		ListOptions: listOptions,
+		HookID:      hookID,
+	})
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
+	deliveries := make([]*api.HookDelivery, len(tasks))
+	for i, task := range tasks {
+		delivery := webhook_service.ToHookDelivery(task)
+		if delivery.Request != nil { // the list omits payloads, they are only returned per delivery
+			delivery.Request.Headers = nil
+			delivery.Request.Body = ""
+		}
+		if delivery.Response != nil {
+			delivery.Response.Headers = nil
+			delivery.Response.Body = ""
+		}
+		deliveries[i] = delivery
+	}
+
+	ctx.SetLinkHeader(count, listOptions.PageSize)
+	ctx.SetTotalCountHeader(count)
+	ctx.JSON(http.StatusOK, deliveries)
+}
+
+// GetHookDelivery gets a delivery of a hook whose access was already checked
+func GetHookDelivery(ctx *context.APIContext, hookID int64) {
+	task, err := webhook.GetHookTaskByUUID(ctx, hookID, ctx.PathParam("uuid"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, webhook_service.ToHookDelivery(task))
 }
 
 // checkCreateHookOption check if a CreateHookOption form is valid. If invalid,
@@ -240,29 +283,13 @@ func addHook(ctx *context.APIContext, form *api.CreateHookOption, ownerID, repoI
 		return nil, false
 	}
 	if w.Type == webhook_module.SLACK {
-		channel, ok := form.Config["channel"]
-		if !ok {
+		if _, ok := form.Config["channel"]; !ok {
 			ctx.APIError(http.StatusUnprocessableEntity, "Missing config option: channel")
 			return nil, false
 		}
-		channel = strings.TrimSpace(channel)
-
-		if !webhook_service.IsValidSlackChannel(channel) {
-			ctx.APIError(http.StatusBadRequest, "Invalid slack channel name")
+		if !applySlackConfig(ctx, w, &webhook_service.SlackMeta{}, form.Config) {
 			return nil, false
 		}
-
-		meta, err := json.Marshal(&webhook_service.SlackMeta{
-			Channel:  channel,
-			Username: form.Config["username"],
-			IconURL:  form.Config["icon_url"],
-			Color:    form.Config["color"],
-		})
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return nil, false
-		}
-		w.Meta = string(meta)
 	}
 
 	if err := w.UpdateEvent(); err != nil {
@@ -273,6 +300,26 @@ func addHook(ctx *context.APIContext, form *api.CreateHookOption, ownerID, repoI
 		return nil, false
 	}
 	return w, true
+}
+
+func applySlackConfig(ctx *context.APIContext, w *webhook.Webhook, slackMeta *webhook_service.SlackMeta, config map[string]string) bool {
+	if channel, ok := config["channel"]; ok {
+		slackMeta.Channel = strings.TrimSpace(channel)
+		if !webhook_service.IsValidSlackChannel(slackMeta.Channel) {
+			ctx.APIError(http.StatusBadRequest, "Invalid slack channel name")
+			return false
+		}
+	}
+	slackMeta.Username = optional.FromMapLookup(config, "username").ValueOrDefault(slackMeta.Username)
+	slackMeta.IconURL = optional.FromMapLookup(config, "icon_url").ValueOrDefault(slackMeta.IconURL)
+	slackMeta.Color = optional.FromMapLookup(config, "color").ValueOrDefault(slackMeta.Color)
+	meta, err := json.Marshal(slackMeta)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return false
+	}
+	w.Meta = string(meta)
+	return true
 }
 
 // EditSystemHook edit system webhook `w` according to `form`. Writes to `ctx` accordingly
@@ -363,21 +410,12 @@ func editHook(ctx *context.APIContext, form *api.EditHookOption, w *webhook.Webh
 			}
 			w.ContentType = webhook.ToHookContentType(ct)
 		}
+		if secret, ok := form.Config["secret"]; ok {
+			w.Secret = secret
+		}
 
-		if w.Type == webhook_module.SLACK {
-			if channel, ok := form.Config["channel"]; ok {
-				meta, err := json.Marshal(&webhook_service.SlackMeta{
-					Channel:  channel,
-					Username: form.Config["username"],
-					IconURL:  form.Config["icon_url"],
-					Color:    form.Config["color"],
-				})
-				if err != nil {
-					ctx.APIErrorInternal(err)
-					return false
-				}
-				w.Meta = string(meta)
-			}
+		if w.Type == webhook_module.SLACK && !applySlackConfig(ctx, w, webhook_service.GetSlackHook(w), form.Config) {
+			return false
 		}
 	}
 

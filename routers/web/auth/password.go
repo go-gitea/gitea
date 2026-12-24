@@ -5,6 +5,7 @@ package auth
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 
 	audit_model "gitea.dev/models/audit"
@@ -29,65 +30,57 @@ var (
 	// tplMustChangePassword template for updating a user's password
 	tplMustChangePassword templates.TplName = "user/auth/change_passwd"
 	tplForgotPassword     templates.TplName = "user/auth/forgot_passwd"
+	tplForgotPasswordMsg  templates.TplName = "user/auth/forgot_passwd_msg"
 	tplResetPassword      templates.TplName = "user/auth/reset_passwd"
 )
 
-// ForgotPasswd render the forget password page
+func renderForgotPasswordMessage(ctx *context.Context, msg template.HTML) {
+	ctx.Data["ForgotPasswordMessage"] = msg
+	ctx.HTML(http.StatusOK, tplForgotPasswordMsg)
+}
+
 func ForgotPasswd(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("auth.forgot_password_title")
 
 	if setting.MailService == nil {
-		log.Warn("no mail service configured")
-		ctx.Data["IsResetDisable"] = true
-		ctx.HTML(http.StatusOK, tplForgotPassword)
+		msg := ctx.Tr("auth.disable_forgot_password_mail")
+		renderForgotPasswordMessage(ctx, msg)
 		return
 	}
 
 	ctx.Data["Email"] = ctx.FormString("email")
-
-	ctx.Data["IsResetRequest"] = true
 	ctx.HTML(http.StatusOK, tplForgotPassword)
 }
 
-// ForgotPasswdPost response for forget password request
 func ForgotPasswdPost(ctx *context.Context) {
-	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs navigation for the sent-email and resend-limit views currently rendered by this POST.
-	ctx.Data["Title"] = ctx.Tr("auth.forgot_password_title")
-
 	if setting.MailService == nil {
 		ctx.NotFound()
 		return
 	}
-	ctx.Data["IsResetRequest"] = true
 
 	email := ctx.FormString("email")
+
+	ctx.Data["Title"] = ctx.Tr("auth.forgot_password_title")
 	ctx.Data["Email"] = email
+	msg := ctx.Tr("auth.reset_password_mail_sent_prompt", email, timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, ctx.Locale))
 
-	u, err := user_model.GetUserByEmail(ctx, email)
-	if err == nil && !u.IsIndividual() {
-		err = user_model.ErrUserNotExist{}
-	}
-	if err != nil {
-		if user_model.IsErrUserNotExist(err) {
-			ctx.Data["ResetPwdCodeLives"] = timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, ctx.Locale)
-			ctx.Data["IsResetSent"] = true
-			ctx.HTML(http.StatusOK, tplForgotPassword)
-			return
-		}
-
+	u, err := user_model.GetIndividualUserByEmail(ctx, email)
+	if errors.Is(err, util.ErrNotExist) {
+		renderForgotPasswordMessage(ctx, msg)
+		return
+	} else if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	if !u.IsLocal() && !u.IsOAuth2() {
-		ctx.Data["Err_Email"] = true
-		ctx.RenderWithErrDeprecated(ctx.Tr("auth.non_local_account"), tplForgotPassword, nil)
+		ctx.Flash.Error(ctx.Tr("auth.non_local_account"), true)
+		ctx.HTML(http.StatusOK, tplForgotPassword)
 		return
 	}
 
 	if ctx.Cache.IsExist("MailResendLimit_" + u.LowerName) {
-		ctx.Data["ResendLimited"] = true
-		ctx.HTML(http.StatusOK, tplForgotPassword)
+		renderForgotPasswordMessage(ctx, msg)
 		return
 	}
 
@@ -101,9 +94,7 @@ func ForgotPasswdPost(ctx *context.Context) {
 		log.Error("Set cache(MailResendLimit) fail: %v", err)
 	}
 
-	ctx.Data["ResetPwdCodeLives"] = timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, ctx.Locale)
-	ctx.Data["IsResetSent"] = true
-	ctx.HTML(http.StatusOK, tplForgotPassword)
+	renderForgotPasswordMessage(ctx, msg)
 }
 
 func commonResetPassword(ctx *context.Context) (*user_model.User, *auth.TwoFactor) {

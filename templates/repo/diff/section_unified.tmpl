@@ -37,7 +37,7 @@
 							{{- svg "octicon-plus" -}}
 						</button>
 					{{- end -}}
-					{{- template "repo/diff/section_code" dict "diff" $inlineDiff -}}
+					{{- template "repo/diff/section_code" dict "diff" $inlineDiff "noEOL" $line.NoEOL -}}
 				</td>
 			{{end}}
 		</tr>

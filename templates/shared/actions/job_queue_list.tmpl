@@ -6,7 +6,7 @@
 		<strong>{{ctx.Locale.Tr "actions.job_queue.title"}} ({{ctx.Locale.Tr "admin.total" .JobQueueTotal}})</strong>
 		<div class="ui secondary filter menu flex-text-block tw-m-0" id="actions-job-queue-filter">
 			{{if .ShowRepoColumn}}
-			<div class="ui{{if not .JobQueueFilterOwners}} disabled{{end}} dropdown jump item">
+			<div class="ui{{if not .JobQueueFilterOwners}} disabled{{end}} dropdown item">
 				<span class="text">{{if .JobQueueFilterOwnerName}}{{.JobQueueFilterOwnerName}}{{else}}{{ctx.Locale.Tr "repo.owner"}}{{end}}</span>
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 				<div class="menu">
@@ -20,7 +20,7 @@
 					{{end}}
 				</div>
 			</div>
-			<div class="ui{{if not .JobQueueFilterRepos}} disabled{{end}} dropdown jump item">
+			<div class="ui{{if not .JobQueueFilterRepos}} disabled{{end}} dropdown item">
 				<span class="text">{{if .JobQueueFilterRepoName}}{{.JobQueueFilterRepoName}}{{else}}{{ctx.Locale.Tr "repository"}}{{end}}</span>
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 				<div class="menu">
@@ -35,7 +35,7 @@
 				</div>
 			</div>
 			{{end}}
-			<div class="ui dropdown jump item">
+			<div class="ui dropdown item">
 				<span class="text">{{if .JobQueueFilterStatus}}{{ctx.Locale.Tr (printf "actions.status.%s" .JobQueueFilterStatus)}}{{else}}{{ctx.Locale.Tr "actions.runs.status"}}{{end}}</span>
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 				<div class="menu">
@@ -76,7 +76,7 @@
 					</td>
 					{{if $.ShowRepoColumn}}<td>{{if $job.Repo}}<a href="{{$job.Repo.Link}}">{{$job.Repo.FullName}}</a>{{end}}</td>{{end}}
 					<td>{{if $job.Run}}<a href="{{$job.Run.Link}}">{{$job.Name}} <span class="text grey">#{{$job.Run.Index}}</span></a>{{else}}{{$job.Name}}{{end}}</td>
-					<td><span class="flex-text-inline tw-flex-wrap">{{range $job.RunsOn}}<span class="ui label">{{.}}</span>{{end}}</span></td>
+					<td><span class="flex-text-inline tw-flex-wrap">{{range $job.RunsOnDisplay}}<span class="ui label">{{.}}</span>{{end}}</span></td>
 					<td>{{index $.JobQueueRunners $job.TaskID}}</td>
 					<td>{{if and $job.Run $job.Repo}}<a href="{{$job.Repo.Link}}/commit/{{$job.Run.CommitSHA}}">{{ShortSha $job.Run.CommitSHA}}</a>{{end}}</td>
 					<td>{{if $job.Started}}{{DateUtils.TimeSince $job.Started}}{{else}}{{DateUtils.TimeSince $job.Updated}}{{end}}</td>

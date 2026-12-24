@@ -316,6 +316,12 @@ func testTeamsPage(t *testing.T) {
 		defer test.MockVariableValue(&setting.UI.MembersPagingNum, 2)()
 		assert.Len(t, listTeams(t, ownerSession, "?page=1"), 2)
 		assert.Equal(t, []string{"test_team"}, listTeams(t, ownerSession, "?page=2"))
+
+		defer test.MockVariableValue(&setting.UI.User.RepoPagingNum, 1)()
+		req := NewRequestf(t, "GET", "/org/%s/teams/owners/repositories?page=3", org.Name)
+		doc := NewHTMLParser(t, ownerSession.MakeRequest(t, req, http.StatusOK).Body)
+		assert.Equal(t, "org17/big_test_public_4", strings.TrimSpace(doc.Find(".item-title").Text()))
+		assert.Equal(t, "2", doc.Find(`.pagination [aria-current="page"]`).Text())
 	})
 }
 

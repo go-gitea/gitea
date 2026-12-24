@@ -6,7 +6,9 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
@@ -60,6 +62,23 @@ func TestAPITokens(t *testing.T) {
 
 		newAccessToken = createAPIAccessTokenWithoutCleanUp(t, "test-key-2", user, []auth_model.AccessTokenScope{auth_model.AccessTokenScopeAll})
 		deleteAPIAccessToken(t, newAccessToken, user)
+	})
+
+	t.Run("Expiry", func(t *testing.T) {
+		create := func(password, name string, expiresAt *time.Time, status int) *httptest.ResponseRecorder {
+			option := api.CreateAccessTokenOption{Name: name, Scopes: []string{"write:user"}, ExpiresAt: expiresAt}
+			return MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/users/user2/tokens", option).AddBasicAuth("user2", password), status)
+		}
+		soon := time.Now().Add(time.Hour)
+		past, later := soon.Add(-2*time.Hour), soon.Add(time.Hour)
+		create(userPassword, "parent", &past, http.StatusUnprocessableEntity)
+		parent := DecodeJSON(t, create(userPassword, "parent", &soon, http.StatusCreated), &api.AccessToken{})
+		current := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/token").AddTokenAuth(parent.Token), http.StatusOK), &api.CurrentAccessToken{})
+		assert.Equal(t, soon.Unix(), current.ExpiresAt.Unix())
+
+		create(parent.Token, "child", &later, http.StatusForbidden)
+		child := DecodeJSON(t, create(parent.Token, "child", nil, http.StatusCreated), &api.AccessToken{})
+		assert.Equal(t, soon.Unix(), child.ExpiresAt.Unix())
 	})
 
 	// TestAPIDeniesPermissionBasedOnTokenScope tests that API routes forbid access
