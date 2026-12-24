@@ -1,7 +1,7 @@
 // Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-package user
+package mailer
 
 import (
 	"sync"
@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestAcquireVerificationMail(t *testing.T) {
+func TestDailyMailLimit(t *testing.T) {
 	now := time.Now()
 	defer timeutil.MockSet(now)()
 	u := &user_model.User{ID: now.UnixNano()}
@@ -33,10 +33,10 @@ func TestAcquireVerificationMail(t *testing.T) {
 	wg.Wait()
 	assert.EqualValues(t, 1, acquiredCount.Load())
 
-	for range verificationMailDailyLimit - 1 {
-		ResetVerificationMailCooldown(u)
-		assert.NoError(t, AcquireVerificationMail(t.Context(), u))
+	for range dailyMailLimit - 1 {
+		assert.NoError(t, AcquireDailyMail(t.Context(), u))
 	}
+	assert.ErrorIs(t, AcquireDailyMail(t.Context(), u), util.ErrUnprocessableContent)
 	ResetVerificationMailCooldown(u)
 	assert.ErrorIs(t, AcquireVerificationMail(t.Context(), u), util.ErrUnprocessableContent)
 

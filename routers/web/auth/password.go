@@ -78,7 +78,7 @@ func ForgotPasswdPost(ctx *context.Context) {
 		return
 	}
 
-	if err := user_service.SendPasswordResetMail(ctx, u); err != nil {
+	if err := user_service.RequestPasswordReset(ctx, u); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}

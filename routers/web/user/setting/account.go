@@ -145,7 +145,7 @@ func EmailPost(ctx *context.Context) {
 			ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
 			return
 		}
-		if err := user.AcquireVerificationMail(ctx, ctx.Doer); err != nil {
+		if err := mailer.AcquireVerificationMail(ctx, ctx.Doer); err != nil {
 			ctx.JSONErrorAuto(err)
 			return
 		}
@@ -166,7 +166,7 @@ func EmailPost(ctx *context.Context) {
 	}
 
 	if setting.Service.RegisterEmailConfirm {
-		if err := user.AcquireVerificationMail(ctx, ctx.Doer); err != nil {
+		if err := mailer.AcquireVerificationMail(ctx, ctx.Doer); err != nil {
 			ctx.JSONErrorAuto(err)
 			return
 		}
@@ -174,7 +174,7 @@ func EmailPost(ctx *context.Context) {
 
 	if err := user.AddEmailAddresses(ctx, ctx.Doer, []string{form.Email}); err != nil {
 		if setting.Service.RegisterEmailConfirm {
-			user.ResetVerificationMailCooldown(ctx.Doer) // no mail was sent
+			mailer.ResetVerificationMailCooldown(ctx.Doer) // no mail was sent
 		}
 		if user_model.IsErrEmailAlreadyUsed(err) {
 			ctx.JSONErrorWithField(ctx.Tr("form.email_been_used"), "Email")
@@ -279,7 +279,7 @@ func renderAccount(ctx *context.Context) {
 		user_model.EmailAddress
 		CanBePrimary bool
 	}
-	pendingActivation := user.IsVerificationMailCooldownActive(ctx.Doer)
+	pendingActivation := mailer.IsVerificationMailCooldownActive(ctx.Doer)
 	emails := make([]*UserEmail, len(emlist))
 	for i, em := range emlist {
 		var email UserEmail

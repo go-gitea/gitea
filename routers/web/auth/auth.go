@@ -754,7 +754,7 @@ func renderActivationPromptMessage(ctx *context.Context, msg template.HTML) {
 }
 
 func sendActivateEmail(ctx *context.Context, u *user_model.User) {
-	err := user_service.AcquireVerificationMail(ctx, u)
+	err := mailer.AcquireVerificationMail(ctx, u)
 	if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
 		renderActivationPromptMessage(ctx, msg)
 		return
@@ -911,7 +911,7 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 
 	audit.RecordAs(ctx, user, audit_model.UserActive, user, "active", true)
 	log.Trace("User activated: %s", user.Name)
-	user_service.ResetVerificationMailCooldown(user)
+	mailer.ResetVerificationMailCooldown(user)
 
 	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID}); err != nil {
 		log.Error("Unable to regenerate session for user: %-v with email: %s: %v", user, user.Email, err)
@@ -953,7 +953,7 @@ func ActivateEmail(ctx *context.Context) {
 		} else {
 			audit.RecordAs(ctx, u, audit_model.UserEmailActivate, u, "email", email.Email, "activated", true)
 			// Allow user to validate more emails
-			user_service.ResetVerificationMailCooldown(u)
+			mailer.ResetVerificationMailCooldown(u)
 		}
 	}
 

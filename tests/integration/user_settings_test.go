@@ -19,7 +19,6 @@ import (
 	"gitea.dev/modules/translation"
 	"gitea.dev/services/mailer"
 	sender_service "gitea.dev/services/mailer/sender"
-	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -212,7 +211,7 @@ func testUserSettingsMailCooldown(t *testing.T) {
 	})()
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
-	defer user_service.ResetVerificationMailCooldown(user)
+	defer mailer.ResetVerificationMailCooldown(user)
 	defer cache.Remove(fmt.Sprintf("password_reset_mail_cooldown_%d", user.ID))
 
 	requestPasswordReset := func(name string) {
