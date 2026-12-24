@@ -14,6 +14,7 @@ import (
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
@@ -66,6 +67,9 @@ func TestCollectorActionsRunners(t *testing.T) {
 	staleActive := timeutil.TimeStamp(now.Add(-30 * time.Second).Unix())
 	staleOnline := timeutil.TimeStamp(now.Add(-5 * time.Minute).Unix())
 
+	bot := &user_model.User{Name: "runner-bot", LowerName: "runner-bot", Email: "runner-bot@example.com", Type: user_model.UserTypeBot}
+	require.NoError(t, db.Insert(ctx, bot))
+
 	runners := []*actions_model.ActionRunner{
 		{
 			UUID:       "00000000-0000-0000-0000-000000000001",
@@ -117,6 +121,15 @@ func TestCollectorActionsRunners(t *testing.T) {
 			LastOnline: recentOnline,
 			LastActive: recentActive,
 		},
+		{
+			UUID:       "00000000-0000-0000-0000-000000000007",
+			TokenHash:  "hash-7",
+			Name:       "bot-idle",
+			Version:    "0.2.11",
+			OwnerID:    bot.ID,
+			LastOnline: recentOnline,
+			LastActive: staleActive,
+		},
 	}
 	for _, r := range runners {
 		require.NoError(t, db.Insert(ctx, r))
@@ -136,7 +149,7 @@ func TestCollectorActionsRunners(t *testing.T) {
 
 		want := map[string]float64{
 			`gitea_actions_runners{disabled="false",status="active"}`:  2,
-			`gitea_actions_runners{disabled="false",status="idle"}`:    1,
+			`gitea_actions_runners{disabled="false",status="idle"}`:    2,
 			`gitea_actions_runners{disabled="false",status="offline"}`: 1,
 			`gitea_actions_runners{disabled="true",status="active"}`:   0,
 			`gitea_actions_runners{disabled="true",status="idle"}`:     0,
@@ -148,10 +161,11 @@ func TestCollectorActionsRunners(t *testing.T) {
 	t.Run("per-runner metrics exclude ephemeral and deleted", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Actions.Enabled, true)()
 		defer test.MockVariableValue(&setting.Metrics.EnabledActionsRunners, true)()
+		defer test.MockVariableValue(&db.DefaultMaxInSize, 1)() // owners must be loaded in chunks
 
 		want := map[string]float64{
 			`gitea_actions_runners{disabled="false",status="active"}`:  2,
-			`gitea_actions_runners{disabled="false",status="idle"}`:    1,
+			`gitea_actions_runners{disabled="false",status="idle"}`:    2,
 			`gitea_actions_runners{disabled="false",status="offline"}`: 1,
 			`gitea_actions_runners{disabled="true",status="active"}`:   0,
 			`gitea_actions_runners{disabled="true",status="idle"}`:     0,
@@ -161,25 +175,30 @@ func TestCollectorActionsRunners(t *testing.T) {
 			fmt.Sprintf(`gitea_actions_runner_info{id="%d",name="org-idle",scope="org",version="0.2.10"}`, runners[1].ID):              1,
 			fmt.Sprintf(`gitea_actions_runner_info{id="%d",name="user-offline-disabled",scope="user",version="0.2.9"}`, runners[2].ID): 1,
 			fmt.Sprintf(`gitea_actions_runner_info{id="%d",name="repo-never-seen",scope="repo",version="0.2.8"}`, runners[3].ID):       1,
+			fmt.Sprintf(`gitea_actions_runner_info{id="%d",name="bot-idle",scope="user",version="0.2.11"}`, runners[6].ID):             1,
 
 			fmt.Sprintf(`gitea_actions_runner_online{id="%d"}`, runners[0].ID): 1,
 			fmt.Sprintf(`gitea_actions_runner_online{id="%d"}`, runners[1].ID): 1,
 			fmt.Sprintf(`gitea_actions_runner_online{id="%d"}`, runners[2].ID): 0,
 			fmt.Sprintf(`gitea_actions_runner_online{id="%d"}`, runners[3].ID): 0,
+			fmt.Sprintf(`gitea_actions_runner_online{id="%d"}`, runners[6].ID): 1,
 
 			fmt.Sprintf(`gitea_actions_runner_busy{id="%d"}`, runners[0].ID): 1,
 			fmt.Sprintf(`gitea_actions_runner_busy{id="%d"}`, runners[1].ID): 0,
 			fmt.Sprintf(`gitea_actions_runner_busy{id="%d"}`, runners[2].ID): 0,
 			fmt.Sprintf(`gitea_actions_runner_busy{id="%d"}`, runners[3].ID): 0,
+			fmt.Sprintf(`gitea_actions_runner_busy{id="%d"}`, runners[6].ID): 0,
 
 			fmt.Sprintf(`gitea_actions_runner_disabled{id="%d"}`, runners[0].ID): 0,
 			fmt.Sprintf(`gitea_actions_runner_disabled{id="%d"}`, runners[1].ID): 0,
 			fmt.Sprintf(`gitea_actions_runner_disabled{id="%d"}`, runners[2].ID): 1,
 			fmt.Sprintf(`gitea_actions_runner_disabled{id="%d"}`, runners[3].ID): 0,
+			fmt.Sprintf(`gitea_actions_runner_disabled{id="%d"}`, runners[6].ID): 0,
 
 			fmt.Sprintf(`gitea_actions_runner_last_online_timestamp_seconds{id="%d"}`, runners[0].ID): float64(recentOnline),
 			fmt.Sprintf(`gitea_actions_runner_last_online_timestamp_seconds{id="%d"}`, runners[1].ID): float64(recentOnline),
 			fmt.Sprintf(`gitea_actions_runner_last_online_timestamp_seconds{id="%d"}`, runners[2].ID): float64(staleOnline),
+			fmt.Sprintf(`gitea_actions_runner_last_online_timestamp_seconds{id="%d"}`, runners[6].ID): float64(recentOnline),
 		}
 		assert.Equal(t, want, gatherRunnerMetrics(t))
 	})

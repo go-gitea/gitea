@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 
+	runnerv1 "gitea.dev/actionslib/runner/v1"
 	actions_model "gitea.dev/models/actions"
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/db"
@@ -492,12 +493,11 @@ func (c Collector) collectActionsRunners(ctx context.Context, ch chan<- promethe
 
 	for _, runner := range runners {
 		id := strconv.FormatInt(runner.ID, 10)
-		statusName := runner.StatusName()
 		var online, busy, disabled float64
-		if statusName != "offline" {
+		if runner.IsOnline() {
 			online = 1
 		}
-		if statusName == "active" {
+		if runner.Status() == runnerv1.RunnerStatus_RUNNER_STATUS_ACTIVE {
 			busy = 1
 		}
 		if runner.IsDisabled {
@@ -524,7 +524,7 @@ func runnerScope(r *actions_model.ActionRunner) string {
 		switch r.Owner.Type {
 		case user_model.UserTypeOrganization:
 			return "org"
-		case user_model.UserTypeIndividual:
+		case user_model.UserTypeIndividual, user_model.UserTypeBot:
 			return "user"
 		}
 	}
