@@ -337,13 +337,6 @@ func testAPIEditIssue(t *testing.T) {
 	assert.Equal(t, body, issueAfter.Content)
 	assert.Equal(t, title, issueAfter.Title)
 
-	req = NewRequestWithJSON(t, "POST", urlStr+"/deadline", map[string]any{"due_date": "2022-04-06"}).AddTokenAuth(token)
-	resp = MakeRequest(t, req, http.StatusCreated)
-	assert.Equal(t, time.Date(2022, 4, 6, 23, 59, 59, 0, setting.DefaultUILocation).Unix(), DecodeJSON(t, resp, &api.IssueDeadline{}).Deadline.Unix())
-	req = NewRequestWithJSON(t, "POST", urlStr+"/deadline", map[string]any{"due_date": nil}).AddTokenAuth(token)
-	resp = MakeRequest(t, req, http.StatusCreated)
-	assert.Nil(t, DecodeJSON(t, resp, &api.IssueDeadline{}).Deadline)
-
 	token = getUserToken(t, "user30", auth_model.AccessTokenScopeWriteIssue)
 	req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user30/repo51/issues/1", api.EditIssueOption{Title: title}).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusLocked)

@@ -545,11 +545,6 @@ func ResolveActionWorkflowForRun(ctx context.Context, repo *repo_model.Repositor
 func ToActionArtifact(repo *repo_model.Repository, art *actions_model.ActionArtifact) *api.ActionArtifact {
 	url := fmt.Sprintf("%s/actions/artifacts/%d", repo.APIURL(), art.ID)
 
-	var expiresAt *time.Time
-	if !art.ExpiredUnix.IsZero() {
-		expiresAt = new(art.ExpiredUnix.AsLocalTime())
-	}
-
 	return &api.ActionArtifact{
 		ID:                 art.ID,
 		Name:               art.ArtifactName,
@@ -559,7 +554,7 @@ func ToActionArtifact(repo *repo_model.Repository, art *actions_model.ActionArti
 		ArchiveDownloadURL: url + "/zip",
 		CreatedAt:          art.CreatedUnix.AsLocalTime(),
 		UpdatedAt:          art.UpdatedUnix.AsLocalTime(),
-		ExpiresAt:          expiresAt,
+		ExpiresAt:          art.ExpiredUnix.AsTimePtrInLocation(time.Local),
 		WorkflowRun: &api.ActionWorkflowRun{
 			ID:           art.RunID,
 			RepositoryID: art.RepoID,
