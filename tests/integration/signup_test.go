@@ -193,6 +193,7 @@ func TestSignupEmailActive(t *testing.T) {
 	user = unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "Test-User-1"})
 	assert.True(t, user.IsActive)
 	unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserActive, ScopeID: user.ID, ActorID: user.ID})
+	assert.False(t, user_service.IsVerificationMailCooldownActive(user))
 
 	t.Run("Deactivated", func(t *testing.T) {
 		require.NoError(t, user_service.UpdateUser(t.Context(), user, &user_service.UpdateOptions{IsActive: optional.Some(false)}))

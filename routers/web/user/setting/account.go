@@ -128,7 +128,6 @@ func EmailPost(ctx *context.Context) {
 	}
 	// Send activation Email
 	if ctx.FormString("_method") == "SENDACTIVATION" {
-		var address string
 		id := ctx.FormInt64("id")
 		email, err := user_model.GetEmailAddressByID(ctx, ctx.Doer.ID, id)
 		if err != nil {
@@ -156,9 +155,7 @@ func EmailPost(ctx *context.Context) {
 		} else {
 			mailer.SendActivateEmailMail(ctx.Doer, email.Email)
 		}
-		address = email.Email
-
-		ctx.Flash.Info(ctx.Tr("settings.add_email_confirmation_sent", address, timeutil.MinutesToFriendly(setting.Service.ActiveCodeLives, ctx.Locale)))
+		ctx.Flash.Info(ctx.Tr("settings.add_email_confirmation_sent", email.Email, timeutil.MinutesToFriendly(setting.Service.ActiveCodeLives, ctx.Locale)))
 		ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
 		return
 	}

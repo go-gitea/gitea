@@ -204,8 +204,6 @@ func testUserSettingsUpdateEmail(t *testing.T) {
 }
 
 func testUserSettingsMailCooldown(t *testing.T) {
-	defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
-	defer test.MockVariableValue(&setting.MailService, &setting.Mailer{FromEmail: "gitea@localhost"})()
 	var sentTo []string
 	defer test.MockVariableValue(&mailer.SendAsync, func(msgs ...*sender_service.Message) {
 		for _, msg := range msgs {
@@ -217,10 +215,16 @@ func testUserSettingsMailCooldown(t *testing.T) {
 	defer user_service.ResetVerificationMailCooldown(user)
 	defer cache.Remove(fmt.Sprintf("password_reset_mail_cooldown_%d", user.ID))
 
-	inactiveUser, unconfirmedUser := "user9", "user11"
-	for _, name := range []string{inactiveUser, unconfirmedUser, user.Name, user.Name} {
+	requestPasswordReset := func(name string) {
+		t.Helper()
 		MakeRequest(t, NewRequestWithValues(t, "POST", "/user/forgot_password", map[string]string{"email": name + "@" + setting.Service.NoReplyAddress}), http.StatusOK)
 	}
+	inactiveUser, unconfirmedUser := "user9", "user11"
+	requestPasswordReset(inactiveUser)
+	defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
+	requestPasswordReset(unconfirmedUser)
+	requestPasswordReset(user.Name)
+	requestPasswordReset(user.Name)
 
 	session := loginUser(t, user.Name)
 	addEmail := func(email string, expectedStatus int) {

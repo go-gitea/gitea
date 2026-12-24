@@ -25,10 +25,9 @@ const (
 )
 
 func verificationMailCooldownKey(u *user_model.User) string {
-	return fmt.Sprintf("verification_mail_cooldown_%d", u.ID) // not the name, renaming must not end the cooldown
+	return fmt.Sprintf("verification_mail_cooldown_%d", u.ID)
 }
 
-// AcquireVerificationMail must succeed before a verification mail is sent to the user
 func AcquireVerificationMail(ctx context.Context, u *user_model.User) error {
 	cooldownKey := verificationMailCooldownKey(u)
 	return globallock.LockAndDo(ctx, cooldownKey, func(ctx context.Context) error {
@@ -56,7 +55,6 @@ func ResetVerificationMailCooldown(u *user_model.User) {
 	cache.Remove(verificationMailCooldownKey(u))
 }
 
-// SendPasswordResetMail sends nothing if the primary address is unconfirmed or the cooldown is active
 func SendPasswordResetMail(ctx context.Context, u *user_model.User) error {
 	primaryEmail, err := user_model.GetPrimaryEmailAddressOfUser(ctx, u.ID)
 	if err != nil {
@@ -74,9 +72,7 @@ func SendPasswordResetMail(ctx context.Context, u *user_model.User) error {
 			return err
 		}
 		mailer.SendResetPasswordMail(u)
-		// the request is unauthenticated, so the affected account is the only actor
-		// we can name; the recorded IP address carries the forensic signal
-		audit.RecordAs(ctx, u, audit_model.UserPasswordResetRequest, u)
+		audit.RecordAs(ctx, u, audit_model.UserPasswordResetRequest, u) // unauthenticated, so the affected account is the only known actor
 		return nil
 	})
 }

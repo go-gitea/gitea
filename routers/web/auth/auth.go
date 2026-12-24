@@ -911,6 +911,7 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 
 	audit.RecordAs(ctx, user, audit_model.UserActive, user, "active", true)
 	log.Trace("User activated: %s", user.Name)
+	user_service.ResetVerificationMailCooldown(user)
 
 	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID}); err != nil {
 		log.Error("Unable to regenerate session for user: %-v with email: %s: %v", user, user.Email, err)
