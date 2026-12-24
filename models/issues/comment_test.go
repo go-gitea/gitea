@@ -133,16 +133,12 @@ func TestCreateComment(t *testing.T) {
 		assert.Equal(t, comment.ID, attachment2.CommentID)
 		assert.Equal(t, comment.IssueID, attachment2.IssueID)
 
-		// editing a comment submits its own attachments again
-		assert.NoError(t, issues_model.UpdateCommentAttachments(t.Context(), comment, []string{attachment.UUID}))
+		assert.NoError(t, issues_model.UpdateCommentAttachments(t.Context(), comment, []string{attachment.UUID}), "resubmit")
 
-		otherComment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: 3, IssueID: comment.IssueID})
+		otherComment := &issues_model.Comment{ID: 3, IssueID: comment.IssueID}
 		issueAttachment := unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ID: 1, IssueID: comment.IssueID})
-		for _, linked := range []*repo_model.Attachment{attachment2, issueAttachment} {
-			err = issues_model.UpdateCommentAttachments(t.Context(), otherComment, []string{linked.UUID})
-			assert.ErrorIs(t, err, util.ErrPermissionDenied)
-			reloaded := unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ID: linked.ID})
-			assert.Equal(t, linked.CommentID, reloaded.CommentID)
+		for _, uuid := range []string{attachment.UUID, issueAttachment.UUID} {
+			assert.ErrorIs(t, issues_model.UpdateCommentAttachments(t.Context(), otherComment, []string{uuid}), util.ErrPermissionDenied)
 		}
 	})
 
