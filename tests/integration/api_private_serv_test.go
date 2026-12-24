@@ -58,9 +58,12 @@ func TestAPIPrivateServ(t *testing.T) {
 			// Cannot pull from a private repo we're not associated with
 			{"user15", "big_test_private_1", perm.AccessModeRead, 0},
 			// Can pull from a public repo we're not associated with
-			{"user15", "big_test_public_1", perm.AccessModeRead, 17},
+			{"user5", "repo4", perm.AccessModeRead, 4},
+			// Cannot pull disabled units of a public repo
+			{"user15", "big_test_public_1", perm.AccessModeRead, 0},
+			{"user15", "big_test_public_1.wiki", perm.AccessModeRead, 0},
 			// Cannot push to a public repo we're not associated with
-			{"user15", "big_test_public_1", perm.AccessModeWrite, 0},
+			{"user5", "repo4", perm.AccessModeWrite, 0},
 		} {
 			results, extra := private.ServCommand(ctx, 1, testCase.ownerName, testCase.repoName, testCase.mode, "git-upload-pack", "")
 			if testCase.repoID == 0 {
