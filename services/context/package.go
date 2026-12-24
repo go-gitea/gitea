@@ -4,8 +4,6 @@
 package context
 
 import (
-	"errors"
-	"fmt"
 	"net/http"
 
 	"gitea.dev/models/organization"
@@ -47,16 +45,8 @@ var privatablePackages = map[string]func(ctx *packageAssignmentCtx) (*packages_m
 // PackageAssignment returns a middleware to handle Context.Package assignment
 func PackageAssignment(pType string) func(ctx *Context) {
 	return func(ctx *Context) {
-		errorFn := func(status int, msg string) {
-			err := fmt.Errorf("%s", msg)
-			if status == http.StatusNotFound {
-				ctx.NotFound(err)
-			} else {
-				ctx.ServerError("PackageAssignment", err)
-			}
-		}
 		paCtx := &packageAssignmentCtx{Base: ctx.Base, Doer: ctx.Doer, ContextUser: ctx.ContextUser}
-		ctx.Package = packageAssignment(paCtx, pType, errorFn)
+		ctx.Package = packageAssignment(paCtx, pType, ctx.ServerErrorAuto)
 	}
 }
 
@@ -64,11 +54,11 @@ func PackageAssignment(pType string) func(ctx *Context) {
 func PackageAssignmentAPI() func(ctx *APIContext) {
 	return func(ctx *APIContext) {
 		paCtx := &packageAssignmentCtx{Base: ctx.Base, Doer: ctx.Doer, ContextUser: ctx.ContextUser}
-		ctx.Package = packageAssignment(paCtx, "api", ctx.APIError)
+		ctx.Package = packageAssignment(paCtx, "api", ctx.APIErrorAuto)
 	}
 }
 
-func packageAssignment(ctx *packageAssignmentCtx, pType string, errCb func(int, string)) *Package {
+func packageAssignment(ctx *packageAssignmentCtx, pType string, errCb func(error)) *Package {
 	var dbPkg *packages_model.Package
 	var err error
 	// Add package repository if package type supports being private
@@ -84,7 +74,7 @@ func packageAssignment(ctx *packageAssignmentCtx, pType string, errCb func(int, 
 		if dbPkg.RepoID != 0 {
 			repo, err := repo_model.GetRepositoryByID(ctx, dbPkg.RepoID)
 			if err != nil {
-				errCb(http.StatusInternalServerError, fmt.Sprintf("GetRepositoryByID: %v", err))
+				errCb(err)
 			} else {
 				ctx.Repository = repo
 			}
@@ -93,7 +83,7 @@ func packageAssignment(ctx *packageAssignmentCtx, pType string, errCb func(int, 
 
 	accessMode, err := determineAccessMode(ctx)
 	if err != nil {
-		errCb(http.StatusInternalServerError, fmt.Sprintf("determineAccessMode: %v", err))
+		errCb(err)
 		return nil
 	}
 
@@ -111,27 +101,19 @@ func packageAssignment(ctx *packageAssignmentCtx, pType string, errCb func(int, 
 	if version != "" {
 		pv, err := packages_model.GetVersionByNameAndVersion(ctx, pkg.Owner.ID, packages_model.Type(packageType), name, version)
 		if err != nil {
-			if errors.Is(err, packages_model.ErrPackageNotExist) {
-				errCb(http.StatusNotFound, fmt.Sprintf("GetVersionByNameAndVersion: %v", err))
-			} else {
-				errCb(http.StatusInternalServerError, fmt.Sprintf("GetVersionByNameAndVersion: %v", err))
-			}
+			errCb(err)
 			return pkg
 		}
 
 		pkg.Descriptor, err = packages_model.GetPackageDescriptor(ctx, pv)
 		if err != nil {
-			errCb(http.StatusInternalServerError, fmt.Sprintf("GetPackageDescriptor: %v", err))
+			errCb(err)
 			return pkg
 		}
 	} else {
 		p, err := packages_model.GetPackageByName(ctx, pkg.Owner.ID, packages_model.Type(packageType), name)
 		if err != nil {
-			if errors.Is(err, packages_model.ErrPackageNotExist) {
-				errCb(http.StatusNotFound, fmt.Sprintf("GetPackageByName: %v", err))
-			} else {
-				errCb(http.StatusInternalServerError, fmt.Sprintf("GetPackageByName: %v", err))
-			}
+			errCb(err)
 			return pkg
 		}
 
