@@ -222,6 +222,16 @@ func TestIssueQueries(t *testing.T) {
 		testSuccess("org17", "big_test_private_4", "user15", []string{"org17/owners"}, []int64{18})
 	})
 
+	t.Run("SortFarDueDateIgnoresUnsetMilestoneDueDate", func(t *testing.T) {
+		_, err := db.GetEngine(t.Context()).ID(1).Cols("deadline_unix").Update(&issues_model.Milestone{})
+		assert.NoError(t, err)
+		assert.NoError(t, issues_model.UpdateIssueCols(t.Context(), &issues_model.Issue{ID: 2, DeadlineUnix: 1900000000}, "deadline_unix"))
+
+		ids, _, err := issues_model.IssueIDs(t.Context(), &issues_model.IssuesOptions{IssueIDs: []int64{2, 10}, SortType: "farduedate"})
+		assert.NoError(t, err)
+		assert.Equal(t, []int64{2, 10}, ids)
+	})
+
 	t.Run("MilestoneList_LoadTotalTrackedTimes", func(t *testing.T) {
 		miles := issues_model.MilestoneList{
 			unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{ID: 1}),

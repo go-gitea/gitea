@@ -972,10 +972,10 @@ func createDeadlineComment(ctx context.Context, doer *user_model.User, issue *Is
 	var commentType CommentType
 
 	// newDeadline = 0 means deleting
-	if newDeadlineUnix.IsZero() {
+	if newDeadlineUnix == 0 {
 		commentType = CommentTypeRemovedDeadline
 		content = issue.DeadlineUnix.FormatDate()
-	} else if issue.DeadlineUnix.IsZero() {
+	} else if issue.DeadlineUnix == 0 {
 		// Check if the new date was added or modified
 		// If the actual deadline is 0 => deadline added
 		commentType = CommentTypeAddedDeadline
