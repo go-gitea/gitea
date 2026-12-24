@@ -56,6 +56,12 @@ func (n *automergeNotifier) PullRequestReviewRequest(ctx context.Context, doer *
 	automergequeue.StartAutoMergeCheckByPullHead(ctx, issue.PullRequest)
 }
 
+func (n *automergeNotifier) DeleteComment(ctx context.Context, _doer *user_model.User, comment *issues_model.Comment) {
+	if comment.Type == issues_model.CommentTypeCode {
+		automergequeue.StartAutoMergeCheckByComment(ctx, comment) // it may have been the last unresolved conversation
+	}
+}
+
 func (n *automergeNotifier) CreateCommitStatus(ctx context.Context, repo *repo_model.Repository, commit *repository.PushCommit, sender *user_model.User, status *git_model.CommitStatus) {
 	if !status.State.IsSuccess() {
 		return

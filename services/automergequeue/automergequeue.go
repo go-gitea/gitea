@@ -34,6 +34,16 @@ func StartAutoMergeCheckByPullCommit(pullID int64, commitID string) {
 	AddToQueue(AutoMergeItem("pr:" + strconv.FormatInt(pullID, 10) + ":" + commitID))
 }
 
+func StartAutoMergeCheckByComment(ctx context.Context, comment *issues_model.Comment) {
+	if err := comment.LoadIssue(ctx); err != nil {
+		log.Error("LoadIssue: %v", err)
+	} else if err := comment.Issue.LoadPullRequest(ctx); err != nil {
+		log.Error("LoadPullRequest: %v", err)
+	} else {
+		StartAutoMergeCheckByPullHead(ctx, comment.Issue.PullRequest)
+	}
+}
+
 func StartAutoMergeCheckByPullHead(ctx context.Context, pull *issues_model.PullRequest) {
 	if scheduled, err := db.Exist[pull_model.AutoMerge](ctx, builder.Eq{"pull_id": pull.ID}); !scheduled {
 		if err != nil {

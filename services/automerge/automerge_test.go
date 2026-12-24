@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
@@ -54,6 +55,10 @@ func TestAutoMergeDisabledOrCanceled(t *testing.T) {
 	require.NoError(t, pr.Issue.LoadRepo(t.Context()))
 	require.NoError(t, pull_service.ChangeTargetBranch(t.Context(), pr, writer, "feature/1"))
 	assert.Equal(t, 2, queuedCount)
+	codeComment := &issues_model.Comment{Type: issues_model.CommentTypeCode, IssueID: pr.IssueID, PosterID: writer.ID}
+	require.NoError(t, db.Insert(t.Context(), codeComment))
+	require.NoError(t, issue_service.DeleteComment(t.Context(), writer, codeComment))
+	assert.Equal(t, 3, queuedCount)
 	assert.Equal(t, "feature/1", unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).BaseBranch)
 	unittest.AssertExistsAndLoadBean(t, &pull_model.AutoMerge{PullID: pr.ID})
 	require.NoError(t, pull_service.ChangeTargetBranch(t.Context(), pr, nonWriter, "master"))

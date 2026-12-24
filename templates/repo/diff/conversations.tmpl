@@ -1,0 +1,3 @@
+{{range $conversation := $.comments.Conversations}}
+	{{template "repo/diff/conversation" dict "comments" $conversation}}
+{{end}}

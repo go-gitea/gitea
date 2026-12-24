@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 
@@ -885,26 +886,21 @@ func MergeBlockedByOutdatedBranch(protectBranch *git_model.ProtectedBranch, pr *
 	return protectBranch.BlockOnOutdatedBranch && !protectBranch.RequireMergeQueue && pr.CommitsBehind > 0 // the queue tests against the latest base
 }
 
-// MergeBlockedByUnresolvedConversations checks the first comment of each submitted conversation, which holds its resolve state
+// MergeBlockedByUnresolvedConversations returns true if a submitted review has an unresolved conversation
 func MergeBlockedByUnresolvedConversations(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) bool {
 	if !protectBranch.BlockOnUnresolvedConversations {
 		return false
 	}
-	unresolvedExist, err := db.GetEngine(ctx).Where("comment.issue_id = ?", pr.IssueID).
-		And("comment.type = ?", CommentTypeCode).
-		And("COALESCE(comment.resolve_doer_id, 0) = 0"). // the column was added without a default
-		And(builder.Exists(builder.Select("1").From("review").
-			Where(builder.Expr("review.id = comment.review_id AND review.type <> ?", ReviewTypePending)))).
-		And(builder.NotExists(builder.Select("1").From("comment AS earlier").
-			Where(builder.Expr("earlier.issue_id = comment.issue_id AND earlier.review_id = comment.review_id AND earlier.id < comment.id")).
-			And(builder.Expr("earlier.type = comment.type AND earlier.tree_path = comment.tree_path AND earlier.line = comment.line")))).
-		Exist(new(Comment))
-	if err != nil {
+	var comments CommentList
+	if err := db.GetEngine(ctx).Cols("type", "review_id", "tree_path", "line", "resolve_doer_id").
+		Where(builder.Eq{"issue_id": pr.IssueID, "type": CommentTypeCode}).
+		And(builder.In("review_id", builder.Select("id").From("review").Where(builder.Eq{"issue_id": pr.IssueID}.And(builder.Neq{"type": ReviewTypePending})))).
+		Asc("created_unix", "id").
+		Find(&comments); err != nil {
 		log.Error("MergeBlockedByUnresolvedConversations: %v", err)
 		return true
 	}
-
-	return unresolvedExist
+	return slices.ContainsFunc(comments.Conversations(), func(conversation CommentList) bool { return !conversation[0].IsResolved() })
 }
 
 // InsertPullRequests inserted pull requests

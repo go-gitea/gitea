@@ -15,6 +15,27 @@ import (
 	"xorm.io/builder"
 )
 
+// Conversations groups code comments per review and line, the first comment of a conversation holds its resolve state
+func (comments CommentList) Conversations() (conversations []CommentList) {
+	type conversationKey struct {
+		reviewID int64
+		treePath string
+		line     int64
+	}
+	positions := make(map[conversationKey]int)
+	for _, comment := range comments {
+		key := conversationKey{comment.ReviewID, comment.TreePath, comment.Line}
+		position, exists := positions[key]
+		if !exists {
+			position = len(conversations)
+			positions[key] = position
+			conversations = append(conversations, nil)
+		}
+		conversations[position] = append(conversations[position], comment)
+	}
+	return conversations
+}
+
 // CodeComments represents comments on code by using this structure: FILENAME -> LINE (+ == proposed; - == previous) -> COMMENTS
 type CodeComments map[string]map[int64][]*Comment
 

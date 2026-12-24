@@ -97,24 +97,24 @@
 						<td class="add-comment-left" colspan="4">
 							{{if $line.Comments}}
 								{{if eq $line.GetCommentSide "previous"}}
-									{{range $conversation := $line.Conversations}}{{template "repo/diff/conversation" dict "comments" $conversation}}{{end}}
+									{{template "repo/diff/conversations" dict "comments" $line.Comments}}
 								{{end}}
 							{{end}}
 							{{if $match.Comments}}
 								{{if eq $match.GetCommentSide "previous"}}
-									{{range $conversation := $match.Conversations}}{{template "repo/diff/conversation" dict "comments" $conversation}}{{end}}
+									{{template "repo/diff/conversations" dict "comments" $match.Comments}}
 								{{end}}
 							{{end}}
 						</td>
 						<td class="add-comment-right" colspan="4">
 							{{if $line.Comments}}
 								{{if eq $line.GetCommentSide "proposed"}}
-									{{range $conversation := $line.Conversations}}{{template "repo/diff/conversation" dict "comments" $conversation}}{{end}}
+									{{template "repo/diff/conversations" dict "comments" $line.Comments}}
 								{{end}}
 							{{end}}
 							{{if $match.Comments}}
 								{{if eq $match.GetCommentSide "proposed"}}
-									{{range $conversation := $match.Conversations}}{{template "repo/diff/conversation" dict "comments" $conversation}}{{end}}
+									{{template "repo/diff/conversations" dict "comments" $match.Comments}}
 								{{end}}
 							{{end}}
 						</td>
@@ -124,12 +124,12 @@
 				<tr class="add-comment" data-line-type="{{$line.GetHTMLDiffLineType}}">
 					<td class="add-comment-left" colspan="4">
 						{{if eq $line.GetCommentSide "previous"}}
-							{{range $conversation := $line.Conversations}}{{template "repo/diff/conversation" dict "comments" $conversation}}{{end}}
+							{{template "repo/diff/conversations" dict "comments" $line.Comments}}
 						{{end}}
 					</td>
 					<td class="add-comment-right" colspan="4">
 						{{if eq $line.GetCommentSide "proposed"}}
-							{{range $conversation := $line.Conversations}}{{template "repo/diff/conversation" dict "comments" $conversation}}{{end}}
+							{{template "repo/diff/conversations" dict "comments" $line.Comments}}
 						{{end}}
 					</td>
 				</tr>
