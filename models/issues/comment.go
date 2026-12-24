@@ -685,7 +685,7 @@ func UpdateCommentAttachments(ctx context.Context, c *Comment, uuids []string) e
 			return fmt.Errorf("getAttachmentsByUUIDs [uuids: %v]: %w", uuids, err)
 		}
 		for i := range attachments {
-			if err := validateAttachmentForIssue(ctx, issue, attachments[i]); err != nil {
+			if err := validateAttachmentForIssue(ctx, issue, c.ID, attachments[i]); err != nil {
 				return err
 			}
 			attachments[i].IssueID = c.IssueID

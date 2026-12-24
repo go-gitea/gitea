@@ -264,9 +264,10 @@ func AddDeletePRBranchComment(ctx context.Context, doer *user_model.User, repo *
 }
 
 // validateAttachmentForIssue rejects a foreign or already-linked attachment before it is linked to
-// issue: a known UUID could otherwise re-link (and expose) another repo's private attachment. A
-// legacy attachment predating repo_id-on-upload is adopted into the issue's repo.
-func validateAttachmentForIssue(ctx context.Context, issue *Issue, attachment *repo_model.Attachment) error {
+// issue or its comment (commentID is 0 for the issue itself): a known UUID could otherwise re-link (and
+// expose) another repo's private attachment. A legacy attachment predating repo_id-on-upload is adopted
+// into the issue's repo.
+func validateAttachmentForIssue(ctx context.Context, issue *Issue, commentID int64, attachment *repo_model.Attachment) error {
 	if attachment.RepoID == 0 && attachment.CreatedUnix < repo_model.LegacyAttachmentMissingRepoIDCutoff {
 		attachment.RepoID = issue.RepoID
 		if err := repo_model.UpdateAttachmentByUUID(ctx, attachment, "repo_id"); err != nil {
@@ -281,6 +282,9 @@ func validateAttachmentForIssue(ctx context.Context, issue *Issue, attachment *r
 	}
 	if attachment.ReleaseID != 0 {
 		return util.NewPermissionDeniedErrorf("attachment is already linked to a release")
+	}
+	if attachment.IsLinked() && attachment.CommentID != commentID {
+		return util.NewPermissionDeniedErrorf("attachment is already linked to another comment or the issue description")
 	}
 	return nil
 }
@@ -300,7 +304,7 @@ func UpdateIssueAttachments(ctx context.Context, issueID int64, uuids []string) 
 			return fmt.Errorf("getAttachmentsByUUIDs [uuids: %v]: %w", uuids, err)
 		}
 		for i := range attachments {
-			if err := validateAttachmentForIssue(ctx, issue, attachments[i]); err != nil {
+			if err := validateAttachmentForIssue(ctx, issue, 0, attachments[i]); err != nil {
 				return err
 			}
 			attachments[i].IssueID = issueID
