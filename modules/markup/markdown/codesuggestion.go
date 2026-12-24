@@ -5,62 +5,28 @@ package markdown
 
 import (
 	"bytes"
-	"context"
-	"strings"
 
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
-	giteautil "gitea.dev/modules/util"
 
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
 )
 
 const codeSuggestionAttribute = "gitea-code-suggestion"
 
-var codeSuggestionsKey = parser.NewContextKey()
-
-// only the exact first info word counts, so "suggestion:-1+2" stays a plain fence
-func isCodeSuggestionFence(fenced *ast.FencedCodeBlock, source []byte) bool {
+func transformCodeSuggestion(ctx *markup.RenderContext, fenced *ast.FencedCodeBlock, source []byte) {
 	if fenced.Info == nil {
-		return false
-	}
-	word, _, _ := bytes.Cut(fenced.Info.Segment.Value(source), []byte(" "))
-	return bytes.EqualFold(word, []byte("suggestion"))
-}
-
-func codeSuggestionReplacement(fenced ast.Node, source []byte) string {
-	replacement := string(fenced.Lines().Value(source))
-	if replacement == "\n" { // clearing the prefilled code deletes the lines
-		return ""
-	}
-	return replacement
-}
-
-// ParseCodeSuggestions parses like render, so what is applied can't differ from what is shown
-func ParseCodeSuggestions(ctx context.Context, content string) []string {
-	if !strings.Contains(strings.ToLower(content), "suggestion") {
-		return nil
-	}
-	rctx := markup.NewRenderContext(ctx)
-	sharedRender, release := acquireMarkdownRender(rctx)
-	defer release()
-
-	source, pc := prepareParse(rctx, giteautil.NormalizeEOL([]byte(content)))
-	sharedRender.converter.Parser().Parse(text.NewReader(source), parser.WithContext(pc))
-	suggestions, _ := pc.Get(codeSuggestionsKey).([]string)
-	return suggestions
-}
-
-func transformCodeSuggestion(ctx *markup.RenderContext, pc parser.Context, fenced *ast.FencedCodeBlock, source []byte) {
-	if !isCodeSuggestionFence(fenced, source) {
 		return
 	}
-	replacement := codeSuggestionReplacement(fenced, source)
-	suggestions, _ := pc.Get(codeSuggestionsKey).([]string)
-	pc.Set(codeSuggestionsKey, append(suggestions, replacement))
-
+	word, _, _ := bytes.Cut(fenced.Info.Segment.Value(source), []byte(" "))
+	if !bytes.EqualFold(word, []byte("suggestion")) { // "suggestion:-1+2" stays a plain fence
+		return
+	}
+	replacement := string(fenced.Lines().Value(source))
+	if replacement == "\n" { // clearing the prefilled code deletes the lines
+		replacement = ""
+	}
+	ctx.CodeSuggestions = append(ctx.CodeSuggestions, replacement)
 	if ctx.RenderOptions.CodeSuggestion == nil {
 		return
 	}

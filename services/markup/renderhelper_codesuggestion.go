@@ -24,8 +24,6 @@ import (
 
 const maxCodeSuggestionLines = 1000
 
-var maxCodeSuggestionOutputSize = maxCodePreviewsPerRequest * maxCodePreviewOutputSize // per request
-
 type codeSuggestionOutputSizeKey struct{}
 
 func renderCodeSuggestion(ctx context.Context, anchor markup.CodeSuggestionAnchor, replacement string) (template.HTML, error) {
@@ -34,7 +32,7 @@ func renderCodeSuggestion(ctx context.Context, anchor markup.CodeSuggestionAncho
 		return "", nil
 	}
 	outputSize, _ := webCtx.GetContextValue(codeSuggestionOutputSizeKey{}).(int)
-	if outputSize >= maxCodeSuggestionOutputSize {
+	if outputSize >= maxCodePreviewsPerRequest*maxCodePreviewOutputSize {
 		return "", nil
 	}
 	original, err := ReadCodeSuggestionOriginal(ctx, webCtx.Repo.GitRepo, anchor)

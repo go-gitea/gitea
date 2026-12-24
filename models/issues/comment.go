@@ -358,6 +358,7 @@ type Comment struct {
 	ReviewID    int64   `xorm:"index"`
 	Invalidated bool
 
+	SuggestedCode  []string             `xorm:"-"` // set by RenderContent
 	CodeSuggestion *CodeSuggestionState `xorm:"-"`
 
 	// Reference an issue or pull from another comment, issue or PR

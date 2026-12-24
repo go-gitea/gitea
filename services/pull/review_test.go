@@ -192,10 +192,8 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		}))
 		newHead, err := gitRepo.GetRefCommitID(ctx, headRef)
 		require.NoError(t, err)
-		restoreTimeout := test.MockVariableValue(&git.BlameTimeout, time.Nanosecond)
-		err = pull_service.SyncCodeComments(ctx, pr)
-		restoreTimeout()
-		require.ErrorIs(t, err, context.DeadlineExceeded)
+		defer test.MockVariableValue(&git.BlameTimeout, time.Nanosecond)()
+		require.ErrorIs(t, pull_service.SyncCodeComments(ctx, pr), context.DeadlineExceeded)
 
 		moved = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: moved.ID})
 		partlyChanged = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: partlyChanged.ID})

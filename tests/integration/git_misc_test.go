@@ -22,7 +22,6 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestDataAsyncDoubleRead_Issue29101(t *testing.T) {
@@ -179,13 +178,11 @@ func TestAgitPullPush(t *testing.T) {
 					})
 					assert.NoError(t, err)
 					assert.False(t, review.Stale, "New review should not be stale")
-					pushedCommitID, err := git.GetFullCommitID(t.Context(), gitRepo, "HEAD")
-					require.NoError(t, err)
 					codeComment := &issues_model.Comment{
 						Type: issues_model.CommentTypeCode, PosterID: reviewer.ID, IssueID: pr.IssueID, ReviewID: review.ID, TreePath: "README.md", Line: 1,
-						CommentMetaData: &issues_model.CommentMetaData{CodeCommitID: pushedCommitID},
+						CommentMetaData: &issues_model.CommentMetaData{CodeCommitID: "65f1bf27bc3bf70f64657658635e66094edbcb4d"},
 					}
-					require.NoError(t, db.Insert(t.Context(), codeComment))
+					assert.NoError(t, db.Insert(t.Context(), codeComment))
 
 					// Verify review exists and is not stale
 					reviews, err := issues_model.FindReviews(t.Context(), issues_model.FindReviewOptions{

@@ -107,6 +107,7 @@ type RenderContext struct {
 	postProcessSize  int64
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
+	CodeSuggestions  []string
 
 	RenderHelper   RenderHelper
 	RenderOptions  RenderOptions

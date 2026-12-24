@@ -1,6 +1,6 @@
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
-import {hideElem, toggleElem} from '../utils/dom.ts';
+import {hideElem, queryElems, toggleElem} from '../utils/dom.ts';
 import {getComboMarkdownEditor, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 
 export function codeSuggestionInsertion(value: string, start: number, end: number, source: string) {
@@ -56,15 +56,11 @@ async function onInsertCodeSuggestion(button: HTMLButtonElement) {
 
 const batch = new Set<string>();
 
-function updateAllCodeSuggestionControls() {
-  for (const controls of document.querySelectorAll('.code-suggestion-controls')) updateCodeSuggestionControls(controls);
-}
-
 function pruneCodeSuggestionBatch() {
   const removed = Array.from(batch).filter((suggestion) => !document.querySelector(`.code-suggestion-controls[data-suggestion="${CSS.escape(suggestion)}"]`));
   if (!removed.length) return;
   for (const suggestion of removed) batch.delete(suggestion);
-  updateAllCodeSuggestionControls();
+  queryElems(document, '.code-suggestion-controls', updateCodeSuggestionControls);
 }
 
 function updateCodeSuggestionControls(controls: Element) {
@@ -85,6 +81,6 @@ export function initRepoCodeSuggestion() {
     const suggestion = button.closest('.code-suggestion-controls')!.getAttribute('data-suggestion')!;
     if (!batch.delete(suggestion)) batch.add(suggestion);
     batchObserver.observe(document, {childList: true, subtree: true});
-    updateAllCodeSuggestionControls();
+    queryElems(document, '.code-suggestion-controls', updateCodeSuggestionControls);
   });
 }

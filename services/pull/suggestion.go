@@ -19,7 +19,6 @@ import (
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/gitdiff"
@@ -111,7 +110,7 @@ type codeSuggestionEdit struct {
 	replacement []byte
 }
 
-func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issues_model.Comment, suggestions []string) (codeSuggestionEdit, *issues_model.Comment, error) {
+func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issues_model.Comment) (codeSuggestionEdit, *issues_model.Comment, error) {
 	switch {
 	case loader.pr.Issue.IsClosed:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("closed")
@@ -119,7 +118,7 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("outdated")
 	case comment.Line <= 0 || comment.CodeStartLine() <= 0:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("deleted_line")
-	case len(suggestions) != 1 || strings.Count(string(comment.RenderedContent), `<div class="code-suggestion">`) != 1: // the sanitizer can hide a suggestion
+	case len(comment.SuggestedCode) != 1 || strings.Count(string(comment.RenderedContent), `<div class="code-suggestion">`) != 1: // the sanitizer can hide a suggestion
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("multiple")
 	}
 	if err := comment.LoadReview(ctx); err != nil {
@@ -137,7 +136,7 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("resolved")
 	}
 
-	edit, err := loader.validateEdit(ctx, comment, suggestions[0])
+	edit, err := loader.validateEdit(ctx, comment, comment.SuggestedCode[0])
 	return edit, conversation[0], err
 }
 
@@ -218,11 +217,7 @@ func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue 
 
 	var loader *codeSuggestionLoader
 	for _, comment := range comments {
-		if comment.CodeCommitID() == "" {
-			continue
-		}
-		suggestions := markdown.ParseCodeSuggestions(ctx, comment.Content)
-		if len(suggestions) == 0 {
+		if comment.CodeCommitID() == "" || len(comment.SuggestedCode) == 0 {
 			continue
 		}
 		if issue.IsClosed {
@@ -244,7 +239,7 @@ func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue 
 			}
 			defer loader.headRepo.Close()
 		}
-		_, _, err := loader.validate(ctx, comment, suggestions)
+		_, _, err := loader.validate(ctx, comment)
 		if err == nil {
 			err = comment.LoadPoster(ctx)
 		}
@@ -284,7 +279,7 @@ func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr
 		if err := comment.RenderContent(ctx, pr.Issue.Repo); err != nil {
 			return nil, err
 		}
-		edit, conversation, err := loader.validate(ctx, comment, markdown.ParseCodeSuggestions(ctx, comment.Content))
+		edit, conversation, err := loader.validate(ctx, comment)
 		if err != nil {
 			return nil, err
 		}

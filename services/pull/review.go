@@ -27,10 +27,6 @@ import (
 	notify_service "gitea.dev/services/notify"
 )
 
-func isErrBlameInvalidated(err error) bool {
-	return gitcmd.IsStderr(err, gitcmd.StderrNoSuchPath, gitcmd.StderrFileNoEnoughLines, gitcmd.StderrBadObject)
-}
-
 // ErrDismissRequestOnClosedPR represents an error when a user tries to dismiss a review associated to a closed or merged PR.
 type ErrDismissRequestOnClosedPR struct{}
 
@@ -55,7 +51,7 @@ var ErrSubmitReviewOnClosedPR = errors.New("can't submit review for a closed or 
 // If the line got changed the comment is going to be invalidated.
 func checkInvalidation(ctx context.Context, c *issues_model.Comment, repo *repo_model.Repository, headCommitID string) error {
 	commitID, err := git.LineBlameCommitID(ctx, repo, headCommitID, c.TreePath, uint(c.Line))
-	if err != nil && !isErrBlameInvalidated(err) {
+	if err != nil && !gitcmd.IsStderr(err, gitcmd.StderrNoSuchPath, gitcmd.StderrFileNoEnoughLines, gitcmd.StderrBadObject) {
 		return err
 	}
 	if err != nil || c.CommitSHA != "" && c.CommitSHA != commitID {

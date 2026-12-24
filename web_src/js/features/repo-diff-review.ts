@@ -4,6 +4,7 @@ import {applyAreYouSure} from '../modules/are-you-sure.ts';
 import {trString} from '../modules/i18n.ts';
 import {addDelegatedEventListener, createElementFromAttrs, createElementFromHTML, showElem} from '../utils/dom.ts';
 import {html} from '../utils/html.ts';
+import {getComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 import {initCommentEditor} from './repo-code-suggestion.ts';
 
 type DiffLine = `${'L' | 'R'}${number}`;
@@ -194,11 +195,7 @@ function initDiffSelection(table: HTMLTableElement) {
 
     const cell = commentRow.querySelector(`.add-comment-${side}`)!;
     const openDraft = cell.querySelector('.diff-comment-draft');
-    if (openDraft) {
-      const form = openDraft.querySelector('form');
-      if (form) (await initCommentEditor(form)).focus();
-      return;
-    }
+    if (openDraft) return getComboMarkdownEditor(openDraft.querySelector('.combo-markdown-editor'))?.focus();
     const draft = createElementFromAttrs('div', {class: 'conversation-holder diff-comment-draft'});
     cell.append(draft);
     const response = await performFetchActionRequest(draft, {
@@ -221,9 +218,8 @@ function initDiffSelection(table: HTMLTableElement) {
       const sameSide = start.line[0] === line[0];
       label.textContent = trString(label.getAttribute('data-text-lines')!, sameSide ? start.line.slice(1) : start.line, sameSide ? line.slice(1) : line);
     }
-    const editor = await initCommentEditor(form);
+    (await initCommentEditor(form)).focus();
     applyAreYouSure(form);
-    editor.focus();
   }
 
   addDelegatedEventListener<HTMLAnchorElement, MouseEvent>(table, 'click', lineLink, (link, e) => {

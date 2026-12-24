@@ -619,10 +619,15 @@ func TestMarkdownCodeBlock(t *testing.T) {
 	testRender("```js ignore\ncode\n```", jsCommon)
 	testRender("    <any&content>\n", prefix+`<code class="chroma language-text">&lt;any&amp;content&gt;`+nl+`</code>`+suffix)
 
-	assert.Equal(t, []string{"foo ```x```\n```\n", "", "\n\n"}, markdown.ParseCodeSuggestions(t.Context(),
-		"````Suggestion foo=bar\r\nfoo ```x```\r\n```\r\n````\n\n```suggestion:-1+1\nignored\n```\n\n~~~suggestion\n\n~~~\n\n```suggestion\n\n\n```"))
-
 	const shown = "```suggestion\nshown\n```\n"
-	assert.Equal(t, []string{"shown\n"}, markdown.ParseCodeSuggestions(t.Context(), "---\ngitea: none\nx: |\n ```suggestion\n hidden\n ```\n <!--\n---\n"+shown))
-	assert.Empty(t, markdown.ParseCodeSuggestions(t.Context(), "$$\n"+shown+"$$\n"))
+	for content, expected := range map[string][]string{
+		"````Suggestion foo=bar\r\nfoo ```x```\r\n```\r\n````\n\n```suggestion:-1+1\nignored\n```\n\n~~~suggestion\n\n~~~\n\n```suggestion\n\n\n```": {"foo ```x```\n```\n", "", "\n\n"},
+		"---\ngitea: none\nx: |\n ```suggestion\n hidden\n ```\n <!--\n---\n" + shown:                                                                {"shown\n"},
+		"$$\n" + shown + "$$\n": nil,
+	} {
+		rctx := markup.NewTestRenderContext()
+		_, err := markdown.RenderString(rctx, content)
+		assert.NoError(t, err)
+		assert.Equal(t, expected, rctx.CodeSuggestions)
+	}
 }

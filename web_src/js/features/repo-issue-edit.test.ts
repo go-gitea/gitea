@@ -1,21 +1,6 @@
 import {extractSelectedMarkdown, tryQuoteSelectedReply} from './repo-issue-edit.ts';
 
-test('extractSelectedMarkdown leaves code suggestions to the raw content', () => {
-  const container = document.createElement('div');
-  container.innerHTML = '<p>text</p><div class="code-suggestion">Suggested change</div>';
-  document.body.append(container);
-  const selection = window.getSelection()!;
-  onTestFinished(() => {
-    selection.removeAllRanges();
-    container.remove();
-  });
-  selection.setBaseAndExtent(container.querySelector('p')!, 0, container.querySelector('.code-suggestion')!, 0);
-  expect(extractSelectedMarkdown(container)).toBe('text\n');
-  selection.selectAllChildren(container);
-  expect(extractSelectedMarkdown(container)).toBe('');
-});
-
-test('tryQuoteSelectedReply', () => {
+test('quote selection', () => {
   const container = document.createElement('div');
   container.innerHTML = `
     <div class="comment-container">
@@ -55,4 +40,11 @@ test('tryQuoteSelectedReply', () => {
 
   button.remove();
   expect(tryQuoteSelectedReply()).toBe(false);
+
+  const content = container.querySelector<HTMLElement>('.render-content')!;
+  content.innerHTML = '<p>text</p><div class="code-suggestion">Suggested change</div>';
+  selection.setBaseAndExtent(content.querySelector('p')!, 0, content.querySelector('.code-suggestion')!, 0);
+  expect(extractSelectedMarkdown(content)).toBe('text\n');
+  selection.selectAllChildren(content);
+  expect(extractSelectedMarkdown(content)).toBe('');
 });

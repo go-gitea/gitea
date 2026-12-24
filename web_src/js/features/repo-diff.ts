@@ -98,15 +98,7 @@ function initRepoDiffConversationForm() {
 
     try {
       const response = await POST(url, {data: new URLSearchParams({origin, action, comment_id})});
-      const data = await response.text();
-
-      const elConversationHolder = el.closest('.conversation-holder');
-      if (elConversationHolder) {
-        const elNewConversation = createElementFromHTML(data);
-        elConversationHolder.replaceWith(elNewConversation);
-      } else {
-        window.location.reload();
-      }
+      el.closest('.conversation-holder')!.replaceWith(createElementFromHTML(await response.text()));
     } catch (error) {
       console.error('Error:', error);
     }

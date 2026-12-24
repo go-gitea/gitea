@@ -13,7 +13,7 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 )
 
-// FollowCodeLines returns the lines of a code comment in another commit, or zeros if the first or last one changed. They are intact if those in between didn't change either.
+// FollowCodeLines returns zeros if the first or last line of a code comment changed in the other commit, intact also covers those in between
 func FollowCodeLines(ctx context.Context, gitRepo *git.Repository, hunkCache *cache.EphemeralCache, comment *issues_model.Comment, commitID string) (startLine, endLine int64, intact bool, _ error) {
 	if comment.CodeCommitID() == commitID {
 		return comment.CodeStartLine(), comment.Line, true, nil
@@ -61,7 +61,7 @@ func followCodeLine(hunks []git.FileDiffHunk, line int64) int64 {
 	return current
 }
 
-// FollowCodeComments groups the code comments of a file by their lines in the displayed commit. Those it doesn't have are left out or outdated.
+// FollowCodeComments groups the code comments of a file by their lines in the displayed commit
 func FollowCodeComments(ctx context.Context, gitRepo *git.Repository, lineComments map[int64]issues_model.CommentList, commitID string, showOutdated bool) (map[int64]issues_model.CommentList, error) {
 	followed, hunkCache := make(map[int64]issues_model.CommentList), cache.NewEphemeralCache()
 	for line, comments := range lineComments {

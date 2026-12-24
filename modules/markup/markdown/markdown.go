@@ -135,17 +135,6 @@ func acquireMarkdownRender(ctx *markup.RenderContext) (*sharedMarkdownRender, fu
 	}
 }
 
-// prepareParse returns the source without its front matter and the context to parse it with
-func prepareParse(ctx *markup.RenderContext, buf []byte) ([]byte, parser.Context) {
-	rc := &RenderConfig{Meta: markup.RenderMetaAsDetails}
-	source, _ := ExtractMetadataBytes(buf, rc)
-	rc.metaLength = len(buf) - len(source)
-
-	pc := newParserContext(ctx)
-	pc.Set(renderConfigKey, rc)
-	return source, pc
-}
-
 // render calls goldmark render to convert Markdown to HTML
 // NOTE: The output of this method MUST get sanitized separately!!!
 func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error {
@@ -168,7 +157,19 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 		}
 	}()
 
-	buf, pc := prepareParse(ctx, buf)
+	pc := newParserContext(ctx)
+
+	// Preserve original length.
+	bufWithMetadataLength := len(buf)
+
+	rc := &RenderConfig{Meta: markup.RenderMetaAsDetails}
+	buf, _ = ExtractMetadataBytes(buf, rc)
+
+	metaLength := max(bufWithMetadataLength-len(buf), 0)
+	rc.metaLength = metaLength
+
+	pc.Set(renderConfigKey, rc)
+
 	if err := converter.Convert(buf, &internal.LimitWriter{Writer: output}, parser.WithContext(pc)); err != nil {
 		if !errors.Is(err, internal.ErrRenderedContentTooLarge) {
 			log.Error("Unable to render: %v", err)

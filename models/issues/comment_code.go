@@ -169,5 +169,6 @@ func (c *Comment) RenderContent(ctx context.Context, repo *repo_model.Repository
 		}
 	}
 	c.RenderedContent, err = markdown.RenderString(rctx, c.Content)
+	c.SuggestedCode = rctx.CodeSuggestions
 	return err
 }
