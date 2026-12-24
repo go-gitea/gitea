@@ -337,7 +337,7 @@ func (opts ReleaseListOptions) cond() builder.Cond {
 		cond = cond.And(builder.Eq{"is_prerelease": opts.IsPreRelease.Value()})
 	}
 	if opts.TagFilter != "" {
-		cond = cond.And(db.BuildWildcardLike("LOWER(tag_name)", strings.ToLower(opts.TagFilter)))
+		cond = cond.And(db.BuildCaseInsensitiveWildcardLike("tag_name", opts.TagFilter))
 	}
 	return cond
 }

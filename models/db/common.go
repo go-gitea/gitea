@@ -12,21 +12,30 @@ import (
 	"xorm.io/builder"
 )
 
-// BuildCaseInsensitiveLike returns a case-insensitive LIKE condition for the given key and value.
-// Cast the search value and the database column value to the same case for case-insensitive matching.
+// toDatabaseLower lowercases a value the same way as the database's LOWER function
 // * SQLite: only cast ASCII chars because it doesn't handle complete Unicode case folding
 // * Other databases: use database's string function, assuming that they are able to handle complete Unicode case folding correctly
-func BuildCaseInsensitiveLike(key, value string) builder.Cond {
+func toDatabaseLower(value string) string {
 	// ToLowerASCII is about 7% faster than ToUpperASCII (according to Golang's benchmark)
 	if setting.Database.Type.IsSQLite3() {
-		return builder.Like{"LOWER(" + key + ")", util.ToLowerASCII(value)}
+		return util.ToLowerASCII(value)
 	}
-	return builder.Like{"LOWER(" + key + ")", strings.ToLower(value)}
+	return strings.ToLower(value)
 }
 
-// BuildWildcardLike builds a LIKE condition where only "*" is a wildcard
+// BuildCaseInsensitiveLike returns a case-insensitive LIKE condition for the given key and value.
+// Cast the search value and the database column value to the same case for case-insensitive matching.
+func BuildCaseInsensitiveLike(key, value string) builder.Cond {
+	return builder.Like{"LOWER(" + key + ")", toDatabaseLower(value)}
+}
+
+func BuildCaseInsensitiveWildcardLike(key, pattern string) builder.Cond {
+	return BuildWildcardLike("LOWER("+key+")", toDatabaseLower(pattern))
+}
+
+// BuildWildcardLike builds a LIKE condition where only "*" is a wildcard, a pattern without "*" matches substrings
 func BuildWildcardLike(key, pattern string) builder.Cond {
-	if !strings.HasPrefix(pattern, "*") && !strings.HasSuffix(pattern, "*") {
+	if !strings.Contains(pattern, "*") {
 		pattern = "*" + pattern + "*"
 	}
 	return builder.Expr(key+" LIKE ? ESCAPE '!'", strings.NewReplacer("!", "!!", "%", "!%", "_", "!_", "*", "%").Replace(pattern))
@@ -36,12 +45,8 @@ func BuildWildcardLike(key, pattern string) builder.Cond {
 // See BuildCaseInsensitiveLike for more details
 func BuildCaseInsensitiveIn(key string, values []string) builder.Cond {
 	incaseValues := make([]string, len(values))
-	caseCast := strings.ToLower
-	if setting.Database.Type.IsSQLite3() {
-		caseCast = util.ToLowerASCII
-	}
 	for i, value := range values {
-		incaseValues[i] = caseCast(value)
+		incaseValues[i] = toDatabaseLower(value)
 	}
 	return builder.In("LOWER("+key+")", incaseValues)
 }
