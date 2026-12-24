@@ -25,7 +25,7 @@
 						{{end}}
 						<span class="labels-list">
 							{{- range $label := $issue.Labels -}}
-								<a class="item" href="?q={{$root.Keyword}}&type={{$root.ViewType}}&state={{$root.State}}&labels={{$label.ID}}{{if ne $listType "milestone"}}&milestone={{$root.MilestoneID}}{{end}}&assignee={{$root.AssigneeID}}&poster={{$root.PosterID}}{{if $root.ShowArchivedLabels}}&archived=true{{end}}">{{ctx.RenderUtils.RenderLabel $label}}</a>
+								<a class="item" href="?{{QueryBuild $root.Page.GetParams "state" $root.State "labels" $label.ID}}">{{ctx.RenderUtils.RenderLabel $label}}</a>
 							{{- end -}}
 						</span>
 					</div>
