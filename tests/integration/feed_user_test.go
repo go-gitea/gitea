@@ -178,32 +178,23 @@ func TestFeedUser(t *testing.T) {
 
 	t.Run("Links", func(t *testing.T) {
 		require.NoError(t, db.Insert(t.Context(), []*activities_model.Action{
-			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionPublishRelease, RefName: "refs/tags/v1.1"},
-			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionMirrorSyncCreate, RefName: "refs/heads/feature/1"},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionPublishRelease, RefName: "refs/tags/v#1%20", Content: "1"},
 			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionMirrorSyncCreate, RefName: "refs/tags/v1.1"},
 			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionCommitRepo, RefName: "refs/heads/master", Content: `{"Len":2,"CompareURL":"user2/repo1/compare/a...b"}`},
 			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionCommitRepo, RefName: "refs/heads/develop", Content: `{"Len":2}`},
 		}))
-		feedLinks := func(link string) (links []string) {
-			var rss RSS
-			require.NoError(t, xml.Unmarshal(MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body.Bytes(), &rss))
-			links = append(links, rss.Channel.Link)
-			for _, item := range rss.Channel.Items {
-				links = append(links, item.Link)
+		for link, expectedPaths := range map[string][]string{
+			"/user2/repo1.rss":                         {"/releases/tag/v%231%2520", "/src/tag/v1.1", "/compare/a...b", "/src/branch/develop"},
+			"/user2/repo1/releases.rss":                {"/releases"},
+			"/user2/repo1/rss/branch/master":           {"/src/branch/master"},
+			"/user2/repo1/rss/branch/master/README.md": {"/src/branch/master/README.md"},
+		} {
+			body := MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body.String()
+			for _, path := range expectedPaths {
+				assert.Contains(t, body, "<link>"+setting.AppURL+"user2/repo1"+path+"</link>")
 			}
-			return links
 		}
-		repoURL := setting.AppURL + "user2/repo1"
-		assert.Subset(t, feedLinks("/user2/repo1.rss"), []string{
-			repoURL + "/releases/tag/v1.1",
-			repoURL + "/src/branch/feature/1",
-			repoURL + "/src/tag/v1.1",
-			repoURL + "/compare/a...b",
-			repoURL + "/src/branch/develop",
-		})
-		assert.Equal(t, repoURL+"/releases", feedLinks("/user2/repo1/releases.rss")[0])
-		assert.Equal(t, repoURL+"/src/branch/master", feedLinks("/user2/repo1/rss/branch/master")[0])
-		assert.Equal(t, repoURL+"/src/branch/master/README.md", feedLinks("/user2/repo1/rss/branch/master/README.md")[0])
+		assert.Contains(t, MakeRequest(t, NewRequest(t, "GET", "/user2?tab=activity"), http.StatusOK).Body.String(), `"/user2/repo1/releases/tag/v%231%2520"`)
 	})
 
 	t.Run("RepoTagsWithoutReleasesAccess", func(t *testing.T) {

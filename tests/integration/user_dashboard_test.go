@@ -7,13 +7,10 @@ import (
 	"net/http"
 	"testing"
 
-	activities_model "gitea.dev/models/activities"
-	"gitea.dev/models/db"
 	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestUserDashboardTabs(t *testing.T) {
@@ -59,7 +56,4 @@ func TestUserDashboardTabs(t *testing.T) {
 
 	assert.Equal(t, "/org/org3/pulls/team1", page("/org/org3/pulls/team1").Find(".dashboard-navbar a.active").AttrOr("href", ""))
 	assert.Zero(t, page("/pulls").Find(".dashboard-navbar").Length())
-
-	require.NoError(t, db.Insert(t.Context(), &activities_model.Action{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionPublishRelease, RefName: "refs/tags/v#1%20", Content: "special"}))
-	assert.Equal(t, "/user2/repo1/releases/tag/v%231%2520", page("/user2?tab=activity").Find(`#activity-feed a:contains("special")`).AttrOr("href", ""))
 }
