@@ -1157,6 +1157,66 @@ D test10.txt`
 	assert.Equal(t, 1, thirdReview.GetViewedFileCount())
 }
 
+func TestSyncUserSpecificDiffTooManyChangedFiles(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 7})
+	assert.NoError(t, pull.LoadBaseRepo(t.Context()))
+
+	stdin := `blob
+mark :1
+data 7
+change
+
+commit refs/heads/branch1-limit
+committer test <test@example.com> 1772749114 +0000
+data 7
+change
+from 1978192d98bb1b65e11c2cf37da854fbf94bffd6
+M 100644 :1 test2.txt
+M 100644 :1 test3.txt`
+	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(pull.BaseRepo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context()))
+
+	gitRepo, err := git.OpenRepository(t.Context(), pull.BaseRepo)
+	assert.NoError(t, err)
+	defer gitRepo.Close()
+
+	headCommit, _, err := gitcmd.NewCommand("rev-parse", "refs/heads/branch1-limit").WithRepo(pull.BaseRepo).RunStdString(t.Context())
+	require.NoError(t, err)
+	headCommit = strings.TrimSpace(headCommit)
+
+	// the review is based on the parent commit and has viewed files, so the sync runs
+	reviewCommit := "1978192d98bb1b65e11c2cf37da854fbf94bffd6"
+	_, err = pull_model.UpdateReviewState(t.Context(), user.ID, pull.ID, reviewCommit, map[string]pull_model.ViewedState{"test1.txt": pull_model.Viewed})
+	assert.NoError(t, err)
+
+	diffOpts := &DiffOptions{
+		AfterCommitID:     headCommit,
+		BeforeCommitID:    pull.MergeBase,
+		MaxLines:          setting.Git.MaxGitDiffLines,
+		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
+		MaxFiles:          setting.Git.MaxGitDiffFiles,
+	}
+	diff, err := GetDiffForAPI(t.Context(), gitRepo, diffOpts)
+	assert.NoError(t, err)
+	require.NotEmpty(t, diff.Files)
+
+	// shrink the changed-files limit so the list between the review commit and head exceeds it
+	oldMaxChangedFilesSize := git.MaxChangedFilesSize
+	git.MaxChangedFilesSize = 1
+	defer func() { git.MaxChangedFilesSize = oldMaxChangedFilesSize }()
+
+	review, err := SyncUserSpecificDiff(t.Context(), user.ID, pull, gitRepo, diff, diffOpts)
+	assert.NoError(t, err)
+	assert.NotNil(t, review)
+	for _, diffFile := range diff.Files {
+		filename := diffFile.GetDiffFileName()
+		assert.True(t, diffFile.HasChangedSinceLastReview, filename)
+		assert.Equal(t, pull_model.HasChanged, review.UpdatedFiles[filename], filename)
+	}
+}
+
 func TestGetDiffShortStatWithOptions(t *testing.T) {
 	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/base", Files: []git.FastImportFile{
