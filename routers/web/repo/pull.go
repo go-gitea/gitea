@@ -796,7 +796,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		"numberOfViewedFiles": numViewedFiles,
 	}
 
-	if err = diff.LoadComments(ctx, gitRepo, afterCommitID, issue, ctx.Doer, GetShowOutdatedComments(ctx)); err != nil {
+	if err = diff.LoadComments(ctx, gitRepo, afterCommitID, isShowAllCommits, issue, ctx.Doer, GetShowOutdatedComments(ctx)); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}

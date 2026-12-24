@@ -786,7 +786,7 @@ func ExcerptBlob(ctx *context.Context) {
 			allComments, err := issues_model.FetchCodeComments(ctx, issue, ctx.Doer, filePath, ctx.FormBool("show_outdated"))
 			if err != nil {
 				log.Error("FetchCodeComments error: %v", err)
-			} else if lineComments, err := gitdiff.FollowCodeComments(ctx, gitRepo, allComments[filePath], commitID); err != nil {
+			} else if lineComments, err := gitdiff.FollowCodeComments(ctx, gitRepo, allComments[filePath], commitID, false); err != nil {
 				log.Error("FollowCodeComments error: %v", err)
 			} else {
 				attachCommentsToLines(section, lineComments)

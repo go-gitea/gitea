@@ -116,7 +116,7 @@ export function extractSelectedMarkdown(container: HTMLElement) {
   const contents = selection.getRangeAt(0).cloneContents();
   const el = document.createElement('div');
   el.append(contents);
-  if (el.querySelector('.code-suggestion, .code-suggestion-controls')) return ''; // only the raw content has the suggested code
+  if (el.querySelector('.code-suggestion')?.textContent) return ''; // only the raw content has the suggested code
   return convertHtmlToMarkdown(el);
 }
 

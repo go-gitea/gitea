@@ -496,7 +496,7 @@ func TestDiff_LoadComments(t *testing.T) {
 			issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 2})
 			user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 			diff := setupDefaultDiff()
-			assert.NoError(t, diff.LoadComments(t.Context(), nil, "", issue, user, test.showOutdated))
+			assert.NoError(t, diff.LoadComments(t.Context(), nil, "", true, issue, user, test.showOutdated))
 			assert.Len(t, diff.Files[0].Sections[0].Lines[0].Comments, test.comments)
 		})
 	}

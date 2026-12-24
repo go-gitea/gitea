@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	git_model "gitea.dev/models/git"
@@ -118,7 +119,7 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("outdated")
 	case comment.Line <= 0 || comment.CodeStartLine() <= 0:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("deleted_line")
-	case len(suggestions) != 1:
+	case len(suggestions) != 1 || strings.Count(string(comment.RenderedContent), `<div class="code-suggestion">`) != 1: // the sanitizer can hide a suggestion
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("multiple")
 	}
 	if err := comment.LoadReview(ctx); err != nil {
@@ -279,6 +280,9 @@ func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr
 		}
 		if version.ContentVersion != comment.ContentVersion {
 			return nil, rejectCodeSuggestion("edited")
+		}
+		if err := comment.RenderContent(ctx, pr.Issue.Repo); err != nil {
+			return nil, err
 		}
 		edit, conversation, err := loader.validate(ctx, comment, markdown.ParseCodeSuggestions(ctx, comment.Content))
 		if err != nil {

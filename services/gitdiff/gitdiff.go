@@ -690,14 +690,14 @@ type Diff struct {
 }
 
 // LoadComments loads comments into each line
-func (diff *Diff) LoadComments(ctx context.Context, gitRepo *git.Repository, commitID string, issue *issues_model.Issue, currentUser *user_model.User, showOutdatedComments bool) error {
+func (diff *Diff) LoadComments(ctx context.Context, gitRepo *git.Repository, commitID string, isHead bool, issue *issues_model.Issue, currentUser *user_model.User, showOutdatedComments bool) error {
 	allComments, err := issues_model.FetchCodeComments(ctx, issue, currentUser, "", showOutdatedComments)
 	if err != nil {
 		return err
 	}
 	for _, file := range diff.Files {
 		if lineCommits, ok := allComments[file.Name]; ok {
-			lineCommits, err = FollowCodeComments(ctx, gitRepo, lineCommits, commitID)
+			lineCommits, err = FollowCodeComments(ctx, gitRepo, lineCommits, commitID, isHead && showOutdatedComments)
 			if err != nil {
 				return err
 			}

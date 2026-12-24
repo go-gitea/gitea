@@ -454,12 +454,15 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 
 		const treePath = "README.md"
 		reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 24})
-		suggest := func(line int64, replacement string) string {
+		createComment := func(line int64, content string) string {
 			t.Helper()
-			comment, err := pull_service.CreateCodeComment(ctx, reviewer, gitRepo, pr.Issue, line,
-				"```suggestion\n"+replacement+"\n```", treePath, false, initialHead, nil)
+			comment, err := pull_service.CreateCodeComment(ctx, reviewer, gitRepo, pr.Issue, line, content, treePath, false, initialHead, nil)
 			require.NoError(t, err)
 			return fmt.Sprintf("%d:%d", comment.ID, comment.ContentVersion)
+		}
+		suggest := func(line int64, replacement string) string {
+			t.Helper()
+			return createComment(line, "```suggestion\n"+replacement+"\n```")
 		}
 		firstID, secondID := suggest(1, "# Repository\nAdded line"), suggest(3, "A new\u202e description")
 
@@ -490,6 +493,7 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 			return commit.ID.String()
 		}
 
+		apply(createComment(1, "<div><!--\n\n```suggestion\nhidden\n```\n\n--></div>"), initialHead, http.StatusUnprocessableEntity)
 		apply(firstID, initialHead, http.StatusOK)
 		singleHead := assertCommit(initialHead, "# Repository\nAdded line\n\nDescription for repo1\n\nAnd change for branch2\nand a second one\n")
 		batchIDs := secondID + "," + suggest(5, "First branch change")

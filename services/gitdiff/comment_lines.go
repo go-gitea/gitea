@@ -61,21 +61,27 @@ func followCodeLine(hunks []git.FileDiffHunk, line int64) int64 {
 	return current
 }
 
-// FollowCodeComments moves the code comments of a file to their lines in the displayed commit and leaves out those it doesn't have
-func FollowCodeComments(ctx context.Context, gitRepo *git.Repository, lineComments map[int64]issues_model.CommentList, commitID string) (map[int64]issues_model.CommentList, error) {
+// FollowCodeComments groups the code comments of a file by their lines in the displayed commit. Those it doesn't have are left out or outdated.
+func FollowCodeComments(ctx context.Context, gitRepo *git.Repository, lineComments map[int64]issues_model.CommentList, commitID string, showOutdated bool) (map[int64]issues_model.CommentList, error) {
 	followed, hunkCache := make(map[int64]issues_model.CommentList), cache.NewEphemeralCache()
 	for line, comments := range lineComments {
 		for _, comment := range comments {
+			displayedLine := line
 			if line > 0 && !comment.Invalidated && comment.CodeCommitID() != "" {
-				startLine, endLine, _, err := FollowCodeLines(ctx, gitRepo, hunkCache, comment, commitID)
-				if err != nil {
+				startLine, endLine, intact, err := FollowCodeLines(ctx, gitRepo, hunkCache, comment, commitID)
+				switch {
+				case err != nil:
 					return nil, err
-				} else if endLine == 0 {
+				case intact:
+					comment.Line, comment.CommentMetaData.CodeStartLine, comment.CommentMetaData.CodeCommitID = endLine, startLine, commitID
+				case endLine == 0 && !showOutdated:
 					continue
+				case endLine == 0:
+					endLine, comment.Invalidated = line, true
 				}
-				comment.Line, comment.CommentMetaData.CodeStartLine, comment.CommentMetaData.CodeCommitID = endLine, startLine, commitID
+				displayedLine = endLine
 			}
-			followed[comment.Line] = append(followed[comment.Line], comment)
+			followed[displayedLine] = append(followed[displayedLine], comment)
 		}
 	}
 	return followed, nil

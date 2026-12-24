@@ -54,8 +54,7 @@ var ErrSubmitReviewOnClosedPR = errors.New("can't submit review for a closed or 
 // checkInvalidation checks if the line of a code comment without a commit got changed by another commit.
 // If the line got changed the comment is going to be invalidated.
 func checkInvalidation(ctx context.Context, c *issues_model.Comment, repo *repo_model.Repository, headCommitID string) error {
-	// FIXME differentiate between previous and proposed line
-	commitID, err := git.LineBlameCommitID(ctx, repo, headCommitID, c.TreePath, uint(c.UnsignedLine()))
+	commitID, err := git.LineBlameCommitID(ctx, repo, headCommitID, c.TreePath, uint(c.Line))
 	if err != nil && !isErrBlameInvalidated(err) {
 		return err
 	}
@@ -111,6 +110,7 @@ func SyncCodeComments(ctx context.Context, pr *issues_model.PullRequest) error {
 	if err != nil {
 		return err
 	}
+
 	mergeBase, err := git.MergeBase(ctx, pr.BaseRepo, git.BranchPrefix+pr.BaseBranch, headCommitID) // the stored one can be from before the push
 	if errors.Is(err, util.ErrNotExist) {
 		mergeBase = pr.MergeBase
@@ -124,7 +124,7 @@ func SyncCodeComments(ctx context.Context, pr *issues_model.PullRequest) error {
 	for _, comment := range comments {
 		if comment.CodeCommitID() != "" {
 			err = syncCodeComment(ctx, gitRepo, hunkCache, mergeBase, comment, headCommitID)
-		} else if !blameTimedOut { // no second wait after a timeout
+		} else if comment.Line > 0 && !blameTimedOut { // no second wait after a timeout
 			err = checkInvalidation(ctx, comment, pr.BaseRepo, headCommitID)
 			blameTimedOut = errors.Is(err, context.DeadlineExceeded)
 		} else {
@@ -279,28 +279,23 @@ func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOpti
 		return nil, fmt.Errorf("GetRefCommitID[%s]: %w", prHeadRef, err)
 	}
 	opts.CommitSHA = cmp.Or(opts.CommitSHA, headCommitID)
-	displayedCommitID := headCommitID
 	if latestCommitID != "" && latestCommitID != headCommitID {
 		if perm, err := access_model.GetDoerRepoPermission(ctx, pr.BaseRepo, opts.Doer); err != nil {
 			return nil, err
 		} else if perm.CanRead(unit.TypeCode) { // the patch shows code of that commit
 			if commit, err := gitRepo.GetCommit(ctx, latestCommitID); err == nil {
-				displayedCommitID = commit.ID.String()
+				headCommitID = commit.ID.String()
 			} else if !errors.Is(err, util.ErrNotExist) {
 				return nil, err
 			}
 		}
 	}
-	opts.CodeCommitID = util.Iif(line < 0, pr.MergeBase, displayedCommitID)
-	opts.Patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, pr.MergeBase, displayedCommitID, treePath, line, opts.CodeStartLine)
+	opts.CodeCommitID = util.Iif(line < 0, pr.MergeBase, headCommitID)
+	opts.Patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, pr.MergeBase, headCommitID, treePath, line, opts.CodeStartLine)
 	if err != nil {
 		return nil, err
 	}
-	comment, err := issues_model.CreateComment(ctx, opts)
-	if err != nil {
-		return nil, err
-	}
-	return comment, syncCodeComment(ctx, gitRepo, cache.NewEphemeralCache(), pr.MergeBase, comment, headCommitID)
+	return issues_model.CreateComment(ctx, opts)
 }
 
 // SubmitReview creates a review out of the existing pending review or creates a new one if no pending review exist

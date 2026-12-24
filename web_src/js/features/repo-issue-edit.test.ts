@@ -9,8 +9,8 @@ test('extractSelectedMarkdown leaves code suggestions to the raw content', () =>
     selection.removeAllRanges();
     container.remove();
   });
-  selection.selectAllChildren(container.querySelector('p')!);
-  expect(extractSelectedMarkdown(container)).toBe('text');
+  selection.setBaseAndExtent(container.querySelector('p')!, 0, container.querySelector('.code-suggestion')!, 0);
+  expect(extractSelectedMarkdown(container)).toBe('text\n');
   selection.selectAllChildren(container);
   expect(extractSelectedMarkdown(container)).toBe('');
 });

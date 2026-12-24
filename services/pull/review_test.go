@@ -182,7 +182,7 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		commentWithoutCommit := &issues_model.Comment{Type: issues_model.CommentTypeCode, PosterID: doer.ID, IssueID: issue.ID, TreePath: treePath, Line: 1}
 		require.NoError(t, db.Insert(ctx, commentWithoutCommit))
 		belowLongLine := create("long-line.txt", 1)
-		moved, changed, oldSide := create(treePath, 17, 5), create(treePath, 3), create(treePath, -15)
+		moved, partlyChanged, changed, oldSide := create(treePath, 17, 5), create(treePath, 4, 2), create(treePath, 3), create(treePath, -15)
 
 		require.NoError(t, git.ForceFastImport(ctx, pr.BaseRepo, []git.FastImportCommand{
 			{Ref: headRef, From: headCommit.ID.String(), Files: []git.FastImportFile{
@@ -198,6 +198,7 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 
 		moved = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: moved.ID})
+		partlyChanged = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: partlyChanged.ID})
 		assert.False(t, moved.Invalidated)
 		assert.Equal(t, []int64{6, 18}, []int64{moved.CodeStartLine(), moved.Line})
 		assert.Equal(t, newHead, moved.CodeCommitID())
@@ -205,14 +206,11 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: oldSide.ID}).Invalidated)
 		assert.EqualValues(t, 2, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: belowLongLine.ID}).Line)
 
-		codeReader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-		late, err := pull_service.CreateCodeComment(ctx, codeReader, gitRepo, issue, 17, "test", treePath, true, headCommit.ID.String(), nil, 5)
+		displayed, err := gitdiff.FollowCodeComments(ctx, gitRepo, map[int64]issues_model.CommentList{1: {create(treePath, 1)}, 5: {partlyChanged}, 18: {moved}}, headCommit.ID.String(), false)
 		require.NoError(t, err)
-		assert.Equal(t, []int64{6, 18}, []int64{late.CodeStartLine(), late.Line})
-
-		displayed, err := gitdiff.FollowCodeComments(ctx, gitRepo, map[int64]issues_model.CommentList{1: {create(treePath, 1)}, 18: {late}}, headCommit.ID.String())
-		require.NoError(t, err)
-		assert.Equal(t, map[int64]issues_model.CommentList{17: {late}}, displayed)
+		assert.Equal(t, map[int64]issues_model.CommentList{4: {partlyChanged}, 17: {moved}}, displayed)
+		assert.Equal(t, []int64{5, 17}, []int64{moved.CodeStartLine(), moved.Line})
+		assert.Equal(t, newHead, partlyChanged.CodeCommitID())
 	})
 }
 
