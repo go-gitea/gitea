@@ -106,7 +106,7 @@ type ApplyDiffPatchFileOptions struct {
 // Note: `author` and `committer` are optional (if only one is given, it will be used for the other, otherwise the authenticated user will be used)
 type CherryPickOptions struct {
 	FileOptions
-	// dry_run (optional) only checks whether the commit can be applied cleanly, nothing is committed or pushed
+	// dry_run (optional) only checks whether the commit can be applied, nothing is committed and status 204 is returned on success
 	DryRun bool `json:"dry_run"`
 }
 

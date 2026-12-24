@@ -12,6 +12,20 @@ import (
 	"gitea.dev/services/repository/files"
 )
 
+func toApplyDiffPatchOptions(opts *files.ChangeRepoFilesOptions, content string) *files.ApplyDiffPatchOptions {
+	return &files.ApplyDiffPatchOptions{
+		Content:   content,
+		Message:   opts.Message,
+		OldBranch: opts.OldBranch,
+		NewBranch: opts.NewBranch,
+		ForcePush: opts.ForcePush,
+		Committer: opts.Committer,
+		Author:    opts.Author,
+		Dates:     opts.Dates,
+		Signoff:   opts.Signoff,
+	}
+}
+
 // ApplyDiffPatch handles API call for applying a patch
 func ApplyDiffPatch(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/diffpatch repository repoApplyDiffPatch
@@ -43,17 +57,8 @@ func ApplyDiffPatch(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 	apiOpts, changeRepoFileOpts := getAPIChangeRepoFileOptions[*api.ApplyDiffPatchFileOptions](ctx)
-	opts := &files.ApplyDiffPatchOptions{
-		Content: apiOpts.Content,
-		Message: util.IfZero(apiOpts.Message, "apply-patch"),
-
-		OldBranch: changeRepoFileOpts.OldBranch,
-		NewBranch: changeRepoFileOpts.NewBranch,
-		Committer: changeRepoFileOpts.Committer,
-		Author:    changeRepoFileOpts.Author,
-		Dates:     changeRepoFileOpts.Dates,
-		Signoff:   changeRepoFileOpts.Signoff,
-	}
+	opts := toApplyDiffPatchOptions(changeRepoFileOpts, apiOpts.Content)
+	opts.Message = util.IfZero(opts.Message, "apply-patch")
 
 	fileResponse, err := files.ApplyDiffPatch(ctx, ctx.Repo.Repository, ctx.Doer, opts)
 	if err != nil {

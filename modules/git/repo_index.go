@@ -51,29 +51,12 @@ func (repo *Repository) RemoveFilesFromIndex(ctx context.Context, filenames ...s
 		RunWithStderr(ctx)
 }
 
-type IndexObjectInfo struct {
-	Mode     string
-	Object   ObjectID
-	Filename string
-}
-
-// AddObjectsToIndex adds the provided object hashes to the index at the provided filenames
-func (repo *Repository) AddObjectsToIndex(ctx context.Context, objects ...IndexObjectInfo) error {
-	cmd := gitcmd.NewCommand("update-index", "--add", "--replace", "-z", "--index-info")
-	input := new(bytes.Buffer)
-	for _, object := range objects {
-		// using format: mode SP type SP sha1 TAB path
-		input.WriteString(object.Mode + " blob " + object.Object.String() + "\t" + object.Filename + "\000")
-	}
-	return cmd.
-		WithRepo(repo).
-		WithStdinBytes(input.Bytes()).
-		RunWithStderr(ctx)
-}
-
 // AddObjectToIndex adds the provided object hash to the index at the provided filename
 func (repo *Repository) AddObjectToIndex(ctx context.Context, mode string, object ObjectID, filename string) error {
-	return repo.AddObjectsToIndex(ctx, IndexObjectInfo{Mode: mode, Object: object, Filename: filename})
+	return gitcmd.NewCommand("update-index", "--add", "--replace", "-z", "--index-info").
+		WithRepo(repo).
+		WithStdinBytes(mode + " blob " + object.String() + "\t" + filename + "\000").
+		RunWithStderr(ctx)
 }
 
 // WriteTree writes the current index as a tree to the object db and returns its hash

@@ -3486,7 +3486,7 @@
             "$ref": "#/components/schemas/CommitDateOptions"
           },
           "dry_run": {
-            "description": "dry_run (optional) only checks whether the commit can be applied cleanly, nothing is committed or pushed",
+            "description": "dry_run (optional) only checks whether the commit can be applied, nothing is committed and status 204 is returned on success",
             "type": "boolean",
             "x-go-name": "DryRun"
           },
@@ -22521,7 +22521,7 @@
     },
     "/repos/{owner}/{repo}/commits/{sha}/cherry-pick": {
       "post": {
-        "description": "The commit is applied with a three-way merge. If it conflicts or the result would not change the branch, nothing is committed and status 409 is returned. With dry_run the merge is checked but nothing is pushed, so branch protection rules and hooks are not evaluated.",
+        "description": "Merge commits are applied relative to their first parent. Returns 409 on conflicts and 422 if the branch would not change.",
         "operationId": "repoCherryPick",
         "parameters": [
           {
@@ -22628,7 +22628,7 @@
     },
     "/repos/{owner}/{repo}/commits/{sha}/revert": {
       "post": {
-        "description": "The revert is applied with a three-way merge. If it conflicts or the result would not change the branch, nothing is committed and status 409 is returned. With dry_run the merge is checked but nothing is pushed, so branch protection rules and hooks are not evaluated.",
+        "description": "Merge commits are reverted relative to their first parent. Returns 409 on conflicts and 422 if the branch would not change.",
         "operationId": "repoRevertCommit",
         "parameters": [
           {

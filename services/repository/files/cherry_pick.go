@@ -4,17 +4,15 @@
 package files
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/structs"
-	"gitea.dev/services/pull"
+	"gitea.dev/modules/util"
 )
 
 // ErrCommitIDDoesNotMatch represents a "CommitIDDoesNotMatch" kind of error.
@@ -33,25 +31,7 @@ func (err ErrCommitIDDoesNotMatch) Error() string {
 	return fmt.Sprintf("file CommitID does not match [given: %s, expected: %s]", err.GivenCommitID, err.CurrentCommitID)
 }
 
-// ErrCherryPickConflict represents a cherry-pick that can not be applied cleanly
-type ErrCherryPickConflict struct {
-	Files []string
-}
-
-// IsErrCherryPickConflict checks if an error is an ErrCherryPickConflict.
-func IsErrCherryPickConflict(err error) bool {
-	var target *ErrCherryPickConflict
-	return errors.As(err, &target)
-}
-
-func (err *ErrCherryPickConflict) Error() string {
-	return "conflicts in: " + strings.Join(err.Files, ", ")
-}
-
-// ErrCherryPickNoChanges is returned when the result of a cherry-pick equals the target branch
-var ErrCherryPickNoChanges = errors.New("the change is already applied, nothing to commit")
-
-// CherryPick cherry-picks or reverts a commit to the given repository
+// CherryPick cherry-picks or reverts a commit to the given repository, merge commits are applied relative to their first parent
 func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *user_model.User, revert bool, opts *ApplyDiffPatchOptions) (*structs.FileResponse, error) {
 	gitRepo, err := git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
@@ -78,28 +58,30 @@ func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *us
 		right, base = base, right
 	}
 
-	description := fmt.Sprintf("CherryPick %s onto %s", right, opts.OldBranch)
-	conflict, err := pull.AttemptThreeWayMerge(ctx, t.basePath, t.gitRepo, base, opts.LastCommitID, right, description)
+	treeHash, hasConflicts, conflictFiles, err := git.MergeTree(ctx, t.gitRepo, opts.LastCommitID, right, base)
 	if err != nil {
 		return nil, fmt.Errorf("failed to three-way merge %s onto %s: %w", right, opts.OldBranch, err)
 	}
-
-	if conflict {
-		return nil, &ErrCherryPickConflict{}
+	if hasConflicts {
+		return nil, util.ErrorWrapTranslatable(util.ErrConflict, "repo.editor.cherry_pick_conflict", strings.Join(conflictFiles, ", "))
 	}
 
-	if opts.FailOnEmpty {
-		err := gitcmd.NewCommand("diff-index", "--cached", "--quiet", "HEAD").WithRepo(t.gitRepo).RunWithStderr(ctx)
-		if err == nil {
-			return nil, ErrCherryPickNoChanges
-		} else if !gitcmd.IsErrorExitCode(err, 1) {
-			return nil, fmt.Errorf("CherryPick: diff-index: %w", err)
-		}
+	headCommit, err := t.GetCommit(ctx, opts.LastCommitID)
+	if err != nil {
+		return nil, err
+	}
+	if treeHash == headCommit.TreeID.String() {
+		return nil, util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "nothing_has_been_changed")
 	}
 
-	if opts.DryRun {
-		return &structs.FileResponse{}, nil
-	}
+	opts.Message = util.IfZero(opts.Message, defaultCherryPickMessage(commit, revert))
+	return gitPatchCommitPush(ctx, t, repo, gitRepo, doer, treeHash, opts)
+}
 
-	return gitPatchCommitPush(ctx, t, repo, gitRepo, doer, opts)
+func defaultCherryPickMessage(commit *git.Commit, revert bool) string {
+	if revert {
+		return "Revert \"" + commit.MessageTitle() + "\"\n\nThis reverts commit " + commit.ID.String() + "."
+	}
+	message := commit.MessageTitle() + "\n\n" + git.CommitMessageMerge(commit.MessageBody(), "(cherry picked from commit "+commit.ID.String()+")")
+	return git.CommitMessageAddTrailer(message, git.CoAuthoredByTrailer, commit.Author.String())
 }

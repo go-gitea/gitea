@@ -1290,6 +1290,7 @@
   "repo.editor.patch": "Apply Patch",
   "repo.editor.patching": "Patching:",
   "repo.editor.fail_to_apply_patch": "Unable to apply patch",
+  "repo.editor.cherry_pick_conflict": "The commit conflicts with the branch in: %s",
   "repo.editor.new_patch": "New Patch",
   "repo.editor.commit_message_desc": "Add an optional extended description…",
   "repo.editor.signoff_desc": "Add a Signed-off-by trailer by the committer at the end of the commit log message.",
