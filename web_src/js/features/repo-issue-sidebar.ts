@@ -52,7 +52,7 @@ export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
 
   initDropdown(elDropdown, {
     remote: {
-      url: `${elDropdown.getAttribute('data-search-url')}?q={query}`,
+      url: elDropdown.getAttribute('data-query-url')!,
       items: (issues: Issue[]) => issues.map((issue) => createElementFromHTML(html`
         <div class="item" data-value="${issue.id}">
           <div class="gt-ellipsis">#${issue.number} ${issue.title}</div>

@@ -5,7 +5,6 @@ package repo
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -223,34 +222,25 @@ func TestIssueActionsRequireItemUnitWrite(t *testing.T) {
 func TestIssueListsRespectUnitReadPermission(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 
-	// user2/repo1 with read access to issues only, so pull requests must stay hidden
-	issuesOnlyContext := func(path string) (*context.Context, *httptest.ResponseRecorder) {
-		ctx, resp := contexttest.MockContext(t, path)
+	// milestone1 of repo1 only holds pull request #2
+	view := func(issuesOnly bool) issues_model.IssueList {
+		ctx, resp := contexttest.MockContext(t, "user2/repo1/milestone/1")
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadRepo(t, ctx, 1)
-		ctx.Repo.Permission = access_model.Permission{}
-		ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeIssues}}, perm.AccessModeRead)
-		return ctx, resp
-	}
-
-	t.Run("MilestoneIssuesAndPulls", func(t *testing.T) {
-		// milestone1 of repo1 only holds pull request #2
-		view := func(issuesOnly bool) issues_model.IssueList {
-			ctx, resp := issuesOnlyContext("user2/repo1/milestone/1")
-			if !issuesOnly {
-				contexttest.LoadRepo(t, ctx, 1) // restores the owner permission of user2
-			}
-			contexttest.LoadGitRepo(t, ctx)
-
-			ctx.SetPathParam("id", "1")
-			MilestoneIssuesAndPulls(ctx)
-			assert.Equal(t, http.StatusOK, resp.Code)
-			issues, _ := ctx.Data["Issues"].(issues_model.IssueList)
-			return issues
+		if issuesOnly {
+			ctx.Repo.Permission = access_model.Permission{}
+			ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeIssues}}, perm.AccessModeRead)
 		}
-		assert.Len(t, view(false), 1)
-		assert.Empty(t, view(true))
-	})
+		contexttest.LoadGitRepo(t, ctx)
+
+		ctx.SetPathParam("id", "1")
+		MilestoneIssuesAndPulls(ctx)
+		assert.Equal(t, http.StatusOK, resp.Code)
+		issues, _ := ctx.Data["Issues"].(issues_model.IssueList)
+		return issues
+	}
+	assert.Len(t, view(false), 1)
+	assert.Empty(t, view(true))
 }
 
 func TestIssuePagesRequireCodeAccess(t *testing.T) {

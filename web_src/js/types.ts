@@ -31,7 +31,6 @@ export type IssuePathInfo = {
 
 export type IssuePageInfo = {
   repoLink: string,
-  repoId: number,
   issueNumber: number,
 };
 

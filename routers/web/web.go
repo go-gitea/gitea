@@ -1332,12 +1332,10 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	// end "/{username}/{reponame}": issue list, issue view (pull-request redirection), external tracker
 
 	m.Group("/{username}/{reponame}", func() { // edit issues, pulls, labels, milestones, etc
-		m.Group("/issues", func() {
-			m.Group("/new", func() {
-				m.Combo("").Get(repo.NewIssue).
-					Post(web.Bind[*forms.CreateIssueForm](), repo.NewIssuePost)
-				m.Get("/choose", repo.NewIssueChooseTemplate)
-			})
+		m.Group("/issues/new", func() {
+			m.Combo("").Get(repo.NewIssue).
+				Post(web.Bind[*forms.CreateIssueForm](), repo.NewIssuePost)
+			m.Get("/choose", repo.NewIssueChooseTemplate)
 		}, reqUnitIssuesReader)
 
 		addIssuesPullsUpdateRoutes := func() {

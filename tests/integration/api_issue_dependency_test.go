@@ -19,6 +19,7 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	repo_service "gitea.dev/services/repository"
@@ -198,4 +199,27 @@ func TestIssueDependencyCrossRepoVisibility(t *testing.T) {
 	user40 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 40})
 	assert.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), dependencyRepo, user40, perm.AccessModeRead))
 	assertDependencyVisible(true)
+}
+
+func TestIssueDependencyCandidates(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	enableRepoDependencies(t, 1)
+	assert.NoError(t, db.Insert(t.Context(), []*issues_model.IssueDependency{
+		{UserID: 2, IssueID: 1, DependencyID: 2},
+		{UserID: 2, IssueID: 3, DependencyID: 1},
+		{UserID: 2, IssueID: 11, DependencyID: 2},
+	}))
+
+	session := loginUser(t, "user2")
+	candidates := func(link string) []int64 {
+		return decodeIssueIDs(t, session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK))
+	}
+
+	assert.Equal(t, []int64{11, 19, 10, 7}, candidates("/user2/repo1/issues/1/dependency/candidates"))
+	loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1/dependency/candidates"), http.StatusNotFound)
+
+	defer test.MockVariableValue(&setting.Service.AllowCrossRepositoryDependencies, false)()
+	defer test.MockVariableValue(&setting.UI.IssuePagingNum, 1)()
+	assert.Equal(t, []int64{3}, candidates("/user2/repo1/pulls/2/dependency/candidates"))
+	assert.Equal(t, []int64{1}, candidates("/user2/repo1/pulls/5/dependency/candidates?q=1"))
 }
