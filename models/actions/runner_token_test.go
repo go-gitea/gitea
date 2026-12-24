@@ -6,6 +6,7 @@ package actions
 import (
 	"testing"
 
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/util"
 
@@ -28,6 +29,12 @@ func TestNewRunnerToken(t *testing.T) {
 	expectedToken, err := GetLatestRunnerToken(t.Context(), 1, 0)
 	assert.NoError(t, err)
 	assert.Equal(t, expectedToken, token)
+
+	_, err = db.GetEngine(t.Context()).ID(token.ID).Cols("token").Update(&ActionRunnerToken{Token: "changed"})
+	require.NoError(t, err)
+	found, err := GetRunnerToken(t.Context(), token.Token)
+	require.NoError(t, err)
+	assert.Equal(t, token.ID, found.ID)
 }
 
 func TestRunnerGroupToken(t *testing.T) {
