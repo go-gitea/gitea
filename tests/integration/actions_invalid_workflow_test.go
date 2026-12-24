@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -18,7 +17,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/json"
-	api "gitea.dev/modules/structs"
 	"gitea.dev/routers/web/repo/actions"
 
 	"github.com/stretchr/testify/assert"
@@ -91,16 +89,6 @@ func TestActionsInvalidWorkflowPush(t *testing.T) {
 			assert.Equal(t, actions_model.StatusFailure, run.Status)
 			summary := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJobSummary{RunID: run.ID})
 			assert.Contains(t, summary.Content, "exceeds the maximum of 256 jobs")
-		})
-
-		t.Run("long tag name", func(t *testing.T) {
-			repo := createActionsTestRepo(t, token, "long-tag-name", false)
-			createWorkflowFile(t, token, user.Name, repo.Name, ".gitea/workflows/tag.yml",
-				getWorkflowCreateFileOptions(user, repo.DefaultBranch, "tag workflow", "on: {push: {tags: ['**']}}\njobs: {check: {runs-on: ubuntu-latest, steps: [{run: echo}]}}\n"))
-			for _, tagName := range []string{strings.Repeat("a", 200), strings.Repeat("b", 200) + "/" + strings.Repeat("b", 200)} {
-				MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/tags", user.Name, repo.Name), &api.CreateTagOption{TagName: tagName}).AddTokenAuth(token), http.StatusCreated)
-			}
-			unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID}, 1) // no run for the name that doesn't fit into the database
 		})
 	})
 }

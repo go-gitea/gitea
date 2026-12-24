@@ -6,6 +6,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -144,6 +145,31 @@ func TestDetectAndHandleSchedulesDropsRemovedWorkflows(t *testing.T) {
 
 	require.NoError(t, DetectAndHandleSchedules(t.Context(), repo))
 	unittest.AssertNotExistsBean(t, &actions_model.ActionSchedule{RepoID: repo.ID})
+}
+
+func TestNotifySkipsLongRefName(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	doer := repo.MustOwner(ctx)
+	defer test.MockVariableValue(&EmitJobsIfReadyByRun, func(_runID int64) error { return nil })()
+
+	const workflowRef = "refs/heads/long-ref-name"
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{{
+		Ref:   workflowRef,
+		Files: []git.FastImportFile{{Path: ".gitea/workflows/create.yml", Content: "on: create\njobs: {check: {runs-on: linux, steps: [{run: echo}]}}\n"}},
+	}}))
+	defer func() { assert.NoError(t, git.RemoveRef(ctx, repo, workflowRef)) }()
+	commitID, err := git.GetFullCommitID(ctx, repo, workflowRef)
+	require.NoError(t, err)
+
+	for _, tagName := range []string{strings.Repeat("a", 200), strings.Repeat("b", 256)} {
+		new(actionsNotifier).CreateRef(ctx, doer, repo, git.RefNameFromTag(tagName), commitID)
+	}
+	runs, err := db.Find[actions_model.ActionRun](ctx, actions_model.FindRunOptions{RepoID: repo.ID, WorkflowID: "create.yml"})
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	assert.Equal(t, "refs/tags/"+strings.Repeat("a", 200), runs[0].Ref)
 }
 
 func TestMergeQueueWorkflowEvents(t *testing.T) {
