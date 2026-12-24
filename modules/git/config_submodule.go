@@ -54,7 +54,7 @@ func configParseSubModules(r io.Reader) (*ObjectCache[*SubModule], error) {
 			continue
 		}
 		key := strings.TrimSpace(parts[0])
-		value := strings.TrimSpace(parts[1])
+		value := configParseValue(strings.TrimSpace(parts[1]))
 		switch key {
 		case "path":
 			subModule.Path = value
@@ -72,4 +72,38 @@ func configParseSubModules(r io.Reader) (*ObjectCache[*SubModule], error) {
 		subModules.Set(subModule.Path, subModule)
 	}
 	return subModules, nil
+}
+
+// "git submodule add" quotes paths containing "#" or ";", so read values like git does
+func configParseValue(s string) string {
+	var buf []byte
+	keep, quoted := 0, false // unquoted trailing whitespace is dropped
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '"':
+			quoted = !quoted
+			continue
+		case !quoted && (c == '#' || c == ';'):
+			return string(buf[:keep])
+		case c == '\\' && i+1 < len(s):
+			i++
+			switch c = s[i]; c {
+			case 'n':
+				c = '\n'
+			case 't':
+				c = '\t'
+			case 'b':
+				c = '\b'
+			}
+			buf = append(buf, c)
+			keep = len(buf)
+			continue
+		}
+		buf = append(buf, c)
+		if quoted || (c != ' ' && c != '\t') {
+			keep = len(buf)
+		}
+	}
+	return string(buf[:keep])
 }
