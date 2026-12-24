@@ -20,6 +20,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/attachment"
 	"gitea.dev/services/context/upload"
 
@@ -141,7 +142,7 @@ func TestRelease_Update(t *testing.T) {
 		PublisherID:  user.ID,
 		Publisher:    user,
 		TagName:      "v1.2.1",
-		Target:       "65f1bf2",
+		Target:       "4a357436d925b5c974181ff12a994538ddc5a269",
 		Title:        "v1.2.1 is draft",
 		Note:         "v1.2.1 is draft",
 		IsDraft:      true,
@@ -161,6 +162,8 @@ func TestRelease_Update(t *testing.T) {
 
 	// Test publishing and withdrawing that draft
 	release.IsDraft = false
+	assert.ErrorIs(t, UpdateRelease(t.Context(), user, gitRepo, release, nil, nil, nil, ""), util.ErrNotExist, "only a pull request contains the target")
+	assert.NoError(t, CreateNewTag(t.Context(), user, repo, release.Target, "tag-only", ""))
 	assert.NoError(t, UpdateRelease(t.Context(), user, gitRepo, release, nil, nil, nil, ""))
 	release, err = repo_model.GetReleaseByID(t.Context(), release.ID)
 	assert.NoError(t, err)
