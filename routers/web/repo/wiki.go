@@ -281,7 +281,7 @@ func wikiView(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		return
 	}
 
-	ctx.Data["WikiSidebarTocHTML"] = renderSidebarTocHTML(rctx)
+	prepareTocPopup(ctx, rctx)
 
 	if !wikiPrepareSubPages(ctx, ctxWiki, curPage) {
 		return

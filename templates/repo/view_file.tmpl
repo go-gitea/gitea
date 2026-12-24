@@ -33,7 +33,7 @@
 		{{end}}
 	{{end}}
 
-	<h4 class="file-header ui top attached header flex-left-right">
+	<h4 class="file-header sticky-header {{if not .ReadmeInList}}multi-row{{end}} ui top attached header flex-left-right">
 		<div class="file-header-left tw-flex tw-items-center tw-py-2 tw-pr-4">
 			{{if .ReadmeInList}}
 				{{svg "octicon-book" 16 "tw-mr-2"}}
@@ -96,18 +96,11 @@
 			{{if and .ReadmeInList .CanEditReadmeFile}}
 				<a class="btn interact-fg" data-tooltip-content="{{ctx.Locale.Tr "repo.editor.edit_this_file"}}" href="{{.RepoLink}}/_edit/{{PathEscapeSegments .BranchName}}/{{PathEscapeSegments .FileTreePath}}">{{svg "octicon-pencil"}}</a>
 			{{end}}
-			{{if .FileViewSidebarTocHTML}}
-				<button type="button" class="btn interact-fg" data-global-init="initFileViewSidebarToggle" aria-expanded="false" aria-controls="file-view-sidebar" data-tooltip-content="{{ctx.Locale.Tr "toc"}}">{{svg "octicon-list-unordered"}}</button>
-			{{end}}
+			{{template "repo/toc_popup" dict "TocHeadingItems" .TocHeadingItems "ButtonClass" "btn interact-fg"}}
 		</div>
 	</h4>
 
-	<div class="ui bottom attached segment file-view-container {{if .FileViewSidebarTocHTML}}with-sidebar{{end}}">
-		{{if .FileViewSidebarTocHTML}}
-			<nav id="file-view-sidebar" class="file-view-sidebar tw-hidden" aria-label="{{ctx.Locale.Tr "toc"}}">
-				<div class="markup sidebar-toc">{{.FileViewSidebarTocHTML}}</div>
-			</nav>
-		{{end}}
+	<div class="ui bottom attached segment file-view-container">
 		{{if not .RenderAsMarkup}}
 			{{template "repo/unicode_escape_prompt" dict "EscapeStatus" .EscapeStatus}}
 		{{end}}

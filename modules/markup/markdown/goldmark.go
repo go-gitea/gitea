@@ -46,13 +46,11 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 	ctx := pc.Get(renderContextKey).(*markup.RenderContext) //nolint:forcetypeassert // the renderer always seeds this key before parsing
 	rc := pc.Get(renderConfigKey).(*RenderConfig)           //nolint:forcetypeassert // the renderer always seeds this key before parsing
 
-	tocMode := ""
 	if rc.yamlNode != nil {
 		metaNode := rc.toMetaNode(g)
 		if metaNode != nil {
 			node.InsertBefore(node, firstChild, metaNode)
 		}
-		tocMode = rc.TOC
 	}
 	if ctx.RenderOptions.FeedExcerpt {
 		filterFeedExcerpt(node)
@@ -83,13 +81,11 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 		return ast.WalkContinue, nil
 	})
 
-	if ctx.RenderOptions.EnableHeadingIDGeneration {
-		switch tocMode {
-		case "true" /* old behavior, in main view */, "main":
-			ctx.TocShowInSection = markup.TocShowInMain
-		case "false":
-			ctx.TocShowInSection = markup.TocHidden
-		}
+	switch rc.TOC {
+	case "main", "true":
+		ctx.TocShowInSection = markup.TocShowInMain
+	case "false":
+		ctx.TocShowInSection = markup.TocHidden
 	}
 
 	if rc.Lang != "" {

@@ -213,13 +213,12 @@ func postProcessHTML(ctx *RenderContext, procs []processor, content template.HTM
 	return template.HTML(buf.String())
 }
 
-func RenderTocHeadingItems(ctx *RenderContext, nodeDetailsAttrs map[string]string, out io.Writer) {
+func renderTocHeadingItems(ctx *RenderContext, out io.Writer) {
 	locale, ok := ctx.Value(translation.ContextKey).(translation.Locale)
 	if !ok {
 		locale = translation.NewLocale("")
 	}
-	_, _ = htmlutil.HTMLPrintTag(out, "details", nodeDetailsAttrs)
-	_, _ = htmlutil.HTMLPrintf(out, "<summary>%s</summary>\n", locale.TrString("toc"))
+	_, _ = htmlutil.HTMLPrintf(out, "<details><summary>%s</summary>\n", locale.TrString("toc"))
 
 	baseLevel := 6
 	for _, header := range ctx.TocHeadingItems {
@@ -314,7 +313,7 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	// Render everything to buf.
 	writer := bufio.NewWriter(&internal.LimitWriter{Writer: output})
 	if ctx.TocShowInSection == TocShowInMain && len(ctx.TocHeadingItems) > 0 {
-		RenderTocHeadingItems(ctx, nil, writer)
+		renderTocHeadingItems(ctx, writer)
 	}
 	for _, node := range newNodes {
 		if err := html.Render(writer, node); err != nil {

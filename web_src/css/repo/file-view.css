@@ -2,44 +2,6 @@
   padding: 0 !important; /* the file-view itself provides padding */
 }
 
-.file-view-container.with-sidebar {
-  container-type: inline-size;
-  display: flex;
-  flex-flow: row-reverse wrap; /* the sidebar comes first in DOM: at the right side, or on top when wrapped */
-}
-
-.file-view-sidebar + .file-view {
-  flex: 1;
-  min-width: 0;
-}
-
-.file-view-sidebar {
-  flex: 0 0 240px;
-  border-left: 1px solid var(--color-secondary);
-}
-
-.file-view-sidebar > .markup {
-  position: sticky;
-  top: 0;
-  max-height: 100vh;
-  overflow-y: auto;
-  padding: 1em;
-}
-
-@container (max-width: 640px) {
-  .file-view-sidebar,
-  .file-view-sidebar + .file-view {
-    flex-basis: 100%;
-  }
-  .file-view-sidebar {
-    border-left: none;
-    border-bottom: 1px solid var(--color-secondary);
-  }
-  .file-view-sidebar > .markup {
-    max-height: none;
-  }
-}
-
 .file-view tr.active .lines-num,
 .file-view tr.active .lines-escape,
 .file-view tr.active .lines-code {

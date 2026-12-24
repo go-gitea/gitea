@@ -7,15 +7,32 @@
   display: inline-block;
 }
 
+.ui.header.wiki-header {
+  margin-top: 12px;
+  padding: 8px 0;
+  background: var(--color-body);
+  border-bottom: 1px solid var(--color-secondary);
+}
+
 .repository.wiki .markup {
   overflow: visible;
 }
 
-.repository.wiki .wiki-content-parts .markup {
+.repository.wiki .wiki-content-main,
+.repository.wiki .wiki-content-sidebar,
+.repository.wiki .wiki-content-footer {
+  background: var(--color-box-body);
   border: 1px solid var(--color-secondary);
   border-radius: var(--border-radius);
-  padding: 1em;
   margin-top: 1em;
+}
+
+.repository.wiki .wiki-content-main .unicode-escape-prompt {
+  border-radius: var(--border-radius) var(--border-radius) 0 0;
+}
+
+.repository.wiki .wiki-content-parts .markup {
+  padding: 1em;
   font-size: 1em;
 }
 
@@ -29,10 +46,6 @@
   float: right;
   width: calc(20% - 1em);
   min-width: 150px;
-}
-
-.repository.wiki .wiki-content-footer {
-  margin-top: 1em;
 }
 
 @media (max-width: 767.98px) {

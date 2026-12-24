@@ -47,6 +47,7 @@ func (renderer) SanitizerRules() []setting.MarkupSanitizerRule {
 // Render renders org-mode raw bytes to HTML
 func Render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error {
 	htmlWriter := org.NewHTMLWriter()
+	htmlWriter.TopLevelHLevel = 1 // the same as GitHub
 	htmlWriter.HighlightCodeBlock = func(source, lang string, inline bool, params map[string]string) string {
 		defer panicx.Guard("panic in HighlightCodeBlock")
 		preAttrs, codeAttrs := highlight.CodeBlockAttributes(lang)

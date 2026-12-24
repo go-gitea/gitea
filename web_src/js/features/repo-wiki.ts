@@ -1,5 +1,4 @@
 import {validateTextareaNonEmpty, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
-import {fomanticMobileScreen} from '../modules/fomantic.ts';
 import {POST} from '../modules/fetch.ts';
 import type {ComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 import {html, htmlRaw} from '../utils/html.ts';
@@ -68,12 +67,5 @@ async function initRepoWikiForm(form: HTMLFormElement) {
 }
 
 export function initRepoWiki() {
-  registerGlobalInitFunc('initRepoWikiSidebarToc', (el) => {
-    const collapseWikiTocForMobile = (collapse: boolean) => {
-      if (collapse) el.querySelector('details')?.removeAttribute('open');
-    };
-    fomanticMobileScreen.addEventListener('change', (e) => collapseWikiTocForMobile(e.matches));
-    collapseWikiTocForMobile(fomanticMobileScreen.matches);
-  });
   registerGlobalInitFunc('initRepoWikiForm', initRepoWikiForm);
 }

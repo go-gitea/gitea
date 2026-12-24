@@ -4,7 +4,6 @@
 package markup_test
 
 import (
-	"io"
 	"regexp"
 	"strings"
 	"testing"
@@ -12,8 +11,6 @@ import (
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/test"
-
-	_ "gitea.dev/modules/markup/orgmode"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -66,27 +63,14 @@ include_toc: true
 	assert.Equal(t, expected, result)
 }
 
-func TestTocShowInSection(t *testing.T) {
-	cases := []struct {
-		name, file, content string
-		section             markup.TocShowInSectionType
-		headings            []string
-	}{
-		{"MarkdownDefault", "a.md", "# A\n## B", markup.TocShowInSidebar, []string{"A", "B"}},
-		{"MarkdownMain", "a.md", "---\ninclude_toc: true\n---\n# A", markup.TocShowInMain, []string{"A"}},
-		{"MarkdownHidden", "a.md", "---\ninclude_toc: false\n---\n# A", markup.TocHidden, nil},
-		{"Orgmode", "a.org", "* A\n** B", markup.TocShowInSidebar, []string{"A", "B"}},
+func TestTocHeadingItems(t *testing.T) {
+	renderCtx := markup.NewTestRenderContext().WithEnableHeadingIDGeneration(true)
+	_, err := markdown.RenderString(renderCtx, "---\ninclude_toc: false\n---\n# A\n# A-1\n# A\n# A\n<h2 id=\"b\">C</h2>\n<h2 id=\"blank\"> </h2>\n\n# B")
+	assert.NoError(t, err)
+	assert.Equal(t, markup.TocHidden, renderCtx.TocShowInSection)
+	var anchors []string
+	for _, item := range renderCtx.TocHeadingItems {
+		anchors = append(anchors, strings.TrimPrefix(item.AnchorID, "user-content-"))
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			renderCtx := markup.NewTestRenderContext().WithEnableHeadingIDGeneration(true).WithRelativePath(c.file)
-			assert.NoError(t, markup.Render(renderCtx, strings.NewReader(c.content), io.Discard))
-			assert.Equal(t, c.section, renderCtx.TocShowInSection)
-			var headings []string
-			for _, item := range renderCtx.TocHeadingItems {
-				headings = append(headings, strings.TrimSpace(item.InnerText))
-			}
-			assert.Equal(t, c.headings, headings)
-		})
-	}
+	assert.Equal(t, []string{"a", "a-1", "a-2", "a-3", "b", "b-1"}, anchors)
 }

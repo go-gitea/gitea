@@ -81,9 +81,8 @@ type RenderOptions struct {
 type TocShowInSectionType string
 
 const (
-	TocHidden        TocShowInSectionType = ""
-	TocShowInSidebar TocShowInSectionType = "sidebar"
-	TocShowInMain    TocShowInSectionType = "main"
+	TocShowInMain TocShowInSectionType = "main"
+	TocHidden     TocShowInSectionType = "hidden"
 )
 
 type TocHeadingItem struct {
@@ -102,6 +101,7 @@ type RenderContext struct {
 	postProcessSize  int64
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
+	HeadingIDCounts  map[string]int
 
 	RenderHelper   RenderHelper
 	RenderOptions  RenderOptions
@@ -141,7 +141,7 @@ func (ctx *RenderContext) Value(key any) any {
 var _ context.Context = (*RenderContext)(nil)
 
 func NewRenderContext(ctx context.Context) *RenderContext {
-	return &RenderContext{ctx: ctx, RenderHelper: &SimpleRenderHelper{}}
+	return &RenderContext{ctx: ctx, HeadingIDCounts: map[string]int{}, RenderHelper: &SimpleRenderHelper{}}
 }
 
 func (ctx *RenderContext) WithMarkupType(typ string) *RenderContext {
@@ -280,10 +280,6 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	ctx.usedByRender = true
 	if ctx.RenderHelper != nil {
 		defer ctx.RenderHelper.CleanUp()
-	}
-
-	if ctx.RenderOptions.EnableHeadingIDGeneration {
-		ctx.TocShowInSection = TocShowInSidebar // the default for all formats, renderers can override it by document options
 	}
 
 	finalProcessor := ctx.RenderInternal.Init(output, extraHeadHTML)

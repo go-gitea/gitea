@@ -301,10 +301,12 @@ func renderCellMarkdown(rctx *markup.RenderContext, output htmlutil.HTMLWriter, 
 	// make sure the markdown render use the same options and helper to generate correct contents (e.g.: links)
 	markdownCtx.RenderOptions = rctx.RenderOptions
 	markdownCtx.RenderHelper = rctx.RenderHelper
+	markdownCtx.HeadingIDCounts = rctx.HeadingIDCounts
 	output.WriteHTML(`<div class="embedded-markdown">`)
 	if err := markdown.Render(markdownCtx, strings.NewReader(source), output.OriginWriter()); err != nil {
 		return err
 	}
+	rctx.TocHeadingItems = append(rctx.TocHeadingItems, markdownCtx.TocHeadingItems...)
 	output.WriteHTML(`</div>`)
 	return output.Err()
 }

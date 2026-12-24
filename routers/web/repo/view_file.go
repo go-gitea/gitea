@@ -90,7 +90,6 @@ func handleFileViewRenderMarkup(ctx *context.Context, prefetchBuf []byte, utf8Re
 		return true
 	}
 	ctx.Data["EscapeStatus"], ctx.Data["FileContent"] = escapeStatus, fileContent
-	ctx.Data["FileViewSidebarTocHTML"] = renderSidebarTocHTML(rctx)
 
 	opts, ok := markup.GetExternalRendererOptions(renderer)
 	usingIframe := ok && opts.DisplayInIframe

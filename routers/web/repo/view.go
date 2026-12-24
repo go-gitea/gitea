@@ -156,6 +156,7 @@ func markupRenderToHTML(ctx *context.Context, renderCtx *markup.RenderContext, r
 	if err := markup.RenderWithRenderer(renderCtx, renderer, input, sb); err != nil {
 		return nil, "", err
 	}
+	prepareTocPopup(ctx, renderCtx)
 	if !markup.RendererNeedPostProcess(renderer) {
 		return &charset.EscapeStatus{}, template.HTML(sb.String()), nil
 	}
@@ -163,13 +164,10 @@ func markupRenderToHTML(ctx *context.Context, renderCtx *markup.RenderContext, r
 	return escaped, output, nil
 }
 
-func renderSidebarTocHTML(renderCtx *markup.RenderContext) template.HTML {
-	if renderCtx.TocShowInSection != markup.TocShowInSidebar || len(renderCtx.TocHeadingItems) == 0 {
-		return ""
+func prepareTocPopup(ctx *context.Context, renderCtx *markup.RenderContext) {
+	if renderCtx.TocShowInSection != markup.TocHidden && len(renderCtx.TocHeadingItems) > 1 {
+		ctx.Data["TocHeadingItems"] = renderCtx.TocHeadingItems
 	}
-	sb := &strings.Builder{}
-	markup.RenderTocHeadingItems(renderCtx, map[string]string{"open": ""}, sb)
-	return template.HTML(sb.String())
 }
 
 func checkHomeCodeViewable(ctx *context.Context) {

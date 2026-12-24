@@ -215,8 +215,6 @@ func prepareToRenderReadmeFile(ctx *context.Context, subfolder string, readmeFil
 		if err != nil {
 			log.Error("Render failed for %s in %-v: %v Falling back to rendering source", readmeFile.Name(), ctx.Repo.Repository, err)
 			delete(ctx.Data, "RenderAsMarkup")
-		} else {
-			ctx.Data["FileViewSidebarTocHTML"] = renderSidebarTocHTML(rctx)
 		}
 		ctx.Data["EscapeStatus"], ctx.Data["FileContent"] = escapeStatus, fileContent
 	}

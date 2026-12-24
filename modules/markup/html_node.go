@@ -4,6 +4,7 @@
 package markup
 
 import (
+	"strconv"
 	"strings"
 
 	"gitea.dev/modules/htmlutil"
@@ -35,29 +36,27 @@ func isHeadingTag(node *html.Node) bool {
 		node.Data[1] >= '1' && node.Data[1] <= '6'
 }
 
-// getNodeText extracts the text content from a node and its children
-func getNodeText(node *html.Node, cached **string) string {
-	if *cached != nil {
-		return **cached
-	}
+func getNodeText(node *html.Node) string {
 	var text strings.Builder
-	var extractText func(*html.Node)
-	extractText = func(n *html.Node) {
-		if n.Type == html.TextNode {
-			text.WriteString(n.Data)
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			extractText(c)
+	for child := range node.Descendants() {
+		if child.Type == html.TextNode {
+			text.WriteString(child.Data)
 		}
 	}
-	extractText(node)
-	textStr := text.String()
-	*cached = &textStr
-	return textStr
+	return strings.TrimSpace(text.String())
+}
+
+// uniqueHeadingID appends "-1", "-2", etc. to repeated IDs, the same as GitHub
+func uniqueHeadingID(ctx *RenderContext, id string) string {
+	uniqueID := id
+	for ctx.HeadingIDCounts[uniqueID] > 0 {
+		uniqueID = id + "-" + strconv.Itoa(ctx.HeadingIDCounts[id])
+		ctx.HeadingIDCounts[id]++
+	}
+	return uniqueID
 }
 
 func processNodeHeadingAndID(ctx *RenderContext, node *html.Node) {
-	// TODO: handle duplicate IDs, need to track existing IDs in the document
 	// Add user-content- to IDs and "#" links if they don't already have them,
 	// and convert the link href to a relative link to the host root
 	attrIDVal := ""
@@ -80,31 +79,22 @@ func processNodeHeadingAndID(ctx *RenderContext, node *html.Node) {
 		}
 	}
 
-	// For heading tags (h1-h6) without an id attribute, generate one from the text content.
-	// This ensures HTML headings like <h1>Title</h1> get proper permalink anchors
-	// matching the behavior of Markdown headings.
-	// Only enabled for repository files and wiki pages via EnableHeadingIDGeneration option.
-	var nodeTextCached *string
+	nodeText := getNodeText(node)
 	if attrIDVal == "" {
-		nodeText := getNodeText(node, &nodeTextCached)
-		if nodeText != "" {
-			// Use the same CleanValue function used by Markdown heading ID generation
-			attrIDVal = string(common.CleanValue([]byte(nodeText)))
-			if attrIDVal != "" {
-				attrIDVal = "user-content-" + attrIDVal
-				node.Attr = append(node.Attr, html.Attribute{Key: "id", Val: attrIDVal})
-			}
+		cleanedText := common.CleanValue([]byte(nodeText))
+		if len(cleanedText) == 0 {
+			return
 		}
+		attrIDVal = uniqueHeadingID(ctx, "user-content-"+string(cleanedText))
+		node.Attr = append(node.Attr, html.Attribute{Key: "id", Val: attrIDVal})
 	}
-	if ctx.TocShowInSection != TocHidden {
-		nodeText := getNodeText(node, &nodeTextCached)
-		if nodeText != "" && attrIDVal != "" {
-			ctx.TocHeadingItems = append(ctx.TocHeadingItems, &TocHeadingItem{
-				HeadingLevel: int(node.Data[1] - '0'),
-				AnchorID:     attrIDVal,
-				InnerText:    nodeText,
-			})
-		}
+	ctx.HeadingIDCounts[attrIDVal] = 1
+	if nodeText != "" {
+		ctx.TocHeadingItems = append(ctx.TocHeadingItems, &TocHeadingItem{
+			HeadingLevel: int(node.Data[1] - '0'),
+			AnchorID:     attrIDVal,
+			InnerText:    nodeText,
+		})
 	}
 }
 

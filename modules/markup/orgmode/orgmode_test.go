@@ -78,6 +78,14 @@ func TestRender_Media(t *testing.T) {
 		`<p><a href="https://example.com/link"><img src="https://example.com/image.jpg" alt="https://example.com/image.jpg"></a></p>`)
 }
 
+func TestRender_Headings(t *testing.T) {
+	testRender(t, "#+OPTIONS: toc:nil\n* Heading", `<div id="outline-container-headline-1" class="outline-1">
+<h1 id="headline-1">
+Heading
+</h1>
+</div>`)
+}
+
 func TestRender_Source(t *testing.T) {
 	testRender(t, `#+begin_src c
 int a;
