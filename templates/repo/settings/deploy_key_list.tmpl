@@ -16,6 +16,8 @@
 					<div class="item-body">
 						{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort $key.CreatedUnix)}}
 						·
+						{{template "shared/expires_state" $key}}
+						·
 						{{if $key.HasUsed}}{{ctx.Locale.Tr "settings.last_used"}}
 							<span {{if $key.HasRecentActivity}}class="tw-text-green"{{end}}>{{DateUtils.AbsoluteShort $key.UpdatedUnix}}</span>
 						{{else}}
@@ -28,7 +30,10 @@
 				</div>
 				<div class="item-trailing">
 					{{if $key.IsKeyTypeToken}}
-						<button type="button" class="ui tiny button link-action" data-modal-confirm="#repo-deploy-token-regenerate-modal" data-url="{{ctx.RootData.Link}}/regenerate-token?id={{$key.ID}}">
+						<button type="button" class="ui tiny button show-modal" data-modal="#regenerate-token"
+							data-modal-form.url="{{ctx.RootData.Link}}/regenerate-token?id={{$key.ID}}"
+							data-modal-expires="{{if $key.ExpiresUnix}}{{$key.ExpiresUnix.FormatDate}}{{end}}"
+						>
 							{{svg "octicon-sync"}} {{ctx.Locale.Tr "settings.regenerate_token"}}
 						</button>
 					{{end}}

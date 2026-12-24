@@ -398,6 +398,9 @@ func getDeployKeyRepoPermission(ctx context.Context, repo *repo_model.Repository
 		}
 		return perm, err
 	}
+	if key.IsExpired() {
+		return perm, nil // the doer may come from an LFS token that was issued before the key expired
+	}
 	if err = repo.LoadUnits(ctx); err != nil {
 		return perm, err
 	}

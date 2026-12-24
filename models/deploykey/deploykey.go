@@ -38,6 +38,8 @@ type DeployKey struct {
 
 	Mode perm.AccessMode `xorm:"NOT NULL DEFAULT 1"`
 
+	ExpiresUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"` // 0 means the key never expires
+
 	CreatedUnix timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix timeutil.TimeStamp `xorm:"updated"`
 }
@@ -53,6 +55,10 @@ func (key *DeployKey) HasUsed() bool { return key.UpdatedUnix > key.CreatedUnix 
 func (key *DeployKey) IsReadOnly() bool { return key.Mode == perm.AccessModeRead }
 
 func (key *DeployKey) IsKeyTypeToken() bool { return key.KeyType == KeyTypeToken }
+
+func (key *DeployKey) IsExpired() bool {
+	return key.ExpiresUnix != 0 && key.ExpiresUnix <= timeutil.TimeStampNow()
+}
 
 func init() {
 	db.RegisterModel(new(DeployKey))

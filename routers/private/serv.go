@@ -202,6 +202,10 @@ func ServCommand(ctx *context.PrivateContext) {
 			ctx.PrivateInternalErrorf("Unable to get deploy for public (deploy) key %d for %s, error: %v", key.ID, repoLogName, err)
 			return
 		}
+		if deployKey.IsExpired() {
+			ctx.PrivateUserErrorf(http.StatusForbidden, "Deploy-key %d:%s has expired.", key.ID, deployKey.Name)
+			return
+		}
 		user = user_model.NewDeployKeyUserWithKeyID(deployKey.ID)
 	} else {
 		// Get the user represented by the Key

@@ -12,14 +12,17 @@ import (
 	"xorm.io/xorm"
 )
 
-func AddExpiresUnixToAccessToken(_ context.Context, x base.EngineMigration) error {
+func AddExpiresUnixToAccessTokenAndDeployKey(_ context.Context, x base.EngineMigration) error {
 	type AccessToken struct {
+		ExpiresUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
+	}
+	type DeployKey struct {
 		ExpiresUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	}
 
 	_, err := x.SyncWithOptions(xorm.SyncOptions{
 		IgnoreDropIndices: true,
 		IgnoreConstrains:  true,
-	}, new(AccessToken))
+	}, new(AccessToken), new(DeployKey))
 	return err
 }

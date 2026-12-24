@@ -213,8 +213,12 @@ func CreateDeployKey(ctx *context.APIContext) {
 		return
 	}
 
+	expiresUnix, ok := utils.ParseExpiresAt(ctx, form.ExpiresAt)
+	if !ok {
+		return
+	}
 	accessMode := util.Iif(form.ReadOnly, perm.AccessModeRead, perm.AccessModeWrite)
-	key, err := deploykey_model.AddDeployKeySSH(ctx, ctx.Repo.Repository.ID, form.Title, content, accessMode)
+	key, err := deploykey_model.AddDeployKeySSH(ctx, ctx.Repo.Repository.ID, form.Title, content, accessMode, expiresUnix)
 	if err != nil {
 		HandleAddKeyError(ctx, err)
 		return
@@ -254,8 +258,12 @@ func CreateDeployToken(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	form := web.GetForm[*api.CreateDeployKeyTokenOption](ctx)
+	expiresUnix, ok := utils.ParseExpiresAt(ctx, form.ExpiresAt)
+	if !ok {
+		return
+	}
 	accessMode := util.Iif(form.ReadOnly, perm.AccessModeRead, perm.AccessModeWrite)
-	key, err := deploykey_model.AddDeployKeyToken(ctx, ctx.Repo.Repository.ID, form.Title, accessMode)
+	key, err := deploykey_model.AddDeployKeyToken(ctx, ctx.Repo.Repository.ID, form.Title, accessMode, expiresUnix)
 	if err != nil {
 		HandleAddKeyError(ctx, err)
 		return

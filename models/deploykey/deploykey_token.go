@@ -10,6 +10,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	"gitea.dev/modules/base"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
@@ -28,12 +29,13 @@ func (key *DeployKey) generateToken() {
 
 // AddDeployKeyToken adds a token that authenticates git HTTP requests for one repository.
 // The plaintext token is only readable on the returned key.
-func AddDeployKeyToken(ctx context.Context, repoID int64, name string, accessMode perm.AccessMode) (*DeployKey, error) {
+func AddDeployKeyToken(ctx context.Context, repoID int64, name string, accessMode perm.AccessMode, expiresUnix timeutil.TimeStamp) (*DeployKey, error) {
 	key := &DeployKey{
-		RepoID:  repoID,
-		KeyType: KeyTypeToken,
-		Name:    name,
-		Mode:    accessMode,
+		RepoID:      repoID,
+		KeyType:     KeyTypeToken,
+		Name:        name,
+		Mode:        accessMode,
+		ExpiresUnix: expiresUnix,
 	}
 	key.generateToken()
 
@@ -45,8 +47,8 @@ func AddDeployKeyToken(ctx context.Context, repoID int64, name string, accessMod
 	})
 }
 
-// RegenerateDeployKeyToken replaces the token value of an existing deploy token, keeping its name and access mode.
-func RegenerateDeployKeyToken(ctx context.Context, repoID, keyID int64) (*DeployKey, error) {
+// RegenerateDeployKeyToken replaces the token value of an existing deploy token and sets its expiry, keeping its name and access mode.
+func RegenerateDeployKeyToken(ctx context.Context, repoID, keyID int64, expiresUnix timeutil.TimeStamp) (*DeployKey, error) {
 	key, err := GetDeployKeyByID(ctx, repoID, keyID)
 	if err != nil {
 		return nil, err
@@ -56,11 +58,12 @@ func RegenerateDeployKeyToken(ctx context.Context, repoID, keyID int64) (*Deploy
 	}
 
 	key.generateToken()
-	_, err = db.GetEngine(ctx).ID(key.ID).Cols("token_hash", "fingerprint").NoAutoTime().Update(key)
+	key.ExpiresUnix = expiresUnix
+	_, err = db.GetEngine(ctx).ID(key.ID).Cols("token_hash", "fingerprint", "expires_unix").NoAutoTime().Update(key)
 	return key, err
 }
 
-// VerifyDeployKeyToken returns the deploy-key which the given plaintext token authenticates.
+// VerifyDeployKeyToken returns the unexpired deploy-key which the given plaintext token authenticates.
 func VerifyDeployKeyToken(ctx context.Context, token string) (*DeployKey, error) {
 	if !strings.HasPrefix(token, DeployTokenPrefix) { // spares a query for every password of a normal user
 		return nil, ErrDeployKeyNotExist{}
@@ -69,7 +72,7 @@ func VerifyDeployKeyToken(ctx context.Context, token string) (*DeployKey, error)
 	key, exist, err := db.Get[DeployKey](ctx, builder.Eq{"token_hash": base.EncodeSha256(token), "key_type": KeyTypeToken})
 	if err != nil {
 		return nil, err
-	} else if !exist {
+	} else if !exist || key.IsExpired() {
 		return nil, ErrDeployKeyNotExist{}
 	}
 	return key, nil

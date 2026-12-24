@@ -229,6 +229,7 @@ type AddKeyForm struct {
 	KeyID       string
 	Fingerprint string
 	IsWritable  bool
+	Expires     string
 }
 
 // AddSecretForm for adding secrets

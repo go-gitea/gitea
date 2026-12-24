@@ -212,6 +212,10 @@ func CreateUserPublicKey(ctx *context.APIContext, form api.CreateKeyOption, uid 
 		ctx.APIErrorNotFound("ssh keys setting is not allowed to be changed")
 		return
 	}
+	if form.ExpiresAt != nil {
+		ctx.APIError(http.StatusUnprocessableEntity, "expires_at is only supported for deploy keys")
+		return
+	}
 
 	content, err := asymkey_model.CheckPublicKeyString(form.Key)
 	if err != nil {

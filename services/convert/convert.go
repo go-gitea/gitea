@@ -347,6 +347,7 @@ func ToDeployKey(ctx context.Context, repo *repo_model.Repository, deployKey *de
 		Title:       deployKey.Name,
 		Fingerprint: deployKey.Fingerprint,
 		Created:     deployKey.CreatedUnix.AsTime(),
+		ExpiresAt:   timeStampPtr(deployKey.ExpiresUnix),
 		ReadOnly:    deployKey.IsReadOnly(),
 	}
 	if deployKey.KeyType == deploykey_model.KeyTypeSSH && deployKey.LoadPublicKey(ctx) == nil {

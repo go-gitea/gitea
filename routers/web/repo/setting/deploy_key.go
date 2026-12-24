@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
+	"gitea.dev/routers/common"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
@@ -54,8 +55,13 @@ func DeployKeysPost(ctx *context.Context) {
 		return
 	}
 
+	expiresUnix, ok := common.ParseExpiresDate(ctx, form.Expires)
+	if !ok {
+		return
+	}
+
 	accessMode := util.Iif(form.IsWritable, perm.AccessModeWrite, perm.AccessModeRead)
-	key, err := deploykey_model.AddDeployKeySSH(ctx, ctx.Repo.Repository.ID, form.Title, content, accessMode)
+	key, err := deploykey_model.AddDeployKeySSH(ctx, ctx.Repo.Repository.ID, form.Title, content, accessMode, expiresUnix)
 	if err != nil {
 		switch {
 		case deploykey_model.IsErrDeployKeyAlreadyExist(err):
@@ -93,8 +99,13 @@ func DeployKeyGenerateToken(ctx *context.Context) {
 		return
 	}
 
+	expiresUnix, ok := common.ParseExpiresDate(ctx, form.Expires)
+	if !ok {
+		return
+	}
+
 	accessMode := util.Iif(form.IsWritable, perm.AccessModeWrite, perm.AccessModeRead)
-	key, err := deploykey_model.AddDeployKeyToken(ctx, ctx.Repo.Repository.ID, form.Title, accessMode)
+	key, err := deploykey_model.AddDeployKeyToken(ctx, ctx.Repo.Repository.ID, form.Title, accessMode, expiresUnix)
 	if err != nil {
 		if deploykey_model.IsErrDeployKeyNameAlreadyUsed(err) {
 			ctx.JSONErrorWithField(ctx.Tr("repo.settings.key_name_used"), "title")
@@ -110,7 +121,11 @@ func DeployKeyGenerateToken(ctx *context.Context) {
 }
 
 func DeployKeyRegenerateToken(ctx *context.Context) {
-	key, err := deploykey_model.RegenerateDeployKeyToken(ctx, ctx.Repo.Repository.ID, ctx.FormInt64("id"))
+	expiresUnix, ok := common.ParseExpiresDate(ctx, ctx.FormString("expires"))
+	if !ok {
+		return
+	}
+	key, err := deploykey_model.RegenerateDeployKeyToken(ctx, ctx.Repo.Repository.ID, ctx.FormInt64("id"), expiresUnix)
 	if err != nil {
 		if deploykey_model.IsErrDeployKeyNotExist(err) {
 			ctx.JSONErrorNotFound()

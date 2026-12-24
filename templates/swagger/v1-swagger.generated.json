@@ -28241,6 +28241,12 @@
         "title"
       ],
       "properties": {
+        "expires_at": {
+          "description": "The timestamp when the token expires, it never expires if omitted",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "read_only": {
           "description": "Describe if the token has only read access or read/write",
           "type": "boolean",
@@ -28514,6 +28520,12 @@
         "key"
       ],
       "properties": {
+        "expires_at": {
+          "description": "The timestamp when the key expires, it never expires if omitted. Only supported for deploy keys",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "key": {
           "description": "An armored SSH key to add",
           "type": "string",
@@ -29561,6 +29573,12 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "Created"
+        },
+        "expires_at": {
+          "description": "ExpiresAt is the time when the deploy-key expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
         },
         "fingerprint": {
           "description": "Fingerprint is the key's fingerprint",

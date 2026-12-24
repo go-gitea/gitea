@@ -6,8 +6,10 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	audit_model "gitea.dev/models/audit"
@@ -206,6 +208,8 @@ func TestCreateDeployToken(t *testing.T) {
 	assert.NotEmpty(t, created.Token)
 	assert.True(t, created.ReadOnly)
 
+	assert.Nil(t, created.ExpiresAt)
+
 	// a token is listed and deleted like a deploy key, but it is never readable again
 	resp := MakeRequest(t, NewRequest(t, "GET", keysURL).AddTokenAuth(token), http.StatusOK)
 	listed := DecodeJSON(t, resp, []api.DeployKey{})
@@ -217,4 +221,24 @@ func TestCreateDeployToken(t *testing.T) {
 	MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("%s/%d", keysURL, created.ID)).AddTokenAuth(token), http.StatusNoContent)
 	resp = MakeRequest(t, NewRequest(t, "GET", keysURL).AddTokenAuth(token), http.StatusOK)
 	assert.Empty(t, DecodeJSON(t, resp, []api.DeployKey{}))
+}
+
+func TestCreateExpiringDeployKey(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
+	create := func(path string, option any, status int) *httptest.ResponseRecorder {
+		return MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/keys"+path, option).AddTokenAuth(token), status)
+	}
+	const sshKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICV0MGX/W9IvLA4FXpIuUcdDcbj5KX4syHgsTy7soVgf"
+	past, future := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+
+	create("", api.CreateKeyOption{Title: "ssh", Key: sshKey, ExpiresAt: &past}, http.StatusUnprocessableEntity)
+	create("/tokens", api.CreateDeployKeyTokenOption{Title: "token", ExpiresAt: &past}, http.StatusUnprocessableEntity)
+	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/user/keys", api.CreateKeyOption{Title: "user", Key: sshKey, ExpiresAt: &future}).AddTokenAuth(token), http.StatusUnprocessableEntity)
+	for _, resp := range []*httptest.ResponseRecorder{
+		create("", api.CreateKeyOption{Title: "ssh", Key: sshKey, ExpiresAt: &future}, http.StatusCreated),
+		create("/tokens", api.CreateDeployKeyTokenOption{Title: "token", ExpiresAt: &future}, http.StatusCreated),
+	} {
+		assert.Equal(t, future.Unix(), DecodeJSON(t, resp, &api.DeployKey{}).ExpiresAt.Unix())
+	}
 }
