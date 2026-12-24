@@ -139,8 +139,8 @@ func (e *htmlReopenEstimator) popTo(i int, closeMatch bool) {
 
 // closeP closes an open <p> and everything above it, like the block start tags and <hr> do.
 func (e *htmlReopenEstimator) closeP() {
-	for i := len(e.oe) - 1; i >= 0; i-- {
-		if e.elems[e.oe[i]].name == "p" {
+	for i, v := range slices.Backward(e.oe) {
+		if e.elems[v].name == "p" {
 			e.popTo(i, true)
 			return
 		}
@@ -197,8 +197,8 @@ func (e *htmlReopenEstimator) startTag(name, raw string, nodes int) bool {
 	// <li>, <dd>, <dt>, <button>, <form>, <nobr>, <option> and <optgroup> close an open element of
 	// the same name first, which can leave formatting elements above it active
 	if name == "li" || name == "dd" || name == "dt" || name == "button" || name == "form" || name == "nobr" || name == "option" || name == "optgroup" {
-		for i := len(e.oe) - 1; i >= 0; i-- {
-			if e.elems[e.oe[i]].name == name {
+		for i, v := range slices.Backward(e.oe) {
+			if e.elems[v].name == name {
 				e.popTo(i, true)
 				break
 			}
@@ -238,8 +238,8 @@ func (e *htmlReopenEstimator) endTag(name string) {
 		e.reconstruct()
 		return
 	}
-	for i := len(e.oe) - 1; i >= 0; i-- {
-		if e.elems[e.oe[i]].name == name {
+	for i, v := range slices.Backward(e.oe) {
+		if e.elems[v].name == name {
 			e.popTo(i, true)
 			return
 		}
@@ -247,8 +247,7 @@ func (e *htmlReopenEstimator) endTag(name string) {
 	// Not open: in body content a formatting end tag removes the element from the active list,
 	// in table and select content the parser ignores the token and the element stays active.
 	if formattingHTMLTags.Contains(name) && !e.hasOpen("table") && !e.hasOpen("select") {
-		for i := len(e.afe) - 1; i >= 0; i-- {
-			id := e.afe[i]
+		for _, id := range slices.Backward(e.afe) {
 			if e.elems[id].afe && e.elems[id].name == name {
 				e.closeActive(id)
 				return
