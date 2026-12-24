@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/tests"
 
@@ -185,7 +186,6 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		}
 	})
 
-	// TestOAuth2CallbackReactivationGating exercises the gate in handleOAuth2SignIn:
 	// an inactive user can only be reactivated when who was disabled by auto-sync
 	t.Run("OAuth2CallbackReactivationGating", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
@@ -315,13 +315,13 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				Name:         "user in both admin and restricted groups",
 				IsAdmin:      true,
 				IsRestricted: true,
-				SourceName:   "test-group-claims-manual-linking",
+				SourceName:   "test-group-claims-link",
 			},
 			{
 				Name:         "no groups",
 				IsAdmin:      false,
 				IsRestricted: false,
-				SourceName:   "test-no-groups-manual-linking",
+				SourceName:   "test-no-groups-link",
 			},
 		}
 
@@ -403,7 +403,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 
 				firstFactor := func() *TestSession {
 					session := emptyTestSession(t)
-					resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+					resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName+util.Iif(linked, "", "?remember=false")), http.StatusTemporaryRedirect)
 					u, err := url.Parse(resp.Header().Get("Location"))
 					require.NoError(t, err)
 					callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(u.Query().Get("state")))
@@ -433,6 +433,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/two_factor", map[string]string{"passcode": passcode}), http.StatusSeeOther)
 				assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: localUser.ID}).IsAdmin)
 				assert.Equal(t, localUser.ID, unittest.AssertExistsAndLoadBean(t, externalLink, unittest.OrderBy("external_id ASC")).UserID)
+				unittest.AssertCount(t, &auth_model.AuthToken{UserID: localUser.ID, SignInMethod: "oauth2"}, util.Iif(linked, 1, 0))
 				session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 			})
 		}
@@ -462,6 +463,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(location.Query().Get("state")))
 		resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
 		assert.NotContains(t, resp.Header().Get("Location"), "/user/two_factor")
+		unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{UserID: u.ID, SignInMethod: "oauth2"})
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 
 		passwordSession := emptyTestSession(t)

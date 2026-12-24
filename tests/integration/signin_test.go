@@ -88,31 +88,40 @@ func TestSignInWithRememberMe(t *testing.T) {
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	baseURL, _ := url.Parse(setting.AppURL)
 
-	session := emptyTestSession(t)
-	req := NewRequestWithValues(t, "POST", "/user/login", map[string]string{
-		"user_name": user.Name,
-		"password":  userPassword,
-		"remember":  "on",
-	})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	for _, tc := range []struct {
+		mode, remember    string
+		shown, remembered bool
+	}{
+		{mode: "checked", remember: "on", shown: true, remembered: true},
+		{mode: "unchecked", remember: "false", shown: true, remembered: false},
+		{mode: "never", remember: "on", shown: false, remembered: false},
+		{mode: "always", remember: "", shown: false, remembered: true},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			defer test.MockVariableValue(&setting.LogInRememberMe, tc.mode)()
+			doc := NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", "/user/login"), http.StatusOK).Body)
+			AssertHTMLElement(t, doc, "[type=checkbox][name=remember]", tc.shown)
+			AssertHTMLElement(t, doc, "[type=checkbox][name=remember][checked]", tc.mode == "checked")
 
-	c := session.GetRawCookie(setting.CookieRememberName)
-	assert.NotNil(t, c)
+			session := emptyTestSession(t)
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/login", map[string]string{
+				"user_name": user.Name,
+				"password":  userPassword,
+				"remember":  tc.remember,
+			}), http.StatusSeeOther)
+			c := session.GetRawCookie(setting.CookieRememberName)
+			require.Equal(t, tc.remembered, c != nil)
+			if !tc.remembered {
+				return
+			}
 
-	session = emptyTestSession(t)
-
-	// Without session the settings page should not be reachable
-	req = NewRequest(t, "GET", "/user/settings")
-	session.MakeRequest(t, req, http.StatusSeeOther)
-
-	req = NewRequest(t, "GET", "/user/login")
-	// Set the remember me cookie for the login GET request
-	session.jar.SetCookies(baseURL, []*http.Cookie{c})
-	session.MakeRequest(t, req, http.StatusSeeOther)
-
-	// With session the settings page should be reachable
-	req = NewRequest(t, "GET", "/user/settings")
-	session.MakeRequest(t, req, http.StatusOK)
+			session = emptyTestSession(t)
+			session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
+			session.jar.SetCookies(baseURL, []*http.Cookie{c})
+			session.MakeRequest(t, NewRequest(t, "GET", "/user/login"), http.StatusSeeOther)
+			session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+		})
+	}
 }
 
 func TestEnablePasswordSignInFormAndEnablePasskeyAuth(t *testing.T) {
