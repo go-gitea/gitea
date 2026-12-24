@@ -7,17 +7,19 @@ import (
 	"context"
 
 	"gitea.dev/modelmigration/base"
+	"gitea.dev/modules/timeutil"
 
 	"xorm.io/xorm"
 )
 
-func AddSignInMethodToAuthToken(_ctx context.Context, x base.EngineMigration) error {
-	type AuthToken struct {
-		SignInMethod string
+func AddExpiresUnixToAccessTokenAndDeployKey(_ context.Context, x base.EngineMigration) error {
+	type AccessToken struct {
+		ExpiresUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	}
+	type DeployKey AccessToken
 	_, err := x.SyncWithOptions(xorm.SyncOptions{
 		IgnoreDropIndices: true,
 		IgnoreConstrains:  true,
-	}, new(AuthToken))
+	}, new(AccessToken), new(DeployKey))
 	return err
 }

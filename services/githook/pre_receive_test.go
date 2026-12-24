@@ -158,7 +158,7 @@ func testPreReceiveActionsBranch(t *testing.T) {
 }
 
 func testPreReceiveSystemUserTag(t *testing.T) {
-	deployKey, err := deploykey_model.AddDeployKeyToken(t.Context(), 2, "tag-pusher", perm.AccessModeWrite)
+	deployKey, err := deploykey_model.AddDeployKey(t.Context(), &deploykey_model.DeployKey{RepoID: 2, KeyType: deploykey_model.KeyTypeToken, Name: "tag-pusher", Mode: perm.AccessModeWrite}, "")
 	require.NoError(t, err)
 	actionsDoer := user_model.NewActionsUserWithTaskID(53)
 	deployKeyDoer := user_model.NewDeployKeyUserWithKeyID(deployKey.ID)

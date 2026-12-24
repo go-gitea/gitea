@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gitea.dev/modules/cache"
@@ -169,7 +170,15 @@ func InitFull() (err error) {
 	case defaultGnupgHome(), gnupgHome:
 		_ = os.Remove(filepath.Join(gnupgHome, "public-keys.d", "pubring.db.lock"))
 	}
-	return syncGitConfig(context.Background())
+	ctx := context.Background()
+	if err = syncGitConfig(ctx); err != nil {
+		return err
+	}
+	abbrev, _ := configGet(ctx, "core.abbrev")
+	if n, err := strconv.Atoi(abbrev); err == nil && n >= 7 { // markup only links hashes of at least 7 characters
+		setting.GitConfig.ShortHashLength = n
+	}
+	return nil
 }
 
 // RunGitTests helps to init the git module and run tests.

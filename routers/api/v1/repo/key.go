@@ -8,6 +8,7 @@ import (
 	stdCtx "context"
 	"fmt"
 	"net/http"
+	"time"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	audit_model "gitea.dev/models/audit"
@@ -199,22 +200,35 @@ func CreateDeployKey(ctx *context.APIContext) {
 	// - name: body
 	//   in: body
 	//   schema:
-	//     "$ref": "#/definitions/CreateKeyOption"
+	//     "$ref": "#/definitions/CreateDeployKeyOption"
 	// responses:
 	//   "201":
 	//     "$ref": "#/responses/DeployKey"
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	form := web.GetForm[*api.CreateKeyOption](ctx)
+	form := web.GetForm[*api.CreateDeployKeyOption](ctx)
 	content, err := asymkey_model.CheckPublicKeyString(form.Key)
 	if err != nil {
 		HandleCheckKeyStringError(ctx, err)
 		return
 	}
 
-	accessMode := util.Iif(form.ReadOnly, perm.AccessModeRead, perm.AccessModeWrite)
-	key, err := deploykey_model.AddDeployKeySSH(ctx, ctx.Repo.Repository.ID, form.Title, content, accessMode)
+	createDeployKey(ctx, deploykey_model.KeyTypeSSH, form.Title, content, form.ReadOnly, form.ExpiresAt)
+}
+
+func createDeployKey(ctx *context.APIContext, keyType deploykey_model.KeyType, title, content string, readOnly bool, expiresAt *time.Time) {
+	expiresUnix, ok := utils.ParseExpiresAt(ctx, expiresAt)
+	if !ok {
+		return
+	}
+	key, err := deploykey_model.AddDeployKey(ctx, &deploykey_model.DeployKey{
+		RepoID:      ctx.Repo.Repository.ID,
+		KeyType:     keyType,
+		Name:        title,
+		Mode:        util.Iif(readOnly, perm.AccessModeRead, perm.AccessModeWrite),
+		ExpiresUnix: expiresUnix,
+	}, content)
 	if err != nil {
 		HandleAddKeyError(ctx, err)
 		return
@@ -254,15 +268,7 @@ func CreateDeployToken(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	form := web.GetForm[*api.CreateDeployKeyTokenOption](ctx)
-	accessMode := util.Iif(form.ReadOnly, perm.AccessModeRead, perm.AccessModeWrite)
-	key, err := deploykey_model.AddDeployKeyToken(ctx, ctx.Repo.Repository.ID, form.Title, accessMode)
-	if err != nil {
-		HandleAddKeyError(ctx, err)
-		return
-	}
-	audit.Record(ctx, audit_model.RepositoryDeployKeyAdd, ctx.Repo.Repository, "deploy_key", key.Name)
-
-	ctx.JSON(http.StatusCreated, convert.ToDeployKey(ctx, ctx.Repo.Repository, key))
+	createDeployKey(ctx, deploykey_model.KeyTypeToken, form.Title, "", form.ReadOnly, form.ExpiresAt)
 }
 
 // DeleteDeployKey delete deploy key for a repository
