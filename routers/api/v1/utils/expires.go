@@ -11,13 +11,13 @@ import (
 	"gitea.dev/services/context"
 )
 
-// ParseExpiresAt returns 0 for no expiry and responds with an error if it has passed
+// ParseExpiresAt returns 0 for no expiry and responds with an error if it is out of range
 func ParseExpiresAt(ctx *context.APIContext, expiresAt *time.Time) (expiresUnix timeutil.TimeStamp, ok bool) {
 	if expiresAt == nil {
 		return 0, true
 	}
 	expiresUnix = timeutil.TimeStamp(expiresAt.Unix())
-	if expiresUnix <= timeutil.TimeStampNow() {
+	if expiresUnix <= timeutil.TimeStampNow() || expiresUnix.Year() > 9999 { // RFC 3339 only allows 4-digit years
 		ctx.APIError(http.StatusUnprocessableEntity, "expires_at must be in the future")
 		return 0, false
 	}

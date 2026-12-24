@@ -310,6 +310,8 @@ func testUserSettingsApplications(t *testing.T) {
 		session := loginUser(t, "user2")
 		values := map[string]string{"name": "expiring", "scope-user": "read:user", "expires": "1"}
 		session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusBadRequest)
+		values["expires"] = "253402387200" // 10000-01-02
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusBadRequest)
 		values["expires"] = "4070908800"
 		doc := NewHTMLParser(t, session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusOK).Body)
 		token := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{UID: 2, Name: "expiring"})
