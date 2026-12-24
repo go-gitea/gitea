@@ -109,7 +109,7 @@ type CreateIssueOption struct {
 
 // EditIssueOption options for editing an issue
 type EditIssueOption struct {
-	Title *string `json:"title,omitempty" binding:"TrimSpace;Required"`
+	Title string  `json:"title" binding:"TrimSpace"`
 	Body  *string `json:"body"`
 	Ref   *string `json:"ref"`
 	// deprecated

@@ -51,7 +51,7 @@ type CreateMilestoneOption struct {
 // EditMilestoneOption options for editing a milestone
 type EditMilestoneOption struct {
 	// Title is the updated title of the milestone
-	Title *string `json:"title,omitempty" binding:"TrimSpace;Required"`
+	Title string `json:"title" binding:"TrimSpace"`
 	// Description provides updated details about the milestone
 	Description *string `json:"description"`
 	// State indicates the updated state of the milestone
