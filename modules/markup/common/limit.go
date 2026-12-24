@@ -141,7 +141,7 @@ func (t *limitedTableTransformer) Transform(node *ast.Paragraph, reader text.Rea
 		row := bytes.TrimSpace(segment.Value(reader.Source()))
 		row = bytes.TrimSuffix(bytes.TrimPrefix(row, []byte("|")), []byte("|"))
 		cells := 1 + bytes.Count(row, []byte("|")) - bytes.Count(row, []byte(`\|`))
-		if cells > columns && len(bytes.Trim(row, "|:- \t\v\f")) == 0 { // only a delimiter row defines columns
+		if cells > columns && len(bytes.Trim(row, "|:- \t\v\f\r")) == 0 { // only a delimiter row defines columns, the characters match goldmark's isTableDelim
 			columns = cells
 		}
 		padded += max(0, columns-cells)
