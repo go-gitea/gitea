@@ -253,6 +253,7 @@ export async function loginUser(page: Page, username: string) {
 }
 
 export async function signInWithPassword(page: Page, username: string) {
+  await page.waitForLoadState();
   await page.context().clearCookies();
   await page.goto('/user/login');
   await page.getByLabel('Username or Email Address').fill(username);
@@ -267,6 +268,10 @@ export async function login(page: Page, username = env.GITEA_TEST_E2E_USER, pass
   });
   const status = response.status();
   if (status !== 302 && status !== 303) throw new Error(`login as ${username} failed: HTTP ${status}`);
+}
+
+export async function waitForSortable(list: Locator) {
+  await expect.poll(() => list.evaluate((el) => Object.keys(el).some((key) => key.startsWith('Sortable')))).toBe(true);
 }
 
 export async function assertClipboardText(page: Page, text: string) {
@@ -294,6 +299,7 @@ export async function assertFlushWithParent(child: Locator, parent: Locator) {
 }
 
 export async function logout(page: Page) {
+  await page.waitForLoadState();
   await page.context().clearCookies();
   await page.goto('/');
   await expect(page.getByRole('link', {name: 'Sign In'})).toBeVisible();

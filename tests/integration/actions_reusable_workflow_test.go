@@ -26,7 +26,9 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/queue"
 	api "gitea.dev/modules/structs"
+	repo_service "gitea.dev/services/repository"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -405,6 +407,34 @@ jobs:
 				doc = NewHTMLParser(t, user2Session.MakeRequest(t, NewRequest(t, "GET", repo.Link()+"/actions?workflow=mixed.yaml"), http.StatusOK).Body)
 				assert.Equal(t, 1, doc.Find(`[data-url*="/disable?workflow=mixed.yaml"]`).Length())
 				assert.Equal(t, 1, doc.Find(`[data-modal="#workflow-status-badge-modal"]`).Length())
+			})
+
+			t.Run("Pin workflows", func(t *testing.T) {
+				post := func(action, workflow string, status int) {
+					user4Session.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("%s/actions/%s?workflow=%s", repo.Link(), action, workflow)), status)
+				}
+				assertSidebar := func(workflow, menuAction, rows string) {
+					t.Helper()
+					doc := NewHTMLParser(t, user4Session.MakeRequest(t, NewRequest(t, "GET", repo.Link()+"/actions?workflow="+workflow), http.StatusOK).Body)
+					assert.Equal(t, rows, strings.Join(doc.Find(".flex-container-nav > .menu:first-child > a.item > .gt-ellipsis").Map(func(_ int, name *goquery.Selection) string {
+						return name.Text() + strings.Repeat("*", name.Parent().Find(".pinned > .octicon-pin-slash").Length())
+					}), " "))
+					assert.Equal(t, menuAction, strings.TrimSpace(doc.Find(`.flex-container-main .link-action[data-url*="pin?workflow="]`).Text()))
+				}
+
+				post("pin", "mixed.yaml", http.StatusNotFound)
+				assert.Zero(t, NewHTMLParser(t, user4Session.MakeRequest(t, NewRequest(t, "GET", repo.Link()+"/actions"), http.StatusOK).Body).Find(".workflow-pin-button").Length())
+				require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, user4, perm_model.AccessModeWrite))
+				for _, workflow := range []string{"no-events.yaml", "mixed.yaml", "reusable1.yaml"} {
+					post("pin", workflow, http.StatusOK)
+				}
+				post("pinning", "mixed.yaml", http.StatusNotFound)
+				assertSidebar("mixed.yaml", "Unpin Workflow", "mixed.yaml* no-events.yaml* Caller")
+				assertSidebar("reusable1.yaml", "", "mixed.yaml* no-events.yaml* Caller")
+				post("unpin", "mixed.yaml", http.StatusOK)
+				assertSidebar("mixed.yaml", "Pin Workflow", "no-events.yaml* Caller mixed.yaml")
+				user2Session.MakeRequest(t, NewRequest(t, "POST", repo.Link()+"/actions/disable?workflow=no-events.yaml"), http.StatusOK)
+				assertSidebar("no-events.yaml", "", "Caller mixed.yaml no-events.yaml")
 			})
 		})
 
