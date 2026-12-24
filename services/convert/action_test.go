@@ -187,6 +187,12 @@ func TestToActionWorkflowJob_StepStatusAndBatchParity(t *testing.T) {
 	assert.Equal(t, []*api.ActionWorkflowJob{apiJob}, apiJobs)
 }
 
+func TestToActionArtifact_ExpiresAt(t *testing.T) {
+	repo := &repo_model.Repository{OwnerName: "user2", Name: "repo1"}
+	assert.Nil(t, ToActionArtifact(repo, &actions_model.ActionArtifact{}).ExpiresAt)
+	assert.EqualValues(t, 1720114649, ToActionArtifact(repo, &actions_model.ActionArtifact{ExpiredUnix: 1720114649}).ExpiresAt.Unix())
+}
+
 func TestToActionsStatus(t *testing.T) {
 	for status, expected := range map[actions_model.Status]string{
 		actions_model.StatusWaiting:    "queued",

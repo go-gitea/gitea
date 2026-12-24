@@ -101,9 +101,9 @@ func loadProjectCreators(ctx context.Context, projects []*project_model.Project,
 }
 
 // timeStampPtr returns nil for the zero timestamp, so a missing timestamp is not
-// reported to API clients as the unix epoch.
+// reported to API clients as the unix epoch or year 1.
 func timeStampPtr(ts timeutil.TimeStamp) *time.Time {
-	if ts == 0 {
+	if ts.IsZero() {
 		return nil
 	}
 	return ts.AsTimePtr()
