@@ -13,7 +13,7 @@ import (
 type PullRequest struct {
 	// The unique identifier of the pull request
 	ID int64 `json:"id"`
-	// The API URL of the pull request
+	// The HTML URL of the pull request, same as html_url
 	URL string `json:"url"`
 	// The pull request number
 	Index int64 `json:"number"`

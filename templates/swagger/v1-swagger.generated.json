@@ -33748,7 +33748,7 @@
           "x-go-name": "Updated"
         },
         "url": {
-          "description": "The API URL of the pull request",
+          "description": "The HTML URL of the pull request, same as html_url",
           "type": "string",
           "x-go-name": "URL"
         },
