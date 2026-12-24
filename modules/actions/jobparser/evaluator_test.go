@@ -11,10 +11,9 @@ import (
 	"gitea.dev/actionslib/pkg/model"
 	"gitea.dev/modules/util"
 
-	"go.yaml.in/yaml/v4"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
 )
 
 func TestEvaluationBudget(t *testing.T) {
