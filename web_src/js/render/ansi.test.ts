@@ -53,6 +53,17 @@ test('renderAnsi', () => {
   // a style inside the label renders instead of leaking, and one left open ends with the line
   expect(renderAnsi('\x1b]8;id=1;https://example.com\x07\x1b[31mred\x1b[0m\x1b]8;;\x07')).toEqual(`<a href="https://example.com" target="_blank"><span class="ansi-red-fg">red</span></a>`);
   expect(renderAnsi('\x1b]8;;https://example.com\x07https://other.com')).toEqual(`<a href="https://example.com" target="_blank">https://other.com</a>`);
+  // a link to an anchor of this same page stays in the tab, the page itself or another page still opens a new one
+  const linkTarget = (line: string) => {
+    const el = document.createElement('div');
+    new AnsiLineRenderer().renderLine(el, line);
+    return el.querySelector('a')!.getAttribute('target');
+  };
+  const page = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+  expect(linkTarget(`\x1b]8;;${page}#jobstep-1-2\x07line\x1b]8;;\x07`)).toBeNull();
+  expect(linkTarget(`see ${page}#jobstep-1-2`)).toBeNull();
+  expect(linkTarget(`\x1b]8;;${page}\x07this page\x1b]8;;\x07`)).toEqual('_blank');
+  expect(linkTarget(`\x1b]8;;${window.location.origin}/other#jobstep-1-2\x07other\x1b]8;;\x07`)).toEqual('_blank');
 
   // sequences with no visual representation are dropped whole, payload and all, an unterminated one
   // up to the next escape or the line end
