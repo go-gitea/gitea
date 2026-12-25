@@ -10,11 +10,23 @@ export function syncIssueMainContentTimelineItems(oldMainContent: Element, newMa
   const timelineEnd = oldMainContent.querySelector('.timeline-item[id="timeline-comments-end"]');
   if (!timelineEnd) return;
 
+  const newCollapsed = newMainContent.querySelector('.timeline-collapsed-items');
+  const collapsedAfterId = newCollapsed ? Number(newCollapsed.getAttribute('data-after-id') || 0) : 0;
+  const collapsedBeforeId = newCollapsed ? Number(newCollapsed.getAttribute('data-before-id') || 0) : 0;
+
+  const isInCollapsedRange = (itemId: string) => {
+    if (!newCollapsed) return false;
+    const match = /^issuecomment-(\d+)$/.exec(itemId);
+    if (!match) return false;
+    const numId = Number(match[1]);
+    return (collapsedAfterId === 0 || numId > collapsedAfterId) && (collapsedBeforeId === 0 || numId < collapsedBeforeId);
+  };
+
   const oldTimelineItems = oldMainContent.querySelectorAll(`.timeline-item[id]`);
   for (const oldItem of oldTimelineItems) {
     const oldItemId = oldItem.getAttribute('id')!;
     const newItem = newMainContent.querySelector(`.timeline-item[id="${CSS.escape(oldItemId)}"]`);
-    if (oldItem.classList.contains('event') && !newItem) {
+    if (oldItem.classList.contains('event') && !newItem && !isInCollapsedRange(oldItemId)) {
       // if the item is not in new content, we want to remove it from old content only if it's an event item, otherwise we keep it
       oldItem.remove();
     }
