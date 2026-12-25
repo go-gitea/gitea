@@ -52,7 +52,7 @@ const onItemClick = (e: MouseEvent) => {
       'type-file': item.entryMode === 'blob' || item.entryMode === 'exec',
     }"
     :title="item.entryName"
-    :href="store.buildTreePathWebUrl(item.fullPath)"
+    :href="item.submoduleUrl ?? store.buildTreePathWebUrl(item.fullPath)"
     @click.stop="onItemClick"
   >
     <div v-if="item.entryMode === 'tree'" class="item-toggle">
