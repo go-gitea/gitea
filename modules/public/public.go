@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strings"
@@ -91,9 +92,40 @@ func handleRequest(w http.ResponseWriter, req *http.Request, fs http.FileSystem,
 		return
 	}
 
-	// need to serve index file? (no at the moment)
 	if fi.IsDir() {
-		w.WriteHeader(http.StatusNotFound)
+		// Serve "index.html" for directories, like http.FileServer does, but keep
+		// directory listings disabled: a directory without an index file is a 404.
+		indexFile, err := fs.Open(util.PathJoinRelX(file, "index.html"))
+		if err != nil {
+			if os.IsNotExist(err) {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			log.Error("[Static] Open index file in %q failed: %v", file, err)
+			return
+		}
+		defer indexFile.Close()
+
+		indexFi, err := indexFile.Stat()
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			log.Error("[Static] Index file in %q exists, but fails to stat: %v", file, err)
+			return
+		}
+		if indexFi.IsDir() {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+
+		if !strings.HasSuffix(file, "/") {
+			// Redirect to the directory URL so that relative links in the
+			// index file resolve against the directory, not its parent.
+			target := (&url.URL{Path: file + "/", RawQuery: req.URL.RawQuery}).String()
+			http.Redirect(w, req, target, http.StatusMovedPermanently)
+			return
+		}
+		servePublicAsset(w, req, indexFi, indexFi.ModTime(), indexFile)
 		return
 	}
 
