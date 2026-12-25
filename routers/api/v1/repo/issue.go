@@ -7,7 +7,9 @@ package repo
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -219,7 +221,17 @@ func SearchIssues(ctx *context.APIContext) {
 		SortBy:           issue_indexer.SortByCreatedDesc,
 	}
 	if labelMode == "all" {
-		searchOpt.IncludedLabelIDs = includedLabelIDs
+		// every repository and organization can have its own label with the same name
+		labels, err := issues_model.GetLabelsByIDs(ctx, includedLabelIDs, "id", "name")
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		labelIDsByName := make(map[string][]int64)
+		for _, label := range labels {
+			labelIDsByName[label.Name] = append(labelIDsByName[label.Name], label.ID)
+		}
+		searchOpt.IncludedLabelIDGroups = slices.Collect(maps.Values(labelIDsByName))
 	} else {
 		searchOpt.IncludedAnyLabelIDs = includedLabelIDs
 	}
@@ -513,10 +525,7 @@ func ListIssues(ctx *context.APIContext) {
 }
 
 func parseLabelMode(ctx *context.APIContext, defaultMode string) (string, bool) {
-	mode := ctx.FormString("label_mode")
-	if mode == "" {
-		return defaultMode, true
-	}
+	mode := ctx.FormString("label_mode", defaultMode)
 	if mode != "all" && mode != "any" {
 		ctx.APIError(http.StatusBadRequest, "label_mode must be all or any")
 		return "", false

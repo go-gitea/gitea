@@ -542,6 +542,8 @@ func testAPISearchIssuesWithLabels(t *testing.T) {
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
 	assert.Len(t, apiIssues, 2)
 
+	// all labels, a label in another repository can have the same name
+	assert.NoError(t, db.Insert(t.Context(), &issues_model.Label{RepoID: 2, Name: "label1"}))
 	query.Set("label_mode", "all")
 	link.RawQuery = query.Encode()
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)

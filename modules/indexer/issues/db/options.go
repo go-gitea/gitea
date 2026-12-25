@@ -96,6 +96,7 @@ func ToDBOptions(ctx context.Context, options *internal.SearchOptions) (*issue_m
 		for _, id := range options.ExcludedLabelIDs {
 			opts.LabelIDs = append(opts.LabelIDs, -id)
 		}
+		opts.LabelIDGroups = options.IncludedLabelIDGroups
 
 		if len(options.IncludedLabelIDs) == 0 && len(options.IncludedAnyLabelIDs) > 0 {
 			labels, err := issue_model.GetLabelsByIDs(ctx, options.IncludedAnyLabelIDs, "name")

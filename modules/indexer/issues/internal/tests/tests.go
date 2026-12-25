@@ -277,6 +277,23 @@ var cases = []*testIndexerCase{
 		ExpectedTotal: 3,
 	},
 	{
+		Name: "include label groups",
+		ExtraData: []*internal.IndexerData{
+			{ID: 1000, Title: "hello a", LabelIDs: []int64{2000, 2002}},
+			{ID: 1001, Title: "hello b", LabelIDs: []int64{2001, 2002}},
+			{ID: 1002, Title: "hello c", LabelIDs: []int64{2001, 2002, 2003}},
+			{ID: 1003, Title: "hello d", LabelIDs: []int64{2000, 2001}},
+			{ID: 1004, Title: "hello e", LabelIDs: []int64{2002}},
+		},
+		SearchOptions: &internal.SearchOptions{
+			Keyword:               "hello",
+			IncludedLabelIDGroups: [][]int64{{2000, 2001}, {2002}},
+			ExcludedLabelIDs:      []int64{2003},
+		},
+		ExpectedIDs:   []int64{1001, 1000},
+		ExpectedTotal: 2,
+	},
+	{
 		Name: "MilestoneIDs",
 		SearchOptions: &internal.SearchOptions{
 			Paginator: &db.ListOptions{
