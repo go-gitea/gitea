@@ -169,6 +169,40 @@ func testRedisLocker(t *testing.T, locker *redisLocker) {
 		})
 	}()
 
+	t.Run("expired release preserves replacement", func(t *testing.T) {
+		const key = "expired-release"
+		releaseOld, err := locker.Lock(t.Context(), key)
+		require.NoError(t, err)
+		defer releaseOld()
+		old, ok := locker.mutexM.Load(key)
+		require.True(t, ok)
+		// Simulate expiry or lost lease while the old caller is still running.
+		oldMutex, ok := old.(*redsync.Mutex)
+		require.True(t, ok)
+		unlocked, err := oldMutex.Unlock()
+		require.NoError(t, err)
+		require.True(t, unlocked)
+		releaseNew, err := locker.Lock(t.Context(), key)
+		require.NoError(t, err)
+		defer releaseNew()
+		replacement, ok := locker.mutexM.Load(key)
+		require.True(t, ok)
+		require.NotSame(t, old, replacement)
+		// A delayed old release must not remove the new lease from renewal tracking.
+		releaseOld()
+		tracked, ok := locker.mutexM.Load(key)
+		require.True(t, ok, "replacement lease must remain tracked")
+		require.Same(t, replacement, tracked)
+		locker.extendLocks()
+		acquired, releaseOther, err := locker.TryLock(t.Context(), key)
+		defer releaseOther()
+		require.NoError(t, err)
+		require.False(t, acquired)
+		releaseNew()
+		_, ok = locker.mutexM.Load(key)
+		require.False(t, ok)
+	})
+
 	t.Run("failed extend", func(t *testing.T) {
 		release, err := locker.Lock(t.Context(), "test")
 		defer release()
