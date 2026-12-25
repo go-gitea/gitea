@@ -1,4 +1,7 @@
-import {countMatchingFiles, diffTreeStoreSetViewed, extensionFilterFromUrl, extensionFilterToUrl, filterDiffTree, getDiffTreeExtensionStats, reactiveDiffTreeStore, type DiffTreeEntry} from './diff-file.ts';
+import {
+  applyFiltersToFileBoxes, countMatchingFiles, diffTreeStoreSetViewed, extensionFilterFromUrl, extensionFilterToUrl,
+  filterDiffTree, getDiffTreeExtensionStats, reactiveDiffTreeStore, type DiffTreeEntry,
+} from './diff-file.ts';
 
 function file(name: string, oldName: string = ''): DiffTreeEntry {
   return {
@@ -118,6 +121,29 @@ test('countMatchingFiles', () => {
 
   store.activeExtensions = ['.md', '.ts'];
   expect(countMatchingFiles(store)).toBe(2);
+});
+
+test('filtering a truncated diff', () => {
+  document.body.innerHTML = `
+    <div id="diff-no-matches" class="tw-hidden"></div>
+    <div id="diff-file-boxes">
+      <div class="diff-file-box" data-new-filename="later.ts" data-old-filename=""></div>
+    </div>
+    <span id="diff-load-progress" data-text-too-many-files="Loaded %d of %d" data-total-files="3"></span>
+    <button id="diff-show-more-files" data-text-default="Show more"></button>
+  `;
+  onTestFinished(() => document.body.replaceChildren());
+  const store = makeStore([file('earlier.ts')]);
+  store.diffFileTree.IsTruncated = true;
+  const empty = document.querySelector('#diff-no-matches')!;
+  store.filenameFilterQuery = 'missing';
+  applyFiltersToFileBoxes(store);
+  expect(document.querySelector('#diff-load-progress')!.textContent).toBe('Loaded 1 of 3');
+  expect(empty.classList.contains('tw-hidden')).toBe(true);
+
+  document.querySelector('#diff-show-more-files')!.remove();
+  applyFiltersToFileBoxes(store);
+  expect(empty.classList.contains('tw-hidden')).toBe(false);
 });
 
 test('extensionFilter url round-trip', () => {

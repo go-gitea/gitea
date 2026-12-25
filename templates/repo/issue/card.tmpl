@@ -24,14 +24,7 @@
 		<div class="meta">
 			<span class="tw-text-grey-light muted-links">
 				{{if not $.Page.Repository}}{{.Repo.FullName}}{{end}}#{{.Index}}
-				{{$timeStr := DateUtils.TimeSince .GetLastEventTimestamp}}
-				{{if .OriginalAuthor}}
-					{{ctx.Locale.Tr .GetLastEventLabelFake $timeStr .OriginalAuthor}}
-				{{else if gt .Poster.ID 0}}
-					{{ctx.Locale.Tr .GetLastEventLabel $timeStr .Poster.HomeLink .Poster.GetDisplayName}}
-				{{else}}
-					{{ctx.Locale.Tr .GetLastEventLabelFake $timeStr .Poster.GetDisplayName}}
-				{{end}}
+				{{template "shared/issue_last_event" .}}
 			</span>
 		</div>
 		{{if .MilestoneID}}

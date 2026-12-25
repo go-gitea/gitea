@@ -216,7 +216,7 @@ func AttemptThreeWayMerge(ctx context.Context, gitPath string, gitRepo *git.Repo
 	if err := gitRepo.RemoveFilesFromIndex(ctx, filesToRemove...); err != nil {
 		return false, err
 	}
-	if err := gitRepo.AddObjectsToIndex(ctx, filesToAdd...); err != nil {
+	if err := git.AddObjectsToIndex(ctx, gitRepo, filesToAdd...); err != nil {
 		return false, err
 	}
 

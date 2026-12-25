@@ -39,6 +39,7 @@ jobs:
 
 func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 	const validJobs = "\njobs: {test: {runs-on: x, steps: [{run: echo}]}}"
+	matrixJob := "{runs-on: x, name: '${{ github.ref }}', strategy: {matrix: {v: [0" + strings.Repeat(", 0", jobparser.MaxJobNumPerRun/2) + "]}}, steps: [{run: echo}]}"
 	for content, static := range map[string]bool{
 		"on: {push: {branches: [" + strings.Repeat("a", maxFilterSize) + "]}}" + validJobs:                      true,
 		"on: {issues: {types: [" + strings.Repeat("a", maxFilterSize) + "]}}" + validJobs:                       true,
@@ -58,6 +59,7 @@ func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 	}
 	for _, content := range []string{
 		"on: push" + validJobs,
+		"on: push\njobs: {one: " + matrixJob + ", two: " + matrixJob + "}", // above the job limit, reported when triggered
 		"on: {push: {paths: [" + strings.Repeat("a", maxPathFilterSize-1) + "]}}" + validJobs,
 		"on: push\nrun-name: ${{ github.ref }}\njobs: {test: {runs-on: x}}",
 		"on: push\njobs: {call: {uses: ./.gitea/workflows/called.yml}}",
@@ -326,15 +328,29 @@ func TestDetectMatched(t *testing.T) {
 		{
 			desc:         "HookEventRelease(release) `published` action matches GithubEventRelease(release) with `published` activity type",
 			triggedEvent: webhook_module.HookEventRelease,
-			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
 			yamlOn:       "on:\n  release:\n    types: [published]",
 			expected:     detectMatched,
 		},
 		{
 			desc:         "HookEventRelease(release) doesn't match an invalid activity type pattern",
 			triggedEvent: webhook_module.HookEventRelease,
-			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
 			yamlOn:       "on:\n  release:\n    types: [\"[\"]",
+			expected:     detectNotApplicable,
+		},
+		{
+			desc:         "HookEventRelease(release) `published` action of a release matches GithubEventRelease(release) with `released` activity type",
+			triggedEvent: webhook_module.HookEventRelease,
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
+			yamlOn:       "on:\n  release:\n    types: [released]",
+			expected:     detectMatched,
+		},
+		{
+			desc:         "HookEventRelease(release) `published` action of a pre-release doesn't match GithubEventRelease(release) with `released` activity type",
+			triggedEvent: webhook_module.HookEventRelease,
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{IsPrerelease: true}},
+			yamlOn:       "on:\n  release:\n    types: [released]",
 			expected:     detectNotApplicable,
 		},
 		{

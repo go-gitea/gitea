@@ -81,8 +81,8 @@ type RenderOptions struct {
 type TocShowInSectionType string
 
 const (
-	TocShowInSidebar TocShowInSectionType = "sidebar"
-	TocShowInMain    TocShowInSectionType = "main"
+	TocShowInMain TocShowInSectionType = "main"
+	TocHidden     TocShowInSectionType = "hidden"
 )
 
 type TocHeadingItem struct {
@@ -101,6 +101,7 @@ type RenderContext struct {
 	postProcessSize  int64
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
+	HeadingIDCounts  map[string]int
 
 	RenderHelper   RenderHelper
 	RenderOptions  RenderOptions
@@ -140,7 +141,7 @@ func (ctx *RenderContext) Value(key any) any {
 var _ context.Context = (*RenderContext)(nil)
 
 func NewRenderContext(ctx context.Context) *RenderContext {
-	return &RenderContext{ctx: ctx, RenderHelper: &SimpleRenderHelper{}}
+	return &RenderContext{ctx: ctx, HeadingIDCounts: map[string]int{}, RenderHelper: &SimpleRenderHelper{}}
 }
 
 func (ctx *RenderContext) WithMarkupType(typ string) *RenderContext {

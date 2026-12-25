@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 )
 
 // Git settings
@@ -61,7 +62,8 @@ var Git = struct {
 }
 
 type GitConfigType struct {
-	Options map[string]string // git config key is case-insensitive, always use lower-case
+	Options         map[string]string // git config key is case-insensitive, always use lower-case
+	ShortHashLength int
 }
 
 func (c *GitConfigType) SetOption(key, val string) {
@@ -73,7 +75,8 @@ func (c *GitConfigType) GetOption(key string) string {
 }
 
 var GitConfig = GitConfigType{
-	Options: make(map[string]string),
+	Options:         make(map[string]string),
+	ShortHashLength: 10,
 }
 
 func loadGitFrom(rootCfg ConfigProvider) {
@@ -81,12 +84,17 @@ func loadGitFrom(rootCfg ConfigProvider) {
 	if err := sec.MapTo(&Git); err != nil {
 		log.Fatal("Failed to map Git settings: %v", err)
 	}
+	if gcArgs := util.SliceRemoveAll(Git.GCArgs, "--auto"); len(gcArgs) != len(Git.GCArgs) {
+		Git.GCArgs = gcArgs
+		LogStartupProblem(1, log.WARN, "Ignoring --auto in [git] GC_ARGS, repository maintenance decides when git gc runs")
+	}
 
 	secGitConfig := rootCfg.Section("git.config")
 	GitConfig.Options = make(map[string]string)
 	GitConfig.SetOption("diff.algorithm", "histogram")
 	GitConfig.SetOption("core.logAllRefUpdates", "true")
-	GitConfig.SetOption("maintenance.strategy", "gc") // git 2.54's push-time default "geometric" delays pushes and repacks concurrently with other writes
+	GitConfig.SetOption("maintenance.auto", "false")
+	GitConfig.SetOption("receive.autogc", "false")
 
 	for _, key := range secGitConfig.Keys() {
 		GitConfig.SetOption(key.Name(), key.String())

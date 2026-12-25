@@ -367,4 +367,16 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	assert.Equal(t, "First Release", v1Release.Title)
 	assert.False(t, v1Release.IsPrerelease)
 	assert.Equal(t, "as title", strings.TrimSpace(v1Release.Note))
+
+	req = NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &structs.MigrateRepoOptions{
+		CloneAddr:   cloneAddr,
+		RepoOwnerID: owner.ID,
+		RepoName:    "mirrored-from-mock-gitea",
+		Service:     structs.GiteaService.Name(),
+		Mirror:      true,
+	}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusCreated)
+	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{Name: "mirrored-from-mock-gitea", IsMirror: true})
+	assert.Equal(t, "test repo for migration", mirrorRepo.Description)
+	assert.Equal(t, "https://example.com", mirrorRepo.Website)
 }

@@ -118,6 +118,13 @@ func TestParsePackage(t *testing.T) {
 		assert.ErrorIs(t, err, packages.ErrContentTooLarge)
 	})
 
+	t.Run("EmptyBlocks", func(t *testing.T) {
+		frame := append([]byte{0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x00}, make([]byte, 3*100_000)...)
+		archive := test.WriteZipArchive(map[string]string{"info-x.tar.zst": string(frame)}).Bytes()
+		_, err := ParsePackageConda(bytes.NewReader(archive), int64(len(archive)))
+		assert.ErrorIs(t, err, packages.ErrContentTooLarge)
+	})
+
 	t.Run(".tar.bz2", func(t *testing.T) {
 		p, err := ParsePackageBZ2(createBZ2(map[string]string{
 			"info/index.json": `{"name":"` + packageName + `","version":"` + packageVersion + `"}`,

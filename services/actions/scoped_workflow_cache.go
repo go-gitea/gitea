@@ -6,35 +6,62 @@ package actions
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
 	actions_module "gitea.dev/modules/actions"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/log"
 
-	lru "github.com/hashicorp/golang-lru/v2"
+	"github.com/hashicorp/golang-lru/v2/simplelru"
 )
 
-// cachedScopedWorkflows is one source repo's parsed scoped workflows together with the default-branch SHA they were parsed at.
-type cachedScopedWorkflows struct {
-	sha    string
-	parsed []*actions_module.ParsedScopedWorkflow
-}
-
-// scopedWorkflowCache caches each scoped-workflow source repo's parsed workflows, keyed by source repo ID.
+// scopedWorkflowCache caches the parsed workflows per scoped-workflow source repo, keyed by source repo ID, and evicts the least recently used ones above maxSize.
 // There is exactly one entry per source: a default-branch update is detected by SHA mismatch and overwrites the entry, so stale parses never accumulate.
-var scopedWorkflowCache *lru.Cache[int64, *cachedScopedWorkflows]
-
-const defaultScopedWorkflowCacheSize = 1024
-
-func init() {
-	c, err := lru.New[int64, *cachedScopedWorkflows](defaultScopedWorkflowCacheSize)
-	if err != nil {
-		log.Fatal("failed to new scopedWorkflowCache, err: %v", err)
-	}
-	scopedWorkflowCache = c
+type scopedWorkflowCache struct {
+	mu      sync.Mutex
+	entries *simplelru.LRU[int64, scopedWorkflowCacheEntry]
+	size    int
+	maxSize int
 }
+
+type scopedWorkflowCacheEntry struct {
+	sha    string // the default-branch SHA the parse was read at
+	parsed []*actions_module.ParsedScopedWorkflow
+	size   int
+}
+
+func newScopedWorkflowCache(maxSize int) *scopedWorkflowCache {
+	c := &scopedWorkflowCache{maxSize: maxSize}
+	c.entries, _ = simplelru.NewLRU(1024, func(_ int64, entry scopedWorkflowCacheEntry) { c.size -= entry.size }) // it only fails for a non-positive size
+	return c
+}
+
+func (c *scopedWorkflowCache) get(repoID int64, sha string) (parsed []*actions_module.ParsedScopedWorkflow, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries.Get(repoID)
+	if !ok || entry.sha != sha {
+		return nil, false
+	}
+	return entry.parsed, true
+}
+
+func (c *scopedWorkflowCache) add(repoID int64, sha string, parsed []*actions_module.ParsedScopedWorkflow, size int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries.Remove(repoID)
+	if size > c.maxSize {
+		return // it would evict all others
+	}
+	c.size += size
+	c.entries.Add(repoID, scopedWorkflowCacheEntry{sha: sha, parsed: parsed, size: size})
+	for c.size > c.maxSize {
+		c.entries.RemoveOldest()
+	}
+}
+
+var parsedScopedWorkflowCache = newScopedWorkflowCache(64 * 1024 * 1024)
 
 // LoadParsedScopedWorkflows returns the source repo's parsed scoped workflows at its current default-branch HEAD.
 func LoadParsedScopedWorkflows(ctx context.Context, sourceRepo *repo_model.Repository) (sha string, parsed []*actions_module.ParsedScopedWorkflow, err error) {
@@ -44,9 +71,9 @@ func LoadParsedScopedWorkflows(ctx context.Context, sourceRepo *repo_model.Repos
 	}
 	sha = branch.CommitID
 
-	if v, ok := scopedWorkflowCache.Get(sourceRepo.ID); ok && v.sha == sha {
+	if parsed, ok := parsedScopedWorkflowCache.get(sourceRepo.ID, sha); ok {
 		// cache hit at the current default-branch HEAD
-		return sha, v.parsed, nil
+		return sha, parsed, nil
 	}
 
 	// cache miss: open the source repo at the exact SHA we keyed on
@@ -64,8 +91,11 @@ func LoadParsedScopedWorkflows(ctx context.Context, sourceRepo *repo_model.Repos
 	if err != nil {
 		return "", nil, err
 	}
-	// overwrite this source's single entry (a stale entry from a previous HEAD is replaced, not accumulated)
-	scopedWorkflowCache.Add(sourceRepo.ID, &cachedScopedWorkflows{sha: sha, parsed: parsed})
+	size := 0
+	for _, p := range parsed {
+		size += p.MemorySize()
+	}
+	parsedScopedWorkflowCache.add(sourceRepo.ID, sha, parsed, size)
 	return sha, parsed, nil
 }
 

@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -11,10 +12,13 @@ import (
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/cache"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
+	"gitea.dev/services/mailer"
+	sender_service "gitea.dev/services/mailer/sender"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -26,6 +30,7 @@ func TestUserSettings(t *testing.T) {
 	t.Run("Account", testUserSettingsAccount)
 	t.Run("UpdatePassword", testUserSettingsUpdatePassword)
 	t.Run("UpdateEmail", testUserSettingsUpdateEmail)
+	t.Run("MailCooldown", testUserSettingsMailCooldown)
 	t.Run("DeleteEmail", testUserSettingsDeleteEmail)
 	t.Run("Delete", testUserSettingsDelete)
 	t.Run("Pages", testUserSettingsPages)
@@ -197,6 +202,40 @@ func testUserSettingsUpdateEmail(t *testing.T) {
 	}
 }
 
+func testUserSettingsMailCooldown(t *testing.T) {
+	var sentTo []string
+	defer test.MockVariableValue(&mailer.SendAsync, func(msgs ...*sender_service.Message) {
+		for _, msg := range msgs {
+			sentTo = append(sentTo, msg.To)
+		}
+	})()
+
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
+	defer mailer.ResetVerificationMailCooldown(user)
+	defer cache.Remove(fmt.Sprintf("password_reset_mail_cooldown_%d", user.ID))
+
+	requestPasswordReset := func(name string) {
+		t.Helper()
+		MakeRequest(t, NewRequestWithValues(t, "POST", "/user/forgot_password", map[string]string{"email": name + "@" + setting.Service.NoReplyAddress}), http.StatusOK)
+	}
+	inactiveUser, unconfirmedUser := "user9", "user11"
+	requestPasswordReset(inactiveUser)
+	defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
+	requestPasswordReset(unconfirmedUser)
+	requestPasswordReset(user.Name)
+	requestPasswordReset(user.Name)
+
+	session := loginUser(t, user.Name)
+	addEmail := func(email string, expectedStatus int) {
+		t.Helper()
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/account/email", map[string]string{"email": email}), expectedStatus)
+	}
+	addEmail("user4@example.com", http.StatusBadRequest)
+	addEmail("cooldown@example.com", http.StatusOK)
+	addEmail("cooldown2@example.com", http.StatusUnprocessableEntity)
+	assert.Equal(t, []string{user.EmailTo(), "cooldown@example.com"}, sentTo)
+}
+
 func testUserSettingsDeleteEmail(t *testing.T) {
 	t.Run("credentials disabled", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
@@ -289,7 +328,8 @@ func testUserSettingsApplications(t *testing.T) {
 		before := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{ID: 3, UID: 2})
 
 		req := NewRequestWithValues(t, "POST", "/user/settings/applications/regenerate", map[string]string{
-			"id": "3",
+			"id":      "3",
+			"expires": "4070908800",
 		})
 		session.MakeRequest(t, req, http.StatusOK)
 
@@ -298,6 +338,20 @@ func testUserSettingsApplications(t *testing.T) {
 		assert.Equal(t, before.Scope, after.Scope)
 		assert.NotEqual(t, before.TokenHash, after.TokenHash)
 		assert.Empty(t, after.TokenSalt)
+		assert.EqualValues(t, 4070908800, after.ExpiresUnix)
+	})
+
+	t.Run("CreateAccessToken", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		const link = "/user/settings/applications"
+		session := loginUser(t, "user2")
+		values := map[string]string{"name": "expiring", "scope-user": "read:user", "expires": "1"}
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusBadRequest)
+		values["expires"] = "4070908800"
+		doc := NewHTMLParser(t, session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusOK).Body)
+		token := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{UID: 2, Name: "expiring"})
+		AssertHTMLElement(t, doc, fmt.Sprintf(`button[data-modal-form\.url="%s/regenerate?id=%d"][data-modal-expires="4070908800"]`, link, token.ID), 1)
 	})
 
 	t.Run("OAuth2", func(t *testing.T) {

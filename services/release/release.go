@@ -70,7 +70,36 @@ func (err ErrProtectedTagName) Unwrap() error {
 	return util.ErrPermissionDenied
 }
 
+var ErrImmutableRelease = util.ErrorWrap(util.ErrUnprocessableContent, "release is immutable")
+
+func assertReleaseMutable(old, rel *repo_model.Release, assetsChanged bool) error {
+	var field string
+	switch {
+	case !old.IsImmutable:
+		return nil
+	case old.IsTag:
+		return repo_model.ErrImmutableTag
+	case rel.TagName != old.TagName:
+		field = "tag_name"
+	case rel.Target != old.Target:
+		field = "target_commitish"
+	case rel.IsDraft:
+		field = "state"
+	case assetsChanged:
+		field = "assets"
+	default:
+		return nil
+	}
+	return util.ErrorWrap(ErrImmutableRelease, "%s cannot be changed when release is immutable", field)
+}
+
 func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.User, rel *repo_model.Release, msg string) error {
+	if !rel.IsImmutable {
+		if err := repo_model.CheckTagMutable(ctx, rel.RepoID, rel.TagName); err != nil {
+			return err
+		}
+	}
+
 	err := rel.LoadAttributes(ctx)
 	if err != nil {
 		return err
@@ -109,6 +138,13 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 			if err != nil {
 				return err
 			}
+			if !rel.IsTag { // unlike tags, releases can be created without code write access
+				if contained, err := git.IsCommitInBranchOrTag(ctx, rel.Repo, commit.ID.String()); err != nil {
+					return err
+				} else if !contained {
+					return util.NewNotExistErrorf("target %q is not in any branch or tag", target)
+				}
+			}
 
 			if len(msg) > 0 {
 				if err = gitRepo.CreateAnnotatedTag(ctx, rel.TagName, msg, commit.ID.String()); err != nil {
@@ -127,7 +163,6 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 				}
 				return err
 			}
-			rel.LowerTagName = strings.ToLower(rel.TagName)
 
 			objectFormat := git.ObjectFormatFromName(rel.Repo.ObjectFormatName)
 			commits := repository.NewPushCommits()
@@ -213,12 +248,15 @@ func CreateRelease(ctx context.Context, gitRepo *git.Repository, rel *repo_model
 	}
 
 	rel.Title = util.EllipsisDisplayString(rel.Title, 255)
-	rel.LowerTagName = strings.ToLower(rel.TagName)
-	if err = db.Insert(ctx, rel); err != nil {
-		return err
-	}
-
-	if err = repo_model.AddReleaseAttachments(ctx, rel.ID, attachmentUUIDs); err != nil {
+	if err = db.WithTx(ctx, func(ctx context.Context) error {
+		if err := repo_model.LockRelease(ctx, rel); err != nil {
+			return err
+		}
+		if err := db.Insert(ctx, rel); err != nil {
+			return err
+		}
+		return repo_model.AddReleaseAttachments(ctx, rel.ID, attachmentUUIDs)
+	}); err != nil {
 		return err
 	}
 
@@ -298,10 +336,6 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 	if rel.ID == 0 {
 		return errors.New("UpdateRelease only accepts an exist release")
 	}
-	if err := createTag(ctx, gitRepo, doer, rel, ""); err != nil {
-		return err
-	}
-	rel.LowerTagName = strings.ToLower(rel.TagName)
 
 	oldRelease, err := repo_model.GetReleaseByID(ctx, rel.ID)
 	if err != nil {
@@ -315,7 +349,20 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 		rel.PublishedUnix = timeutil.TimeStampNow()
 	}
 
+	rel.IsImmutable = oldRelease.IsImmutable
+	if err := assertReleaseMutable(oldRelease, rel, len(addAttachmentUUIDs)+len(delAttachmentUUIDs)+len(editAttachments) > 0); err != nil {
+		return err
+	}
+
+	if err := createTag(ctx, gitRepo, doer, rel, ""); err != nil {
+		return err
+	}
+
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
+		if err = repo_model.LockRelease(ctx, rel); err != nil {
+			return err
+		}
+
 		if err = repo_model.UpdateRelease(ctx, rel); err != nil {
 			return err
 		}

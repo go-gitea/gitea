@@ -5,6 +5,7 @@ package gtprof
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,6 +51,7 @@ func (t *testTraceStarter) start(ctx context.Context, traceSpan *TraceSpan, inte
 }
 
 func TestTraceStarter(t *testing.T) {
+	defer func(starters []traceStarter) { globalTraceStarters = starters }(globalTraceStarters)
 	globalTraceStarters = []traceStarter{&testTraceStarter{}}
 
 	ctx := t.Context()
@@ -93,4 +95,21 @@ func TestTraceStarter(t *testing.T) {
 		"/root/span1/spanB",
 		"/root/span2",
 	}, spanFullNames)
+}
+
+func TestTraceBuiltinLimits(t *testing.T) {
+	ctx, root := GetTracer().Start(t.Context(), "root")
+	attribute := strings.Repeat("x", maxTraceAttributeSize) + "tail"
+	for range maxSpanChildren + 1 {
+		_, child := GetTracer().Start(ctx, "child")
+		child.SetAttributeString("detail", attribute)
+		child.End()
+	}
+	assert.Len(t, root.children, maxSpanChildren)
+	span, ok := root.internalSpans[0].(*traceBuiltinSpan)
+	require.True(t, ok)
+	var output strings.Builder
+	span.toString(&output, 0)
+	assert.Equal(t, maxTraceSize/maxTraceAttributeSize, strings.Count(output.String(), "  child "))
+	assert.Equal(t, maxTraceSize/maxTraceAttributeSize, strings.Count(output.String(), "detail="+attribute[:maxTraceAttributeSize]+"...\n"))
 }

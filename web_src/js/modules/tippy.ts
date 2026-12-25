@@ -79,6 +79,7 @@ document.addEventListener('keydown', (e: KeyboardEvent) => {
   const focused = document.activeElement as HTMLElement;
   const inMenu = menuInstance.popper.contains(focused);
   if (!inMenu && focused !== menuInstance.reference && focused !== document.body) return; // body: macOS Safari and Firefox do not focus clicked buttons
+  if (focused.matches('input') && !['Escape', 'ArrowDown', 'ArrowUp'].includes(e.key)) return; // other keys edit the text
   if (e.key === 'Escape') {
     menuInstance.hide();
   } else if (['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) {
@@ -109,7 +110,7 @@ export function createTippy(target: Element, opts: TippyOpts = {}): Instance {
     maxWidth: 500, // increase over default 350px
     onHide: (instance: Instance) => {
       visibleInstances.delete(instance);
-      if (isMenu(instance) && instance.popper.contains(document.activeElement)) (instance.reference as HTMLElement).focus();
+      if (isMenu(instance) && instance.popper.contains(document.activeElement)) (instance.reference as HTMLElement).focus({preventScroll: true});
       return onHide?.(instance);
     },
     onDestroy: (instance: Instance) => {
@@ -133,6 +134,7 @@ export function createTippy(target: Element, opts: TippyOpts = {}): Instance {
     arrow: resolvedArrow,
     popperOptions: {modifiers: [
       {name: 'arrow', options: {padding: arrowPadding}},
+      {name: 'flip', options: {allowedAutoPlacements: ['top-end', 'bottom-end']}}, // "auto-end" opens to the side with more space
       ...(limitSizeToViewport ? [sizeModifier(limitSizeToViewport)] : []),
     ]},
     // HTML role attribute, ideally the default role would be "popover" but it does not exist
@@ -306,7 +308,7 @@ export function showTemporaryTooltip(target: Element, content: Content): void {
     },
   });
 
-  // on elements where the tooltip is re-located like "Copy Link" inside fomantic dropdowns, tippy.js gets
+  // on elements where the tooltip is re-located like "Copy Link" inside dropdowns, tippy.js gets
   // no `mouseout` event and the tooltip stays visible, hide it with timeout.
   if (!popupTippyId) {
     setTimeout(() => {

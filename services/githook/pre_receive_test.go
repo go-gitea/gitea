@@ -21,6 +21,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/private"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -83,14 +84,17 @@ func testPreReceiveQueuedMergeProtectsFiles(t *testing.T) {
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
 	permission, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
 	require.NoError(t, err)
-	err = PreReceive(ctx, &ReceiveOptions{
+	opts := &ReceiveOptions{
 		HookOptions: private.HookOptions{
 			UserID: repo.OwnerID, PullRequestID: pr.ID, RefFullNames: []git.RefName{git.RefNameFromBranch(pr.BaseBranch)},
 			OldCommitIDs: []string{baseSHA}, NewCommitIDs: []string{groupSHA},
 		},
 		Repo: repo, GitRepo: gitRepo, Doer: doer, Permission: permission,
-	})
-	assertUserError(t, err, http.StatusForbidden, "protected from changing file readme.md")
+	}
+	assertUserError(t, PreReceive(ctx, opts), http.StatusForbidden, "protected from changing file readme.md")
+
+	defer test.MockVariableValue(&git.MaxChangedFilesSize, 1)()
+	assertUserError(t, PreReceive(ctx, opts), http.StatusUnprocessableEntity, "too many files have changed")
 }
 
 func testPreReceiveActionsBranch(t *testing.T) {
@@ -110,7 +114,7 @@ func testPreReceiveActionsBranch(t *testing.T) {
 		{name: "merge queue bypass allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireMergeQueue: true, EnableBypassAllowlist: true, BypassAllowlistUserIDs: []int64{user_model.ActionsUserID}}, allowed: true},
 		{name: "unsigned commit", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireSignedCommits: true}, errorMessage: "Branch probe is protected from unverified commit 1032bbf17fbc0d9c95bb5418dabe8f8c99278700"},
 		{name: "force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true}, forcePush: true, allowed: true},
-		{name: "force push allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true}, forcePush: true},
+		{name: "unprotected file force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true, UnprotectedFilePatterns: "test.xml"}, forcePush: true, errorMessage: "Not allowed to force-push"},
 		{name: "deletion disabled", protection: &git_model.ProtectedBranchConfig{CanPush: true}, deleteBranch: true},
 		{name: "deletion allowed", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, allowed: true},
 		{name: "pull request target", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, targetBranch: true},
@@ -158,7 +162,7 @@ func testPreReceiveActionsBranch(t *testing.T) {
 }
 
 func testPreReceiveSystemUserTag(t *testing.T) {
-	deployKey, err := deploykey_model.AddDeployKeyToken(t.Context(), 2, "tag-pusher", perm.AccessModeWrite)
+	deployKey, err := deploykey_model.AddDeployKey(t.Context(), &deploykey_model.DeployKey{RepoID: 2, KeyType: deploykey_model.KeyTypeToken, Name: "tag-pusher", Mode: perm.AccessModeWrite}, "")
 	require.NoError(t, err)
 	actionsDoer := user_model.NewActionsUserWithTaskID(53)
 	deployKeyDoer := user_model.NewDeployKeyUserWithKeyID(deployKey.ID)
@@ -184,7 +188,7 @@ func testPreReceiveSystemUserTag(t *testing.T) {
 				require.NoError(t, git_model.DeleteProtectedTag(t.Context(), protectedTag))
 			}()
 
-			err := preReceiveTag(ctx, git.RefNameFromTag("v1.0.0"))
+			err := preReceiveTag(ctx, git.RefNameFromTag("v1.0.0"), false)
 			if tc.allowed {
 				assert.NoError(t, err)
 			} else {
