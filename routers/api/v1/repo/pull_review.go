@@ -927,7 +927,7 @@ func prepareSingleReview(ctx *context.APIContext) (*issues_model.Review, *issues
 	}
 
 	// make sure that the user has access to this review if it is pending
-	if review.Type == issues_model.ReviewTypePending && review.ReviewerID != ctx.Doer.ID && !ctx.Doer.IsAdmin {
+	if review.Type == issues_model.ReviewTypePending && (ctx.Doer == nil || review.ReviewerID != ctx.Doer.ID && !ctx.Doer.IsAdmin) {
 		ctx.APIErrorNotFound()
 		return nil, nil, true
 	}

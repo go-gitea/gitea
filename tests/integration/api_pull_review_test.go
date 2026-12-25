@@ -650,6 +650,7 @@ func testAPIPullReviewCommentReply(t *testing.T) {
 		{Path: "README.md", Body: "old lines", StartLine: 1, Line: 2, Side: api.DiffSideLeft},
 	}})
 	pending := createReview(api.CreatePullReviewOptions{Comments: []api.CreatePullReviewComment{{Path: "README.md", Body: "pending", Line: 1}}})
+	MakeRequest(t, NewRequest(t, http.MethodGet, fmt.Sprintf("%s/reviews/%d", pullURL, pending.ID)), http.StatusNotFound)
 	comments := listComments()[len(commentsBefore):]
 	require.Len(t, comments, 2)
 	parent, oldLines := comments[0], comments[1]
