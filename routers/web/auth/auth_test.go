@@ -69,6 +69,7 @@ func TestWebAuthUserLogin(t *testing.T) {
 }
 
 func TestWebAuthOAuth2(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
 	defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
 
 	_ = oauth2.Init(t.Context())
