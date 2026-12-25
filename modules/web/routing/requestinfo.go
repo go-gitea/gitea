@@ -21,7 +21,9 @@ func NewRequestInfoHandler() func(next http.Handler) http.Handler {
 		reqLogger = &loggerRequestManager{
 			logPrint: logPrinter(log.GetLogger("router")),
 		}
-		reqLogger.startSlowQueryDetector(3 * time.Second)
+		if setting.Log.RouterSlowThreshold > 0 {
+			reqLogger.startSlowQueryDetector(setting.Log.RouterSlowThreshold)
+		}
 	}
 	var requestCounter atomic.Uint64
 	return func(next http.Handler) http.Handler {

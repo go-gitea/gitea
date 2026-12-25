@@ -6,9 +6,11 @@ package setting
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -82,6 +84,20 @@ MODE = console
 				require.JSONEq(t, logger.expected, toJSON(manager.GetLogger(logger.name).DumpWriters()))
 			}
 		})
+	}
+}
+
+func TestLogRouterSlowThreshold(t *testing.T) {
+	defer test.MockVariableValue(&Log)()
+	for ini, want := range map[string]time.Duration{
+		``:                                   3 * time.Second,
+		"[log]\nROUTER_SLOW_THRESHOLD = 10s": 10 * time.Second,
+		"[log]\nROUTER_SLOW_THRESHOLD = 0":   0,
+	} {
+		cfg, err := NewConfigProviderFromData(ini)
+		require.NoError(t, err)
+		loadLogGlobalFrom(cfg)
+		assert.Equal(t, want, Log.RouterSlowThreshold, ini)
 	}
 }
 
