@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alecthomas/chroma/v3"
 	"github.com/stretchr/testify/assert"
@@ -210,4 +211,12 @@ func TestCodeBlockAttributes(t *testing.T) {
 	test(t, "mermaid", `class="code-block is-loading"`, `class="chroma language-mermaid" data-code-language="mermaid"`)
 	test(t, "Visual Basic.NET", `class="code-block"`, `class="chroma language-visual_basic_net" data-code-language="Visual Basic.NET"`)
 	test(t, "c++-x", `class="code-block"`, `class="chroma language-c___x" data-code-language="c++-x"`)
+}
+
+func TestRenderCodeLinesByLexerTimeout(t *testing.T) {
+	lexer := DetectChromaLexerByFileName("a.go", "")
+	code := "package a\n\nfunc b() {}\n"
+
+	assert.NotEmpty(t, RenderCodeLinesByLexer(lexer, code, []int{0, 2}, time.Minute))
+	assert.Nil(t, RenderCodeLinesByLexer(lexer, code, []int{0, 2}, -time.Second))
 }

@@ -295,12 +295,19 @@ func newDiffLineSectionInfo(curFile *DiffFile, line string, lastLeftIdx, lastRig
 	}
 }
 
+const (
+	// some chroma lexers need time quadratic to the line length, so highlighting long lines or spending too much time on one file is skipped
+	diffHighlightMaxLineLength = 1000
+	diffHighlightTimeBudget    = 2 * time.Second
+)
+
 // DiffSection represents a section of a DiffFile.
 type DiffSection struct {
 	language              *diffVarMutable[string]
 	highlightedLeftLines  *diffVarMutable[map[int]template.HTML]
 	highlightedRightLines *diffVarMutable[map[int]template.HTML]
 	highlightLexer        *diffVarMutable[chroma.Lexer]
+	highlightElapsed      *diffVarMutable[time.Duration]
 
 	FileName string
 	Lines    []*DiffLine
@@ -348,7 +355,13 @@ func (diffSection *DiffSection) getLineContentForRender(lineIdx int, diffLine *D
 	if diffSection.highlightLexer.value == nil {
 		diffSection.highlightLexer.value = highlight.DetectChromaLexerByFileName(diffSection.FileName, fileLanguage)
 	}
-	return highlight.RenderCodeByLexer(diffSection.highlightLexer.value, diffLine.Content[1:])
+	if len(diffLine.Content) > diffHighlightMaxLineLength || diffSection.highlightElapsed.value > diffHighlightTimeBudget {
+		return htmlutil.EscapeString(diffLine.Content[1:])
+	}
+	start := time.Now()
+	rendered := highlight.RenderCodeByLexer(diffSection.highlightLexer.value, diffLine.Content[1:])
+	diffSection.highlightElapsed.value += time.Since(start)
+	return rendered
 }
 
 func (diffSection *DiffSection) getDiffLineForRender(diffLineType DiffLineType, leftLine, rightLine *DiffLine, locale translation.Locale) DiffInlineComputed {
@@ -472,6 +485,7 @@ type DiffFile struct {
 
 	// for render purpose only, will be filled by the extra loop in GitDiffForRender, the maps of lines are 0-based
 	language              diffVarMutable[string]
+	highlightElapsed      diffVarMutable[time.Duration]
 	highlightRender       diffVarMutable[chroma.Lexer] // cache render (atm: lexer) for current file, only detect once for line-by-line mode
 	highlightedLeftLines  diffVarMutable[map[int]template.HTML]
 	highlightedRightLines diffVarMutable[map[int]template.HTML]
@@ -989,6 +1003,7 @@ func newDiffSectionForDiffFile(curFile *DiffFile) *DiffSection {
 	return &DiffSection{
 		language:              &curFile.language,
 		highlightLexer:        &curFile.highlightRender,
+		highlightElapsed:      &curFile.highlightElapsed,
 		highlightedLeftLines:  &curFile.highlightedLeftLines,
 		highlightedRightLines: &curFile.highlightedRightLines,
 	}
@@ -1470,6 +1485,15 @@ func highlightCodeLinesForDiffFile(diffFile *DiffFile, isLeft bool, rawContent [
 	return highlightCodeLines(diffFile.Name, diffFile.language.value, diffFile.Sections, isLeft, rawContent)
 }
 
+func hasLineLongerThan(content string, maxLen int) bool {
+	for line := range strings.Lines(content) {
+		if len(line) > maxLen {
+			return true
+		}
+	}
+	return false
+}
+
 func highlightCodeLines(name, lang string, sections []*DiffSection, isLeft bool, rawContent []byte) map[int]template.HTML {
 	if setting.Git.DisableDiffHighlight || len(rawContent) >= MaxFullFileHighlightSizeLimit {
 		return nil
@@ -1479,6 +1503,9 @@ func highlightCodeLines(name, lang string, sections []*DiffSection, isLeft bool,
 	if strings.Contains(content, "\r") {
 		content = strings.ReplaceAll(content, "\r\n", "\n")
 		content = strings.ReplaceAll(content, "\r", "␍")
+	}
+	if hasLineLongerThan(content, diffHighlightMaxLineLength) {
+		return nil
 	}
 	lexer := highlight.DetectChromaLexerByFileName(name, lang)
 	var lineNumbers []int
@@ -1493,7 +1520,7 @@ func highlightCodeLines(name, lang string, sections []*DiffSection, isLeft bool,
 			}
 		}
 	}
-	return highlight.RenderCodeLinesByLexer(lexer, content, lineNumbers)
+	return highlight.RenderCodeLinesByLexer(lexer, content, lineNumbers, diffHighlightTimeBudget)
 }
 
 type DiffShortStat = git.DiffShortStat

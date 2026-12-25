@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"time"
 
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
@@ -68,6 +69,7 @@ func BuildBlobExcerptDiffSection(filePath string, reader io.Reader, opts BlobExc
 	section := &DiffSection{
 		language:              &diffVarMutable[string]{value: opts.Language},
 		highlightLexer:        &diffVarMutable[chroma.Lexer]{},
+		highlightElapsed:      &diffVarMutable[time.Duration]{},
 		highlightedLeftLines:  &diffVarMutable[map[int]template.HTML]{},
 		highlightedRightLines: &diffVarMutable[map[int]template.HTML]{},
 		FileName:              filePath,
