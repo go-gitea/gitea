@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/system"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
+	"gitea.dev/services/mailer"
 )
 
 type UpdateOptionField[T any] struct {
@@ -292,6 +293,7 @@ func UpdateAuth(ctx context.Context, u *user_model.User, opts *UpdateAuthOptions
 		}
 
 		audit.Record(ctx, audit_model.UserPassword, u)
+		mailer.SendPasswordChangedMail(u)
 	}
 	if loginSourceChanged {
 		audit.Record(ctx, audit_model.UserAuthenticationSource, u, "auth_source", authSourceName)

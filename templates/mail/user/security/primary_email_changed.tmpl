@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head>
+	{{template "mail/base/head" (.locale.Tr "mail.security.primary_email_changed")}}
+</head>
+
+{{$settings_url := printf "%suser/settings/security" AppUrl}}
+<body>
+	<p>{{.locale.Tr "mail.hi_user_x" (.DisplayName|DotEscape)}}</p>
+	<p>{{.locale.Tr "mail.security.primary_email_changed.text" .Username AppName .OldEmail .NewEmail}}</p>
+	<p>{{.locale.Tr "mail.security.not_you" $settings_url}}</p>
+
+	{{template "mail/base/footer"}}
+</body>
+</html>
