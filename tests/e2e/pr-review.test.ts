@@ -143,3 +143,35 @@ test('pr review flow', async ({page, request}) => {
   await loginUser(page, officialReviewer);
   await reRequestAndApprove(officialReviewer, 'Approved', 'tw-text-yellow', true);
 });
+
+test('unsaved review comment prompts before leaving after the review panel is closed', async ({page, request}) => {
+  const poster = `rv-unsaved-${randomString(8)}`;
+  await apiCreateUser(request, poster);
+  const headers = apiUserHeaders(poster);
+  const repoName = `e2e-prreview-unsaved-${randomString(8)}`;
+  await apiCreateRepo(request, {name: repoName, headers});
+  await apiCreateFiles(request, poster, repoName, [{path: 'added.txt', content: 'new content\n'}], {branch: 'main', newBranch: 'feat', headers});
+  const [prIndex] = await Promise.all([
+    apiCreatePR(request, poster, repoName, 'feat', 'main', 'unsaved review test', {headers}),
+    loginUser(page, poster),
+  ]);
+  const filesUrl = `/${poster}/${repoName}/pulls/${prIndex}/files`;
+  await page.goto(filesUrl);
+
+  const reviewButton = page.getByRole('button', {name: 'Review', exact: true});
+  await reviewButton.click();
+  const textarea = page.locator('.review-box-panel textarea[name="content"]');
+  await textarea.fill('unsaved review comment');
+
+  // opening the diff options menu closes the review panel, then "Hide outdated comments" reloads the page
+  await page.locator('.ui.dropdown[data-tooltip-content="Diff Options"]').click();
+  await expect(page.locator('.review-box-panel')).toBeHidden();
+  const dialogPromise = page.waitForEvent('dialog');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.getByText('Hide outdated comments').click();
+  expect((await dialogPromise).type()).toBe('beforeunload');
+  await expect(page).toHaveURL(new RegExp(`${filesUrl}$`));
+
+  await reviewButton.click();
+  await expect(textarea).toHaveValue('unsaved review comment');
+});

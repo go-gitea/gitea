@@ -255,7 +255,15 @@ export function initRepoPullRequestReview() {
       maxWidth: 'none',
       interactive: true,
       hideOnClick: true,
+      // tippy moves the panel into its popup, which is detached from the document while hidden,
+      // so the "are-you-sure" check couldn't find the review form and an unsaved review got lost on page leave.
+      // Keep the panel in the page while hidden (".tippy-target" hides it) and move it into the popup on show.
+      onShow: (instance) => {
+        instance.popper.querySelector('.tippy-content')!.append(elReviewPanel);
+      },
+      onHidden: () => el.append(elReviewPanel),
     });
+    el.append(elReviewPanel);
     elReviewPanel.querySelector('.close-review-panel')!.addEventListener('click', () => tippy.hide());
   });
 
