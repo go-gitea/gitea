@@ -82,7 +82,7 @@
 }
 
 .tippy-box[data-theme="menu"] .tippy-content {
-  padding: 4px 0;
+  padding: 4px;
 }
 
 .tippy-box[data-theme="menu"] .tippy-svg-arrow-inner {
@@ -92,7 +92,6 @@
 .tippy-box[data-theme="menu"] .item {
   display: flex;
   align-items: center;
-  margin: 0 4px;
   padding: var(--menu-item-padding);
   border-radius: var(--border-radius);
   color: inherit;
@@ -101,8 +100,8 @@
   line-height: inherit;
   background: inherit;
   text-decoration: none;
-  gap: 10px;
-  width: calc(100% - 8px); /* button items do not stretch on their own */
+  gap: var(--gap-block);
+  width: 100%; /* button items do not stretch on their own */
 }
 
 .tippy-box[data-theme="menu"] .item:hover {
@@ -111,10 +110,6 @@
 
 .tippy-box[data-theme="menu"] .item.active {
   background: var(--color-active);
-}
-
-.tippy-box[data-theme="menu"] .divider {
-  margin: 4px 0; /* fit the menu's vertical padding */
 }
 
 /* box-with-header theme to look like .ui.attached.segment. can contain .ui.attached.header */

@@ -1,7 +1,7 @@
 <h4 class="ui top attached header">
 	{{ctx.RootData.Title}}
 	<div class="ui right">
-		<div class="ui dropdown">
+		<div class="ui dropdown tiny btn interact-bg">
 			<div class="text flex-text-inline">
 				{{template "shared/webhook/icon" (dict "Size" 20 "HookType" ctx.RootData.HookType)}}
 				{{ctx.Locale.Tr (print "repo.settings.web_hook_name_" ctx.RootData.HookType)}}

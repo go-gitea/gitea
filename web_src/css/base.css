@@ -48,9 +48,9 @@
   --control-height-small: 28px;
   --control-padding-inline: 12px;
   --control-padding-inline-small: 8px;
-  /* size of popup menu items, their 4px margin aligns the text with the 12px of controls */
-  --menu-item-height: 34px;
-  --menu-item-padding: 7px 8px;
+  /* size of popup menu items */
+  --menu-item-height: 32px;
+  --menu-item-padding: 6px 8px;
 
   --gap-inline: 4px; /* gap for inline texts and elements, for example: the spaces for sentence with labels, button text, etc */
   --gap-block: 8px; /* gap for element blocks, for example: spaces between buttons, menu image & title, header icon & title etc */
@@ -359,6 +359,7 @@ button:focus-visible,
 
 button:focus-visible,
 .ui.button:focus-visible,
+.interact-bg:focus-visible,
 .ui.menu .item:focus-visible {
   outline-offset: -2px;
 }
@@ -506,7 +507,7 @@ overflow-menu .overflow-menu-popup {
   border: 1px solid var(--color-secondary);
   border-radius: var(--border-radius);
   box-shadow: 0 6px 18px var(--color-shadow);
-  padding: 4px 0;
+  padding: 4px;
 }
 
 overflow-menu .overflow-menu-popup::before,
@@ -528,13 +529,12 @@ overflow-menu .overflow-menu-popup::after {
 }
 
 overflow-menu.ui.menu .overflow-menu-popup > .item.item { /* doubled class beats the host menu's item styles */
-  margin: 0 4px;
   min-height: var(--menu-item-height);
   padding: var(--menu-item-padding);
   border: none;
   border-radius: var(--border-radius);
   color: var(--color-text);
-  width: calc(100% - 8px);
+  width: 100%;
 }
 
 overflow-menu.ui.menu .overflow-menu-popup > .item.item:hover,

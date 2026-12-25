@@ -20,11 +20,11 @@
 					{{if $isBuiltin}}
 						<span class="ui basic label" data-tooltip-content="{{ctx.Locale.Tr "settings.oauth2_application_locked"}}">{{ctx.Locale.Tr "locked"}}</span>
 					{{else}}
-						<a href="{{$.Link}}/oauth2/{{.ID}}" class="ui primary tiny button">
+						<a href="{{$.Link}}/oauth2/{{.ID}}" class="ui primary button">
 							{{svg "octicon-pencil"}}
 							{{ctx.Locale.Tr "settings.oauth2_application_edit"}}
 						</a>
-						<button type="button" class="ui red tiny button link-action" data-modal-confirm="#remove-gitea-oauth2-application"
+						<button type="button" class="ui red button link-action" data-modal-confirm="#remove-gitea-oauth2-application"
 								data-url="{{$.Link}}/oauth2/{{.ID}}/delete">
 							{{svg "octicon-trash"}}
 							{{ctx.Locale.Tr "remove"}}

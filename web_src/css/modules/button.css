@@ -64,18 +64,22 @@ button:disabled,
 .ui.button > .icon {
   opacity: 0.8;
 }
-.ui.button > .dropdown.icon {
-  margin-inline: -4px; /* the triangle has whitespace around it */
+.ui.button > .dropdown.icon,
+.ui.btn > .dropdown.icon {
+  margin-right: -4px; /* the triangle has whitespace around it */
 }
 
-.ui.tiny.button {
+.ui.btn {
+  min-height: var(--control-height);
+  padding: 4px var(--control-padding-inline);
+}
+
+.ui.tiny.button,
+.ui.tiny.btn {
   gap: var(--gap-inline);
   min-height: var(--control-height-small);
   padding: 2px var(--control-padding-inline-small);
   font-size: 12px;
-}
-.ui.tiny.button > .dropdown.icon {
-  margin-left: 0;
 }
 
 .ui.icon.button {

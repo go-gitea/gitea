@@ -16,7 +16,7 @@
   margin-bottom: 0;
 }
 
-.ui.menu:not(.vertical) .item {
+.ui.menu:not(.vertical) .item:not(.dropdown) {
   display: flex;
   align-items: center;
   gap: var(--gap-inline);
@@ -47,7 +47,7 @@
 }
 
 /* TODO: MENU-ITEM-FLEX-MARGIN: need to refactor: flex menu items don't need svg margin */
-.ui.menu:not(.flex-items-block) .item:not(.flex-text-block, .flex-text-inline) > .svg {
+.ui.menu:not(.flex-items-block) .item:not(.flex-text-block, .flex-text-inline, .dropdown) > .svg {
   margin-right: 5px;
 }
 

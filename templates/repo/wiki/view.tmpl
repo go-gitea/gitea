@@ -17,7 +17,7 @@
 							<i class="icon">{{svg "octicon-filter" 16}}</i>
 							<input name="search" placeholder="{{ctx.Locale.Tr "repo.wiki.filter_page"}}...">
 						</div>
-						<div class="scrolling menu">
+						<div class="scrolling menu flex-items-menu">
 							<a class="item" href="{{.RepoLink}}/wiki/{{.CurrentWikiPage.WebDirLink}}?action=_pages">{{ctx.Locale.Tr "repo.wiki.pages"}}</a>
 							<div class="divider"></div>
 							{{range $page := .WikiPages}}

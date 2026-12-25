@@ -100,9 +100,9 @@
 						{{if .Default}}{{svg "octicon-star"}} {{end}}{{.Title}}
 					</div>
 					{{if $canWriteProject}}
-						<div class="ui dropdown tw-p-1">
+						<div class="ui dropdown interact-bg tw-p-1 tw-rounded">
 							{{svg "octicon-kebab-horizontal"}}
-							<div class="menu">
+							<div class="menu flex-items-menu">
 								<a class="item button show-modal show-project-column-modal-edit" data-modal="#project-column-modal-edit"
 									data-modal-header="{{ctx.Locale.Tr "repo.projects.column.edit"}}"
 									data-modal-project-column-title-label="{{ctx.Locale.Tr "repo.projects.column.edit_title"}}"

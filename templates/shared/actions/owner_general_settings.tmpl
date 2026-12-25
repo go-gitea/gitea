@@ -17,7 +17,7 @@
 					<div class="item">
 						{{template "repo/icon" $repo}}
 						<a class="tw-flex-1" href="{{$repo.Link}}">{{$repo.FullName}}</a>
-						<button class="ui red tiny button link-action" type="button" data-url="?cross_repo_remove_target_id={{$repo.ID}}">{{ctx.Locale.Tr "remove"}}</button>
+						<button class="ui red button link-action" type="button" data-url="?cross_repo_remove_target_id={{$repo.ID}}">{{ctx.Locale.Tr "remove"}}</button>
 					</div>
 					{{else}}
 					<div class="item">

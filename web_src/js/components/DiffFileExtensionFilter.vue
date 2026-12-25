@@ -103,7 +103,7 @@ onUnmounted(() => {
 }
 
 .diff-ext-filter-header {
-  padding: 6px var(--control-padding-inline);
+  padding: var(--menu-item-padding);
   color: var(--color-text-light-2);
   font-size: 12px;
   font-weight: var(--font-weight-semibold);

@@ -92,7 +92,7 @@
 					</div>
 					{{if $assetsMutable}}
 						<input name="attachment-del-{{.UUID}}" type="hidden" value="false">
-						<button type="button" class="ui tiny red button" data-global-click="onReleaseEditAttachmentDelete"  data-id="{{.ID}}" data-uuid="{{.UUID}}">
+						<button type="button" class="ui red button" data-global-click="onReleaseEditAttachmentDelete"  data-id="{{.ID}}" data-uuid="{{.UUID}}">
 							{{ctx.Locale.Tr "remove"}}
 						</button>
 					{{end}}

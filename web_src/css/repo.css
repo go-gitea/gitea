@@ -1037,10 +1037,6 @@
   justify-content: end;
 }
 
-.comment-header-right > .item.action {
-  padding: 4px; /* add some padding to make click area larger for the "item action ... ui dropdown" items */
-}
-
 .comment-body {
   background: var(--color-box-body);
   border: none !important;
@@ -1251,7 +1247,7 @@ tbody.commit-list {
 }
 
 .toc-filter {
-  margin: 4px 8px 8px;
+  margin: 4px 4px 8px;
 }
 
 .toc-menu {
@@ -1622,7 +1618,7 @@ tbody.commit-list {
 
 .ui.dropdown.branch-selector-dropdown > .menu > .scrolling.menu {
   max-width: min(400px, 90vw);
-  border-top: none;
+  margin-top: -1px; /* the active tab covers the border */
 }
 
 .branch-selector-dropdown .ui.button.branch-dropdown-button {
@@ -1630,7 +1626,7 @@ tbody.commit-list {
 }
 
 .branch-selector-dropdown .branch-tag-tab {
-  padding: 0 var(--control-padding-inline-small);
+  padding: 0 4px;
 }
 
 .branch-selector-dropdown .branch-tag-item {
@@ -1646,11 +1642,6 @@ tbody.commit-list {
   background: var(--color-menu);
   border-top-left-radius: var(--border-radius);
   border-top-right-radius: var(--border-radius);
-}
-
-.branch-selector-dropdown .branch-tag-divider {
-  margin-top: -1px !important;
-  border-top: 1px solid var(--color-secondary);
 }
 
 .branch-selector-dropdown .menu .item .rss-icon {

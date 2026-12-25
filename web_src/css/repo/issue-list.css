@@ -72,20 +72,15 @@
 }
 
 .label-filter-archived-toggle {
-  margin: 8px 10px;
+  margin: 8px;
   font-size: 12px;
   min-width: fit-content;
 }
 
 .label-filter-exclude-info {
-  display: inline-block;
-  padding: 0.5rem 0;
+  display: block;
+  padding: 8px;
   font-size: 12px;
-  width: 100%;
-  white-space: nowrap;
-  margin-left: 10px;
-  margin-right: 8px;
-  text-align: left;
 }
 
 /* for "title (#123)":

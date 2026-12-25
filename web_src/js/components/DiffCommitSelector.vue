@@ -317,8 +317,6 @@ function commitClickedShift(commit: Commit) {
     display: flex;
     line-height: 1.4;
     gap: 0.25em;
-    width: auto;
-    margin: 0;
     padding: 7px 12px;
     border-radius: 0;
   }

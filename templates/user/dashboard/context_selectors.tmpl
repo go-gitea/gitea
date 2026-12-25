@@ -14,14 +14,14 @@
 		</div>
 		<div class="scrolling menu flex-items-menu">
 			<a class="{{if eq .ContextUser.ID .SignedUser.ID}}active{{end}} item" href="{{AppSubUrl}}/{{$page}}{{$listQuery}}">
-				{{ctx.AvatarUtils.Avatar .SignedUser}}
+				{{ctx.AvatarUtils.Avatar .SignedUser 20}}
 				<span class="gt-ellipsis">{{.SignedUser.ShortName 40}}</span>
 				{{if .SignedUser.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
 				{{if .SignedUser.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
 			</a>
 			{{range $org := .Orgs}}
 				<a class="{{if eq $.ContextUser.ID $org.ID}}active{{end}} item" title="{{$org.Name}}" href="{{$org.OrganisationLink}}/{{or $page "dashboard"}}{{$listQuery}}">
-					{{ctx.AvatarUtils.Avatar $org}}
+					{{ctx.AvatarUtils.Avatar $org 20}}
 					<span class="gt-ellipsis">{{$org.ShortName 40}}</span>
 					{{if $org.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
 					{{if $org.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}

@@ -133,7 +133,7 @@
 								<td class="tw-text-right">
 									<form method="post" class="form-fetch-action tw-inline-block">
 										<input type="hidden" name="action" value="mirror-sync">
-										<button type="submit" class="ui primary tiny button inline">{{ctx.Locale.Tr "repo.settings.sync_mirror"}}</button>
+										<button type="submit" class="ui primary button inline">{{ctx.Locale.Tr "repo.settings.sync_mirror"}}</button>
 									</form>
 								</td>
 							</tr>
@@ -229,7 +229,7 @@
 									<div class="flex-text-block tw-justify-end">
 										<button
 											type="button"
-											class="ui tiny icon button show-modal"
+											class="ui icon button show-modal"
 											data-modal="#push-mirror-edit-modal"
 											data-tooltip-content="{{ctx.Locale.Tr "repo.settings.mirror_settings.push_mirror.edit_sync_time"}}"
 											data-modal-push-mirror-edit-id="{{.ID}}"
@@ -241,12 +241,12 @@
 										<form method="post" class="form-fetch-action">
 											<input type="hidden" name="action" value="push-mirror-sync">
 											<input type="hidden" name="push_mirror_id" value="{{.ID}}">
-											<button type="submit" class="ui primary tiny icon button" data-tooltip-content="{{ctx.Locale.Tr "repo.settings.sync_mirror"}}">{{svg "octicon-sync"}}</button>
+											<button type="submit" class="ui primary icon button" data-tooltip-content="{{ctx.Locale.Tr "repo.settings.sync_mirror"}}">{{svg "octicon-sync"}}</button>
 										</form>
 										<form method="post" class="form-fetch-action">
 											<input type="hidden" name="action" value="push-mirror-remove">
 											<input type="hidden" name="push_mirror_id" value="{{.ID}}">
-											<button type="submit" class="ui basic red tiny icon button" data-tooltip-content="{{ctx.Locale.Tr "remove"}}">{{svg "octicon-trash"}}</button>
+											<button type="submit" class="ui basic red icon button" data-tooltip-content="{{ctx.Locale.Tr "remove"}}">{{svg "octicon-trash"}}</button>
 										</form>
 									</div>
 								</td>

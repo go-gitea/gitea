@@ -241,7 +241,6 @@ async function loadTabItems() {
           <svg-icon name="octicon-tag" :size="16" class="tw-mr-1"/>{{ textTags }}
         </button>
       </div>
-      <div class="branch-tag-divider"/>
       <div class="scrolling menu flex-items-menu" ref="elScrollContainer">
         <svg-icon name="octicon-rss" symbol-id="svg-symbol-octicon-rss"/>
         <div class="loading-indicator is-loading" v-if="tabLoadingStates[selectedTab] === 'loading'"/>

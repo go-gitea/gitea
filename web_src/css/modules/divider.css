@@ -16,6 +16,12 @@ h4.divider {
   border-top: 1px solid var(--color-secondary);
 }
 
+.ui.dropdown .menu > .divider,
+.tippy-box[data-theme="menu"] .divider {
+  width: auto;
+  margin: 4px -4px; /* undo the menu's padding */
+}
+
 .divider.divider-text {
   display: flex;
   align-items: center;

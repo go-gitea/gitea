@@ -111,7 +111,7 @@
 						<td class="tw-text-right">
 							{{if $editable}}
 								{{$toggleText := ctx.Locale.Tr (Iif .IsDisabled "actions.runners.enable_runner" "actions.runners.disable_runner")}}
-								<button type="button" class="ui tiny basic icon button link-action" data-url="{{$.Link}}/{{.ID}}/update-runner?disabled={{not .IsDisabled}}" data-tooltip-content="{{$toggleText}}" aria-label="{{$toggleText}}: {{.Name}}">{{svg (Iif .IsDisabled "octicon-play" "octicon-pause")}}</button>
+								<button type="button" class="ui basic icon button link-action" data-url="{{$.Link}}/{{.ID}}/update-runner?disabled={{not .IsDisabled}}" data-tooltip-content="{{$toggleText}}" aria-label="{{$toggleText}}: {{.Name}}">{{svg (Iif .IsDisabled "octicon-play" "octicon-pause")}}</button>
 							{{end}}
 						</td>
 					</tr>

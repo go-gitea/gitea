@@ -75,11 +75,11 @@
 					</div>
 				</div>
 				<div class="item-trailing">
-					<button type="button" class="ui red tiny button link-action" data-modal-confirm="#delete-gpg" data-url="{{$.Link}}/delete?type=gpg&id={{.ID}}"{{if .IsManagedBy $.ManagedGPGSourceID}} disabled title="{{ctx.Locale.Tr "settings.gpg_externally_managed"}}"{{end}}>
+					<button type="button" class="ui red button link-action" data-modal-confirm="#delete-gpg" data-url="{{$.Link}}/delete?type=gpg&id={{.ID}}"{{if .IsManagedBy $.ManagedGPGSourceID}} disabled title="{{ctx.Locale.Tr "settings.gpg_externally_managed"}}"{{end}}>
 						{{ctx.Locale.Tr "remove"}}
 					</button>
 					{{if and (not .Verified) (ne $.VerifyingID .KeyID)}}
-						<a class="ui primary tiny button" href="?verify_gpg={{.KeyID}}">{{ctx.Locale.Tr "settings.gpg_key_verify"}}</a>
+						<a class="ui primary button" href="?verify_gpg={{.KeyID}}">{{ctx.Locale.Tr "settings.gpg_key_verify"}}</a>
 					{{end}}
 				</div>
 			</div>

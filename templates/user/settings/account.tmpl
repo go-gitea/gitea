@@ -56,14 +56,14 @@
 							</div>
 							<div class="flex-text-block">
 							{{if not .IsPrimary}}
-								<button type="button" class="ui red tiny button link-action" data-modal-confirm="#delete-email" data-url="{{AppSubUrl}}/user/settings/account/email/delete?id={{.ID}}">
+								<button type="button" class="ui red button link-action" data-modal-confirm="#delete-email" data-url="{{AppSubUrl}}/user/settings/account/email/delete?id={{.ID}}">
 									{{ctx.Locale.Tr "settings.delete_email"}}
 								</button>
 								{{if .CanBePrimary}}
 									<form class="form-fetch-action" action="{{AppSubUrl}}/user/settings/account/email" method="post">
 										<input name="_method" type="hidden" value="PRIMARY">
 										<input name="id" type="hidden" value="{{.ID}}">
-										<button type="submit" class="ui primary tiny button">{{ctx.Locale.Tr "settings.primary_email"}}</button>
+										<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.primary_email"}}</button>
 									</form>
 								{{end}}
 							{{end}}
@@ -72,9 +72,9 @@
 									<input name="_method" type="hidden" value="SENDACTIVATION">
 									<input name="id" type="hidden" value="{{.ID}}">
 									{{if $.ActivationsPending}}
-										<button type="submit" disabled class="ui primary tiny button">{{ctx.Locale.Tr "settings.activations_pending"}}</button>
+										<button type="submit" disabled class="ui primary button">{{ctx.Locale.Tr "settings.activations_pending"}}</button>
 									{{else}}
-										<button type="submit" class="ui primary tiny button">{{ctx.Locale.Tr "settings.activate_email"}}</button>
+										<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.activate_email"}}</button>
 									{{end}}
 								</form>
 							{{end}}

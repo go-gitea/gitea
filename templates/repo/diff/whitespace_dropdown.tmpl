@@ -1,6 +1,6 @@
 <div class="ui dropdown tiny basic icon button" data-tooltip-content="{{ctx.Locale.Tr "repo.diff.whitespace_button"}}">
 	{{svg "gitea-whitespace"}}
-	<div class="menu">
+	<div class="menu flex-items-menu">
 		<a class="item" href="?style={{if .IsSplitStyle}}split{{else}}unified{{end}}&whitespace=show-all&show-outdated={{$.ShowOutdatedComments}}" aria-current="{{eq .WhitespaceBehavior "show-all"}}">
 			{{svg "octicon-check" 16 (Iif (eq .WhitespaceBehavior "show-all") "" "tw-invisible")}}
 			{{ctx.Locale.Tr "repo.diff.whitespace_show_everything"}}

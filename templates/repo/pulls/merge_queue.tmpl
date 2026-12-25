@@ -66,7 +66,7 @@
 								</div>
 								<div class="item-trailing">
 									{{if or $.Permission.IsAdmin $entry.CanRemove}}
-										<div class="ui dropdown tw-p-2" aria-label="{{ctx.Locale.Tr "repo.pulls.merge_queue.entry_actions"}}">
+										<div class="ui dropdown interact-bg tw-p-2 tw-rounded" aria-label="{{ctx.Locale.Tr "repo.pulls.merge_queue.entry_actions"}}">
 											{{svg "octicon-kebab-horizontal"}}
 											<div class="menu flex-items-menu">
 												{{if $.Permission.IsAdmin}}
