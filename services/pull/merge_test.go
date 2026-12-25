@@ -85,6 +85,43 @@ func TestResolveMergeMessageTemplate(t *testing.T) {
 	}
 }
 
+func TestMarkAsMergedWhenIssueAlreadyClosed(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadIssue(ctx))
+	require.NoError(t, pr.Issue.LoadRepo(ctx))
+	require.False(t, pr.Issue.IsClosed)
+	require.False(t, pr.HasMerged)
+
+	merger := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	_, err := issues_model.CloseIssue(ctx, pr.Issue, merger)
+	require.NoError(t, err)
+
+	pr.Issue = nil
+	require.NoError(t, pr.LoadIssue(ctx))
+	require.True(t, pr.Issue.IsClosed)
+
+	mergedCommitID := "1a8823cd1a9549fde083f992f6b9b87a7ab74fb3"
+	ok, err := MarkAsMerged(ctx, pr, mergedCommitID, pr.Issue.CreatedUnix, merger, issues_model.PullRequestStatusMergeable)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadIssue(ctx))
+	assert.True(t, pr.HasMerged, "merge must be recorded when the issue was closed during merge")
+	assert.True(t, pr.Issue.IsClosed)
+	assert.Equal(t, mergedCommitID, pr.MergedCommitID)
+
+	mergeComments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
+		IssueID: pr.IssueID,
+		Type:    issues_model.CommentTypeMergePull,
+	})
+	require.NoError(t, err)
+	assert.NotEmpty(t, mergeComments, "merge timeline entry must be created")
+}
+
 func TestMergeIntentWithMissingCommit(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
