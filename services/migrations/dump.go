@@ -219,9 +219,7 @@ func (g *RepositoryDumper) CreateTopics(_ context.Context, topics ...string) err
 	}
 	defer f.Close()
 
-	bs, err := yaml.Marshal(map[string]any{
-		"topics": topics,
-	})
+	bs, err := yaml.Marshal(base.Topics{Topics: topics})
 	if err != nil {
 		return err
 	}
@@ -629,18 +627,26 @@ func RestoreRepository(ctx context.Context, baseDir, ownerName, repoName string,
 	if err != nil {
 		return err
 	}
+	var migrateOpts base.MigrateOptions
+	if err := updateOptionsUnits(&migrateOpts, units); err != nil {
+		return err
+	}
+	if validation {
+		dir, cleanup, err := setting.AppDataTempDir("restore-repo").MkdirTempRandom("metadata-")
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		if err := downloader.prepareMetadata(ctx, migrateOpts, dir); err != nil {
+			return err
+		}
+	}
 	opts, err := downloader.getRepoOptions()
 	if err != nil {
 		return err
 	}
 	tp, _ := strconv.Atoi(opts["service_type"])
-
-	migrateOpts := base.MigrateOptions{
-		GitServiceType: structs.GitServiceType(tp),
-	}
-	if err := updateOptionsUnits(&migrateOpts, units); err != nil {
-		return err
-	}
+	migrateOpts.GitServiceType = structs.GitServiceType(tp)
 
 	if err = migrateRepository(ctx, downloader, uploader, migrateOpts, nil); err != nil {
 		if err1 := uploader.Rollback(); err1 != nil {

@@ -1,0 +1,86 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "description": "Repository dump metadata. Additional fields may be present in older dumps.",
+    "definitions": {
+        "repository": {
+            "type": "object"
+        },
+        "topics": {
+            "type": "object",
+            "required": ["topics"],
+            "properties": {
+                "topics": {"type": "array", "items": {"type": "string"}}
+            }
+        },
+        "labels": {
+            "type": "array",
+            "items": {"$ref": "label.json"}
+        },
+        "reactions": {
+            "type": "array",
+            "items": {"$ref": "reaction.json"}
+        },
+        "releases": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["tag_name"],
+                "properties": {
+                    "assets": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["size", "download_count"],
+                            "properties": {
+                                "size": {"type": "integer"},
+                                "download_count": {"type": "integer"}
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "pullRequests": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["number"],
+                "properties": {
+                    "number": {"type": "integer"},
+                    "labels": {"$ref": "#/definitions/labels"},
+                    "reactions": {"$ref": "#/definitions/reactions"}
+                }
+            }
+        },
+        "comments": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["issue_index"],
+                "properties": {
+                    "issue_index": {"type": "integer"},
+                    "reactions": {"$ref": "#/definitions/reactions"}
+                }
+            }
+        },
+        "reviews": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["issue_index"],
+                "properties": {
+                    "issue_index": {"type": "integer"},
+                    "comments": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "reactions": {"$ref": "#/definitions/reactions"}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

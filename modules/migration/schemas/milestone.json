@@ -17,7 +17,7 @@
 	    },
 	    "deadline": {
 		"description": "Deadline after which the milestone is overdue.",
-		"type": "string",
+		"type": ["string", "null"],
 		"format": "date-time"
 	    },
 	    "created": {
@@ -27,7 +27,7 @@
 	    },
 	    "updated": {
 		"description": "Last update time.",
-		"type": "string",
+		"type": ["string", "null"],
 		"format": "date-time"
 	    },
 	    "closed": {
