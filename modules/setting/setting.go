@@ -130,6 +130,7 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 
 	loadOAuth2From(cfg)
 	loadSecurityFrom(cfg)
+	loadEgressFrom(cfg)
 	if err := loadAttachmentFrom(cfg); err != nil {
 		return err
 	}
@@ -236,7 +237,8 @@ func LoadSettings() {
 	LoadQueueSettings()
 	loadProjectFrom(CfgProvider)
 	loadMimeTypeMapFrom(CfgProvider)
-	loadFederationFrom(CfgProvider)
+	removedSection(CfgProvider, "federation", "the unfinished federation feature has been removed")
+	loadTrustedX509From(CfgProvider)
 }
 
 // LoadSettingsForInstall initializes the settings for install

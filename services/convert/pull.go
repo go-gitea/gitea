@@ -118,6 +118,7 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		Deadline:       apiIssue.Deadline,
 		Created:        pr.Issue.CreatedUnix.AsTimePtr(),
 		Updated:        pr.Issue.UpdatedUnix.AsTimePtr(),
+		Closed:         pr.Issue.ClosedUnix.AsTimePtr(),
 		PinOrder:       util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
 		ContentVersion: apiIssue.ContentVersion,
 
@@ -163,16 +164,12 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		apiPullRequest.RequestedReviewersTeams = append(apiPullRequest.RequestedReviewersTeams, convertedTeam)
 	}
 
-	if pr.Issue.ClosedUnix != 0 {
-		apiPullRequest.Closed = pr.Issue.ClosedUnix.AsTimePtr()
-	}
-
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		log.Error("OpenRepository[%s]: %v", pr.BaseRepo.FullName(), err)
 		return nil
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	exist, err := git_model.IsBranchExist(ctx, pr.BaseRepoID, pr.BaseBranch)
 	if err != nil {
@@ -371,11 +368,11 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		return nil, err
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, baseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, baseRepo)
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	apiRepo := ToRepo(ctx, baseRepo, baseRepoPerm)
 
@@ -417,6 +414,7 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 			Deadline:       apiIssue.Deadline,
 			Created:        pr.Issue.CreatedUnix.AsTimePtr(),
 			Updated:        pr.Issue.UpdatedUnix.AsTimePtr(),
+			Closed:         pr.Issue.ClosedUnix.AsTimePtr(),
 			PinOrder:       util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
 			ContentVersion: apiIssue.ContentVersion,
 
@@ -453,10 +451,6 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 			}
 
 			apiPullRequest.RequestedReviewersTeams = append(apiPullRequest.RequestedReviewersTeams, convertedTeam)
-		}
-
-		if pr.Issue.ClosedUnix != 0 {
-			apiPullRequest.Closed = pr.Issue.ClosedUnix.AsTimePtr()
 		}
 
 		baseBranch, ok := baseBranchCache[pr.BaseBranch]

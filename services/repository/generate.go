@@ -247,9 +247,9 @@ func processGiteaTemplateFile(ctx context.Context, tmpDir string, templateRepo, 
 		if err != nil || !expand {
 			return err
 		}
-		err = substGiteaTemplateFile(tmpDir, relPath, expansionMap, maxValueLen, &budget)
+		err = substGiteaTemplateFile(tmpDir, treePath, expansionMap, maxValueLen, &budget)
 		if errors.Is(err, util.ErrNotRegularPathFile) {
-			skippedFiles = append(skippedFiles, relPath)
+			skippedFiles = append(skippedFiles, treePath)
 			return nil
 		}
 		return err
@@ -377,18 +377,20 @@ func (gro GenerateRepoOptions) IsValid() bool {
 }
 
 func filePathSanitize(s string) string {
-	fields := strings.Split(filepath.ToSlash(s), "/")
+	fields := strings.Split(s, "/")
 	for i, field := range fields {
-		field = util.PathNameValidator().InvalidChars.ReplaceAllString(field, "_")
-		field = util.PathNameValidator().InvalidNames.ReplaceAllString(field, "_")
 		field = strings.TrimSpace(field)
-		if strings.HasPrefix(field, "..") {
-			field = "__" + field[2:]
-		}
-		if strings.EqualFold(field, ".git") {
+		field = util.PathNameValidator().InvalidChars.ReplaceAllString(field, "_")
+		field = util.PathNameValidator().InvalidNames.ReplaceAllStringFunc(field, func(s string) string {
+			return strings.Repeat("_", len(s))
+		})
+		if util.AsciiEqualFold(field, ".git") {
 			field = "_" + field[1:]
 		}
 		fields[i] = field
 	}
-	return filepath.Clean(filepath.FromSlash(strings.Trim(strings.Join(fields, "/"), "/")))
+	if s = util.PathJoinRelX(fields...); s == "" {
+		return "_" // the output is for generated files, so we don't want to return "." or empty string, which is not a valid file name
+	}
+	return s
 }

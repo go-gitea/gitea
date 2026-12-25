@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
 
 	"github.com/stretchr/testify/assert"
@@ -65,18 +67,74 @@ func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 	}
 }
 
+func TestListWorkflowsInDirsLimits(t *testing.T) {
+	mixed := []git.FastImportFile{
+		{Path: ".gitea/workflows/dir.yml/README.md"},
+		{Path: ".gitea/workflows/submodule.yml", Mode: git.EntryModeCommit, Content: strings.Repeat("1", 40)},
+		{Path: ".gitea/workflows/symlink.yml", Mode: git.EntryModeSymlink, Content: "workflow.yaml"},
+		{Path: ".gitea/workflows/workflow.yaml"},
+	}
+	workflows := make([]git.FastImportFile, maxWorkflowFiles)
+	workflowContent := strings.Repeat("x", maxWorkflowFilesTotalSize/maxWorkflowFiles)
+	for i := range workflows {
+		workflows[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.yml", i), Content: workflowContent}
+	}
+	otherFiles := make([]git.FastImportFile, maxWorkflowTreeEntries+1)
+	for i := range otherFiles {
+		otherFiles[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.txt", i)}
+	}
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
+		{Ref: "refs/heads/mixed", Files: append(mixed, otherFiles[:maxWorkflowFiles]...)},
+		{Ref: "refs/heads/limit", Files: workflows},
+		{Ref: "refs/heads/too-many", From: ":2", Files: []git.FastImportFile{{Path: ".gitea/workflows/extra.yml"}}},
+		{Ref: "refs/heads/too-large", From: ":2", Files: []git.FastImportFile{{Path: workflows[0].Path, Content: workflowContent + "x"}}},
+		{Ref: "refs/heads/truncated", Files: otherFiles},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	list := func(branch string) (git.Entries, error) {
+		commit, err := gitRepo.GetBranchCommit(t.Context(), branch)
+		require.NoError(t, err)
+		_, entries, err := listWorkflowsInDirs(t.Context(), gitRepo, commit, []string{".gitea/workflows"})
+		return entries, err
+	}
+
+	entries, err := list("mixed")
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	assert.Equal(t, "symlink.yml", entries[0].Name())
+	content, err := GetContentFromEntry(t.Context(), gitRepo, entries[0])
+	require.NoError(t, err)
+	assert.Equal(t, "workflow.yaml", string(content))
+	assert.Equal(t, "workflow.yaml", entries[1].Name())
+
+	entries, err = list("limit")
+	require.NoError(t, err)
+	assert.Len(t, entries, maxWorkflowFiles)
+	_, err = list("too-many")
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+	_, err = list("too-large")
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+
+	_, err = list("truncated")
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+	assert.ErrorContains(t, err, "too many entries")
+}
+
 func TestPathFilterBudget(t *testing.T) {
 	defer test.MockVariableValue(&setting.Actions.WorkflowDirs, []string{".gitea/workflows"})()
 	workflow := func(path, on string) git.FastImportFile {
 		return git.FastImportFile{Path: ".gitea/workflows/" + path, Content: string(fullWorkflowContent("on: {push: {" + on + "}}"))}
 	}
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/main", Files: []git.FastImportFile{
 			workflow("branch.yml", "branches: [other], paths: ['**']"),
 			workflow("disabled.yml", "paths: ['**']"),
 			workflow("prefix.yml", "paths: ['src/**', '!**/*.md']"),
 		}},
-		{Ref: "refs/heads/main", Parent: ":1", Files: []git.FastImportFile{{Path: "README.md"}}},
+		{Ref: "refs/heads/main", From: ":1", Files: []git.FastImportFile{{Path: "README.md"}}},
 	})
 	require.NoError(t, err)
 	gitRepo, err := git.OpenRepository(t.Context(), repo)
@@ -268,15 +326,29 @@ func TestDetectMatched(t *testing.T) {
 		{
 			desc:         "HookEventRelease(release) `published` action matches GithubEventRelease(release) with `published` activity type",
 			triggedEvent: webhook_module.HookEventRelease,
-			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
 			yamlOn:       "on:\n  release:\n    types: [published]",
 			expected:     detectMatched,
 		},
 		{
 			desc:         "HookEventRelease(release) doesn't match an invalid activity type pattern",
 			triggedEvent: webhook_module.HookEventRelease,
-			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
 			yamlOn:       "on:\n  release:\n    types: [\"[\"]",
+			expected:     detectNotApplicable,
+		},
+		{
+			desc:         "HookEventRelease(release) `published` action of a release matches GithubEventRelease(release) with `released` activity type",
+			triggedEvent: webhook_module.HookEventRelease,
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
+			yamlOn:       "on:\n  release:\n    types: [released]",
+			expected:     detectMatched,
+		},
+		{
+			desc:         "HookEventRelease(release) `published` action of a pre-release doesn't match GithubEventRelease(release) with `released` activity type",
+			triggedEvent: webhook_module.HookEventRelease,
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{IsPrerelease: true}},
+			yamlOn:       "on:\n  release:\n    types: [released]",
 			expected:     detectNotApplicable,
 		},
 		{

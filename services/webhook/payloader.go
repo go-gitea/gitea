@@ -69,7 +69,8 @@ func newPayload[T any](rc payloadConvertor[T], data []byte, event webhook_module
 	case webhook_module.HookEventPullRequest, webhook_module.HookEventPullRequestAssign, webhook_module.HookEventPullRequestLabel,
 		webhook_module.HookEventPullRequestMilestone, webhook_module.HookEventPullRequestSync, webhook_module.HookEventPullRequestReviewRequest:
 		return convertUnmarshalledJSON(rc.PullRequest, data)
-	case webhook_module.HookEventPullRequestReviewApproved, webhook_module.HookEventPullRequestReviewRejected, webhook_module.HookEventPullRequestReviewComment:
+	case webhook_module.HookEventPullRequestReviewApproved, webhook_module.HookEventPullRequestReviewRejected, webhook_module.HookEventPullRequestReviewComment,
+		webhook_module.HookEventPullRequestReviewDismissed:
 		return convertUnmarshalledJSON(func(p *api.PullRequestPayload) (T, error) {
 			return rc.Review(p, event)
 		}, data)

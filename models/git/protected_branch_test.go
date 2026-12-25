@@ -301,3 +301,14 @@ func TestNewProtectBranchPriority(t *testing.T) {
 		assert.Equal(t, ProtectedBranchConfig{}, loaded.ProtectedBranchConfig)
 	})
 }
+
+func TestDefaultMergeQueueMethod(t *testing.T) {
+	allowAll := repo_model.PullRequestsConfig{AllowMerge: true, AllowRebase: true, AllowRebaseMerge: true, AllowSquash: true, AllowFastForwardOnly: true}
+	repoDefault, unsupportedDefault, disallowedDefault := allowAll, allowAll, allowAll
+	repoDefault.DefaultMergeStyle = repo_model.MergeStyleSquash
+	unsupportedDefault.DefaultMergeStyle = repo_model.MergeStyleFastForwardOnly
+	disallowedDefault.DefaultMergeStyle, disallowedDefault.AllowMerge = repo_model.MergeStyleMerge, false
+	assert.Equal(t, repo_model.MergeStyleSquash, DefaultMergeQueueConfig(&repoDefault).MergeMethod)
+	assert.Equal(t, repo_model.MergeStyleMerge, DefaultMergeQueueConfig(&unsupportedDefault).MergeMethod)
+	assert.Equal(t, repo_model.MergeStyleRebase, DefaultMergeQueueConfig(&disallowedDefault).MergeMethod)
+}

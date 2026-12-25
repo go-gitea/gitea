@@ -84,7 +84,36 @@ func canWriteCode(ctx context.Context, repo *repo_model.Repository, doer *user_m
 	return perm.CanWrite(unit.TypeCode), nil
 }
 
+var ErrImmutableRelease = util.ErrorWrap(util.ErrUnprocessableContent, "release is immutable")
+
+func assertReleaseMutable(old, rel *repo_model.Release, assetsChanged bool) error {
+	var field string
+	switch {
+	case !old.IsImmutable:
+		return nil
+	case old.IsTag:
+		return repo_model.ErrImmutableTag
+	case rel.TagName != old.TagName:
+		field = "tag_name"
+	case rel.Target != old.Target:
+		field = "target_commitish"
+	case rel.IsDraft:
+		field = "state"
+	case assetsChanged:
+		field = "assets"
+	default:
+		return nil
+	}
+	return util.ErrorWrap(ErrImmutableRelease, "%s cannot be changed when release is immutable", field)
+}
+
 func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.User, rel *repo_model.Release, msg string) error {
+	if !rel.IsImmutable {
+		if err := repo_model.CheckTagMutable(ctx, rel.RepoID, rel.TagName); err != nil {
+			return err
+		}
+	}
+
 	err := rel.LoadAttributes(ctx)
 	if err != nil {
 		return err
@@ -127,6 +156,13 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 			if err != nil {
 				return err
 			}
+			if !rel.IsTag { // unlike tags, releases can be created without code write access
+				if contained, err := git.IsCommitInBranchOrTag(ctx, rel.Repo, commit.ID.String()); err != nil {
+					return err
+				} else if !contained {
+					return util.NewNotExistErrorf("target %q is not in any branch or tag", target)
+				}
+			}
 
 			if len(msg) > 0 {
 				if err = gitRepo.CreateAnnotatedTag(ctx, rel.TagName, msg, commit.ID.String()); err != nil {
@@ -145,7 +181,6 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 				}
 				return err
 			}
-			rel.LowerTagName = strings.ToLower(rel.TagName)
 
 			objectFormat := git.ObjectFormatFromName(rel.Repo.ObjectFormatName)
 			commits := repository.NewPushCommits()
@@ -191,14 +226,15 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 
 // UpdateLatestRelease follows GitHub's make_latest, except that omitting it lets a newly published release become the latest only if it is the newest by date
 func UpdateLatestRelease(ctx context.Context, repo *repo_model.Repository, rel *repo_model.Release, wasEligible bool, makeLatest api.MakeLatest) error {
+	latestReleaseID := repo_model.GetLatestReleaseID(ctx, repo)
 	switch {
 	case makeLatest == api.MakeLatestTrue && rel.CanBeLatest():
 		return repo_model.SetLatestReleaseID(ctx, repo, rel.ID)
 	case makeLatest == api.MakeLatestLegacy:
-		return repo_model.UnsetLatestReleaseID(ctx, repo, repo.LatestReleaseID)
-	case repo.LatestReleaseID == rel.ID && !rel.CanBeLatest():
+		return repo_model.UnsetLatestReleaseID(ctx, repo, latestReleaseID)
+	case latestReleaseID == rel.ID && !rel.CanBeLatest():
 		return repo_model.UnsetLatestReleaseID(ctx, repo, rel.ID)
-	case wasEligible || !rel.CanBeLatest(), repo.LatestReleaseID == 0 && makeLatest != api.MakeLatestFalse:
+	case wasEligible || !rel.CanBeLatest(), latestReleaseID == 0 && makeLatest != api.MakeLatestFalse:
 		return nil
 	}
 	newest, err := db.Find[repo_model.Release](ctx, repo_model.FindReleasesOptions{ListOptions: db.ListOptions{PageSize: 2}, RepoID: repo.ID, IsPreRelease: optional.Some(false)})
@@ -206,9 +242,9 @@ func UpdateLatestRelease(ctx context.Context, repo *repo_model.Repository, rel *
 		return err
 	}
 	if makeLatest != api.MakeLatestFalse {
-		return repo_model.UnsetLatestReleaseID(ctx, repo, repo.LatestReleaseID)
+		return repo_model.UnsetLatestReleaseID(ctx, repo, latestReleaseID)
 	}
-	if repo.LatestReleaseID != 0 || len(newest) == 1 {
+	if latestReleaseID != 0 || len(newest) == 1 {
 		return nil
 	}
 	return repo_model.SetLatestReleaseID(ctx, repo, newest[1].ID)
@@ -230,12 +266,15 @@ func CreateRelease(ctx context.Context, gitRepo *git.Repository, rel *repo_model
 	}
 
 	rel.Title = util.EllipsisDisplayString(rel.Title, 255)
-	rel.LowerTagName = strings.ToLower(rel.TagName)
-	if err = db.Insert(ctx, rel); err != nil {
-		return err
-	}
-
-	if err = repo_model.AddReleaseAttachments(ctx, rel.ID, attachmentUUIDs); err != nil {
+	if err = db.WithTx(ctx, func(ctx context.Context) error {
+		if err := repo_model.LockRelease(ctx, rel); err != nil {
+			return err
+		}
+		if err := db.Insert(ctx, rel); err != nil {
+			return err
+		}
+		return repo_model.AddReleaseAttachments(ctx, rel.ID, attachmentUUIDs)
+	}); err != nil {
 		return err
 	}
 
@@ -280,11 +319,11 @@ func CreateNewTag(ctx context.Context, doer *user_model.User, repo *repo_model.R
 		}
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	rel := &repo_model.Release{
 		RepoID:       repo.ID,
@@ -315,10 +354,6 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 	if rel.ID == 0 {
 		return errors.New("UpdateRelease only accepts an exist release")
 	}
-	if err := createTag(ctx, gitRepo, doer, rel, ""); err != nil {
-		return err
-	}
-	rel.LowerTagName = strings.ToLower(rel.TagName)
 
 	oldRelease, err := repo_model.GetReleaseByID(ctx, rel.ID)
 	if err != nil {
@@ -332,7 +367,20 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 		rel.PublishedUnix = timeutil.TimeStampNow()
 	}
 
+	rel.IsImmutable = oldRelease.IsImmutable
+	if err := assertReleaseMutable(oldRelease, rel, len(addAttachmentUUIDs)+len(delAttachmentUUIDs)+len(editAttachments) > 0); err != nil {
+		return err
+	}
+
+	if err := createTag(ctx, gitRepo, doer, rel, ""); err != nil {
+		return err
+	}
+
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
+		if err = repo_model.LockRelease(ctx, rel); err != nil {
+			return err
+		}
+
 		if err = repo_model.UpdateRelease(ctx, rel); err != nil {
 			return err
 		}

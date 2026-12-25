@@ -369,7 +369,7 @@ func (d *IssuePageMetaData) retrieveReviewersData(ctx *context.Context) {
 		if d.Issue == nil {
 			data.CanChooseReviewer = true
 		} else {
-			data.CanChooseReviewer = issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, repo, d.Issue.PosterID)
+			data.CanChooseReviewer = issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, ctx.Repo.Permission, repo, d.Issue.PosterID)
 		}
 	}
 
@@ -416,7 +416,7 @@ func (d *IssuePageMetaData) retrieveReviewersData(ctx *context.Context) {
 			return
 		}
 
-		teamReviewers, err = pull_service.GetReviewerTeams(ctx, repo)
+		teamReviewers, err = issue_service.GetReviewerTeams(ctx, repo)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

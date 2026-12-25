@@ -62,6 +62,7 @@ func TestIfNeedApproval(t *testing.T) {
 		{"fork PR with write permission does not need approval", forkRun, normalUser, alwaysWrite, noMerged, assert.False},
 		{"fork PR with merged PR but no write permission does not need approval", forkRun, normalUser, neverWrite, hasMerged, assert.False},
 		{"fork PR with no write and no merged PR needs approval", forkRun, normalUser, neverWrite, noMerged, assert.True},
+		{"fork PR by the actions user is not trusted by its merged PRs", forkRun, user_model.NewActionsUser(), neverWrite, hasMerged, assert.True},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			need, err := ifNeedApprovalWith(t.Context(), tt.run, repo, tt.user, tt.canWrite, tt.hasMerged)
@@ -160,7 +161,7 @@ func TestMergeQueueWorkflowEvents(t *testing.T) {
 
 	const groupRef = "refs/heads/gitea-merge-queue/master/pr-1"
 	const touchingRef, laterRef = "refs/heads/gitea-merge-queue/master/pr-2", "refs/heads/gitea-merge-queue/master/pr-3"
-	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{
 		{
 			Ref: groupRef,
 			Files: []git.FastImportFile{{Path: ".gitea/workflows/queue.yml", Content: `
@@ -175,8 +176,8 @@ on: {merge_group: {paths-ignore: [README.md, '.gitea/**']}}
 jobs: {test: {runs-on: linux, steps: [{run: echo done}]}}
 `}},
 		},
-		{Ref: touchingRef, Parent: ":1", Files: []git.FastImportFile{{Path: "deploy/app.yml", Content: "app"}}},
-		{Ref: laterRef, Parent: ":2", Files: []git.FastImportFile{{Path: "README.md", Content: "later"}}},
+		{Ref: touchingRef, From: ":1", Files: []git.FastImportFile{{Path: "deploy/app.yml", Content: "app"}}},
+		{Ref: laterRef, From: ":2", Files: []git.FastImportFile{{Path: "README.md", Content: "later"}}},
 	}))
 	defer func() {
 		assert.NoError(t, git.RemoveRef(ctx, repo, touchingRef))

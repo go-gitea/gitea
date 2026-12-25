@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gitea.dev/modules/cache"
@@ -152,7 +153,7 @@ func InitSimple() error {
 
 	// when git works with gnupg (commit signing), there should be a stable home for gnupg commands
 	if _, ok := os.LookupEnv("GNUPGHOME"); !ok {
-		_ = os.Setenv("GNUPGHOME", filepath.Join(gitcmd.HomeDir(), ".gnupg"))
+		_ = os.Setenv("GNUPGHOME", defaultGnupgHome())
 	}
 	return nil
 }
@@ -164,10 +165,20 @@ func InitFull() (err error) {
 		return err
 	}
 	// remove keyboxd's stale lock, gpg times out on it after a hostname change, like on container restarts
-	if gnupgHome := filepath.Join(gitcmd.HomeDir(), ".gnupg"); os.Getenv("GNUPGHOME") == gnupgHome {
+	gnupgHome := filepath.Join(gitcmd.HomeDir(), ".gnupg")
+	switch os.Getenv("GNUPGHOME") {
+	case defaultGnupgHome(), gnupgHome:
 		_ = os.Remove(filepath.Join(gnupgHome, "public-keys.d", "pubring.db.lock"))
 	}
-	return syncGitConfig(context.Background())
+	ctx := context.Background()
+	if err = syncGitConfig(ctx); err != nil {
+		return err
+	}
+	abbrev, _ := configGet(ctx, "core.abbrev")
+	if n, err := strconv.Atoi(abbrev); err == nil && n >= 7 { // markup only links hashes of at least 7 characters
+		setting.GitConfig.ShortHashLength = n
+	}
+	return nil
 }
 
 // RunGitTests helps to init the git module and run tests.

@@ -102,10 +102,7 @@ func commonResetPassword(ctx *context.Context) (*user_model.User, *auth.TwoFacto
 
 	ctx.Data["Title"] = ctx.Tr("auth.reset_password")
 	ctx.Data["Code"] = code
-
-	if nil != ctx.Doer {
-		ctx.Data["user_signed_in"] = true
-	}
+	prepareCommonAuthPageData(ctx, CommonAuthOptions{})
 
 	if len(code) == 0 {
 		ctx.Flash.Error(ctx.Tr("auth.invalid_code_forgot_password", setting.AppSubURL+"/user/forgot_password"), true)
@@ -222,7 +219,7 @@ func ResetPasswdPost(ctx *context.Context) {
 
 	log.Trace("User password reset: %s", u.Name)
 	ctx.Data["IsResetFailed"] = true
-	remember := len(ctx.FormString("remember")) != 0
+	remember := ctx.FormBool("remember")
 
 	if regenerateScratchToken {
 		// Invalidate the scratch token.

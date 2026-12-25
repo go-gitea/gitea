@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
@@ -23,6 +24,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/indexer/issues"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -173,7 +175,7 @@ func TestIssueViews(t *testing.T) {
 	t.Run("SearchIssues", func(t *testing.T) {
 		session := loginUser(t, "user2")
 
-		expectedIssueCount := min(20, setting.UI.IssuePagingNum) // 20 is from the fixtures
+		expectedIssueCount := min(17, setting.UI.IssuePagingNum) // 17 is from the fixtures
 
 		link, _ := url.Parse("/issues/search")
 		checkIssues := func(expectedCount int, expectedTotal string) {
@@ -193,7 +195,7 @@ func TestIssueViews(t *testing.T) {
 		query.Add("since", since)
 		query.Add("before", before)
 		link.RawQuery = query.Encode()
-		checkIssues(11, "")
+		checkIssues(8, "")
 		query.Del("since")
 		query.Del("before")
 
@@ -203,11 +205,11 @@ func TestIssueViews(t *testing.T) {
 
 		query.Set("state", "all")
 		link.RawQuery = query.Encode()
-		checkIssues(20, "22")
+		checkIssues(18, "21")
 
 		query.Add("limit", "5")
 		link.RawQuery = query.Encode()
-		checkIssues(5, "22")
+		checkIssues(5, "21")
 
 		query = url.Values{"assigned": {"true"}, "state": {"all"}}
 		link.RawQuery = query.Encode()
@@ -223,7 +225,7 @@ func TestIssueViews(t *testing.T) {
 
 		query = url.Values{"owner": {"user2"}} // user
 		link.RawQuery = query.Encode()
-		checkIssues(8, "")
+		checkIssues(7, "")
 
 		query = url.Values{"owner": {"org3"}} // organization
 		link.RawQuery = query.Encode()
@@ -235,7 +237,7 @@ func TestIssueViews(t *testing.T) {
 	})
 
 	t.Run("SearchIssuesWithLabels", func(t *testing.T) {
-		expectedIssueCount := min(20, setting.UI.IssuePagingNum) // 20 is from the fixtures
+		expectedIssueCount := min(17, setting.UI.IssuePagingNum) // 17 is from the fixtures
 
 		session := loginUser(t, "user1")
 		link, _ := url.Parse("/issues/search")
@@ -347,6 +349,10 @@ func TestIssueViews(t *testing.T) {
 
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: issue.RepoID})
+		enableRepoDependencies(t, repo.ID)
+		assert.NoError(t, issues_model.CreateIssueDependency(t.Context(),
+			unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), issue,
+			unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 5})))
 
 		req := NewRequest(t, "GET", fmt.Sprintf("%s/issues/%d", repo.Link(), issue.Index))
 		resp := session.MakeRequest(t, req, http.StatusOK)
@@ -357,6 +363,13 @@ func TestIssueViews(t *testing.T) {
 
 		ref, _ = htmlDoc.Find(`.timeline-item.comment:not(.issue-content-comment) .reference-issue`).Attr("data-reference")
 		assert.Equal(t, setting.AppURL+"user2/repo1/issues/1#issuecomment-2", ref)
+
+		sidebarReference := htmlDoc.Find(`[data-tooltip-content="user2/repo1#1"]`)
+		assert.Equal(t, "/user2/repo1/issues/1", sidebarReference.Find("a").AttrOr("href", ""))
+		assert.Equal(t, "user2/repo1#1", sidebarReference.Find("button").AttrOr("data-clipboard-text", ""))
+
+		dependencyItem := htmlDoc.Find(`.issue-dependency-title[href="/user2/repo1/issues/4"]`).Parent()
+		assert.Equal(t, "/user2/repo1", dependencyItem.Find(`a[data-tooltip-content="user2/repo1"]`).AttrOr("href", ""))
 	})
 
 	t.Run("UpdateIssueDeadline", func(t *testing.T) {
@@ -446,6 +459,35 @@ func TestIssueIDsReviewRequestedDirectTeamAndSuperseded(t *testing.T) {
 		assert.ElementsMatch(t, expectedIDs, issueIDs, "user %d", userID)
 		assert.EqualValues(t, len(expectedIDs), total, "user %d", userID)
 	}
+}
+
+func TestIssueSearchFollowsReviewsAndDeletion(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	user8 := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user8"}) // has no review on pull 3 in the fixtures
+	token2 := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteIssue)
+	token8 := getUserToken(t, "user8", auth_model.AccessTokenScopeWriteRepository)
+	assertFound := func(opts issues.SearchOptions, found bool) {
+		t.Helper()
+		opts.Keyword = "third"
+		opts.RepoIDs = []int64{1}
+		assert.EventuallyWithT(t, func(c *assert.CollectT) {
+			ids, _, err := issues.SearchIssues(t.Context(), &opts)
+			assert.NoError(c, err)
+			assert.Equal(c, found, slices.Contains(ids, 3))
+		}, 10*time.Second, 10*time.Millisecond)
+	}
+
+	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/requested_reviewers", &api.PullReviewRequestOptions{Reviewers: []string{"user8"}}).AddTokenAuth(token2), http.StatusCreated)
+	assertFound(issues.SearchOptions{ReviewRequestedID: optional.Some(user8.ID)}, true)
+
+	resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/reviews", &api.CreatePullReviewOptions{Event: api.ReviewStateComment, Body: "looks fine"}).AddTokenAuth(token8), http.StatusOK)
+	assertFound(issues.SearchOptions{ReviewedID: optional.Some(user8.ID)}, true)
+	MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/user2/repo1/pulls/3/reviews/%d", DecodeJSON(t, resp, &api.PullReview{}).ID).AddTokenAuth(token8), http.StatusNoContent)
+	assertFound(issues.SearchOptions{ReviewedID: optional.Some(user8.ID)}, false)
+
+	assertFound(issues.SearchOptions{}, true)
+	MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/repos/user2/repo1/issues/3").AddTokenAuth(token2), http.StatusNoContent)
+	assertFound(issues.SearchOptions{}, false)
 }
 
 func testNewIssue(t *testing.T, session *TestSession, user, repo, title, content string) string {
@@ -555,7 +597,8 @@ func TestEditIssue(t *testing.T) {
 		"content_version": "1",
 		"context":         fmt.Sprintf("/%s/%s", "user2", "repo1"),
 	})
-	session.MakeRequest(t, req, http.StatusOK)
+	resp := session.MakeRequest(t, req, http.StatusOK)
+	assert.EqualValues(t, 1, DecodeJSON(t, resp, map[string]any{})["contentVersion"]) // unchanged content is not saved again
 }
 
 func TestIssueCommentClose(t *testing.T) {

@@ -81,6 +81,7 @@ type DiffLine struct {
 	Comments    issues_model.CommentList // related PR code comments
 	SectionInfo *DiffLineSectionInfo
 	IsTruncated bool
+	NoEOL       bool // followed by "\ No newline at end of file"
 
 	cachedDiffInline *DiffInlineComputed
 }
@@ -1101,7 +1102,9 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 				return nil, fmt.Errorf("unexpected line in hunk: %s", string(lineBytes))
 			}
 			// Technically this should be the end the file!
-			// FIXME: we should be putting a marker at the end of the file if there is no terminal new line
+			if !curFile.IsIncomplete && curSection != nil && len(curSection.Lines) > 0 { // once a line is skipped, all later ones are too
+				curSection.Lines[len(curSection.Lines)-1].NoEOL = true
+			}
 			continue
 		case '+':
 			curFile.Addition++
@@ -1591,6 +1594,9 @@ func CommentAsDiff(ctx context.Context, c *issues_model.Comment) (*Diff, error) 
 	secs := diff.Files[0].Sections
 	if len(secs) == 0 {
 		return nil, fmt.Errorf("no sections found for comment ID: %d", c.ID)
+	}
+	for _, line := range secs[0].Lines {
+		line.NoEOL = false // the patch ends at the commented line, so that line's marker is never in it
 	}
 	return diff, nil
 }

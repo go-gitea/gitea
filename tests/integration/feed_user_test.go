@@ -9,11 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	activities_model "gitea.dev/models/activities"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -171,6 +174,27 @@ func TestFeedUser(t *testing.T) {
 				MakeRequest(t, reqAllowed, http.StatusOK)
 			})
 		}
+	})
+
+	t.Run("Links", func(t *testing.T) {
+		require.NoError(t, db.Insert(t.Context(), []*activities_model.Action{
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionPublishRelease, RefName: "refs/tags/v#1%20", Content: "1"},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionMirrorSyncCreate, RefName: "refs/tags/v1.1"},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionCommitRepo, RefName: "refs/heads/master", Content: `{"Len":2,"CompareURL":"user2/repo1/compare/a...b"}`},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionCommitRepo, RefName: "refs/heads/develop", Content: `{"Len":2}`},
+		}))
+		for link, expectedPaths := range map[string][]string{
+			"/user2/repo1.rss":                         {"/releases/tag/v%231%2520", "/src/tag/v1.1", "/compare/a...b", "/src/branch/develop"},
+			"/user2/repo1/releases.rss":                {"/releases"},
+			"/user2/repo1/rss/branch/master":           {"/src/branch/master"},
+			"/user2/repo1/rss/branch/master/README.md": {"/src/branch/master/README.md"},
+		} {
+			body := MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body.String()
+			for _, path := range expectedPaths {
+				assert.Contains(t, body, "<link>"+setting.AppURL+"user2/repo1"+path+"</link>")
+			}
+		}
+		assert.Contains(t, MakeRequest(t, NewRequest(t, "GET", "/user2?tab=activity"), http.StatusOK).Body.String(), `"/user2/repo1/releases/tag/v%231%2520"`)
 	})
 
 	t.Run("RepoTagsWithoutReleasesAccess", func(t *testing.T) {

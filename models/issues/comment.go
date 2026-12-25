@@ -260,6 +260,8 @@ type CommentMetaData struct {
 	ProjectWorkflowEvent project_model.WorkflowEvent `json:"project_workflow_event,omitempty"`
 
 	SpecialDoerName SpecialDoerNameType `json:"special_doer_name,omitempty"` // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
+
+	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
 }
 
 type projectWorkflowContextKey struct{}
@@ -683,7 +685,7 @@ func UpdateCommentAttachments(ctx context.Context, c *Comment, uuids []string) e
 			return fmt.Errorf("getAttachmentsByUUIDs [uuids: %v]: %w", uuids, err)
 		}
 		for i := range attachments {
-			if err := validateAttachmentForIssue(ctx, issue, attachments[i]); err != nil {
+			if err := validateAttachmentForIssue(ctx, issue, c.ID, attachments[i]); err != nil {
 				return err
 			}
 			attachments[i].IssueID = c.IssueID
@@ -872,6 +874,7 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 	if opts.SpecialDoerName != "" {
 		meta.SpecialDoerName = opts.SpecialDoerName
 	}
+	meta.MergeFailureMessage = opts.MergeFailureMessage
 	if meta == (CommentMetaData{}) {
 		return nil
 	}
@@ -1080,6 +1083,8 @@ type CreateCommentOptions struct {
 	IsForcePush        bool
 	Invalidated        bool
 	SpecialDoerName    SpecialDoerNameType // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
+
+	MergeFailureMessage string
 }
 
 // GetCommentByID returns the comment by given ID.
@@ -1305,6 +1310,7 @@ const (
 	MergeQueueRemovedConflict      MergeQueueRemovalReason = "conflict"
 	MergeQueueRemovedHeadChanged   MergeQueueRemovalReason = "head_changed"
 	MergeQueueRemovedNotMergeable  MergeQueueRemovalReason = "not_mergeable"
+	MergeQueueRemovedPushRejected  MergeQueueRemovalReason = "push_rejected"
 	MergeQueueRemovedClosed        MergeQueueRemovalReason = "closed"
 	MergeQueueRemovedMerged        MergeQueueRemovalReason = "merged"
 	MergeQueueRemovedAlreadyMerged MergeQueueRemovalReason = "already_merged"

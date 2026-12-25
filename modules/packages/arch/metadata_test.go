@@ -74,6 +74,7 @@ func TestParsePackage(t *testing.T) {
 		var buf bytes.Buffer
 		gw := gzip.NewWriter(&buf)
 		tw := tar.NewWriter(gw)
+		require.NoError(t, tw.WriteHeader(&tar.Header{Name: ".PKGINFO", Typeflag: tar.TypeSymlink, Linkname: "usr/lib/libexample.so.1"}))
 		metadata := createPKGINFOContent(packageName, packageVersion)
 		require.NoError(t, tw.WriteHeader(&tar.Header{Name: ".PKGINFO", Typeflag: tar.TypeReg, Size: int64(len(metadata))}))
 		_, err := tw.Write(metadata)
@@ -86,8 +87,9 @@ func TestParsePackage(t *testing.T) {
 			{Name: "usr/lib/libexample-hardlink.so", Typeflag: tar.TypeLink, Linkname: "usr/lib/libexample.so.1"},
 			{Name: "usr/lib/link\nname", Typeflag: tar.TypeSymlink, Linkname: "libexample.so.1"},
 			{Name: "usr/lib/link\rname", Typeflag: tar.TypeLink, Linkname: "libexample.so.1"},
+			{Name: "etc/skel/.bashrc", Typeflag: tar.TypeReg},
 			{Name: ".BUILDINFO", Typeflag: tar.TypeReg},
-			{Name: ".PKGINFO", Typeflag: tar.TypeSymlink, Linkname: "usr/lib/libexample.so.1"},
+			{Name: ".PKGINFO", Typeflag: tar.TypeReg},
 			{Name: "pax_global_header", Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": "metadata"}},
 		} {
 			require.NoError(t, tw.WriteHeader(&header))
@@ -104,13 +106,17 @@ func TestParsePackage(t *testing.T) {
 			"usr/lib/libexample.so.1",
 			"usr/lib/libexample.so",
 			"usr/lib/libexample-hardlink.so",
+			"etc/skel/.bashrc",
 		}, p.FileMetadata.Files)
 	})
 
 	for _, c := range []string{"gz", "xz", "zst"} {
 		t.Run(c, func(t *testing.T) {
 			t.Run("MissingPKGINFOFile", func(t *testing.T) {
-				data := createPackage(c, map[string]string{"dummy.txt": ""})
+				data := createPackage(c, map[string]string{
+					"usr/share/doc/.PKGINFO": "pkgname = other",
+					"./.PKGINFO":             "pkgname = other",
+				})
 
 				pp, err := ParsePackage(data)
 				assert.Nil(t, pp)
@@ -161,6 +167,7 @@ func TestParsePackageInfo(t *testing.T) {
 	t.Run("Regexp", func(t *testing.T) {
 		assert.Regexp(t, globalVars().versionPattern, "1.2_3~4+5")
 		assert.Regexp(t, globalVars().versionPattern, "1:2_3~4+5")
+		assert.Regexp(t, globalVars().versionPattern, "17:5.2.2-3")
 		assert.NotRegexp(t, globalVars().versionPattern, "a:1.0.0-1")
 		assert.NotRegexp(t, globalVars().versionPattern, "0.0.1/1-1")
 		assert.NotRegexp(t, globalVars().versionPattern, "1.0.0 -1")

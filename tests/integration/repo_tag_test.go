@@ -13,6 +13,7 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git/gitcmd"
@@ -168,6 +169,38 @@ func TestRepushTag(t *testing.T) {
 		resp = MakeRequest(t, req, http.StatusOK)
 		respRelease = DecodeJSON(t, resp, &api.Release{})
 		assert.False(t, respRelease.IsDraft)
+
+		t.Run("Immutable", func(t *testing.T) {
+			doAPIEditRepository(httpContext, &api.EditRepoOption{ImmutableReleases: new(true)})(t)
+			rel := createNewReleaseUsingAPI(t, token, owner, repo, "imm-1", "master", "imm-1", "")
+			assert.True(t, rel.IsImmutable)
+
+			htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", repo.Link()+"/releases/edit/imm-1"), http.StatusOK).Body)
+			assert.Contains(t, htmlDoc.Find(".ui.info.message").Text(), "You cannot change the tag, target or assets")
+			AssertHTMLElement(t, htmlDoc, ".dropzone", 0)
+			MakeRequest(t, NewRequest(t, "POST", rel.UploadURL+"?name=a.txt").AddTokenAuth(token), http.StatusUnprocessableEntity)
+
+			push := func(refspecs ...string) error {
+				return gitcmd.NewCommand("push", "origin").AddDynamicArguments(refspecs...).WithDir(dstPath).RunWithStderr(t.Context())
+			}
+			assert.ErrorContains(t, push("+origin/DefaultBranch:refs/tags/imm-1"), "Tag imm-1 is immutable")
+			assert.ErrorContains(t, push(":refs/tags/imm-1"), "Tag imm-1 is immutable")
+
+			MakeRequest(t, NewRequest(t, "DELETE", rel.URL).AddTokenAuth(token), http.StatusNoContent)
+			assert.NoError(t, push(":refs/tags/imm-1", "HEAD:refs/tags/draft-release"))
+			assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: 4}).IsDraft)
+			assert.ErrorContains(t, push("origin/DefaultBranch:refs/heads/imm-1"), "Ref refs/heads/imm-1 is reserved")
+			assert.ErrorContains(t, push("origin/DefaultBranch:refs/imm-1"), "Ref refs/imm-1 is reserved")
+			assert.ErrorContains(t, push("origin/DefaultBranch:refs/remotes/imm-1/HEAD"), "Ref refs/remotes/imm-1/HEAD is reserved")
+			testAPIRenameBranch(t, owner.Name, owner.Name, repo.Name, "DefaultBranch", "imm-1", http.StatusUnprocessableEntity)
+
+			doAPIEditRepository(httpContext, &api.EditRepoOption{HasReleases: new(false)})(t)
+			doAPIEditRepository(httpContext, &api.EditRepoOption{ImmutableReleases: new(true)}, func(t *testing.T, apiRepo api.Repository) {
+				assert.False(t, apiRepo.HasReleases)
+			})(t)
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/org3/repo5", &api.EditRepoOption{ImmutableReleases: new(true)}).AddTokenAuth(token), http.StatusOK)
+			assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: 5, Type: unit.TypeReleases}).ReleasesConfig().ImmutableReleases)
+		})
 	})
 }
 

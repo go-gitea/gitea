@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
 	git_model "gitea.dev/models/git"
@@ -30,6 +31,7 @@ func TestPreReceive(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	t.Run("Branch", testPreReceiveActionsBranch)
 	t.Run("Tag", testPreReceiveSystemUserTag)
+	t.Run("For", testPreReceiveActionsFor)
 	t.Run("CanWrite", testPreReceiveCanWriteCodePerBranch)
 	t.Run("QueuedMergeProtectsFiles", testPreReceiveQueuedMergeProtectsFiles)
 }
@@ -47,8 +49,8 @@ func newTestPreReceiveContext(t *testing.T, repo *repo_model.Repository, doer *u
 	permission, err := access_model.GetDoerRepoPermission(t.Context(), repo, doer)
 	require.NoError(t, err)
 	return &preReceiveContext{
-		Context:           t.Context(),
-		PreReceiveOptions: &PreReceiveOptions{HookOptions: opts, Repo: repo, GitRepo: gitRepo, Doer: doer, Permission: permission},
+		Context:        t.Context(),
+		ReceiveOptions: &ReceiveOptions{HookOptions: opts, Repo: repo, GitRepo: gitRepo, Doer: doer, Permission: permission},
 	}
 }
 
@@ -81,7 +83,7 @@ func testPreReceiveQueuedMergeProtectsFiles(t *testing.T) {
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
 	permission, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
 	require.NoError(t, err)
-	err = PreReceive(ctx, &PreReceiveOptions{
+	err = PreReceive(ctx, &ReceiveOptions{
 		HookOptions: private.HookOptions{
 			UserID: repo.OwnerID, PullRequestID: pr.ID, RefFullNames: []git.RefName{git.RefNameFromBranch(pr.BaseBranch)},
 			OldCommitIDs: []string{baseSHA}, NewCommitIDs: []string{groupSHA},
@@ -108,7 +110,7 @@ func testPreReceiveActionsBranch(t *testing.T) {
 		{name: "merge queue bypass allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireMergeQueue: true, EnableBypassAllowlist: true, BypassAllowlistUserIDs: []int64{user_model.ActionsUserID}}, allowed: true},
 		{name: "unsigned commit", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireSignedCommits: true}, errorMessage: "Branch probe is protected from unverified commit 1032bbf17fbc0d9c95bb5418dabe8f8c99278700"},
 		{name: "force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true}, forcePush: true, allowed: true},
-		{name: "force push allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true}, forcePush: true},
+		{name: "unprotected file force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true, UnprotectedFilePatterns: "test.xml"}, forcePush: true, errorMessage: "Not allowed to force-push"},
 		{name: "deletion disabled", protection: &git_model.ProtectedBranchConfig{CanPush: true}, deleteBranch: true},
 		{name: "deletion allowed", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, allowed: true},
 		{name: "pull request target", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, targetBranch: true},
@@ -156,7 +158,7 @@ func testPreReceiveActionsBranch(t *testing.T) {
 }
 
 func testPreReceiveSystemUserTag(t *testing.T) {
-	deployKey, err := deploykey_model.AddDeployKeyToken(t.Context(), 2, "tag-pusher", perm.AccessModeWrite)
+	deployKey, err := deploykey_model.AddDeployKey(t.Context(), &deploykey_model.DeployKey{RepoID: 2, KeyType: deploykey_model.KeyTypeToken, Name: "tag-pusher", Mode: perm.AccessModeWrite}, "")
 	require.NoError(t, err)
 	actionsDoer := user_model.NewActionsUserWithTaskID(53)
 	deployKeyDoer := user_model.NewDeployKeyUserWithKeyID(deployKey.ID)
@@ -203,6 +205,24 @@ func testPreReceiveSystemUserTag(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testPreReceiveActionsFor(t *testing.T) {
+	job := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{TaskID: 47})
+	require.NoError(t, job.LoadRepo(t.Context()))
+	doer := user_model.NewActionsUserWithTaskID(job.TaskID)
+	check := func(code, pulls perm.AccessMode) error {
+		job.TokenPermissions = &repo_model.ActionsTokenPermissions{UnitAccessModes: map[unit.Type]perm.AccessMode{
+			unit.TypeCode: code, unit.TypePullRequests: pulls,
+		}}
+		_, err := actions_model.UpdateRunJob(t.Context(), job, nil, "token_permissions")
+		require.NoError(t, err)
+		ctx := newTestPreReceiveContext(t, job.Repo, doer, private.HookOptions{UserID: doer.ID})
+		return preReceiveFor(ctx, "refs/for/master/topic")
+	}
+	assertUserError(t, check(perm.AccessModeRead, perm.AccessModeRead), http.StatusForbidden, "User permission denied for writing to pull-request.")
+	assert.NoError(t, check(perm.AccessModeWrite, perm.AccessModeRead))
+	assert.NoError(t, check(perm.AccessModeRead, perm.AccessModeWrite))
 }
 
 // TestPreReceiveCanWriteCodePerBranch ensures the maintainer-edit write grant is evaluated against
