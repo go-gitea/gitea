@@ -146,7 +146,7 @@ func (b *Base) RedirectForLogin(location string) {
 		// let fetch-action handles the redirect automatically
 		b.JSON(http.StatusUnauthorized, map[string]any{"redirect": location})
 	} else {
-		// keep the old behaivor, use 303 to redirect to login page
+		// keep the old behavior, use 303 to redirect to login page
 		http.Redirect(b.Resp, b.Req, location, http.StatusSeeOther)
 	}
 }

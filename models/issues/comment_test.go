@@ -13,6 +13,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,10 +40,10 @@ func TestCreateComment(t *testing.T) {
 		require.NoError(t, prepareErr)
 
 		first := &issues_model.Comment{
-			ID: 1, PosterID: 1, IssueID: 1, LabelID: 1, MilestoneID: 1, OldMilestoneID: 1, AssigneeID: 1, DependentIssueID: 2,
+			ID: 1, PosterID: 1, IssueID: 1, LabelID: 1, MilestoneID: 1, OldMilestoneID: 2, AssigneeID: 1, DependentIssueID: 2,
 		}
 		last := &issues_model.Comment{
-			ID: 2, PosterID: 2, IssueID: 4, LabelID: 2, MilestoneID: 3, OldMilestoneID: 3, AssigneeID: 2, DependentIssueID: 1,
+			ID: 2, PosterID: 2, IssueID: 4, LabelID: 2, MilestoneID: 3, OldMilestoneID: 1, AssigneeID: 2, DependentIssueID: 1,
 		}
 		comments := issues_model.CommentList{
 			{AssigneeTeamID: 8},
@@ -131,6 +132,14 @@ func TestCreateComment(t *testing.T) {
 		assert.Equal(t, attachment.Name, attachment2.Name)
 		assert.Equal(t, comment.ID, attachment2.CommentID)
 		assert.Equal(t, comment.IssueID, attachment2.IssueID)
+
+		assert.NoError(t, issues_model.UpdateCommentAttachments(t.Context(), comment, []string{attachment.UUID}), "resubmit")
+
+		otherComment := &issues_model.Comment{ID: 3, IssueID: comment.IssueID}
+		issueAttachment := unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ID: 1, IssueID: comment.IssueID})
+		for _, uuid := range []string{attachment.UUID, issueAttachment.UUID} {
+			assert.ErrorIs(t, issues_model.UpdateCommentAttachments(t.Context(), otherComment, []string{uuid}), util.ErrPermissionDenied)
+		}
 	})
 
 	t.Run("UpdateIssueNumComments", func(t *testing.T) {

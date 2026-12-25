@@ -156,8 +156,8 @@ var (
 func StripMarkdownBytes(rawBytes []byte) ([]byte, []string) {
 	once.Do(func() {
 		gdMarkdown := goldmark.New(
-			goldmark.WithExtensions(extension.Table,
-				extension.Strikethrough,
+			goldmark.WithParser(common.NewLimitedParser(parser.NewEmphasisParser())),
+			goldmark.WithExtensions(
 				extension.TaskList,
 				extension.DefinitionList,
 				common.FootnoteExtension,

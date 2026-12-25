@@ -78,7 +78,7 @@ func (entry *MergeQueueEntry) IsBlocked(ctx context.Context, gitRepo *git.Reposi
 		return false, nil
 	}
 	_, err = CheckFileProtection(ctx, gitRepo, pr.BaseBranch, entry.BaseSHA, entry.GroupHeadSHA, rule.GetProtectedFilePatterns(), 1, nil) // the final push skips this check when the last enqueuer can bypass protection
-	if IsErrFilePathProtected(err) {
+	if IsErrFilePathProtected(err) || errors.Is(err, git.ErrTooManyChangedFiles) {
 		return true, nil
 	}
 	return false, err
@@ -197,8 +197,9 @@ func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry) (er
 	}
 	baseRef := git.BranchPrefix + baseBranch
 	if err := git.PushManaged(ctx, repo, repo, git.PushOptions{
-		Branch:         last.GroupRef + ":" + baseRef, // git resolves a bare SHA to a same-named branch first, the lease rejects a base rewound since the build
-		ForceWithLease: baseRef + ":" + entries[0].BaseSHA,
+		FromCommit:     last.GroupRef,
+		ToRefName:      baseRef,
+		ForceWithLease: baseRef + ":" + entries[0].BaseSHA, // rejects a base rewound since the build
 		Env:            repo_module.FullPushingEnvironment(last.Enqueuer, last.Enqueuer, repo, repo.Name, last.PullID, last.PullRequest.Index),
 	}); err != nil {
 		if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok && (strings.Contains(rejected.StdErr, "(stale info)") || strings.Contains(rejected.StdErr, "incorrect old value provided")) {

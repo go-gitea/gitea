@@ -16,6 +16,8 @@ import (
 	"gitea.dev/models/renderhelper"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
@@ -26,14 +28,6 @@ import (
 	"github.com/gorilla/feeds"
 )
 
-func toBranchLink(ctx *context.Context, act *activities_model.Action) string {
-	return act.GetRepoAbsoluteLink(ctx) + "/src/branch/" + util.PathEscapeSegments(act.GetBranch())
-}
-
-func toTagLink(ctx *context.Context, act *activities_model.Action) string {
-	return act.GetRepoAbsoluteLink(ctx) + "/src/tag/" + util.PathEscapeSegments(act.GetTag())
-}
-
 func toIssueLink(ctx *context.Context, act *activities_model.Action) string {
 	return act.GetRepoAbsoluteLink(ctx) + "/issues/" + url.PathEscape(act.GetIssueInfos()[0])
 }
@@ -43,11 +37,19 @@ func toPullLink(ctx *context.Context, act *activities_model.Action) string {
 }
 
 func toSrcLink(ctx *context.Context, act *activities_model.Action) string {
-	return act.GetRepoAbsoluteLink(ctx) + "/src/" + util.PathEscapeSegments(act.GetBranch())
+	return act.GetRepoAbsoluteLink(ctx) + "/src/" + git.RefName(act.RefName).RefWebLinkPath()
 }
 
 func toReleaseLink(ctx *context.Context, act *activities_model.Action) string {
-	return act.GetRepoAbsoluteLink(ctx) + "/releases/tag/" + util.PathEscapeSegments(act.GetBranch())
+	return act.GetRepoAbsoluteLink(ctx) + "/releases/tag/" + util.PathEscapeSegments(act.GetTag())
+}
+
+// toAuthorEmail hides the real email address from anonymous visitors, same as convert.ToUser
+func toAuthorEmail(ctx *context.Context, user *user_model.User) string {
+	if !ctx.IsSigned {
+		return user.GetPlaceholderEmail()
+	}
+	return user.GetEmail()
 }
 
 // renderCommentMarkdown renders the comment markdown to html
@@ -90,7 +92,7 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 			titleExtra = ctx.Locale.Tr("action.rename_repo", act.GetContent(), act.GetRepoAbsoluteLink(ctx), act.ShortRepoPath(ctx))
 			link.Href = act.GetRepoAbsoluteLink(ctx)
 		case activities_model.ActionCommitRepo:
-			link.Href = toBranchLink(ctx, act)
+			link.Href = toSrcLink(ctx, act)
 			if len(act.Content) != 0 {
 				titleExtra = ctx.Locale.Tr("action.commit_repo", act.GetRepoAbsoluteLink(ctx), link.Href, act.GetBranch(), act.ShortRepoPath(ctx))
 			} else {
@@ -106,7 +108,7 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 			link.Href = act.GetRepoAbsoluteLink(ctx)
 			titleExtra = ctx.Locale.Tr("action.transfer_repo", act.GetContent(), act.GetRepoAbsoluteLink(ctx), act.ShortRepoPath(ctx))
 		case activities_model.ActionPushTag:
-			link.Href = toTagLink(ctx, act)
+			link.Href = toSrcLink(ctx, act)
 			titleExtra = ctx.Locale.Tr("action.push_tag", act.GetRepoAbsoluteLink(ctx), link.Href, act.GetTag(), act.ShortRepoPath(ctx))
 		case activities_model.ActionCommentIssue:
 			issueLink := toIssueLink(ctx, act)
@@ -157,17 +159,11 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 			link.Href = act.GetRepoAbsoluteLink(ctx)
 			titleExtra = ctx.Locale.Tr("action.delete_branch", act.GetRepoAbsoluteLink(ctx), html.EscapeString(act.GetBranch()), act.ShortRepoPath(ctx))
 		case activities_model.ActionMirrorSyncPush:
-			srcLink := toSrcLink(ctx, act)
-			if link.Href == "#" {
-				link.Href = srcLink
-			}
-			titleExtra = ctx.Locale.Tr("action.mirror_sync_push", act.GetRepoAbsoluteLink(ctx), srcLink, act.RefName, act.ShortRepoPath(ctx))
+			link.Href = toSrcLink(ctx, act)
+			titleExtra = ctx.Locale.Tr("action.mirror_sync_push", act.GetRepoAbsoluteLink(ctx), link.Href, act.RefName, act.ShortRepoPath(ctx))
 		case activities_model.ActionMirrorSyncCreate:
-			srcLink := toSrcLink(ctx, act)
-			if link.Href == "#" {
-				link.Href = srcLink
-			}
-			titleExtra = ctx.Locale.Tr("action.mirror_sync_create", act.GetRepoAbsoluteLink(ctx), srcLink, act.RefName, act.ShortRepoPath(ctx))
+			link.Href = toSrcLink(ctx, act)
+			titleExtra = ctx.Locale.Tr("action.mirror_sync_create", act.GetRepoAbsoluteLink(ctx), link.Href, act.RefName, act.ShortRepoPath(ctx))
 		case activities_model.ActionMirrorSyncDelete:
 			link.Href = act.GetRepoAbsoluteLink(ctx)
 			titleExtra = ctx.Locale.Tr("action.mirror_sync_delete", act.GetRepoAbsoluteLink(ctx), act.RefName, act.ShortRepoPath(ctx))
@@ -181,11 +177,8 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 			pullLink := toPullLink(ctx, act)
 			titleExtra = ctx.Locale.Tr("action.comment_pull", pullLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
 		case activities_model.ActionPublishRelease:
-			releaseLink := toReleaseLink(ctx, act)
-			if link.Href == "#" {
-				link.Href = releaseLink
-			}
-			titleExtra = ctx.Locale.Tr("action.publish_release", act.GetRepoAbsoluteLink(ctx), releaseLink, act.ShortRepoPath(ctx), act.Content)
+			link.Href = toReleaseLink(ctx, act)
+			titleExtra = ctx.Locale.Tr("action.publish_release", act.GetRepoAbsoluteLink(ctx), link.Href, act.ShortRepoPath(ctx), act.Content)
 		case activities_model.ActionPullReviewDismissed:
 			pullLink := toPullLink(ctx, act)
 			titleExtra = ctx.Locale.Tr("action.review_dismissed", pullLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx), act.GetIssueInfos()[1])
@@ -216,8 +209,8 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 					)
 				}
 
-				if push.Len > 1 {
-					link = &feeds.Link{Href: fmt.Sprintf("%s/%s", setting.AppSubURL, push.CompareURL)}
+				if push.Len > 1 && push.CompareURL != "" {
+					link = &feeds.Link{Href: setting.AppURL + push.CompareURL}
 				} else if push.Len == 1 {
 					link = &feeds.Link{Href: fmt.Sprintf("%s/commit/%s", act.GetRepoAbsoluteLink(ctx), push.Commits[0].Sha1)}
 				}
@@ -250,7 +243,7 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 			IsPermaLink: "false",
 			Author: &feeds.Author{
 				Name:  act.ActUser.GetDisplayName(),
-				Email: act.ActUser.GetEmail(),
+				Email: toAuthorEmail(ctx, act.ActUser),
 			},
 			Id:      fmt.Sprintf("%v: %v", strconv.FormatInt(act.ID, 10), link.Href),
 			Created: act.CreatedUnix.AsTime(),
@@ -311,7 +304,7 @@ func releasesToFeedItems(ctx *context.Context, releases []*repo_model.Release) (
 			Created: rel.PublishedUnix.AsTime(),
 			Author: &feeds.Author{
 				Name:  rel.Publisher.GetDisplayName(),
-				Email: rel.Publisher.GetEmail(),
+				Email: toAuthorEmail(ctx, rel.Publisher),
 			},
 			Id:      fmt.Sprintf("%v: %v", strconv.FormatInt(rel.ID, 10), link.Href),
 			Content: string(content),

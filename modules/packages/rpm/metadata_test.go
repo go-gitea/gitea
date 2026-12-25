@@ -11,6 +11,8 @@ import (
 	"io"
 	"testing"
 
+	"gitea.dev/modules/packages"
+
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 	"github.com/stretchr/testify/assert"
@@ -181,6 +183,17 @@ OvSXaRmpzyTLHvsXg/M9EcwbAAA=`
 		}
 	})
 
+	t.Run("FilePathsLimit", func(t *testing.T) {
+		const directorySize = 1024 * 1024
+		const fileCount = maxFilePathsSize/directorySize + 1
+		_, err := getFiles(&header{entries: map[uint32]headerEntry{
+			tagDirIndexes: {typ: typeInt32, count: fileCount, data: make([]byte, 4*fileCount)},
+			tagBaseNames:  {typ: typeStringArray, count: fileCount, data: bytes.Repeat([]byte("a\x00"), fileCount)},
+			tagDirNames:   {typ: typeStringArray, count: 1, data: append(bytes.Repeat([]byte("d"), directorySize), 0)},
+		}})
+		assert.ErrorIs(t, err, packages.ErrContentTooLarge)
+	})
+
 	t.Run("SignPackage", func(t *testing.T) {
 		assert.Equal(t, decompressed[leadSize:headerStart], sig.marshalSignature())
 
@@ -209,4 +222,21 @@ OvSXaRmpzyTLHvsXg/M9EcwbAAA=`
 		_, err = SignPackage(bytes.NewReader(corruptPayload), entity.PrivateKey)
 		assert.ErrorIs(t, err, ErrInvalidPackage)
 	})
+}
+
+func TestUpdateMerger(t *testing.T) {
+	collection := func(short string, packageNames ...string) *Collection {
+		coll := &Collection{Short: short}
+		for _, name := range packageNames {
+			coll.Packages = append(coll.Packages, &UpdatePackage{Name: name, Version: "1.0", Release: "1", Arch: "x86_64"})
+		}
+		return coll
+	}
+
+	update := &Update{PkgList: []*Collection{collection("el9", "a")}}
+	merger := UpdateMerger{Update: update}
+	merger.MergePkgList([]*Collection{collection("el9", "a", "b"), collection("el8", "a")})
+	merger.MergePkgList([]*Collection{collection("el8", "a", "c")})
+
+	assert.Equal(t, []*Collection{collection("el9", "a", "b"), collection("el8", "a", "c")}, update.PkgList)
 }

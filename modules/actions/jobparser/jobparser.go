@@ -6,15 +6,23 @@ package jobparser
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
 	"gitea.dev/actionslib/pkg/expreval"
 	"gitea.dev/actionslib/pkg/exprparser"
 	"gitea.dev/actionslib/pkg/model"
+	"gitea.dev/modules/util"
 
 	"go.yaml.in/yaml/v4"
 )
+
+// MaxJobNumPerRun is the maximum number of jobs in a single run.
+// https://docs.github.com/en/actions/reference/limits#existing-system-limits
+const MaxJobNumPerRun = 256
+
+var ErrTooManyJobs = util.NewInvalidArgumentErrorf("workflow run exceeds the maximum of %d jobs", MaxJobNumPerRun)
 
 // HasDeferredMatrix reports whether the job's strategy, name, runs-on or continue-on-error need outputs before they can be resolved.
 func HasDeferredMatrix(job *Job) bool {
@@ -105,7 +113,13 @@ func Parse(content []byte, options ...ParseOption) ([]*SingleWorkflow, error) {
 		return nil, fmt.Errorf("invalid jobs: %w", err)
 	}
 
-	evaluator := expreval.New(exprparser.NewInterpeter(&exprparser.EvaluationEnvironment{Github: pc.gitContext, Vars: pc.vars, Inputs: pc.inputs}, exprparser.Config{}).Evaluate)
+	remaining := MaxJobNumPerRun - len(ids)
+	if remaining < 0 {
+		return nil, ErrTooManyJobs
+	}
+
+	budget := &evaluationBudget{}
+	evaluator := budget.newEvaluator(exprparser.NewInterpeter(&exprparser.EvaluationEnvironment{Github: pc.gitContext, Vars: pc.vars, Inputs: pc.inputs}, exprparser.Config{}))
 	if workflow.RunName, err = evaluator.Interpolate(workflow.RunName); err != nil {
 		return nil, fmt.Errorf("interpolate run-name: %w", err)
 	}
@@ -126,11 +140,14 @@ func Parse(content []byte, options ...ParseOption) ([]*SingleWorkflow, error) {
 				}
 			}
 			// Keep accepting empty exclude mappings for workflow compatibility, although GitHub rejects them.
-			matrixes, err := (&model.Job{Strategy: job.Strategy.actStrategy()}).MatrixCombinations()
+			matrixes, err := budget.expandMatrix(&job.Strategy)
 			if err != nil {
-				return nil, fmt.Errorf("Parse: %w", err)
+				return nil, fmt.Errorf("matrix of job %q: %w", id, err)
 			}
-			if combos, err = buildMatrixCombos(id, job, matrixes, pc.gitContext, results, pc.vars, pc.inputs); err != nil {
+			if remaining -= len(matrixes) - 1; remaining < 0 {
+				return nil, ErrTooManyJobs
+			}
+			if combos, err = buildMatrixCombos(id, job, matrixes, pc.gitContext, results, pc.vars, pc.inputs, budget); err != nil {
 				return nil, err
 			}
 		}
@@ -159,17 +176,18 @@ func (w *SingleWorkflow) CloneHeader() *SingleWorkflow {
 // runtime, so the cap has to be enforced before one Job is materialized per combination.
 func ExpandMatrixWithNeeds(jobID string, job *Job, gitCtx *model.GithubContext, results map[string]*JobResult, vars map[string]string, inputs map[string]any, maxCombinations int) ([]*Job, error) {
 	job = job.Clone()
-	if err := job.Strategy.resolve(expreval.New(NewInterpeter(jobID, nil, nil, gitCtx, results, vars, inputs).Evaluate)); err != nil {
+	budget := &evaluationBudget{}
+	if err := job.Strategy.resolve(budget.newEvaluator(NewInterpeter(jobID, nil, nil, gitCtx, results, vars, inputs))); err != nil {
 		return nil, err
 	}
-	matrixes, err := (&model.Job{Strategy: job.Strategy.actStrategy()}).MatrixCombinations()
+	matrixes, err := budget.expandMatrix(&job.Strategy)
 	if err != nil {
 		return nil, fmt.Errorf("ExpandMatrixWithNeeds: %w", err)
 	}
 	if len(matrixes) > maxCombinations {
 		return nil, fmt.Errorf("matrix expands to %d combinations, exceeding the limit of %d", len(matrixes), maxCombinations)
 	}
-	return buildMatrixCombos(jobID, job, matrixes, gitCtx, results, vars, inputs)
+	return buildMatrixCombos(jobID, job, matrixes, gitCtx, results, vars, inputs, budget)
 }
 
 // resolve evaluates strategy values once and escapes expression-like results for the runner.
@@ -217,10 +235,13 @@ func replaceScalars(node *yaml.Node, replace func(string) string) {
 
 // buildMatrixCombos builds one Job per matrix combination from src, baking the combination into the
 // strategy and interpolating the name, runs-on and continue-on-error with it.
-func buildMatrixCombos(jobID string, src *Job, matrixes []model.MatrixCombination, gitCtx *model.GithubContext, results map[string]*JobResult, vars map[string]string, inputs map[string]any) ([]*Job, error) {
+func buildMatrixCombos(jobID string, src *Job, matrixes []model.MatrixCombination, gitCtx *model.GithubContext, results map[string]*JobResult, vars map[string]string, inputs map[string]any, budget *evaluationBudget) ([]*Job, error) {
 	order, names := make([]int, len(matrixes)), make([]string, len(matrixes))
 	for index, matrix := range matrixes {
 		order[index], names[index] = index, matrixName(matrix.NameValues)
+		if err := budget.spendValue(reflect.ValueOf(matrix.Values)); err != nil {
+			return nil, fmt.Errorf("matrix of job %q: %w", jobID, err)
+		}
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return strings.Compare(names[a], names[b]) })
 	combos := make([]*Job, 0, len(matrixes))
@@ -233,7 +254,10 @@ func buildMatrixCombos(jobID string, src *Job, matrixes []model.MatrixCombinatio
 		if src.Strategy.RawMatrix.Kind != 0 {
 			combo.Strategy.JobIndex, combo.Strategy.JobTotal = index, len(matrixes)
 		}
-		evaluator := expreval.New(NewInterpeter(jobID, &combo.Strategy, matrix, gitCtx, results, vars, inputs).Evaluate)
+		evaluator := budget.newEvaluator(NewInterpeter(jobID, &combo.Strategy, matrix, gitCtx, results, vars, inputs))
+		if err := budget.spend(len(combo.Name)); err != nil { // also repeats its literal text for each combination
+			return nil, fmt.Errorf("name of job %q: %w", jobID, err)
+		}
 		if combo.Name, err = jobName(combo.Name, jobID, names[index], evaluator, len(matrix) > 0 || gitCtx != nil); err != nil {
 			return nil, fmt.Errorf("interpolate name for job %q: %w", jobID, err)
 		}
@@ -243,11 +267,8 @@ func buildMatrixCombos(jobID string, src *Job, matrixes []model.MatrixCombinatio
 				return nil, fmt.Errorf("interpolate runs-on for job %q: %w", jobID, err)
 			}
 			if combo.RunsOnProblem() == "" {
-				runsOn := model.RunsOnFromNode(combo.RawRunsOn)
-				for i := range runsOn {
-					runsOn[i] = escapeExpressions(runsOn[i])
-				}
-				combo.RawRunsOn = model.RunsOnNode(runsOn, "")
+				combo.RawRunsOn = model.RunsOnNode(model.RunsOnLabelsFromNode(combo.RawRunsOn), model.RunsOnGroupFromNode(combo.RawRunsOn))
+				replaceScalars(&combo.RawRunsOn, escapeExpressions)
 			}
 		}
 		if err := evaluator.EvaluateYamlNode(&combo.RawContinueOnError); err != nil {

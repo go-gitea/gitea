@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/setting"
@@ -80,14 +81,9 @@ func (repo *Repository) parsePrettyFormatLogToList(ctx context.Context, logs []b
 }
 
 func (repo *Repository) getCommitByPathWithID(ctx context.Context, id ObjectID, relpath string) (*Commit, error) {
-	// File name starts with ':' must be escaped.
-	if strings.HasPrefix(relpath, ":") {
-		relpath = `\` + relpath
-	}
-
 	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
 		AddDynamicArguments(id.String()).
-		AddDashesAndList(relpath).
+		AddDashesAndLiteralPaths(relpath).
 		WithRepo(repo).
 		RunStdString(ctx)
 	if runErr != nil {
@@ -105,7 +101,7 @@ func (repo *Repository) getCommitByPathWithID(ctx context.Context, id ObjectID, 
 // GetCommitByPath returns the last commit of relative path.
 func (repo *Repository) GetCommitByPath(ctx context.Context, relpath string) (*Commit, error) {
 	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
-		AddDashesAndList(relpath).
+		AddDashesAndLiteralPaths(relpath).
 		WithRepo(repo).
 		RunStdBytes(ctx)
 	if runErr != nil {
@@ -148,20 +144,27 @@ func (repo *Repository) commitsByRangeWithTime(ctx context.Context, id ObjectID,
 	return repo.parsePrettyFormatLogToList(ctx, stdout)
 }
 
+// searchLiteralQuoter quotes a search term for "--basic-regexp".
+// "--fixed-strings" is not enough: git built with PCRE puts the term between \Q and \E, so a \E in the term ends the quoting.
+var searchLiteralQuoter = strings.NewReplacer(`\`, `\\`, `.`, `\.`, `[`, `\[`, `*`, `\*`, `^`, `\^`, `$`, `\$`)
+
 func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts SearchCommitsOptions) ([]*Commit, error) {
 	// add common arguments to git command
 	addCommonSearchArgs := func(c *gitcmd.Command) {
 		// ignore case
 		c.AddArguments("-i")
 
+		// interpret search string keywords as string instead of regex, they are quoted by searchLiteralQuoter
+		c.AddArguments("--basic-regexp")
+
 		// add authors if present in search query
 		for _, v := range opts.Authors {
-			c.AddOptionFormat("--author=%s", v)
+			c.AddOptionFormat("--author=%s", searchLiteralQuoter.Replace(v))
 		}
 
 		// add committers if present in search query
 		for _, v := range opts.Committers {
-			c.AddOptionFormat("--committer=%s", v)
+			c.AddOptionFormat("--committer=%s", searchLiteralQuoter.Replace(v))
 		}
 
 		// add time constraints if present in search query
@@ -183,13 +186,10 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 		cmd.AddArguments("--all")
 	}
 
-	// interpret search string keywords as string instead of regex
-	cmd.AddArguments("--fixed-strings")
-
 	// add remaining keywords from search string
 	// note this is done only for command created above
 	for _, v := range opts.Keywords {
-		cmd.AddOptionFormat("--grep=%s", v)
+		cmd.AddOptionFormat("--grep=%s", searchLiteralQuoter.Replace(v))
 	}
 
 	// search for commits matching given constraints and keywords in commit msg
@@ -207,8 +207,8 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 	for _, v := range opts.Keywords {
 		// ignore anything not matching a valid sha pattern (TODO: the legacy min-length is pretty small, is it right or fine?)
 		if IsStringValidObjectID(id.Type(), v, 4) {
-			// create new git log command with 1 commit limit
-			hashCmd := gitcmd.NewCommand("log", "-1", prettyLogFormat)
+			// create new git log command with 1 commit limit, "--no-walk" keeps it from walking the history for an older commit that matches
+			hashCmd := gitcmd.NewCommand("log", "-1", "--no-walk", prettyLogFormat)
 			// add previous arguments except for --grep and --all
 			addCommonSearchArgs(hashCmd)
 			// add keyword as <commit>
@@ -232,7 +232,7 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 func (repo *Repository) FileChangedBetweenCommits(ctx context.Context, filename, id1, id2 string) (bool, error) {
 	stdout, _, err := gitcmd.NewCommand("diff", "--name-only", "-z").
 		AddDynamicArguments(id1, id2).
-		AddDashesAndList(filename).
+		AddDashesAndLiteralPaths(filename).
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
@@ -273,7 +273,7 @@ func (repo *Repository) CommitsByFileAndRange(ctx context.Context, opts CommitsB
 	if opts.Not != "" {
 		gitCmd.AddOptionValues("--not", opts.Not)
 	}
-	gitCmd.AddDashesAndList(opts.File)
+	gitCmd.AddDashesAndLiteralPaths(opts.File)
 
 	stdoutReader, stdoutReaderClose := gitCmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
@@ -356,7 +356,7 @@ func (repo *Repository) commitsBefore(ctx context.Context, id ObjectID, limit in
 
 	commits := make([]*Commit, 0, len(formattedLog))
 	for _, commit := range formattedLog {
-		branches, err := getCommitBranchNames(ctx, repo, commit.ID.String(), 2, nil)
+		branches, err := getCommitRefNames(ctx, repo, commit.ID.String(), 2, BranchPrefix)
 		if err != nil {
 			return nil, err
 		}
@@ -379,12 +379,11 @@ func (repo *Repository) getCommitsBeforeLimit(ctx context.Context, id ObjectID, 
 	return repo.commitsBefore(ctx, id, num)
 }
 
-func getCommitBranchNames(ctx context.Context, repo RepositoryFacade, commitID string, limit int, env []string) ([]string, error) {
+func getCommitRefNames(ctx context.Context, repo RepositoryFacade, commitID string, limit int, refPrefixes ...string) ([]string, error) {
 	stdout, _, err := gitcmd.NewCommand("for-each-ref", "--format=%(refname:strip=2)").
 		AddOptionFormat("--count=%d", limit).
 		AddOptionValues("--contains", commitID).
-		AddArguments(BranchPrefix).
-		WithEnv(env).
+		AddDynamicArguments(refPrefixes...).
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
@@ -437,30 +436,50 @@ func IsCommitInBranch(ctx context.Context, repo gitrepo.RepositoryFacade, commit
 	return len(stdout) > 0, nil
 }
 
+// IsCommitInBranchOrTag checks if any branch or tag contains the commit.
+func IsCommitInBranchOrTag(ctx context.Context, repo gitrepo.RepositoryFacade, commitID string) (bool, error) {
+	refNames, err := getCommitRefNames(ctx, repo, commitID, 1, BranchPrefix, TagPrefix)
+	return len(refNames) > 0, err
+}
+
 // getCommitBranchStart returns the commit where the branch diverged
 func getCommitBranchStart(ctx context.Context, repo RepositoryFacade, branch, endCommitID string, env []string) (string, error) {
-	cmd := gitcmd.NewCommand("log", prettyLogFormat)
-	cmd.AddDynamicArguments(endCommitID)
-
-	stdout, _, runErr := cmd.WithRepo(repo).WithEnv(env).RunStdBytes(ctx)
-	if runErr != nil {
-		return "", runErr
+	stdout, _, err := gitcmd.NewCommand("rev-list").
+		AddDynamicArguments(endCommitID).
+		AddArguments("--not").
+		AddOptionFormat("--exclude=%s", branch).
+		AddArguments("--branches").
+		WithRepo(repo).WithEnv(env).RunStdString(ctx)
+	if err != nil {
+		return "", err
 	}
+	branchOnlyCommitIDs := container.SetOf(strings.Fields(stdout)...)
 
-	parts := bytes.SplitSeq(bytes.TrimSpace(stdout), []byte{'\n'})
-
-	// check the commits one by one until we find a commit contained by another branch,
-	// and we think this commit is the divergence point
-	for part := range parts {
-		commitID := string(part)
-		branches, err := getCommitBranchNames(ctx, repo, commitID, 2, env)
+	if len(branchOnlyCommitIDs) > 0 {
+		// git stops walking early when commit dates are skewed, so commits of other branches may be listed too
+		stdout, _, err = gitcmd.NewCommand("rev-list").
+			AddOptionFormat("--exclude=%s", branch).
+			AddArguments("--branches").
+			WithRepo(repo).WithEnv(env).RunStdString(ctx)
 		if err != nil {
 			return "", err
 		}
-		for _, b := range branches {
-			if b != branch {
-				return commitID, nil
-			}
+		branchOnlyCommitIDs.RemoveFromSlice(strings.Fields(stdout))
+	}
+
+	// any shared history shows up within one more commit than the branch has on its own
+	stdout, _, err = gitcmd.NewCommand("rev-list").
+		AddOptionFormat("--max-count=%d", len(branchOnlyCommitIDs)+1).
+		AddDynamicArguments(endCommitID).
+		WithRepo(repo).WithEnv(env).RunStdString(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	// the first commit contained by another branch is considered as the divergence point
+	for commitID := range strings.FieldsSeq(stdout) {
+		if !branchOnlyCommitIDs.Contains(commitID) {
+			return commitID, nil
 		}
 	}
 
@@ -469,6 +488,9 @@ func getCommitBranchStart(ctx context.Context, repo RepositoryFacade, branch, en
 
 // GetRefCommitID returns the last commit ID string of given reference (branch or tag).
 func (repo *Repository) GetRefCommitID(ctx context.Context, name string) (string, error) {
+	if !IsValidRevision(name) {
+		return "", ErrNotExist{name, ""}
+	}
 	batch, cancel, err := repo.CatFileBatch()
 	if err != nil {
 		return "", err
@@ -492,13 +514,21 @@ func (repo *Repository) getCommit(_ context.Context, id ObjectID) (*Commit, erro
 	return repo.getCommitWithBatch(batch, id)
 }
 
-func limitDiscardReader(rd BufferedReader, full, limit int64) (io.Reader, func() error) {
-	return io.LimitReader(rd, min(full, limit)), func() error {
-		if full > limit {
-			return DiscardFull(rd, full-limit)
-		}
-		return nil
+// ReadBatchCommit reads a commit from CatFileBatch.QueryContent, content above MaxGitObjectSize is dropped.
+func ReadBatchCommit(id ObjectID, rd BufferedReader, size int64) (*Commit, error) {
+	commit, err := CommitFromReader(id, io.LimitReader(rd, min(size, MaxGitObjectSize)))
+	if err != nil {
+		return nil, err
 	}
+	return commit, DiscardFull(rd, max(size-MaxGitObjectSize, 0)+1)
+}
+
+func readBatchObject(rd BufferedReader, size, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(rd, min(size, limit)))
+	if err != nil {
+		return nil, err
+	}
+	return data, DiscardFull(rd, max(size-limit, 0)+1)
 }
 
 func (repo *Repository) getCommitWithBatch(batch CatFileBatch, id ObjectID) (*Commit, error) {
@@ -514,15 +544,7 @@ func (repo *Repository) getCommitWithBatch(batch CatFileBatch, id ObjectID) (*Co
 	case "missing":
 		return nil, ErrNotExist{ID: id.String()}
 	case "tag":
-		limitReader, limitDiscard := limitDiscardReader(rd, info.Size, MaxGitObjectSize)
-		data, err := io.ReadAll(limitReader)
-		if err != nil {
-			return nil, err
-		}
-		if err = limitDiscard(); err != nil {
-			return nil, err
-		}
-		_, err = rd.Discard(1)
+		data, err := readBatchObject(rd, info.Size, MaxGitObjectSize)
 		if err != nil {
 			return nil, err
 		}
@@ -532,20 +554,7 @@ func (repo *Repository) getCommitWithBatch(batch CatFileBatch, id ObjectID) (*Co
 		}
 		return repo.getCommitWithBatch(batch, tag.Object)
 	case "commit":
-		limitReader, limitDiscard := limitDiscardReader(rd, info.Size, MaxGitObjectSize)
-		commit, err := CommitFromReader(id, limitReader)
-		if err != nil {
-			return nil, err
-		}
-		if err = limitDiscard(); err != nil {
-			return nil, err
-		}
-		_, err = rd.Discard(1)
-		if err != nil {
-			return nil, err
-		}
-
-		return commit, nil
+		return ReadBatchCommit(id, rd, info.Size)
 	default:
 		if info.Type != "blob" && info.Type != "tree" {
 			setting.PanicInDevOrTesting("Unknown cat-file object type %s for object %s in repo %s", info.Type, id.String(), repo.LogString())
@@ -566,24 +575,11 @@ func (repo *Repository) ConvertToGitID(ctx context.Context, ref string) (ObjectI
 		return nil, err
 	}
 	if IsStringValidObjectID(objectFormat, ref) {
-		id, err := NewIDFromString(ref)
-		if err == nil {
-			return id, nil
-		}
+		return NewIDFromString(ref)
 	}
-
-	batch, cancel, err := repo.CatFileBatch()
+	id, err := repo.GetRefCommitID(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
-	defer cancel()
-	info, err := batch.QueryInfo(ref)
-	if err != nil {
-		if IsErrNotExist(err) {
-			return nil, ErrNotExist{ref, ""}
-		}
-		return nil, err
-	}
-
-	return MustIDFromString(info.ID), nil
+	return MustIDFromString(id), nil
 }

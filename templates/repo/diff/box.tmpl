@@ -24,6 +24,11 @@
 			{{end}}
 		</div>
 		<div class="diff-detail-actions">
+			{{if .SupportRefreshButton}}
+				<a class="ui tiny orange button tw-hidden" href="{{.Issue.Link}}/files" data-global-init="initDiffRefresh" data-pull-id="{{.Issue.PullRequest.ID}}" data-head="{{.CompareInfo.HeadCommitID}}">
+					{{svg "octicon-sync"}}{{ctx.Locale.Tr "repo.pulls.refresh_diff"}}
+				</a>
+			{{end}}
 			{{if and .PageIsPullFiles $.SignedUserID (not .DiffNotAvailable)}}
 				<div class="not-mobile tw-flex tw-items-center tw-flex-col tw-whitespace-nowrap tw-mr-1">
 					<label for="viewed-files-summary" id="viewed-files-summary-label" data-text-changed-template="{{ctx.Locale.Tr "repo.pulls.viewed_files_label"}}">
@@ -40,7 +45,7 @@
 					data-queryparams="?style={{if $.IsSplitStyle}}split{{else}}unified{{end}}&whitespace={{$.WhitespaceBehavior}}&show-outdated={{$.ShowOutdatedComments}}"
 					data-text-filter-changes-by-commit="{{ctx.Locale.Tr "repo.pulls.filter_changes_by_commit"}}">
 					{{/* the following will be replaced by vue component, but this avoids any loading artifacts till the vue component is initialized */}}
-					<div class="ui jump dropdown tiny basic button custom">
+					<div class="ui dropdown tiny basic button custom">
 						{{svg "octicon-git-commit"}}
 					</div>
 				</div>
@@ -70,6 +75,7 @@
 				"noFileExtension" (ctx.Locale.Tr "repo.diff.no_file_extension")
 				"dotfileExtension" (ctx.Locale.Tr "repo.diff.dotfile_extension")
 				"allFileExtensions" (ctx.Locale.Tr "repo.diff.all_file_extensions")
+				"fileTreeTruncated" (ctx.Locale.Tr "repo.diff.file_tree_truncated")
 			)}}"></div>
 			<script nonce="{{ctx.CspScriptNonce}}">
 				if (diffTreeVisible) document.getElementById('diff-file-tree').classList.remove('tw-hidden');
@@ -124,6 +130,9 @@
 							<div class="diff-file-header-actions flex-text-block tw-justify-end tw-flex-wrap">
 								{{if $file.IsBin}}
 									{{ctx.Locale.Tr "repo.diff.bin"}}
+									{{with $file.BinarySizeChange}}
+										<strong class="tw-text-[13px] {{if gt $file.RightBlobSize $file.LeftBlobSize}}tw-text-diff-added-fg{{else}}tw-text-diff-removed-fg{{end}}" data-tooltip-content="{{FormatByteSize $file.LeftBlobSize}} → {{FormatByteSize $file.RightBlobSize}}">{{.}}</strong>
+									{{end}}
 								{{else}}
 									{{template "repo/diff/stats" dict "Addition" .Addition "Deletion" .Deletion}}
 								{{end}}
@@ -225,7 +234,7 @@
 
 				{{if .Diff.IsIncomplete}}
 					<div class="ui segment flex-left-right" id="diff-incomplete">
-						<span id="diff-load-progress" class="tw-text-text-light-2" data-text-too-many-files="{{ctx.Locale.Tr "repo.diff.too_many_files"}}">
+						<span id="diff-load-progress" class="tw-text-text-light-2" data-text-too-many-files="{{ctx.Locale.Tr "repo.diff.too_many_files"}}" data-total-files="{{.DiffShortStat.NumFiles}}">
 							{{ctx.Locale.Tr "repo.diff.too_many_files" (len .Diff.Files) .DiffShortStat.NumFiles}}
 						</span>
 						<button type="button" class="ui basic tiny button" id="diff-show-more-files" data-global-click="diffLoadMoreFiles" data-href="?skip-to={{.Diff.End}}&file-only=true"

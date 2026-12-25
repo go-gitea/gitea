@@ -4,8 +4,10 @@
 package queue
 
 import (
+	"path/filepath"
 	"testing"
 
+	"gitea.dev/modules/nosql"
 	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
@@ -20,6 +22,6 @@ func TestBaseLevelDB(t *testing.T) {
 
 	optsSimple := testQueueBasicOptions{NotifiableQueue: true}
 	optsUnique := testQueueBasicOptions{UniqueQueue: true, NotifiableQueue: true}
-	testQueueBasic(t, newBaseLevelQueueSimple, toBaseConfig("baseLevelQueue", setting.QueueSettings{Datadir: t.TempDir() + "/queue-test", Length: 10}), optsSimple)
-	testQueueBasic(t, newBaseLevelQueueUnique, toBaseConfig("baseLevelQueueUnique", setting.QueueSettings{ConnStr: "leveldb://" + t.TempDir() + "/queue-test", Length: 10}), optsUnique)
+	testQueueBasic(t, newBaseLevelQueueSimple, toBaseConfig("baseLevelQueue", setting.QueueSettings{Datadir: filepath.Join(t.TempDir(), "queue-test"), Length: 10}), optsSimple)
+	testQueueBasic(t, newBaseLevelQueueUnique, toBaseConfig("baseLevelQueueUnique", setting.QueueSettings{ConnStr: nosql.ToLevelDBURI(filepath.ToSlash(filepath.Join(t.TempDir(), "queue-test"))).String(), Length: 10}), optsUnique)
 }

@@ -159,7 +159,7 @@ func TestPullView_CodeOwner(t *testing.T) {
 			resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/test_codeowner/src/branch/file-owners/README.md"), http.StatusOK)
 			doc = NewHTMLParser(t, resp.Body)
 			assert.Equal(t, "@user8", doc.Find(".file-codeowners a.user-mention[href='/user8']").Text())
-			assert.Equal(t, "@org3/team1", doc.Find(".file-codeowners a[href='/org3/teams/team1']").Text())
+			assert.Equal(t, "@org3/team1", doc.Find(".file-codeowners a[href='/org/org3/teams/team1']").Text())
 			resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/test_codeowner/src/branch/file-owners/CODEOWNERS"), http.StatusOK)
 			doc = NewHTMLParser(t, resp.Body)
 			assert.Zero(t, doc.Find(".file-codeowners").Length())
@@ -234,6 +234,21 @@ func TestPullView_CodeOwner(t *testing.T) {
 			// now we should be able to merge
 			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
 			assert.True(t, hasCodeownerReviews)
+
+			resetLimit := test.MockVariableValue(&git.MaxChangedFilesSize, 1)
+			assert.False(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr), "too many changed files must not count as no match")
+			resetLimit()
+
+			_, err = files_service.ChangeRepoFiles(t.Context(), repo, user2, &files_service.ChangeRepoFilesOptions{
+				OldBranch: repo.DefaultBranch,
+				Files: []*files_service.ChangeRepoFile{{
+					Operation:     "update",
+					TreePath:      "CODEOWNERS",
+					ContentReader: strings.NewReader("README.md @user5\nuser8-file.md @user8\n*.md @org3/team1\n"),
+				}},
+			})
+			require.NoError(t, err)
+			assert.True(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr), "a team that cannot be requested is not waited for")
 
 			_, err = issue_service.ReviewRequest(t.Context(), pr.Issue, user5, nil, user5, true)
 			assert.NoError(t, err)
@@ -382,6 +397,22 @@ func TestPullView_CodeOwner(t *testing.T) {
 
 			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
 			assert.True(t, hasCodeownerReviews)
+
+			codeOwnersOptions := readmeBranchOptions("", "README.md @user8\n"+strings.Repeat("a", 1<<15+1)+" @user5\n")
+			codeOwnersOptions.Files[0].TreePath = "CODEOWNERS"
+			_, err = files_service.ChangeRepoFiles(t.Context(), repo, user2, codeOwnersOptions)
+			require.NoError(t, err)
+			assert.ErrorContains(t, pull_service.CheckPullBranchProtections(t.Context(), pr, false), "code owner")
+			fileView := session.MakeRequest(t, NewRequest(t, "GET", "/user2/test_codeowner/src/branch/master/CODEOWNERS"), http.StatusOK)
+			assert.Contains(t, fileView.Body.String(), "CODEOWNERS file has too many long patterns up to line 2")
+
+			_, err = files_service.ChangeRepoFiles(t.Context(), repo, user2, readmeBranchOptions("codeowner-repair", "# Repair\n"))
+			require.NoError(t, err)
+			testPullCreateDirectly(t, loginUser(t, "user2"), createPullRequestOptions{
+				BaseRepoOwner: "user2", BaseRepoName: repo.Name, BaseBranch: repo.DefaultBranch,
+				HeadBranch: "codeowner-repair", Title: "Repair CODEOWNERS",
+			})
+			unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: "codeowner-repair"})
 		})
 	})
 }

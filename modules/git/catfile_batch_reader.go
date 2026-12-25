@@ -37,7 +37,7 @@ func (b *catFileBatchCommunicator) Close(err ...error) {
 	<-b.closed
 }
 
-// newCatFileBatch opens git cat-file --batch/--batch-check/--batch-command command and prepares the stdin/stdout pipes for communication.
+// newCatFileBatch opens git cat-file --batch-command command and prepares the stdin/stdout pipes for communication.
 func newCatFileBatch(ctx context.Context, repo RepositoryFacade, cmdCatFile *gitcmd.Command) *catFileBatchCommunicator {
 	ctx, ctxCancel := context.WithCancelCause(ctx)
 	stdinWriter, stdoutReader, stdPipeClose := cmdCatFile.MakeStdinStdoutPipe()
@@ -52,7 +52,7 @@ func newCatFileBatch(ctx context.Context, repo RepositoryFacade, cmdCatFile *git
 		stdPipeClose()
 	}))
 
-	err := cmdCatFile.WithParentCallerInfo().WithRepo(repo).StartWithStderr(ctx)
+	err := cmdCatFile.WithRepo(repo).StartWithStderr(ctx)
 	if err != nil {
 		log.Error("Unable to start git command %v: %v", cmdCatFile.LogString(), err)
 		// ideally here it should return the error, but it would require refactoring all callers
@@ -65,7 +65,7 @@ func newCatFileBatch(ctx context.Context, repo RepositoryFacade, cmdCatFile *git
 	go func() {
 		err := cmdCatFile.WaitWithStderr()
 		if err != nil && !errors.Is(err, context.Canceled) {
-			log.Error("cat-file --batch command failed in repo %s, error: %v", repo.LogString(), err)
+			log.Error("cat-file --batch-command failed in repo %s, error: %v", repo.LogString(), err)
 		}
 		close(ret.closed)
 		ret.Close(err)
@@ -151,32 +151,6 @@ headerLoop:
 	}
 
 	// Discard the rest of the tag
-	return id, DiscardFull(rd, size-n+1)
-}
-
-// ReadTreeID reads a tree ID from a cat-file --batch stream, throwing away the rest of the stream.
-func ReadTreeID(rd BufferedReader, size int64) (string, error) {
-	var id string
-	var n int64
-headerLoop:
-	for {
-		line, err := rd.ReadBytes('\n')
-		if err != nil {
-			return "", err
-		}
-		n += int64(len(line))
-		idx := bytes.Index(line, []byte{' '})
-		if idx < 0 {
-			continue
-		}
-
-		if string(line[:idx]) == "tree" {
-			id = string(line[idx+1 : len(line)-1])
-			break headerLoop
-		}
-	}
-
-	// Discard the rest of the commit
 	return id, DiscardFull(rd, size-n+1)
 }
 

@@ -120,10 +120,7 @@ func InsertRun(ctx context.Context, run *actions_model.ActionRun, content []byte
 		giteaCtx := GenerateGiteaContext(ctx, run, runAttempt, nil)
 		jobs, err := jobparser.Parse(content, jobparser.WithVars(vars), jobparser.WithGitContext(giteaCtx.ToGitHubContext()), jobparser.WithInputs(inputs))
 		if err != nil {
-			return fmt.Errorf("parse workflow: %w", err)
-		}
-		if len(jobs) > actions_model.MaxJobNumPerRun {
-			return runJobLimitError()
+			return workflowLimitError(fmt.Errorf("parse workflow: %w", err))
 		}
 		titleChanged := len(jobs) > 0 && jobs[0].RunName != ""
 		if titleChanged {
@@ -228,6 +225,7 @@ func insertRunJob(ctx context.Context, run *actions_model.ActionRun, runAttempt 
 		AttemptJobID:            attemptJobID,
 		Needs:                   needs,
 		RunsOn:                  job.RunsOn(),
+		RunsOnGroup:             job.RunsOnGroup(),
 		Status:                  status,
 		WorkflowSourceRepoID:    run.WorkflowRepoID,
 		WorkflowSourceCommitSHA: run.WorkflowCommitSHA,
@@ -264,7 +262,7 @@ func insertRunJob(ctx context.Context, run *actions_model.ActionRun, runAttempt 
 		runJob.RawConcurrency = string(rawConcurrency)
 	}
 	evaluateConcurrency := func() error {
-		return EvaluateJobConcurrencyFillModel(ctx, run, runAttempt, runJob, vars, inputs)
+		return EvaluateJobConcurrencyFillModel(ctx, run, runAttempt, runJob, nil, vars, inputs)
 	}
 
 	var cancelledConcurrencyJobs []*actions_model.ActionRunJob

@@ -6,6 +6,8 @@
 package glob
 
 import (
+	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -93,6 +95,12 @@ func TestGlob(t *testing.T) {
 		glob(true, `a\d`, "ad"),
 		glob(true, `[\d]`, "d"),
 		glob(false, `[a\-z]`, "m"),
+		glob(true, `[^a]`, "^"),
+		glob(true, `[^a]`, "a"),
+		glob(false, `[^a]`, "b"),
+		glob(true, `[!^a]`, "b"),
+		glob(false, `[!^a]`, "^"),
+		glob(false, `[!^a]`, "a"),
 		glob(true, "**", "a.b.c", '.'),
 
 		glob(false, "?at", "at"),
@@ -127,6 +135,7 @@ func TestGlob(t *testing.T) {
 		glob(true, "{a,ab}{bc,f}", "abc"),
 		glob(true, "{*,**}{a,b}", "ab"),
 		glob(false, "{*,**}{a,b}", "ac"),
+		glob(true, "{a,{b,c}}", "c"),
 
 		glob(true, "/{rate,[a-z][a-z][a-z]}*", "/rate"),
 		glob(true, "/{rate,[0-9][0-9][0-9]}*", "/rate"),
@@ -210,4 +219,33 @@ func TestQuoteMeta(t *testing.T) {
 		_, err := Compile(act)
 		assert.NoError(t, err, "#%d _, err := Compile(QuoteMeta(%q) = %q); err = %q", id, test.in, act, err)
 	}
+}
+
+func TestCompileWorkflowDoubleStar(t *testing.T) {
+	cases := []struct {
+		pattern, input string
+		match          bool
+	}{
+		{"**/docs", "docs", true},
+		{"**/docs", "a/b/docs", true},
+		{"**/docs", "mydocs", false},
+		{"!**/docs/**", "docs/a.md", false},
+		{"!**/docs/**", "mydocs/a.md", true},
+		{"**/README.md", "NOT-README.md", false},
+		{"release/**/stable", "release/stable", true},
+		{"release/**/stable", "release/1/2/stable", true},
+		{"release/**/stable", "release/unstable", false},
+		{"release/**", "release/1/2", true},
+	}
+	for _, c := range cases {
+		g, err := CompileWorkflow(c.pattern)
+		require.NoError(t, err)
+		assert.Equal(t, c.match, g.Match(c.input), "%s ~ %s", c.pattern, c.input)
+	}
+}
+
+func TestCompileDeeplyNestedGroups(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(1024 * 1024)) // recursing into every group would overflow this stack and crash
+	_, err := Compile(strings.Repeat("{", 100_000))
+	assert.Error(t, err)
 }

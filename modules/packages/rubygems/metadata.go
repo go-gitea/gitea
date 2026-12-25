@@ -15,8 +15,7 @@ import (
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
-
-	"go.yaml.in/yaml/v4"
+	"gitea.dev/modules/yamllimit"
 )
 
 var (
@@ -39,6 +38,8 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	ret.versionMatcher = regexp.MustCompile(`\A[0-9]+(?:\.[0-9a-zA-Z]+)*(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z`)
 	return ret
 })
+
+const maxMetadataSize = 4 * 1024 * 1024 // parsed YAML takes over 100 times its size in memory
 
 // Package represents a RubyGems package
 type Package struct {
@@ -181,7 +182,7 @@ func parseMetadataFile(r io.Reader) (*Package, error) {
 	defer zr.Close()
 
 	var spec gemspec
-	if err := yaml.NewDecoder(packages.NewLimitedReader(zr, packages.MaxMetadataSize)).Decode(&spec); err != nil {
+	if err := yamllimit.Decode(packages.NewLimitedReader(zr, maxMetadataSize), yamllimit.MaxAliasExpansion, &spec); err != nil {
 		return nil, err
 	}
 

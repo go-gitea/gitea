@@ -13,25 +13,19 @@ import (
 )
 
 // catFileBatchCommand implements the CatFileBatch interface using the "cat-file --batch-command" command
-// for git version >= 2.36
 // ref: https://git-scm.com/docs/git-cat-file#Documentation/git-cat-file.txt---batch-command
 type catFileBatchCommand struct {
 	ctx   context.Context
 	repo  RepositoryFacade
+	env   []string
 	batch *catFileBatchCommunicator
-}
-
-var _ CatFileBatch = (*catFileBatchCommand)(nil)
-
-func newCatFileBatchCommand(ctx context.Context, repo RepositoryFacade) *catFileBatchCommand {
-	return &catFileBatchCommand{ctx: ctx, repo: repo}
 }
 
 func (b *catFileBatchCommand) getBatch(callerInfo string) *catFileBatchCommunicator {
 	if b.batch != nil {
 		return b.batch
 	}
-	b.batch = newCatFileBatch(b.ctx, b.repo, gitcmd.NewCommand("cat-file", "--batch-command").WithParentCallerInfo(callerInfo))
+	b.batch = newCatFileBatch(b.ctx, b.repo, gitcmd.NewCommand("cat-file", "--batch-command").WithEnv(b.env).WithParentCallerInfo(callerInfo))
 	return b.batch
 }
 

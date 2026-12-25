@@ -3,53 +3,44 @@
 	<h4 class="ui top attached header">
 		{{ctx.Locale.Tr "actions.runners.runner_manage_panel"}} ({{ctx.Locale.Tr "admin.total" .Total}})
 		<div class="ui right">
-			<div class="ui top right pointing dropdown jump">
-				<button type="button" class="ui primary tiny button">
-					{{ctx.Locale.Tr "actions.runners.new"}}
-					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
-				</button>
-				<div class="menu">
-					<div class="item">
-						<a href="https://docs.gitea.com/usage/actions/runner" target="_blank">{{ctx.Locale.Tr "actions.runners.new_notice"}}</a>
-					</div>
-					<div class="divider"></div>
-					<div class="header">
-						Registration Token
-					</div>
-					<div class="ui action input">
-						<input type="text" value="{{.RegistrationToken}}" readonly>
-						<button type="button" class="ui basic label button" aria-label="{{ctx.Locale.Tr "copy"}}" data-clipboard-text="{{.RegistrationToken}}">
-							{{svg "octicon-copy" 14}}
-						</button>
-					</div>
-					<div class="divider"></div>
-					<div class="item">
-						<button type="button" class="btn interact-fg link-action" data-url="{{$.Link}}/reset_registration_token"
-							data-modal-confirm="{{ctx.Locale.Tr "actions.runners.reset_registration_token_confirm"}}"
-						>
-							{{ctx.Locale.Tr "actions.runners.reset_registration_token"}}
-						</button>
-					</div>
-				</div>
-			</div>
+			{{template "shared/actions/runner_new_dropdown" (dict "RegistrationToken" .RegistrationToken "ResetLink" (print $.Link "/reset_registration_token"))}}
 
 		</div>
 	</h4>
 	<div class="ui attached segment">
-		<form class="ui form ignore-dirty" id="user-list-search-form" action="{{$.Link}}">
-			{{template "shared/search/combo" dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "search.runner_kind")}}
-		</form>
+		{{$filterLink := QueryBuild "?" "q" .Keyword "sort" .SortType}}
+		{{range $filter := .RunnerFilters}}{{$filterLink = QueryBuild $filterLink $filter.Param $filter.Value}}{{end}}
+		<div class="flex-text-block tw-flex-wrap">
+			<form class="ui form ignore-dirty tw-flex-1" id="user-list-search-form" action="{{$.Link}}">
+				<input type="hidden" name="sort" value="{{.SortType}}">
+				{{range $filter := .RunnerFilters}}{{if $filter.Value}}<input type="hidden" name="{{$filter.Param}}" value="{{$filter.Value}}">{{end}}{{end}}
+				{{template "shared/search/combo" dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "search.runner_kind")}}
+			</form>
+			<div class="ui secondary filter menu tw-m-0">
+				{{range $filter := .RunnerFilters}}
+				<div class="ui dropdown item">
+					<span class="text">{{$filter.Title}}{{if $filter.Value}}: {{$filter.Label}}{{end}}</span>
+					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+					<div class="menu">
+						{{range $option := $filter.Options}}
+						<a class="item {{if eq $option.Value $filter.Value}}selected{{end}}" href="{{QueryBuild $filterLink $filter.Param $option.Value}}">{{$option.Label}}</a>
+						{{end}}
+					</div>
+				</div>
+				{{end}}
+			</div>
+		</div>
 	</div>
 	{{if .AllowBulkActions}}
 	<div class="ui attached segment tw-hidden" data-global-init="initRunnerBulkToolbar">
 		<form action="{{$.Link}}/bulk" method="post" class="form-fetch-action">
 			<input type="hidden" name="ids">
-			<button type="submit" class="ui small button runner-bulk-action" name="action" value="disable">{{ctx.Locale.Tr "actions.runners.disable_runner"}} <span class="runner-bulk-count"></span></button>
-			<button type="submit" class="ui small button runner-bulk-action" name="action" value="enable">{{ctx.Locale.Tr "actions.runners.enable_runner"}} <span class="runner-bulk-count"></span></button>
+			<button type="submit" class="ui small button runner-bulk-action" name="action" value="disable">{{ctx.Locale.Tr "actions.runners.bulk_disable"}} <span class="runner-bulk-count"></span></button>
+			<button type="submit" class="ui small button runner-bulk-action" name="action" value="enable">{{ctx.Locale.Tr "actions.runners.bulk_enable"}} <span class="runner-bulk-count"></span></button>
 			<button type="submit" class="ui small red button runner-bulk-action" name="action" value="delete"
-				data-modal-confirm-header="{{ctx.Locale.Tr "actions.runners.delete_runner_header"}}"
-				data-modal-confirm-content="{{ctx.Locale.Tr "actions.runners.delete_runner_notice"}}"
-				>{{ctx.Locale.Tr "actions.runners.delete_runner"}} <span class="runner-bulk-count"></span>
+				data-modal-confirm-header="{{ctx.Locale.Tr "confirm_delete_selected"}}"
+				data-modal-confirm-content="{{ctx.Locale.Tr "actions.runners.bulk_delete_notice"}}"
+				>{{ctx.Locale.Tr "actions.runners.bulk_delete"}} <span class="runner-bulk-count"></span>
 			</button>
 		</form>
 	</div>
@@ -60,37 +51,54 @@
 			<thead>
 				<tr>
 					{{if .AllowBulkActions}}
-					<th class="tw-w-8"><div class="ui checkbox tw-flex"><input type="checkbox" class="runner-bulk-select-all" aria-label="{{ctx.Locale.Tr "admin.notices.select_all"}}"></div></th>
+					<th class="tw-w-8"><div class="ui checkbox tw-flex"><input type="checkbox" autocomplete="off" class="runner-bulk-select-all" aria-label="{{ctx.Locale.Tr "admin.notices.select_all"}}"></div></th>
 					{{end}}
 					<th data-sortt-asc="alphabetically" data-sortt-desc="reversealphabetically">
 						{{ctx.Locale.Tr "actions.runners.name"}}
 						{{SortArrow "alphabetically" "reversealphabetically" .SortType false}}
 					</th>
-					<th data-sortt-asc="online" data-sortt-desc="offline">
+					<th data-sortt-asc="online" data-sortt-desc="offline" data-sortt-default="true">
 						{{ctx.Locale.Tr "actions.runners.status"}}
 						{{SortArrow "online" "offline" .SortType false}}
 					</th>
-					<th data-sortt-asc="newest" data-sortt-desc="oldest">
+					<th data-sortt-asc="oldest" data-sortt-desc="newest">
 						{{ctx.Locale.Tr "actions.runners.id"}}
 						{{SortArrow "oldest" "newest" .SortType false}}
 					</th>
-					<th>{{ctx.Locale.Tr "actions.runners.version"}}</th>
-					<th>{{ctx.Locale.Tr "actions.runners.owner_type"}}</th>
+					<th data-sortt-asc="version_asc" data-sortt-desc="version_desc">
+						{{ctx.Locale.Tr "actions.runners.version"}}
+						{{SortArrow "version_asc" "version_desc" .SortType false}}
+					</th>
+					<th data-sortt-asc="type_asc" data-sortt-desc="type_desc">
+						{{ctx.Locale.Tr "actions.runners.owner_type"}}
+						{{SortArrow "type_asc" "type_desc" .SortType false}}
+					</th>
 					<th>{{ctx.Locale.Tr "actions.runners.labels"}}</th>
-					<th>{{ctx.Locale.Tr "actions.runners.last_online"}}</th>
-					<th>{{ctx.Locale.Tr "edit"}}</th>
+					{{if not .RunnerRepoID}}
+					<th data-sortt-asc="group_asc" data-sortt-desc="group_desc">
+						{{ctx.Locale.Tr "actions.runners.groups.column"}}
+						{{SortArrow "group_asc" "group_desc" .SortType false}}
+					</th>
+					{{end}}
+					<th data-sortt-asc="last_online_asc" data-sortt-desc="last_online_desc">
+						{{ctx.Locale.Tr "actions.runners.last_online"}}
+						{{SortArrow "last_online_asc" "last_online_desc" .SortType false}}
+					</th>
+					<th></th>
 				</tr>
 			</thead>
 			<tbody>
 				{{range .Runners}}
+					{{$editable := .EditableInContext $.RunnerOwnerID $.RunnerRepoID}}
 					<tr>
 						{{if $.AllowBulkActions}}
-						<td><div class="ui checkbox tw-flex"><input type="checkbox" class="runner-bulk-select" data-runner-id="{{.ID}}" aria-label="{{ctx.Locale.Tr "repo.issues.action_check"}}: {{.Name}}"></div></td>
+						<td><div class="ui checkbox tw-flex"><input type="checkbox" autocomplete="off" class="runner-bulk-select" data-runner-id="{{.ID}}" aria-label="{{ctx.Locale.Tr "repo.issues.action_check"}}: {{.Name}}"></div></td>
 						{{end}}
-						<td><p data-tooltip-content="{{.Description}}">{{.Name}}</p></td>
+						<td>{{if $editable}}<a href="{{$.Link}}/{{.ID}}" data-tooltip-content="{{.Description}}" aria-label="{{.Name}}">{{.Name}}</a>{{else}}<span data-tooltip-content="{{.Description}}">{{.Name}}</span>{{end}}</td>
 						<td>
-							<span class="ui label {{if eq .StatusName "active"}}green{{else if eq .StatusName "idle"}}yellow{{else if eq .StatusName "offline"}}red{{end}}">{{.StatusLocaleName ctx.Locale}}</span>
+							{{template "shared/actions/runner_status_label" .}}
 							{{if .IsDisabled}}<span class="ui grey label">{{ctx.Locale.Tr "disabled"}}</span>{{end}}
+							{{if .Ephemeral}}<span class="ui label">{{ctx.Locale.Tr "actions.runners.ephemeral"}}</span>{{end}}
 						</td>
 						<td>{{.ID}}</td>
 						<td>{{if .Version}}{{.Version}}{{else}}{{ctx.Locale.Tr "unknown"}}{{end}}</td>
@@ -98,10 +106,12 @@
 						<td>
 							<span class="flex-text-inline tw-flex-wrap">{{range .AgentLabels}}<span class="ui label">{{.}}</span>{{end}}</span>
 						</td>
+						{{if not $.RunnerRepoID}}<td>{{if .Group}}<span class="gt-ellipsis tw-block tw-max-w-[10em]" data-tooltip-content="{{.Group.Name}}">{{.Group.Name}}</span>{{end}}</td>{{end}}
 						<td>{{if .LastOnline}}{{DateUtils.TimeSince .LastOnline}}{{else}}{{ctx.Locale.Tr "never"}}{{end}}</td>
-						<td>
-							{{if .EditableInContext $.RunnerOwnerID $.RunnerRepoID}}
-								<a href="{{$.Link}}/{{.ID}}">{{svg "octicon-pencil"}}</a>
+						<td class="tw-text-right">
+							{{if $editable}}
+								{{$toggleText := ctx.Locale.Tr (Iif .IsDisabled "actions.runners.enable_runner" "actions.runners.disable_runner")}}
+								<button type="button" class="ui compact tiny basic icon button link-action" data-url="{{$.Link}}/{{.ID}}/update-runner?disabled={{not .IsDisabled}}" data-tooltip-content="{{$toggleText}}" aria-label="{{$toggleText}}: {{.Name}}">{{svg (Iif .IsDisabled "octicon-play" "octicon-pause")}}</button>
 							{{end}}
 						</td>
 					</tr>
@@ -110,7 +120,7 @@
 		</table>
 	</div>
 	{{else}}
-	<div class="ui attached segment tw-text-center">{{ctx.Locale.Tr "actions.runners.none"}}</div>
+	<div class="ui attached segment tw-text-center">{{ctx.Locale.Tr (Iif .RunnerListFiltered "search.no_results" "actions.runners.none")}}</div>
 	{{end}}
 
 	{{template "base/paginate" .}}

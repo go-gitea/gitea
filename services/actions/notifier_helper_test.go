@@ -6,6 +6,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -18,6 +19,7 @@ import (
 	user_model "gitea.dev/models/user"
 	actions_module "gitea.dev/modules/actions"
 	"gitea.dev/modules/actions/jobparser"
+	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -61,6 +63,7 @@ func TestIfNeedApproval(t *testing.T) {
 		{"fork PR with write permission does not need approval", forkRun, normalUser, alwaysWrite, noMerged, assert.False},
 		{"fork PR with merged PR but no write permission does not need approval", forkRun, normalUser, neverWrite, hasMerged, assert.False},
 		{"fork PR with no write and no merged PR needs approval", forkRun, normalUser, neverWrite, noMerged, assert.True},
+		{"fork PR by the actions user is not trusted by its merged PRs", forkRun, user_model.NewActionsUser(), neverWrite, hasMerged, assert.True},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			need, err := ifNeedApprovalWith(t.Context(), tt.run, repo, tt.user, tt.canWrite, tt.hasMerged)
@@ -144,6 +147,30 @@ func TestDetectAndHandleSchedulesDropsRemovedWorkflows(t *testing.T) {
 	unittest.AssertNotExistsBean(t, &actions_model.ActionSchedule{RepoID: repo.ID})
 }
 
+func TestNotifySkipsLongRefName(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	doer := repo.MustOwner(ctx)
+	defer test.MockVariableValue(&EmitJobsIfReadyByRun, func(_runID int64) error { return nil })()
+
+	const workflowRef = "refs/heads/long-ref-name"
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{{
+		Ref:   workflowRef,
+		Files: []git.FastImportFile{{Path: ".gitea/workflows/create.yml", Content: "on: create\njobs: {check: {runs-on: linux, steps: [{run: echo}]}}\n"}},
+	}}))
+	defer func() { assert.NoError(t, git.RemoveRef(ctx, repo, workflowRef)) }()
+	commitID, err := git.GetFullCommitID(ctx, repo, workflowRef)
+	require.NoError(t, err)
+
+	for _, length := range []int{245, 246} {
+		new(actionsNotifier).CreateRef(ctx, doer, repo, git.RefNameFromTag(strings.Repeat("a", length)), commitID)
+	}
+	run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: repo.ID, WorkflowID: "create.yml"})
+	assert.Len(t, run.Ref, 255)
+	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, WorkflowID: "create.yml"}, 1)
+}
+
 func TestMergeQueueWorkflowEvents(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
@@ -158,16 +185,40 @@ func TestMergeQueueWorkflowEvents(t *testing.T) {
 	}))
 
 	const groupRef = "refs/heads/gitea-merge-queue/master/pr-1"
-	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{{
-		Ref: groupRef,
-		Files: []git.FastImportFile{{Path: ".gitea/workflows/queue.yml", Content: `
+	const touchingRef, laterRef = "refs/heads/gitea-merge-queue/master/pr-2", "refs/heads/gitea-merge-queue/master/pr-3"
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{
+		{
+			Ref: groupRef,
+			Files: []git.FastImportFile{{Path: ".gitea/workflows/queue.yml", Content: `
 on: {push: {}, create: {}, merge_group: {types: [checks_requested, destroyed]}, pull_request: {types: [dequeued]}}
 concurrency: {group: '${{ github.ref }}', cancel-in-progress: true}
 jobs: {check: {runs-on: linux, steps: [{run: echo done}]}}
+`}, {Path: ".gitea/workflows/deploy.yml", Content: `
+on: {merge_group: {paths: ['deploy/**']}}
+jobs: {e2e: {runs-on: linux, steps: [{run: echo done}]}}
+`}, {Path: ".gitea/workflows/build.yml", Content: `
+on: {merge_group: {paths-ignore: [README.md, '.gitea/**']}}
+jobs: {test: {runs-on: linux, steps: [{run: echo done}]}}
 `}},
-	}}))
+		},
+		{Ref: touchingRef, From: ":1", Files: []git.FastImportFile{{Path: "deploy/app.yml", Content: "app"}}},
+		{Ref: laterRef, From: ":2", Files: []git.FastImportFile{{Path: "README.md", Content: "later"}}},
+	}))
+	defer func() {
+		assert.NoError(t, git.RemoveRef(ctx, repo, touchingRef))
+		assert.NoError(t, git.RemoveRef(ctx, repo, laterRef))
+	}()
 	headSHA, err := git.GetFullCommitID(ctx, repo, groupRef)
 	require.NoError(t, err)
+	touchingSHA, err := git.GetFullCommitID(ctx, repo, touchingRef)
+	require.NoError(t, err)
+	laterSHA, err := git.GetFullCommitID(ctx, repo, laterRef)
+	require.NoError(t, err)
+
+	// a later group whose own change alone is filtered out still runs for the group ahead
+	notifier.MergeGroupChanged(ctx, doer, repo, &pull_model.MergeQueueEntry{GroupRef: laterRef, GroupHeadSHA: laterSHA, BaseSHA: touchingSHA, BaseBranch: repo.DefaultBranch}, api.HookMergeGroupChecksRequested, "")
+	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, Ref: laterRef, WorkflowID: "deploy.yml", Event: webhook_module.HookEventMergeGroup}, 1)
+	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, Ref: laterRef, WorkflowID: "build.yml", Event: webhook_module.HookEventMergeGroup}, 1)
 
 	entry := &pull_model.MergeQueueEntry{GroupRef: groupRef, GroupHeadSHA: headSHA, BaseBranch: repo.DefaultBranch}
 	notifier.MergeGroupChanged(ctx, doer, repo, entry, api.HookMergeGroupChecksRequested, "")
@@ -182,6 +233,8 @@ jobs: {check: {runs-on: linux, steps: [{run: echo done}]}}
 	require.NoError(t, err)
 	assert.Equal(t, 1, push.TotalCommits)
 	unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatus{RepoID: repo.ID, SHA: headSHA, Context: "queue.yml / check (merge_group)"})
+	unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatus{RepoID: repo.ID, SHA: headSHA, Context: "deploy.yml / e2e (merge_group)", State: commitstatus.CommitStatusSkipped})
+	unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatus{RepoID: repo.ID, SHA: headSHA, Context: "build.yml / test (merge_group)", State: commitstatus.CommitStatusSkipped})
 	require.NoError(t, git.RemoveRef(ctx, repo, groupRef))
 	notifier.MergeGroupChanged(ctx, doer, repo, entry, api.HookMergeGroupDestroyed, "merged")
 	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, Ref: groupRef}, 3)

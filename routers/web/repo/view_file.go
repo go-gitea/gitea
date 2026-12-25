@@ -5,6 +5,7 @@ package repo
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -79,12 +80,16 @@ func handleFileViewRenderMarkup(ctx *context.Context, prefetchBuf []byte, utf8Re
 		return false
 	}
 
-	var err error
-	ctx.Data["EscapeStatus"], ctx.Data["FileContent"], err = markupRenderToHTML(ctx, rctx, renderer, utf8Reader)
+	escapeStatus, fileContent, err := markupRenderToHTML(ctx, rctx, renderer, utf8Reader)
+	if errors.Is(err, markup.ErrRenderedContentTooLarge) {
+		ctx.Data["IsFileTooLarge"] = true
+		return true
+	}
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return true
 	}
+	ctx.Data["EscapeStatus"], ctx.Data["FileContent"] = escapeStatus, fileContent
 
 	opts, ok := markup.GetExternalRendererOptions(renderer)
 	usingIframe := ok && opts.DisplayInIframe
@@ -193,7 +198,7 @@ func prepareFileCodeOwners(ctx *context.Context) {
 			if err != nil {
 				continue
 			}
-			add("@"+org.Name+"/"+team.Name, org.HomeLink()+"/teams/"+util.PathEscapeSegments(team.LowerName), false)
+			add("@"+org.Name+"/"+team.Name, org.OrganisationLink()+"/teams/"+util.PathEscapeSegments(team.LowerName), false)
 		}
 	}
 	ctx.Data["FileCodeOwners"] = owners
@@ -238,8 +243,12 @@ func prepareFileView(ctx *context.Context, entry *git.TreeEntry) {
 		}
 	} else if issue_service.IsCodeOwnerFile(ctx.Repo.TreePath) {
 		if data, err := blob.GetBlobContent(ctx, setting.UI.MaxDisplayFileSize); err == nil {
-			_, warnings := issue_model.GetCodeOwnersFromContent(ctx, data)
-			if len(warnings) > 0 {
+			_, warnings, err := issue_model.GetCodeOwnersFromContent(ctx, data)
+			if msg, _ := util.ErrorUnwrapForHTML(err, ctx.Locale); msg != "" {
+				ctx.Data["FileError"] = msg
+			} else if err != nil {
+				log.Error("GetCodeOwnersFromContent: %v", err)
+			} else if len(warnings) > 0 {
 				ctx.Data["FileWarning"] = strings.Join(warnings, "\n")
 			}
 		}

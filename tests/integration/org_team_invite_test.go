@@ -9,18 +9,28 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"gitea.dev/models/organization"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/services/mailer"
+	sender_service "gitea.dev/services/mailer/sender"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 )
 
 func TestOrgTeamEmailInvite(t *testing.T) {
+	var mailedInviteURL string
+	defer test.MockVariableValue(&mailer.SendAsync, func(msgs ...*sender_service.Message) {
+		mailedLink, _ := url.Parse(NewHTMLParser(t, strings.NewReader(msgs[0].Body)).Find("p a").AttrOr("href", ""))
+		mailedInviteURL = mailedLink.Query().Get("redirect_to")
+	})()
+
 	var prepared bool
 	prepare := func(t *testing.T) func() {
 		if prepared {
@@ -57,12 +67,7 @@ func TestOrgTeamEmailInvite(t *testing.T) {
 			req = NewRequest(t, "GET", test.RedirectURL(resp))
 			session.MakeRequest(t, req, http.StatusOK)
 
-			// get the invite token
-			invites, err := organization.GetInvitesByTeamID(t.Context(), team.ID)
-			assert.NoError(t, err)
-			assert.Len(t, invites, 1)
-
-			inviteURL := "/org/invite/" + invites[0].Token
+			inviteURL := mailedInviteURL
 			switch name {
 			case "Direct":
 				session = loginUser(t, user.Name)
@@ -136,13 +141,8 @@ func TestOrgTeamEmailInvite(t *testing.T) {
 		req = NewRequest(t, "GET", test.RedirectURL(resp))
 		session.MakeRequest(t, req, http.StatusOK)
 
-		// get the invite token
-		invites, err := organization.GetInvitesByTeamID(t.Context(), team.ID)
-		assert.NoError(t, err)
-		assert.Len(t, invites, 1)
-
 		// accept the invite
-		inviteURL := "/org/invite/" + invites[0].Token
+		inviteURL := mailedInviteURL
 		req = NewRequest(t, "GET", "/user/sign_up?redirect_to="+url.QueryEscape(inviteURL))
 		resp = MakeRequest(t, req, http.StatusOK)
 
@@ -205,15 +205,10 @@ func TestOrgTeamEmailInvite(t *testing.T) {
 		req = NewRequest(t, "GET", test.RedirectURL(resp))
 		session.MakeRequest(t, req, http.StatusOK)
 
-		// get the invite token
-		invites, err := organization.GetInvitesByTeamID(t.Context(), team.ID)
-		assert.NoError(t, err)
-		assert.Len(t, invites, 1)
-
 		// new user: accept the invite
 		session = emptyTestSession(t)
 
-		inviteURL := "/org/invite/" + invites[0].Token
+		inviteURL := mailedInviteURL
 		req = NewRequest(t, "GET", "/user/sign_up?redirect_to="+url.QueryEscape(inviteURL))
 		session.MakeRequest(t, req, http.StatusOK)
 		req = NewRequestWithValues(t, "POST", "/user/sign_up", map[string]string{
@@ -245,5 +240,17 @@ func TestOrgTeamEmailInvite(t *testing.T) {
 		isMember, err := organization.IsTeamMember(t.Context(), team.OrgID, team.ID, user.ID)
 		assert.NoError(t, err)
 		assert.True(t, isMember)
+	})
+
+	t.Run("DailyLimit", func(t *testing.T) {
+		defer prepare(t)()
+		session := loginUser(t, "user1")
+		defer timeutil.MockSet(time.Now().AddDate(0, 0, 1))()
+		for range 50 {
+			_ = mailer.AcquireDailyMail(t.Context(), &user_model.User{ID: 1})
+		}
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/team1/action/add", map[string]string{"uname": "limited@example.com"}), http.StatusSeeOther)
+		assert.Contains(t, session.GetCookieFlashMessage().ErrorMsg, "You have reached the daily limit")
+		unittest.AssertNotExistsBean(t, &organization.TeamInvite{Email: "limited@example.com"})
 	})
 }
