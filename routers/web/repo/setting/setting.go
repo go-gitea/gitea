@@ -758,17 +758,11 @@ func handleSettingsPostConvert(ctx *context.Context) {
 		ctx.JSONErrorNotFound()
 		return
 	}
-	repo.IsMirror = false
 
-	if _, err := repo_service.CleanUpMigrateInfo(ctx, repo); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	} else if err = repo_model.DeleteRepoPullMirror(ctx, ctx.Repo.Repository.ID); err != nil {
+	if err := repo_service.ConvertMirrorToNormalRepository(ctx, repo); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	audit.Record(ctx, audit_model.RepositoryConvertMirror, repo)
 
 	log.Trace("Repository converted from mirror to regular: %s", repo.FullName())
 	ctx.Flash.Success(ctx.Tr("repo.settings.convert_succeed"))

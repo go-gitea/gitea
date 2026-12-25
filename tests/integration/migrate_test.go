@@ -24,9 +24,11 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -225,6 +227,7 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	assert.Equal(t, owner.ID, migratedRepo.OwnerID)
 	assert.Equal(t, structs.GiteaService, migratedRepo.OriginalServiceType)
 	assert.Equal(t, cloneAddr, migratedRepo.OriginalURL)
+	assert.False(t, migratedRepo.IsEmpty)
 
 	migratedRepo.OriginalURL = paddedCredentialAddr
 	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))
@@ -379,4 +382,18 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{Name: "mirrored-from-mock-gitea", IsMirror: true})
 	assert.Equal(t, "test repo for migration", mirrorRepo.Description)
 	assert.Equal(t, "https://example.com", mirrorRepo.Website)
+
+	t.Run("MadePrivateWhileMigrating", func(t *testing.T) {
+		ctx := t.Context()
+		migratingRepo, err := repo_service.CreateRepositoryDirectly(ctx, owner, owner, repo_service.CreateRepoOptions{Name: "made-private-while-migrating"}, false)
+		require.NoError(t, err)
+		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{ID: migratingRepo.ID, IsPrivate: true}, "is_private"))
+		_, err = repo_service.MigrateRepositoryGitData(ctx, owner, migratingRepo, migration.MigrateOptions{CloneAddr: cloneAddr}, nil)
+		require.NoError(t, err)
+
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: migratingRepo.ID}).IsPrivate)
+		exported, err := git.IsRepoFileExist(ctx, migratingRepo, "git-daemon-export-ok")
+		require.NoError(t, err)
+		assert.False(t, exported)
+	})
 }
