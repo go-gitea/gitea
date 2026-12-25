@@ -33,17 +33,17 @@
               inherit (pkgs) lib;
 
               # only bump toolchain versions here
-              go = pkgs.go_1_26;
+              go = pkgs.go_1_27;
               nodejs = pkgs.nodejs_26;
               python3 = pkgs.python314;
-              pnpm = pkgs.pnpm_11;
+              pnpm = pkgs.pnpm_12;
 
               # Platform-specific dependencies
-              linuxOnlyInputs = lib.optionals pkgs.stdenv.isLinux [
+              linuxOnlyInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [
                 pkgs.glibc.static
               ];
 
-              linuxOnlyEnv = lib.optionalAttrs pkgs.stdenv.isLinux {
+              linuxOnlyEnv = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
                 CFLAGS = "-I${pkgs.glibc.static.dev}/include";
                 LDFLAGS = "-L ${pkgs.glibc.static}/lib";
               };
