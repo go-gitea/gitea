@@ -27,6 +27,7 @@ import (
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
+	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -454,6 +455,23 @@ func Test_WebhookPush(t *testing.T) {
 		assert.Equal(t, "user2/repo1", payloads[0].Repo.FullName)
 		assert.Len(t, payloads[0].Commits, 1)
 		assert.Equal(t, []string{"test_webhook_push.md"}, payloads[0].Commits[0].Added)
+
+		// 4. pushes with more commits than the payload cap, which is independent of the feed's limit
+		dstPath := t.TempDir()
+		giteaURL.Path = "user2/repo1.git"
+		giteaURL.User = url.UserPassword("user2", userPassword)
+		doGitClone(dstPath, giteaURL)(t)
+		for range repo_module.PushCommitsMaxNum + 1 {
+			_, err := generateCommitWithNewData(t.Context(), testFileSizeSmall, dstPath, "user2@example.com", "User Two", "webhook-push-")
+			require.NoError(t, err)
+		}
+		// new branch first, its commits only count as new while no other branch has them
+		doGitPushTestRepository(dstPath, "origin", "master:webhook-push-cap")(t)
+		doGitPushTestRepository(dstPath, "origin", "master")(t)
+		require.Len(t, payloads, 3)
+		assert.Len(t, payloads[1].Commits, repo_module.PushCommitsMaxNum)
+		assert.Len(t, payloads[2].Commits, repo_module.PushCommitsMaxNum)
+		assert.Equal(t, repo_module.PushCommitsMaxNum+1, payloads[2].TotalCommits)
 	})
 }
 
