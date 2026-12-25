@@ -5,6 +5,7 @@ package ldap
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	audit_model "gitea.dev/models/audit"
@@ -41,18 +42,20 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 		}
 		sr.Username = userName
 	}
+	username := normalizeUsername(sr.Username)
 	if sr.Mail == "" {
-		sr.Mail = sr.Username + "@localhost.local"
+		sr.Mail = username + "@localhost.local"
 	}
 	isAttributeSSHPublicKeySet := strings.TrimSpace(source.AttributeSSHPublicKey) != ""
 
-	username := normalizeUsername(sr.Username)
 	if user == nil {
 		candidate, err := user_model.GetIndividualUserByName(ctx, username)
 		if err != nil && !user_model.IsErrUserNotExist(err) {
 			return nil, err
 		}
-		if candidate != nil && directoryUsername(candidate) == strings.ToLower(sr.Username) { // names can collide after normalization
+		// names can collide after normalization, and another source can have the same LDAP username for someone else
+		if candidate != nil && directoryUsername(candidate) == strings.ToLower(sr.Username) &&
+			(username == sr.Username || candidate.LoginSource == source.AuthSource.ID) {
 			user = candidate
 		}
 	}
@@ -82,8 +85,12 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 			}
 		}
 	} else {
-		if username != sr.Username && source.SearchEntry(sr.Username, password, source.AuthSource.IsDLDAP()) != nil {
-			userName = sr.Username // the entered name can be an alias like the email
+		if username != sr.Username && !strings.EqualFold(userName, sr.Username) {
+			// the entered name is an alias like the email, but directoryUsername needs the LDAP username as LoginName
+			if source.SearchEntry(sr.Username, password, source.AuthSource.IsDLDAP()) == nil {
+				return nil, fmt.Errorf("LDAP username %q is not a valid Gitea username and can't be used to sign in to this source", sr.Username)
+			}
+			userName = sr.Username
 		}
 		user = &user_model.User{
 			Name:        username,
