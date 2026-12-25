@@ -92,6 +92,7 @@ func RenderMarkup(ctx *context.Base, ctxRepo *context.Repository, mode, text, ur
 			FootnoteContextID:   "preview",
 		})
 		rctx = rctx.WithMarkupType(markdown.MarkupName)
+		rctx.RenderOptions.CodeSuggestion = new(CodeSuggestionAnchorFromForm(ctx))
 	case "wiki":
 		rctx = renderhelper.NewRenderContextRepoWiki(ctx, repoModel, renderhelper.RepoWikiOptions{DeprecatedOwnerName: repoOwnerName, DeprecatedRepoName: repoName})
 		rctx = rctx.WithMarkupType(markdown.MarkupName)
@@ -120,5 +121,14 @@ func renderMarkupError(ctx *context.Base, err error) {
 	} else {
 		log.Error("RenderMarkup: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, "failed to render markup")
+	}
+}
+
+func CodeSuggestionAnchorFromForm(ctx *context.Base) markup.CodeSuggestionAnchor {
+	return markup.CodeSuggestionAnchor{
+		CommitID:  ctx.FormString("commit_id"),
+		FilePath:  ctx.FormString("path"),
+		StartLine: uint64(ctx.FormInt64("start_line")),
+		EndLine:   uint64(ctx.FormInt64("line")),
 	}
 }

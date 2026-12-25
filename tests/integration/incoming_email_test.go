@@ -127,7 +127,7 @@ func TestIncomingEmail(t *testing.T) {
 				t.Run("CodeComment", func(t *testing.T) {
 					defer tests.PrintCurrentTest(t)()
 
-					comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: 6})
+					comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: 7})
 					issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: comment.IssueID})
 
 					handler := &incoming.ReplyHandler{}

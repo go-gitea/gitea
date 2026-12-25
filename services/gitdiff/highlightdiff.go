@@ -94,6 +94,10 @@ type highlightCodeDiff struct {
 	diffCodeClose       rune
 }
 
+func HighlightDiffLinePair(deletion, addition template.HTML) (template.HTML, template.HTML) {
+	return newHighlightCodeDiff().diffLineWithHighlight(deletion, addition)
+}
+
 func newHighlightCodeDiff() *highlightCodeDiff {
 	return &highlightCodeDiff{
 		placeholderBegin:    rune(0x100000), // Plane 16: Supplementary Private Use Area B (U+100000..U+10FFFD)

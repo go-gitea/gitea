@@ -75,7 +75,7 @@ func editorHandleFileOperationError(ctx *context_service.Context, targetBranchNa
 		}
 	} else if errors.Is(err, util.ErrNotExist) {
 		ctx.JSONError(ctx.Tr("error.not_found"))
-	} else if errors.Is(err, util.ErrContentTooLarge) {
+	} else if errors.Is(err, util.ErrContentTooLarge) || errors.Is(err, util.ErrPermissionDenied) { // e.g. a protected file
 		ctx.JSONError(err.Error())
 	} else {
 		setting.PanicInDevOrTesting("unclear err %T: %v", err, err)

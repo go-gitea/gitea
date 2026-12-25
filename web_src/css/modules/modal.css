@@ -19,9 +19,9 @@
   /* on small screens, the modal should not exceed 90% of the viewport width;
     on large screens, the modal should not exceed 800px in width (ref: ".ui.container" width is 1280px) */
   max-width: min(800px, 90vw);
-  /* on small screens, the modal should not be smaller than 300px or 90vw in width;
+  /* on small screens, the modal should not be smaller than 600px or 90vw in width;
     on large screens, the minimum width is 30% of the viewport width, capped at 800px */
-  min-width: min(800px, max(min(300px, 90vw), 30vw));
+  min-width: clamp(min(600px, 90vw), 30vw, 800px);
 }
 
 .modal-dialog > :first-child {

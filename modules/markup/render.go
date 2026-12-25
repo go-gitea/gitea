@@ -53,9 +53,15 @@ type StandalonePageOptions struct {
 	RenderQueryString string
 }
 
+type CodeSuggestionAnchor struct {
+	CommitID, FilePath string
+	StartLine, EndLine uint64
+}
+
 type RenderOptions struct {
 	UseAbsoluteLink bool
 	FeedExcerpt     bool
+	CodeSuggestion  *CodeSuggestionAnchor
 
 	// relative path from tree root of the branch
 	RelativePath string
@@ -102,6 +108,7 @@ type RenderContext struct {
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
 	HeadingIDCounts  map[string]int
+	CodeSuggestions  []string
 
 	RenderHelper   RenderHelper
 	RenderOptions  RenderOptions

@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strconv"
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -583,6 +582,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		comment              *issues_model.Comment
 		participants         = make([]*user_model.User, 1, 10)
 		latestCloseCommentID int64
+		reviewComments       issues_model.CommentList
 		err                  error
 	)
 
@@ -606,11 +606,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		comment.Issue = issue
 
 		if comment.Type == issues_model.CommentTypeComment || comment.Type == issues_model.CommentTypeReview {
-			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
-				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-			})
-			comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
-			if err != nil {
+			if err = comment.RenderContent(ctx, issue.Repo); err != nil {
 				ctx.ServerErrorAuto(err)
 				return
 			}
@@ -677,11 +673,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 				return
 			}
 		} else if comment.Type.HasContentSupport() {
-			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
-				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-			})
-			comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
-			if err != nil {
+			if err = comment.RenderContent(ctx, issue.Repo); err != nil {
 				ctx.ServerErrorAuto(err)
 				return
 			}
@@ -690,7 +682,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 				return
 			}
 			participants = addParticipant(comment.Poster, participants)
-			if comment.Review == nil {
+			if comment.Review == nil || comment.Review.CodeComments != nil { // shared by all comments of a review
 				continue
 			}
 			if comment.Poster.ID == comment.Review.ReviewerID {
@@ -706,6 +698,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 			}
 			for _, codeComments := range comment.Review.CodeComments {
 				for _, lineComments := range codeComments {
+					reviewComments = append(reviewComments, lineComments...)
 					for _, c := range lineComments {
 						// Check tag.
 						role, ok = marked[c.PosterID]
@@ -765,6 +758,10 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		}
 	}
 
+	if err = renderCodeComments(ctx, issue, reviewComments, false); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	ctx.Data["LatestCloseCommentID"] = latestCloseCommentID
 
 	// Combine multiple label assignments into a single comment
