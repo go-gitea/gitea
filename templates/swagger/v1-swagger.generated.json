@@ -17573,6 +17573,76 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/pulls/{index}/comments": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List all review comments of a pull request, except for those of pending reviews",
+        "operationId": "repoListPullReviewComments",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "format": "date-time",
+            "description": "if provided, only comments updated since the specified time are returned.",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "format": "date-time",
+            "description": "if provided, only comments updated before the provided time are returned.",
+            "name": "before",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PullReviewCommentList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/pulls/{index}/comments/{id}/replies": {
       "post": {
         "consumes": [
@@ -28934,14 +29004,20 @@
           "type": "string",
           "x-go-name": "Body"
         },
+        "line": {
+          "description": "the line to comment on, or the last one of a multi-line comment",
+          "type": "integer",
+          "format": "uint32",
+          "x-go-name": "Line"
+        },
         "new_position": {
-          "description": "if comment to new file line or 0",
+          "description": "alternative to line on the right side",
           "type": "integer",
           "format": "int64",
           "x-go-name": "NewLineNum"
         },
         "old_position": {
-          "description": "if comment to old file line or 0",
+          "description": "alternative to line on the left side",
           "type": "integer",
           "format": "int64",
           "x-go-name": "OldLineNum"
@@ -28950,6 +29026,32 @@
           "description": "the tree path",
           "type": "string",
           "x-go-name": "Path"
+        },
+        "side": {
+          "description": "defaults to RIGHT",
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "Side"
+        },
+        "start_line": {
+          "description": "the first line of a multi-line comment",
+          "type": "integer",
+          "format": "uint32",
+          "x-go-name": "StartLine"
+        },
+        "start_side": {
+          "description": "defaults to side",
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "StartSide"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -33981,20 +34083,47 @@
           "format": "int64",
           "x-go-name": "ID"
         },
+        "in_reply_to_id": {
+          "description": "the comment that started the conversation, only set on replies",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "InReplyToID"
+        },
+        "line": {
+          "description": "the last commented line in the current diff, null if the comment is outdated",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "Line"
+        },
         "original_commit_id": {
+          "description": "the pull request head the comment was written on",
           "type": "string",
           "x-go-name": "OrigCommitID"
         },
+        "original_line": {
+          "description": "the last line the comment was written on",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "OriginalLine"
+        },
         "original_position": {
+          "description": "the line if it is on the left side, otherwise 0",
           "type": "integer",
           "format": "uint64",
           "x-go-name": "OldLineNum"
+        },
+        "original_start_line": {
+          "description": "the first line a multi-line comment was written on, null for a single line",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "OriginalStartLine"
         },
         "path": {
           "type": "string",
           "x-go-name": "Path"
         },
         "position": {
+          "description": "the line if it is on the right side, otherwise 0",
           "type": "integer",
           "format": "uint64",
           "x-go-name": "LineNum"
@@ -34010,6 +34139,31 @@
         },
         "resolver": {
           "$ref": "#/definitions/User"
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "Side"
+        },
+        "start_line": {
+          "description": "the first line of a multi-line comment, null for a single line or if the comment is outdated",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "StartLine"
+        },
+        "start_side": {
+          "description": "null for a single line",
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "StartSide"
         },
         "updated_at": {
           "type": "string",

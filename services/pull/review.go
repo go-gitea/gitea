@@ -70,11 +70,6 @@ func syncCodeComment(ctx context.Context, gitRepo *git.Repository, mergeBase str
 	if err != nil {
 		return err
 	}
-	if lines.End != comment.Line && intact && comment.CommentMetaData.CodeOriginal == nil { // the patch shows the original lines
-		if comment.Patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, mergeBase, headCommitID, comment.TreePath, lines); err != nil {
-			return err
-		}
-	}
 	comment.MoveCodeLines(lines, intact)
 	return issues_model.UpdateCodeCommentPosition(ctx, comment)
 }
@@ -143,8 +138,8 @@ func ReplyToCodeComment(ctx context.Context, doer *user_model.User, issue *issue
 
 	opts := &issues_model.CreateCommentOptions{
 		Type: issues_model.CommentTypeCode, Doer: doer, Repo: issue.Repo, Issue: issue, Content: content, Attachments: attachments,
-		ReviewID: review.ID, TreePath: parent.TreePath, CodeLines: parent.CodeLines(), CodeThreadID: parent.CodeThreadID(),
-		CommitSHA: parent.CommitSHA, Invalidated: parent.Invalidated, Patch: parent.Patch,
+		ReviewID: review.ID, TreePath: parent.TreePath, CodeLines: parent.CodeLines(), CodeThreadID: cmp.Or(parent.CodeThreadID(), parent.ID),
+		CommitSHA: parent.CommitSHA, Invalidated: parent.Invalidated, Patch: parent.Patch, CodeOriginal: new(parent.OriginalCodeLines()),
 	}
 	gitRepo, err := git.OpenRepositoryFromContext(ctx, issue.Repo)
 	if err != nil {
@@ -154,7 +149,7 @@ func ReplyToCodeComment(ctx context.Context, doer *user_model.User, issue *issue
 	if lines, intact, err := gitdiff.FollowCodeLines(ctx, gitRepo, parent, codeCommitID); err != nil {
 		return nil, err
 	} else if !intact && lines.End != 0 {
-		opts.CodeOriginal = &lines
+		opts.CodeBeforeChange = &lines
 	}
 	comment, err := issues_model.CreateComment(ctx, opts)
 	if err != nil {
@@ -188,7 +183,7 @@ func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.
 		Type: issues_model.CommentTypeCode, Doer: doer, Repo: issue.Repo, Issue: issue,
 		CodeLines: lines, Content: content, TreePath: treePath, Attachments: attachments,
 	}
-	if lines.Start > 0 && lines.Start > lines.End || lines.End < 0 && lines.Start < lines.End {
+	if !lines.Valid() {
 		return nil, util.NewInvalidArgumentErrorf("invalid code comment line range %d to %d", lines.Start, lines.End)
 	}
 
@@ -281,7 +276,6 @@ func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOpti
 	if err != nil {
 		return nil, fmt.Errorf("GetRefCommitID[%s]: %w", prHeadRef, err)
 	}
-	opts.CommitSHA = cmp.Or(opts.CommitSHA, headCommitID)
 	displayedCommit := func(commitID, fallback string) string {
 		if commitID != "" && commitID != fallback {
 			if perm, err := access_model.GetDoerRepoPermission(ctx, pr.BaseRepo, opts.Doer); err == nil && perm.CanRead(unit.TypeCode) { // the patch shows code of that commit
@@ -293,6 +287,7 @@ func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOpti
 		return fallback
 	}
 	beforeCommitID, afterCommitID := pr.MergeBase, displayedCommit(latestCommitID, headCommitID)
+	opts.CommitSHA = cmp.Or(opts.CommitSHA, afterCommitID)
 	if line < 0 {
 		beforeCommitID = displayedCommit(opts.CodeLines.CommitID, pr.MergeBase)
 	}

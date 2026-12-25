@@ -262,10 +262,11 @@ type CommentMetaData struct {
 
 	SpecialDoerName SpecialDoerNameType `json:"special_doer_name,omitempty"` // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
 
-	CodeCommitID  string     `json:"code_commit_id,omitempty"`  // the commit whose file content the line numbers of a code comment refer to
-	CodeStartLine int64      `json:"code_start_line,omitempty"` // signed first line of a multi-line code comment, "line" is the last one
-	CodeThreadID  int64      `json:"code_thread_id,omitempty"`  // the comment that started the conversation a code comment replies to
-	CodeOriginal  *CodeLines `json:"code_original,omitempty"`   // what a code comment was written on, set when some of its lines changed since
+	CodeCommitID     string     `json:"code_commit_id,omitempty"`     // the commit whose file content the line numbers of a code comment refer to
+	CodeStartLine    int64      `json:"code_start_line,omitempty"`    // signed first line of a multi-line code comment, "line" is the last one
+	CodeThreadID     int64      `json:"code_thread_id,omitempty"`     // the comment that started the conversation a code comment replies to
+	CodeOriginal     *CodeLines `json:"code_original,omitempty"`      // what a code comment was written on
+	CodeBeforeChange *CodeLines `json:"code_before_change,omitempty"` // the last lines before one of them changed
 
 	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
 }
@@ -839,10 +840,15 @@ func (c *Comment) MoveCodeLines(lines CodeLines, intact bool) {
 	if c.Invalidated = lines.End == 0; c.Invalidated {
 		return
 	}
-	if !intact {
-		c.CommentMetaData.CodeOriginal = new(c.OriginalCodeLines())
+	c.CommentMetaData.CodeOriginal = new(c.OriginalCodeLines())
+	if !intact && c.CommentMetaData.CodeBeforeChange == nil {
+		c.CommentMetaData.CodeBeforeChange = new(c.CodeLines())
 	}
 	c.Line, c.CommentMetaData.CodeStartLine, c.CommentMetaData.CodeCommitID = lines.End, lines.Start, lines.CommitID
+}
+
+func (lines CodeLines) Valid() bool {
+	return lines.End > 0 && lines.Start <= lines.End || lines.End < 0 && lines.Start <= 0 && lines.Start >= lines.End
 }
 
 func (lines CodeLines) RangeLabels() [2]string {
@@ -938,6 +944,7 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 	meta.CodeThreadID = opts.CodeThreadID
 	meta.CodeStartLine = opts.CodeLines.Start
 	meta.CodeOriginal = opts.CodeOriginal
+	meta.CodeBeforeChange = opts.CodeBeforeChange
 	meta.MergeFailureMessage = opts.MergeFailureMessage
 	if meta == (CommentMetaData{}) {
 		return nil
@@ -1137,6 +1144,7 @@ type CreateCommentOptions struct {
 	CodeLines          CodeLines
 	CodeThreadID       int64
 	CodeOriginal       *CodeLines
+	CodeBeforeChange   *CodeLines
 	TreePath           string
 	ReviewID           int64
 	Content            string
@@ -1193,6 +1201,9 @@ type FindCommentsOptions struct {
 	ExcludeTypes []CommentType
 	Invalidated  optional.Option[bool]
 	IsPull       optional.Option[bool]
+
+	ExcludePendingReviews bool
+	PendingReviewerID     int64 // whose pending reviews are still included
 }
 
 func (opts FindCommentsOptions) ToOrders() string {
@@ -1235,6 +1246,9 @@ func (opts FindCommentsOptions) ToConds() builder.Cond {
 	if opts.IsPull.Has() {
 		cond = cond.And(builder.Eq{"issue.is_pull": opts.IsPull.Value()})
 	}
+	if opts.ExcludePendingReviews {
+		cond = cond.And(builder.Expr("NOT EXISTS (SELECT 1 FROM review WHERE review.id = comment.review_id AND review.type = ? AND review.reviewer_id <> ?)", ReviewTypePending, opts.PendingReviewerID))
+	}
 	return cond
 }
 
@@ -1268,7 +1282,7 @@ func CountComments(ctx context.Context, opts *FindCommentsOptions) (int64, error
 }
 
 func UpdateCodeCommentPosition(ctx context.Context, c *Comment) error {
-	_, err := db.GetEngine(ctx).ID(c.ID).NoAutoTime().Cols("invalidated", "line", "patch", "comment_meta_data").Update(c)
+	_, err := db.GetEngine(ctx).ID(c.ID).NoAutoTime().Cols("invalidated", "line", "comment_meta_data").Update(c)
 	return err
 }
 

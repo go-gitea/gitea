@@ -114,7 +114,7 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 	switch {
 	case loader.pr.Issue.IsClosed:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("closed")
-	case comment.Invalidated || comment.OriginalCodeLines() != comment.CodeLines():
+	case comment.Invalidated || comment.CommentMetaData.CodeBeforeChange != nil:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("outdated")
 	case comment.CodeLines().Start <= 0:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("deleted_line")
@@ -275,7 +275,7 @@ func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr
 		comment, err := issues_model.GetCommentByID(ctx, version.CommentID)
 		if err != nil {
 			return nil, err
-		} else if comment.IssueID != pr.IssueID || comment.Type != issues_model.CommentTypeCode {
+		} else if comment.IssueID != pr.IssueID || comment.Type != issues_model.CommentTypeCode || comment.CodeCommitID() == "" {
 			return nil, util.ErrNotExist
 		}
 		if version.ContentVersion != comment.ContentVersion {

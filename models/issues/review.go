@@ -535,8 +535,11 @@ func SubmitReview(ctx context.Context, doer *user_model.User, issue *Issue, revi
 			return nil, nil, err
 		}
 
-		// make sure the leftover review request is cleared, consistent with CreateReview
 		if reviewType != ReviewTypePending {
+			if _, err := sess.Where(builder.Eq{"review_id": review.ID}).Cols("updated_unix").Update(new(Comment)); err != nil { // others only see the comments from now on
+				return nil, nil, err
+			}
+			// make sure the leftover review request is cleared, consistent with CreateReview
 			if _, err := sess.Where(builder.Eq{"reviewer_id": doer.ID, "issue_id": issue.ID, "type": ReviewTypeRequest}).
 				Delete(new(Review)); err != nil {
 				return nil, nil, err

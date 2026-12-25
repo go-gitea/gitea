@@ -201,7 +201,8 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 
 		moved, partlyChanged, changed = reload(moved), reload(partlyChanged), reload(changed)
 		assert.Equal(t, issues_model.CodeLines{CommitID: newHead, Start: 6, End: 18}, moved.CodeLines())
-		assert.Equal(t, moved.CodeLines(), moved.OriginalCodeLines())
+		assert.Equal(t, issues_model.CodeLines{CommitID: oldHead, Start: 5, End: 17}, moved.OriginalCodeLines())
+		assert.Nil(t, moved.CommentMetaData.CodeBeforeChange)
 		assert.True(t, changed.Invalidated)
 		assert.False(t, reload(oldSide).Invalidated)
 		assert.EqualValues(t, 2, reload(belowLongLine).Line)
@@ -214,13 +215,18 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		for _, comment := range []*issues_model.Comment{partlyChanged, create(treePath, 2, 4, oldHead), replyFrom(oldHead)} {
 			assert.Equal(t, issues_model.CodeLines{CommitID: newHead, Start: 3, End: 5}, comment.CodeLines())
 			assert.Equal(t, issues_model.CodeLines{CommitID: oldHead, Start: 2, End: 4}, comment.OriginalCodeLines())
+			assert.Equal(t, comment.CommentMetaData.CodeOriginal, comment.CommentMetaData.CodeBeforeChange)
 			assert.Contains(t, comment.Patch, "base 1")
 		}
 		removedLine, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, issues_model.CodeLines{End: -1}, "test", treePath, true, oldHead, nil)
 		require.NoError(t, err)
 		assert.NotContains(t, removedLine.Patch, "+changed")
+		assert.Equal(t, oldHead, removedLine.CommitSHA)
 		reply := replyFrom(newHead)
-		assert.Equal(t, reply.CodeLines(), reply.OriginalCodeLines())
+		assert.Equal(t, partlyChanged.OriginalCodeLines(), reply.OriginalCodeLines())
+		assert.Nil(t, reply.CommentMetaData.CodeBeforeChange)
+		reply.MoveCodeLines(issues_model.CodeLines{CommitID: "next", Start: 3, End: 5}, false)
+		assert.Equal(t, issues_model.CodeLines{CommitID: newHead, Start: 3, End: 5}, *reply.CommentMetaData.CodeBeforeChange)
 
 		displayed, err := gitdiff.FollowCodeComments(ctx, gitRepo, map[int64]issues_model.CommentList{
 			1: {create(treePath, 1, 1, newHead), commentWithoutCommit, {Line: 1, Invalidated: true}}, 3: {changed}, 5: {partlyChanged}, 18: {moved}, -15: {oldSide},

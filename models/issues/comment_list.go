@@ -336,7 +336,7 @@ func (comments CommentList) getReviewIDs() []int64 {
 	})
 }
 
-func (comments CommentList) loadReviews(ctx context.Context) error {
+func (comments CommentList) LoadReviews(ctx context.Context) error {
 	if len(comments) == 0 {
 		return nil
 	}
@@ -371,8 +371,8 @@ func (comments CommentList) loadReviews(ctx context.Context) error {
 	return nil
 }
 
-// loadResolveDoers bulk-loads the resolve doer for all code comments that have one.
-func (comments CommentList) loadResolveDoers(ctx context.Context) error {
+// LoadResolveDoers bulk-loads the resolve doer for all code comments that have one.
+func (comments CommentList) LoadResolveDoers(ctx context.Context) error {
 	resolveDoerIDs := container.FilterSlice(comments, func(c *Comment) (int64, bool) {
 		return c.ResolveDoerID, c.ResolveDoerID != 0 && c.Type == CommentTypeCode
 	})
@@ -465,7 +465,7 @@ func (comments CommentList) LoadAttributes(ctx context.Context) (err error) {
 		return err
 	}
 
-	if err = comments.loadReviews(ctx); err != nil {
+	if err = comments.LoadReviews(ctx); err != nil {
 		return err
 	}
 
