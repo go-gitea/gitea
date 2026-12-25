@@ -1,6 +1,6 @@
-import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
+import {registerGlobalEventFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
-import {queryElems, toggleElem} from '../utils/dom.ts';
+import {toggleElem} from '../utils/dom.ts';
 import {getComboMarkdownEditor, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 
 export function codeSuggestionInsertion(value: string, start: number, end: number, source: string) {
@@ -36,33 +36,44 @@ async function onInsertCodeSuggestion(button: HTMLButtonElement) {
   getComboMarkdownEditor(button.closest('.combo-markdown-editor'))!.replaceSelection((value, start, end) => codeSuggestionInsertion(value, start, end, source));
 }
 
-const batch = new Set<string>();
+const batchStorageKey = 'gitea:code-suggestion-batch';
 
-function pruneCodeSuggestionBatch() {
-  const removed = Array.from(batch).filter((suggestion) => !document.querySelector(`.code-suggestion-controls[data-suggestion="${CSS.escape(suggestion)}"]`));
-  if (!removed.length) return;
-  for (const suggestion of removed) batch.delete(suggestion);
-  queryElems(document, '.code-suggestion-controls', updateCodeSuggestionControls);
+function loadCodeSuggestionBatch() {
+  return new Set<string>(JSON.parse(sessionStorage.getItem(batchStorageKey) ?? '[]'));
 }
 
-function updateCodeSuggestionControls(controls: Element) {
-  const queued = batch.has(controls.getAttribute('data-suggestion')!);
-  const [singleActions, batchActions] = controls.children;
-  toggleElem(singleActions, !queued);
-  toggleElem(batchActions, queued);
-  const commitButton = batchActions.querySelector('.show-modal')!;
-  commitButton.setAttribute('data-modal-comment_ids', Array.from(batch).join(','));
-  commitButton.querySelector('.label')!.textContent = String(batch.size);
+function showCodeSuggestionBatch() {
+  const batch = loadCodeSuggestionBatch();
+  const footers = Array.from(document.querySelectorAll('.code-suggestion-footer[data-suggestion]'));
+  const batched = footers.filter((footer) => batch.has(footer.getAttribute('data-suggestion')!));
+  const batchedComments = new Set(batched.map((footer) => footer.closest('.comment')));
+  for (const footer of footers) {
+    const [singleActions, batchActions, overlapReason] = footer.children;
+    const isBatched = batched.includes(footer);
+    const isCommentBatched = batchedComments.has(footer.closest('.comment'));
+    toggleElem(singleActions, !isCommentBatched);
+    toggleElem(batchActions, isBatched);
+    toggleElem(overlapReason, isCommentBatched && !isBatched);
+    const commitButton = batchActions.querySelector('.show-modal')!;
+    commitButton.setAttribute('data-modal-comment_ids', batched.map((footer) => footer.getAttribute('data-suggestion')).join(','));
+    const count = commitButton.querySelector('.label')!;
+    if (count.textContent !== String(batched.length)) count.textContent = String(batched.length); // else the observer never settles
+  }
 }
 
 export function initRepoCodeSuggestion() {
-  const batchObserver = new MutationObserver(pruneCodeSuggestionBatch);
+  const observer = new MutationObserver(showCodeSuggestionBatch);
+  const followBatch = () => {
+    showCodeSuggestionBatch();
+    observer.observe(document, {childList: true, subtree: true});
+  };
+  if (document.querySelector('#code-suggestion-modal') && loadCodeSuggestionBatch().size) followBatch();
   registerGlobalEventFunc('click', 'onInsertCodeSuggestion', onInsertCodeSuggestion);
-  registerGlobalInitFunc('initCodeSuggestionControls', updateCodeSuggestionControls);
   registerGlobalEventFunc('click', 'toggleCodeSuggestionBatch', (button) => {
-    const suggestion = button.closest('.code-suggestion-controls')!.getAttribute('data-suggestion')!;
+    const suggestion = button.closest('.code-suggestion-footer')!.getAttribute('data-suggestion')!;
+    const batch = loadCodeSuggestionBatch();
     if (!batch.delete(suggestion)) batch.add(suggestion);
-    batchObserver.observe(document, {childList: true, subtree: true});
-    queryElems(document, '.code-suggestion-controls', updateCodeSuggestionControls);
+    sessionStorage.setItem(batchStorageKey, JSON.stringify(Array.from(batch)));
+    followBatch();
   });
 }

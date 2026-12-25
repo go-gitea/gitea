@@ -155,7 +155,7 @@ function initDiffSelection(table: HTMLTableElement) {
     const row = rowOf(end);
     const side = sideOf(end);
     const commentCell = () => row.nextElementSibling?.querySelector(`.add-comment-${side}`);
-    const openEditor = commentCell()?.querySelector('.diff-comment-draft .combo-markdown-editor');
+    const openEditor = commentCell()?.querySelector(`.diff-comment-draft:has([name="start_line"][value="${CSS.escape(String(lineOf(start)))}"]) .combo-markdown-editor`);
     if (openEditor) return getComboMarkdownEditor(openEditor)!.focus();
 
     const button = row.querySelector<HTMLElement>(`${commentButton}[data-side="${CSS.escape(side)}"]`)!;

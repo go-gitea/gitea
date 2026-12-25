@@ -26,7 +26,7 @@ const maxCodeSuggestionLines = 1000
 
 type codeSuggestionOutputSizeKey struct{}
 
-func renderCodeSuggestion(ctx context.Context, anchor markup.CodeSuggestionAnchor, replacement string) (template.HTML, error) {
+func renderCodeSuggestion(ctx context.Context, anchor markup.CodeSuggestionAnchor, index int, replacement string) (template.HTML, error) {
 	webCtx := gitea_context.GetWebContext(ctx)
 	if webCtx == nil || webCtx.Repo == nil || !webCtx.Repo.Permission.CanRead(unit.TypeCode) {
 		return "", nil
@@ -71,7 +71,7 @@ func renderCodeSuggestion(ctx context.Context, anchor markup.CodeSuggestionAncho
 	}
 	addRows("del-code", "-", deletions)
 	addRows("add-code", "+", additions)
-	rendered, err := webCtx.RenderToHTML("base/markup_codesuggestion", map[string]any{"Rows": rows})
+	rendered, err := webCtx.RenderToHTML("base/markup_codesuggestion", map[string]any{"Index": index, "Rows": rows})
 	webCtx.SetContextValue(codeSuggestionOutputSizeKey{}, outputSize+len(rendered))
 	return rendered, err
 }

@@ -196,7 +196,7 @@
 										{{end}}
 									</div>
 								{{else if $file.Sections}}
-									<table class="chroma diff-review-table" data-global-init="initDiffSelection" data-paste-markdown-skip data-new-comment-url="{{$.Issue.Link}}/files/reviews/new_comment?{{QueryBuild "path" $file.Name "commit_id" $.AfterCommitID "all_commits" $.IsShowingAllCommits}}">
+									<table class="chroma diff-review-table" data-global-init="initDiffSelection" data-paste-markdown-skip data-new-comment-url="{{$.Issue.Link}}/files/reviews/new_comment?{{QueryBuild "path" $file.Name}}&{{$.PullFilesQuery}}">
 										{{if $.IsSplitStyle}}
 											{{template "repo/diff/section_split" dict "file" $file}}
 										{{else}}

@@ -11,25 +11,30 @@ import (
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/util"
 )
 
-// FollowCodeLines returns zeros if the first or last line of a code comment changed in the other commit, intact also covers those in between
-func FollowCodeLines(ctx context.Context, gitRepo *git.Repository, hunkCache *cache.EphemeralCache, comment *issues_model.Comment, commitID string) (startLine, endLine int64, intact bool, _ error) {
-	if comment.CodeCommitID() == commitID {
-		return comment.CodeStartLine(), comment.Line, true, nil
+// FollowCodeLines returns the lines of a code comment in the other commit, none if the first or last one changed, intact also covers those in between
+func FollowCodeLines(ctx context.Context, gitRepo *git.Repository, comment *issues_model.Comment, commitID string) (lines issues_model.CodeLines, intact bool, _ error) {
+	lines = comment.CodeLines()
+	if lines.CommitID == commitID {
+		return lines, true, nil
+	}
+	if !git.IsStringValidObjectID(nil, commitID) {
+		return issues_model.CodeLines{}, false, nil
 	}
 	type hunksKey struct{ oldCommitID, newCommitID, path string }
-	hunks, err := cache.GetWithEphemeralCache(ctx, hunkCache, "diffHunks", hunksKey{comment.CodeCommitID(), commitID, comment.TreePath},
+	hunks, err := cache.GetWithContextCache(ctx, "diffHunks", hunksKey{lines.CommitID, commitID, comment.TreePath},
 		func(ctx context.Context, key hunksKey) ([]git.FileDiffHunk, error) {
 			return git.GetFileDiffHunks(ctx, gitRepo, key.oldCommitID, key.newCommitID, key.path)
 		})
 	if gitcmd.IsStderr(err, gitcmd.StderrBadObject) {
-		return 0, 0, false, nil
+		return issues_model.CodeLines{}, false, nil
 	} else if err != nil {
-		return 0, 0, false, err
+		return issues_model.CodeLines{}, false, err
 	}
-	startLine, endLine, intact = followCodeRange(hunks, comment.CodeStartLine(), comment.Line)
-	return startLine, endLine, intact, nil
+	startLine, endLine, intact := followCodeRange(hunks, lines.Start, lines.End)
+	return issues_model.CodeLines{CommitID: commitID, Start: startLine, End: endLine}, intact, nil
 }
 
 func followCodeRange(hunks []git.FileDiffHunk, oldStartLine, oldEndLine int64) (startLine, endLine int64, intact bool) {
@@ -61,27 +66,21 @@ func followCodeLine(hunks []git.FileDiffHunk, line int64) int64 {
 	return current
 }
 
-// FollowCodeComments groups the code comments of a file by their lines in the displayed commit
-func FollowCodeComments(ctx context.Context, gitRepo *git.Repository, lineComments map[int64]issues_model.CommentList, commitID string, showOutdated bool) (map[int64]issues_model.CommentList, error) {
-	followed, hunkCache := make(map[int64]issues_model.CommentList), cache.NewEphemeralCache()
+// FollowCodeComments groups the code comments of a file by their lines in the displayed commits
+func FollowCodeComments(ctx context.Context, gitRepo *git.Repository, lineComments map[int64]issues_model.CommentList, beforeCommitID, afterCommitID string, showOutdated bool) (map[int64]issues_model.CommentList, error) {
+	followed := make(map[int64]issues_model.CommentList)
 	for line, comments := range lineComments {
 		for _, comment := range comments {
-			displayedLine := line
-			if line > 0 && !comment.Invalidated && comment.CodeCommitID() != "" {
-				startLine, endLine, intact, err := FollowCodeLines(ctx, gitRepo, hunkCache, comment, commitID)
-				switch {
-				case err != nil:
+			if comment.CodeCommitID() != "" && !(comment.Invalidated && showOutdated) {
+				lines, intact, err := FollowCodeLines(ctx, gitRepo, comment, util.Iif(line < 0, beforeCommitID, afterCommitID))
+				if err != nil {
 					return nil, err
-				case intact:
-					comment.Line, comment.CommentMetaData.CodeStartLine, comment.CommentMetaData.CodeCommitID = endLine, startLine, commitID
-				case endLine == 0 && !showOutdated:
-					continue
-				case endLine == 0:
-					endLine, comment.Invalidated = line, true
 				}
-				displayedLine = endLine
+				comment.MoveCodeLines(lines, intact)
 			}
-			followed[displayedLine] = append(followed[displayedLine], comment)
+			if !comment.Invalidated || showOutdated {
+				followed[comment.Line] = append(followed[comment.Line], comment)
+			}
 		}
 	}
 	return followed, nil

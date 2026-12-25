@@ -647,7 +647,6 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	var err error
 
 	ctx.Data["PageIsPullList"] = true
-	ctx.Data["PageIsPullFiles"] = true
 
 	issue, ok := getPullInfo(ctx)
 	if !ok {
@@ -680,7 +679,6 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 
 	// it's questionable why single commit review can be submitted, but the range commits review cannot be submitted
 	ctx.Data["CanSubmitReview"] = isShowAllCommits || isSingleCommit
-	ctx.Data["IsShowingAllCommits"] = isShowAllCommits
 	ctx.Data["SupportRefreshButton"] = isShowAllCommits && ctx.IsSigned && !issue.IsClosed
 
 	// "commits list" is half-open, half-closed: (base, head]
@@ -731,9 +729,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	}
 
 	ctx.Data["CompareInfo"] = prCompareInfo
-	ctx.Data["AfterCommitID"] = afterCommitID
-	ctx.Data["BeforeCommitID"] = beforeCommitID
-	ctx.Data["ReviewCommitID"] = afterCommitID // the review happens on the "after commit" (the latest commit in the range)
+	filesView := preparePullFilesView(ctx, beforeCommitID, afterCommitID, isShowAllCommits)
 
 	if isSingleCommit {
 		setSingleCommitNavContext(ctx, prCompareInfo.Commits, afterCommit)
@@ -796,7 +792,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		"numberOfViewedFiles": numViewedFiles,
 	}
 
-	if err = diff.LoadComments(ctx, gitRepo, afterCommitID, isShowAllCommits, issue, ctx.Doer, GetShowOutdatedComments(ctx)); err != nil {
+	if err = diff.LoadComments(ctx, gitRepo, beforeCommitID, afterCommitID, isShowAllCommits, issue, ctx.Doer, GetShowOutdatedComments(ctx)); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -813,7 +809,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, issue, allComments)
+	loadCodeSuggestions(ctx, issue, allComments, filesView.IsCommitView)
 
 	pb := prViewInfo.ProtectedBranchRule
 	if prViewInfo.ProtectedBranchRule != nil {
@@ -851,6 +847,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		PullIssueIndex: pull.Index,
 		DiffStyle:      GetDiffViewStyle(ctx),
 		AfterCommitID:  afterCommitID,
+		PullFilesQuery: filesView.Query,
 	}
 	ctx.Data["DiffNotAvailable"] = diffShortStat.NumFiles == 0
 	ctx.Data["ShowDiffSummaryInToolbar"] = diffShortStat.NumFiles != 0

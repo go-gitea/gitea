@@ -3,20 +3,21 @@
 {{$comment := or $replyReviewComment $root.NewReviewComment -}}
 {{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived) -}}
 {{if $canAddComment}}
-	{{$canSuggest := and (or $replyReviewComment $root.IsShowingAllCommits) (gt $comment.CodeStartLine 0) $comment.CodeCommitID ($root.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
-	<form class="ui form {{if $replyReviewComment}}tw-hidden comment-form{{end}}" action="{{$root.Issue.Link}}/files/reviews/comments" method="post"
-		{{if $canSuggest}}data-code-suggestion-source-url="{{$root.Issue.Link}}/files/reviews/suggestion_source?{{QueryBuild "path" $comment.TreePath "start_line" $comment.CodeStartLine "line" $comment.Line "commit_id" $comment.CodeCommitID}}"{{end}}>
+	{{$lines := $comment.CodeLines}}
+	{{$canSuggest := and (or $root.IsShowingAllCommits (not $root.PageIsPullFiles)) (gt $lines.Start 0) $lines.CommitID ($root.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
+	<form class="ui form {{if $replyReviewComment}}tw-hidden comment-form{{end}}" action="{{$root.Issue.Link}}/files/reviews/comments?{{$root.PullFilesQuery}}" method="post"
+		{{if $canSuggest}}data-code-suggestion-source-url="{{$root.Issue.Link}}/files/reviews/suggestion_source?{{QueryBuild "path" $comment.TreePath "start_line" $lines.Start "line" $lines.End "commit_id" $lines.CommitID}}"{{end}}>
 		<input type="hidden" name="origin" value="{{if $root.PageIsPullFiles}}diff{{else}}timeline{{end}}">
-		<input type="hidden" name="latest_commit_id" value="{{$comment.CodeCommitID}}">
+		<input type="hidden" name="code_commit_id" value="{{$lines.CommitID}}">
 		<input type="hidden" name="side" value="{{$comment.DiffSide}}">
-		<input type="hidden" name="start_line" value="{{$comment.CodeStartLine}}">
+		<input type="hidden" name="start_line" value="{{$lines.Start}}">
 		<input type="hidden" name="line" value="{{$comment.UnsignedLine}}">
 		<input type="hidden" name="path" value="{{$comment.TreePath}}">
 		<input type="hidden" name="diff_start_cid">
 		<input type="hidden" name="diff_end_cid">
 		<input type="hidden" name="diff_base_cid">
 		{{if not $replyReviewComment}}
-			{{template "repo/diff/comment_range" $comment}}
+			{{template "repo/diff/comment_range" $lines}}
 		{{end}}
 		<div class="field">
 		{{template "shared/combomarkdowneditor" (dict

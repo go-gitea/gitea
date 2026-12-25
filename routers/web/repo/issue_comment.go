@@ -184,19 +184,10 @@ func UpdateCommentContent(ctx *context.Context) {
 			return
 		}
 	}
-	content := commentContentHTML(ctx, comment.RenderedContent)
-	if comment.Type == issues_model.CommentTypeCode {
-		pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, comment.Issue, issues_model.CommentList{comment})
-		controls, err := ctx.RenderToHTML("repo/diff/code_suggestion_controls", comment)
-		if err != nil {
-			ctx.JSONErrorAuto(err)
-			return
-		}
-		content += controls
-	}
+	loadCodeSuggestions(ctx, comment.Issue, issues_model.CommentList{comment}, restorePullFilesView(ctx).IsCommitView)
 
 	ctx.JSON(http.StatusOK, map[string]any{
-		"content":        content,
+		"content":        commentContentHTML(ctx, comment.RenderedContent),
 		"contentVersion": comment.ContentVersion,
 		"attachments":    attachmentsHTML(ctx, comment.Attachments, comment.Content),
 	})

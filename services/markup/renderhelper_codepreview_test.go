@@ -101,10 +101,10 @@ func TestRenderHelperCodePreview(t *testing.T) {
 		contexttest.LoadRepo(t, ctx, 1)
 		contexttest.LoadGitRepo(t, ctx)
 		anchor := markup.CodeSuggestionAnchor{CommitID: opts.CommitID, FilePath: opts.FilePath, StartLine: 1, EndLine: 1}
-		first, err := renderCodeSuggestion(ctx, anchor, "changed\n")
+		first, err := renderCodeSuggestion(ctx, anchor, 0, "changed\n")
 		assert.NoError(t, err)
 		assert.Contains(t, first, "changed")
-		second, err := renderCodeSuggestion(ctx, anchor, "changed\n")
+		second, err := renderCodeSuggestion(ctx, anchor, 0, "changed\n")
 		assert.NoError(t, err)
 		assert.Empty(t, second)
 	})

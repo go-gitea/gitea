@@ -219,41 +219,36 @@
   border: 1px solid var(--color-secondary);
   border-radius: var(--border-radius);
   overflow: hidden;
-  margin-block: 0.75em;
+  margin-block: 8px;
+}
+
+.code-suggestion-heading,
+.code-suggestion-footer {
+  padding: 8px;
+  font-size: 12px;
+  color: var(--color-text-light-1);
 }
 
 .code-suggestion-heading {
-  padding: 6px 10px;
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-light-1);
-  background: var(--color-box-header);
   border-bottom: 1px solid var(--color-secondary);
 }
 
-.code-suggestion-diff {
-  overflow-x: auto;
-}
-
-.code-suggestion-lines {
-  width: max-content;
-  min-width: 100%;
+.code-suggestion-footer {
+  border-top: 1px solid var(--color-secondary);
 }
 
 .code-suggestion-row {
   display: flex;
+  gap: 8px;
+  padding-right: 8px;
+  direction: ltr;
+  font: 12px / var(--line-height-code) var(--fonts-monospace);
+  color: var(--color-text);
 }
 
-.code-suggestion-row > div {
-  padding: 0 8px;
-}
-
-.code-suggestion-diff .lines-type-marker {
-  font-family: var(--fonts-monospace);
-  user-select: none;
-}
-
-.code-suggestion .code-inner {
-  white-space: pre;
+.code-suggestion-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .code-comment-range {

@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	git_model "gitea.dev/models/git"
@@ -34,6 +33,7 @@ func rejectCodeSuggestion(reason string) error {
 type CodeSuggestionVersion struct {
 	CommentID      int64
 	ContentVersion int
+	Index          int
 }
 
 type CodeSuggestionChanges struct {
@@ -110,16 +110,14 @@ type codeSuggestionEdit struct {
 	replacement []byte
 }
 
-func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issues_model.Comment) (codeSuggestionEdit, *issues_model.Comment, error) {
+func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issues_model.Comment, index int) (codeSuggestionEdit, *issues_model.Comment, error) {
 	switch {
 	case loader.pr.Issue.IsClosed:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("closed")
-	case comment.Invalidated:
+	case comment.Invalidated || comment.OriginalCodeLines() != comment.CodeLines():
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("outdated")
-	case comment.Line <= 0 || comment.CodeStartLine() <= 0:
+	case comment.CodeLines().Start <= 0:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("deleted_line")
-	case len(comment.SuggestedCode) != 1 || strings.Count(string(comment.RenderedContent), `<div class="code-suggestion">`) != 1: // the sanitizer can hide a suggestion
-		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("multiple")
 	}
 	if err := comment.LoadReview(ctx); err != nil {
 		return codeSuggestionEdit{}, nil, err
@@ -136,8 +134,21 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("resolved")
 	}
 
-	edit, err := loader.validateEdit(ctx, comment, comment.SuggestedCode[0])
+	edit, err := loader.validateEdit(ctx, comment, comment.SuggestedCode[index])
 	return edit, conversation[0], err
+}
+
+func (loader *codeSuggestionLoader) validateAll(ctx context.Context, comment *issues_model.Comment) ([]string, error) {
+	reasons := make([]string, len(comment.SuggestedCode))
+	for index := range reasons {
+		_, _, err := loader.validate(ctx, comment, index)
+		if errors.Is(err, util.ErrUnprocessableContent) {
+			reasons[index] = err.Error()
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	return reasons, comment.LoadPoster(ctx)
 }
 
 func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *issues_model.Comment, suggestion string) (codeSuggestionEdit, error) {
@@ -145,13 +156,13 @@ func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *i
 	if err != nil {
 		return codeSuggestionEdit{}, err
 	}
-	startLine, endLine, intact, err := gitdiff.FollowCodeLines(ctx, loader.headRepo, loader.cache, comment, loader.headCommit.ID.String())
+	lines, intact, err := gitdiff.FollowCodeLines(ctx, loader.headRepo, comment, loader.headCommit.ID.String())
 	if err != nil {
 		return codeSuggestionEdit{}, err
 	} else if !intact {
 		return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
 	}
-	return validateSuggestionLines(content, startLine, endLine, suggestion)
+	return validateSuggestionLines(content, lines.Start, lines.End, suggestion)
 }
 
 func validateSuggestionLines(head []byte, startLine, endLine int64, suggestion string) (codeSuggestionEdit, error) {
@@ -210,7 +221,7 @@ func spliceCodeSuggestions(content []byte, edits []codeSuggestionEdit) ([]byte, 
 	return append(result, content[previousEnd:]...), nil
 }
 
-func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, comments []*issues_model.Comment) {
+func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, comments []*issues_model.Comment, isCommitView bool) {
 	if doer == nil {
 		return
 	}
@@ -220,8 +231,8 @@ func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue 
 		if comment.CodeCommitID() == "" || len(comment.SuggestedCode) == 0 {
 			continue
 		}
-		if issue.IsClosed {
-			comment.CodeSuggestion = &issues_model.CodeSuggestionState{Reason: codeSuggestionReasonPrefix + "closed"}
+		if issue.IsClosed || isCommitView {
+			comment.CodeSuggestionReasons = slices.Repeat([]string{codeSuggestionReasonPrefix + util.Iif(issue.IsClosed, "closed", "commit_view")}, len(comment.SuggestedCode))
 			continue
 		}
 		if loader == nil {
@@ -239,18 +250,12 @@ func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue 
 			}
 			defer loader.headRepo.Close()
 		}
-		_, _, err := loader.validate(ctx, comment)
-		if err == nil {
-			err = comment.LoadPoster(ctx)
-		}
-		if err != nil && !errors.Is(err, util.ErrUnprocessableContent) {
+		reasons, err := loader.validateAll(ctx, comment)
+		if err != nil {
 			log.Error("LoadCodeSuggestionStates: validate comment %d: %v", comment.ID, err)
 			continue
 		}
-		comment.CodeSuggestion = &issues_model.CodeSuggestionState{}
-		if err != nil {
-			comment.CodeSuggestion.Reason = err.Error()
-		}
+		comment.CodeSuggestionReasons = reasons
 	}
 }
 
@@ -279,7 +284,10 @@ func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr
 		if err := comment.RenderContent(ctx, pr.Issue.Repo); err != nil {
 			return nil, err
 		}
-		edit, conversation, err := loader.validate(ctx, comment)
+		if version.Index < 0 || version.Index >= len(comment.SuggestedCode) {
+			return nil, util.ErrNotExist
+		}
+		edit, conversation, err := loader.validate(ctx, comment, version.Index)
 		if err != nil {
 			return nil, err
 		}

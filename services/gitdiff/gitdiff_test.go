@@ -490,14 +490,18 @@ func TestDiff_LoadComments(t *testing.T) {
 
 	for _, test := range []struct {
 		showOutdated bool
-		comments     int
-	}{{false, 2}, {true, 3}} {
+		commentIDs   []int64
+	}{{false, []int64{5, 4}}, {true, []int64{5, 6, 4}}} {
 		t.Run(strconv.FormatBool(test.showOutdated), func(t *testing.T) {
 			issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 2})
 			user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 			diff := setupDefaultDiff()
-			assert.NoError(t, diff.LoadComments(t.Context(), nil, "", true, issue, user, test.showOutdated))
-			assert.Len(t, diff.Files[0].Sections[0].Lines[0].Comments, test.comments)
+			assert.NoError(t, diff.LoadComments(t.Context(), nil, "", "", true, issue, user, test.showOutdated))
+			var commentIDs []int64
+			for _, comment := range diff.Files[0].Sections[0].Lines[0].Comments {
+				commentIDs = append(commentIDs, comment.ID)
+			}
+			assert.Equal(t, test.commentIDs, commentIDs)
 		})
 	}
 }

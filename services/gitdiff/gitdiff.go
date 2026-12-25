@@ -210,6 +210,7 @@ type DiffBlobExcerptData struct {
 	PullIssueIndex int64
 	DiffStyle      string
 	AfterCommitID  string
+	PullFilesQuery template.URL
 }
 
 const (
@@ -225,7 +226,7 @@ func (d *DiffLine) RenderBlobExcerptButtons(fileNameHash string, data *DiffBlobE
 		style := util.IfZero(data.DiffStyle, "unified")
 		link := data.BaseLink + "/" + data.AfterCommitID + fmt.Sprintf("?style=%s&direction=%s&anchor=%s", url.QueryEscape(style), direction, url.QueryEscape(anchor)) + "&" + d.getBlobExcerptQuery()
 		if data.PullIssueIndex > 0 {
-			link += fmt.Sprintf("&pull_issue_index=%d", data.PullIssueIndex)
+			link += fmt.Sprintf("&pull_issue_index=%d&%s", data.PullIssueIndex, data.PullFilesQuery)
 		}
 		return htmlutil.HTMLFormat(
 			`<button class="code-expander-button" data-fetch-sync="$closest(tr)" data-fetch-url="%s" data-hidden-comment-ids=",%s,">%s</button>`,
@@ -689,15 +690,19 @@ type Diff struct {
 	IsIncomplete bool
 }
 
-// LoadComments loads comments into each line
-func (diff *Diff) LoadComments(ctx context.Context, gitRepo *git.Repository, commitID string, isHead bool, issue *issues_model.Issue, currentUser *user_model.User, showOutdatedComments bool) error {
-	allComments, err := issues_model.FetchCodeComments(ctx, issue, currentUser, "", showOutdatedComments)
+// LoadComments loads comments into each line, comments outdated in the latest commit can still belong to the lines of others
+func (diff *Diff) LoadComments(ctx context.Context, gitRepo *git.Repository, beforeCommitID, afterCommitID string, isAllCommits bool, issue *issues_model.Issue, currentUser *user_model.User, showOutdatedComments bool) error {
+	var treePath string
+	if len(diff.Files) == 1 {
+		treePath = diff.Files[0].Name
+	}
+	allComments, err := issues_model.FetchCodeComments(ctx, issue, currentUser, treePath, showOutdatedComments || !isAllCommits)
 	if err != nil {
 		return err
 	}
 	for _, file := range diff.Files {
 		if lineCommits, ok := allComments[file.Name]; ok {
-			lineCommits, err = FollowCodeComments(ctx, gitRepo, lineCommits, commitID, isHead && showOutdatedComments)
+			lineCommits, err = FollowCodeComments(ctx, gitRepo, lineCommits, beforeCommitID, afterCommitID, isAllCommits && showOutdatedComments)
 			if err != nil {
 				return err
 			}
@@ -1595,13 +1600,13 @@ func CommentAsDiff(ctx context.Context, c *issues_model.Comment) (*Diff, error) 
 const maxCodeCommentRangeLines = 140 // the patch of a range is stored and highlighted on every view, longer ones keep their last lines
 
 // GetCodeCommentPatch returns the code snippet stored with a code comment
-func GetCodeCommentPatch(ctx context.Context, gitRepo *git.Repository, mergeBase, headCommitID, treePath string, line int64, startLines ...int64) (string, error) {
-	startLine, numbersOfLine := util.OptionalArg(startLines), maxCodeCommentRangeLines
+func GetCodeCommentPatch(ctx context.Context, gitRepo *git.Repository, mergeBase, headCommitID, treePath string, lines issues_model.CodeLines) (string, error) {
+	line, startLine, numbersOfLine := lines.End, lines.Start, maxCodeCommentRangeLines
 	if startLine == 0 || startLine == line {
 		startLine, numbersOfLine = 0, setting.UI.CodeCommentLines
 	}
 	patch, err := git.GetFileDiffCutAroundLine(ctx, gitRepo, mergeBase, headCommitID, treePath,
-		int64((&issues_model.Comment{Line: line}).UnsignedLine()), line < 0, numbersOfLine, startLine,
+		max(line, -line), line < 0, numbersOfLine, startLine,
 	)
 	contextCommitID := util.Iif(line < 0, mergeBase, headCommitID)
 	if err != nil || patch != "" || contextCommitID == "" {

@@ -252,7 +252,7 @@ const (
 	SpecialDoerNameProjectWorkflow SpecialDoerNameType = "ProjectWorkflow"
 )
 
-// CommentMetaData stores metadata for a comment, these data will not be changed once inserted into database
+// CommentMetaData stores metadata for a comment, these data will not be changed once inserted into database, except for the lines of code comments
 type CommentMetaData struct {
 	ProjectColumnID    int64  `json:"project_column_id,omitempty"`
 	ProjectColumnTitle string `json:"project_column_title,omitempty"`
@@ -262,11 +262,19 @@ type CommentMetaData struct {
 
 	SpecialDoerName SpecialDoerNameType `json:"special_doer_name,omitempty"` // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
 
-	CodeCommitID  string `json:"code_commit_id,omitempty"`  // the commit whose file content the line numbers of a code comment refer to
-	CodeStartLine int64  `json:"code_start_line,omitempty"` // signed first line of a multi-line code comment, "line" is the last one
-	CodeThreadID  int64  `json:"code_thread_id,omitempty"`  // the comment that started the conversation a code comment replies to
+	CodeCommitID  string     `json:"code_commit_id,omitempty"`  // the commit whose file content the line numbers of a code comment refer to
+	CodeStartLine int64      `json:"code_start_line,omitempty"` // signed first line of a multi-line code comment, "line" is the last one
+	CodeThreadID  int64      `json:"code_thread_id,omitempty"`  // the comment that started the conversation a code comment replies to
+	CodeOriginal  *CodeLines `json:"code_original,omitempty"`   // what a code comment was written on, set when some of its lines changed since
 
 	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
+}
+
+// CodeLines are the signed first and last line of a code comment in the file content of a commit
+type CodeLines struct {
+	CommitID string `json:"commit_id"`
+	Start    int64  `json:"start"`
+	End      int64  `json:"end"`
 }
 
 type projectWorkflowContextKey struct{}
@@ -358,8 +366,8 @@ type Comment struct {
 	ReviewID    int64   `xorm:"index"`
 	Invalidated bool
 
-	SuggestedCode  []string             `xorm:"-"` // set by RenderContent
-	CodeSuggestion *CodeSuggestionState `xorm:"-"`
+	SuggestedCode         []string `xorm:"-"` // set by RenderContent
+	CodeSuggestionReasons []string `xorm:"-"` // why each suggested code can't be applied, empty if it can
 
 	// Reference an issue or pull from another comment, issue or PR
 	// All information is about the origin of the reference
@@ -813,27 +821,40 @@ func (c *Comment) UnsignedLine() uint64 {
 	return uint64(c.Line)
 }
 
-func (c *Comment) CodeStartLine() int64 {
-	if c.CommentMetaData != nil && c.CommentMetaData.CodeStartLine != 0 {
-		return c.CommentMetaData.CodeStartLine
+func (c *Comment) CodeLines() CodeLines {
+	if c.CommentMetaData == nil {
+		return CodeLines{Start: c.Line, End: c.Line}
 	}
-	return c.Line
+	return CodeLines{CommitID: c.CommentMetaData.CodeCommitID, Start: cmp.Or(c.CommentMetaData.CodeStartLine, c.Line), End: c.Line}
 }
 
-func (c *Comment) CodeCommentRangeLabels() [2]string {
-	startLine := c.CodeStartLine()
-	start, end := strconv.FormatInt(max(startLine, -startLine), 10), strconv.FormatUint(c.UnsignedLine(), 10)
-	if startLine < 0 && c.Line > 0 {
+func (c *Comment) OriginalCodeLines() CodeLines {
+	if c.CommentMetaData != nil && c.CommentMetaData.CodeOriginal != nil {
+		return *c.CommentMetaData.CodeOriginal
+	}
+	return c.CodeLines()
+}
+
+func (c *Comment) MoveCodeLines(lines CodeLines, intact bool) {
+	if c.Invalidated = lines.End == 0; c.Invalidated {
+		return
+	}
+	if !intact {
+		c.CommentMetaData.CodeOriginal = new(c.OriginalCodeLines())
+	}
+	c.Line, c.CommentMetaData.CodeStartLine, c.CommentMetaData.CodeCommitID = lines.End, lines.Start, lines.CommitID
+}
+
+func (lines CodeLines) RangeLabels() [2]string {
+	start, end := strconv.FormatInt(max(lines.Start, -lines.Start), 10), strconv.FormatInt(max(lines.End, -lines.End), 10)
+	if lines.Start < 0 && lines.End > 0 {
 		return [2]string{"L" + start, "R" + end}
 	}
 	return [2]string{start, end}
 }
 
 func (c *Comment) CodeCommitID() string {
-	if c.CommentMetaData == nil {
-		return ""
-	}
-	return c.CommentMetaData.CodeCommitID
+	return c.CodeLines().CommitID
 }
 
 // CodeThreadID identifies a conversation among the code comments of a line, older comments without a commit share one
@@ -913,9 +934,10 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 	if opts.SpecialDoerName != "" {
 		meta.SpecialDoerName = opts.SpecialDoerName
 	}
-	meta.CodeCommitID = opts.CodeCommitID
+	meta.CodeCommitID = opts.CodeLines.CommitID
 	meta.CodeThreadID = opts.CodeThreadID
-	meta.CodeStartLine = util.Iif(opts.CodeStartLine != opts.LineNum, opts.CodeStartLine, 0)
+	meta.CodeStartLine = opts.CodeLines.Start
+	meta.CodeOriginal = opts.CodeOriginal
 	meta.MergeFailureMessage = opts.MergeFailureMessage
 	if meta == (CommentMetaData{}) {
 		return nil
@@ -946,7 +968,7 @@ func CreateComment(ctx context.Context, opts *CreateCommentOptions) (_ *Comment,
 			AssigneeID:       opts.AssigneeID,
 			AssigneeTeamID:   opts.AssigneeTeamID,
 			CommitSHA:        opts.CommitSHA,
-			Line:             opts.LineNum,
+			Line:             opts.CodeLines.End,
 			Content:          opts.Content,
 			OldTitle:         opts.OldTitle,
 			NewTitle:         opts.NewTitle,
@@ -1112,10 +1134,9 @@ type CreateCommentOptions struct {
 	NewRef             string
 	CommitSHA          string
 	Patch              string
-	LineNum            int64
-	CodeStartLine      int64
-	CodeCommitID       string
+	CodeLines          CodeLines
 	CodeThreadID       int64
+	CodeOriginal       *CodeLines
 	TreePath           string
 	ReviewID           int64
 	Content            string

@@ -769,7 +769,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		}
 	}
 
-	pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, issue, reviewComments)
+	loadCodeSuggestions(ctx, issue, reviewComments, false)
 	ctx.Data["LatestCloseCommentID"] = latestCloseCommentID
 
 	// Combine multiple label assignments into a single comment

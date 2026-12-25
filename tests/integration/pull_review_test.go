@@ -454,24 +454,38 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 
 		const treePath = "README.md"
 		reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 24})
-		createComment := func(line int64, content string) string {
+		createComment := func(startLine, line int64, content string) string {
 			t.Helper()
-			comment, err := pull_service.CreateCodeComment(ctx, reviewer, gitRepo, pr.Issue, line, content, treePath, false, initialHead, nil)
+			comment, err := pull_service.CreateCodeComment(ctx, reviewer, gitRepo, pr.Issue, issues_model.CodeLines{Start: startLine, End: line}, content, treePath, false, initialHead, nil)
 			require.NoError(t, err)
-			return fmt.Sprintf("%d:%d", comment.ID, comment.ContentVersion)
+			return fmt.Sprintf("%d:%d:0", comment.ID, comment.ContentVersion)
 		}
 		suggest := func(line int64, replacement string) string {
 			t.Helper()
-			return createComment(line, "```suggestion\n"+replacement+"\n```")
+			return createComment(line, line, "```suggestion\n"+replacement+"\n```")
 		}
-		firstID, secondID := suggest(1, "# Repository\nAdded line"), suggest(3, "A new\u202e description")
+		firstID, secondID := suggest(1, "# Repository\nAdded line"), createComment(3, 3, "<div title=\"\n\n```suggestion\nA new\u202e description :+1:\n```")
+		suggest(-3, "Old side")
+		createComment(6, 6, "<iframe\n\n```suggestion\nhidden\n```\n\n</iframe>\n\n```suggestion\nshown\n```")
 
 		session := loginUser(t, pr.Issue.Repo.OwnerName)
 		resp := session.MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()+"/files"), http.StatusOK)
-		assert.Equal(t, 1, NewHTMLParser(t, resp.Body).Find(`.unicode-escaped .add-code .escaped-code-point[data-escaped="[U+202E]"]`).Length())
+		page := NewHTMLParser(t, resp.Body)
+		suggestions := page.Find(".code-suggestion")
+		assert.Contains(t, suggestions.Text(), "Unable to apply suggestions on deleted lines.")
+		assert.Regexp(t, `^\d+:\d+:1$`, suggestions.Filter(`:contains("shown")`).Find(".code-suggestion-footer").AttrOr("data-suggestion", ""))
+		addedCode := page.Find(".code-suggestion-row.add-code")
+		assert.Equal(t, 1, addedCode.Find(`.escaped-code-point[data-escaped="[U+202E]"]`).Length())
+		assert.Contains(t, addedCode.Text(), ":+1:")
+		commentID, _, _ := strings.Cut(firstID, ":")
+		resp = session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Repo.Link()+"/comments/"+commentID+"?after_commit_id="+initialHead, map[string]string{
+			"content": "```suggestion\n# Repository\nAdded line\n```",
+		}), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "Unable to apply suggestions when viewing specific commits.")
 		resp = session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/files/reviews/comments", map[string]string{
 			"origin": "diff", "content": "Review these lines", "path": treePath,
-			"side": "proposed", "line": "2", "start_line": "-1", "single_review": "true", "latest_commit_id": initialHead,
+			"side": "proposed", "line": "2", "start_line": "-1", "single_review": "true",
+			"after_commit_id": initialHead, "all_commits": "true",
 		}), http.StatusOK)
 		assert.Equal(t, "Lines L1 to R2", NewHTMLParser(t, resp.Body).Find(".code-comment-range").Text())
 
@@ -493,14 +507,14 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 			return commit.ID.String()
 		}
 
-		apply(createComment(1, "<div><!--\n\n```suggestion\nhidden\n```\n\n--></div>"), initialHead, http.StatusUnprocessableEntity)
 		apply(firstID, initialHead, http.StatusOK)
 		singleHead := assertCommit(initialHead, "# Repository\nAdded line\n\nDescription for repo1\n\nAnd change for branch2\nand a second one\n")
 		batchIDs := secondID + "," + suggest(5, "First branch change")
 		apply(batchIDs, initialHead, http.StatusConflict)
 		apply(batchIDs, singleHead, http.StatusOK)
-		batchHead := assertCommit(singleHead, "# Repository\nAdded line\n\nA new\u202e description\n\nFirst branch change\nand a second one\n")
+		batchHead := assertCommit(singleHead, "# Repository\nAdded line\n\nA new\u202e description :+1:\n\nFirst branch change\nand a second one\n")
 		unittest.AssertCount(t, &issues_model.Comment{IssueID: pr.IssueID, ResolveDoerID: pr.Issue.Repo.OwnerID}, 3)
+		apply(createComment(2, 6, "```suggestion\nReverts the lines in between\n```"), batchHead, http.StatusUnprocessableEntity)
 
 		require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: pr.HeadRepoID, RuleName: pr.HeadBranch, CanPush: true, ProtectedFilePatterns: treePath}))
 		resp = apply(suggest(6, "Protected change"), batchHead, http.StatusBadRequest)

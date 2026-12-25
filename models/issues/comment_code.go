@@ -127,14 +127,14 @@ func findCodeComments(ctx context.Context, opts FindCommentsOptions, issue *Issu
 }
 
 // FetchCodeCommentsByLine fetches the code comments for a given treePath and line number
-func FetchCodeCommentsByLine(ctx context.Context, issue *Issue, currentUser *user_model.User, treePath string, line int64, showOutdatedComments bool) (CommentList, error) {
+func FetchCodeCommentsByLine(ctx context.Context, issue *Issue, currentUser *user_model.User, treePath string, line int64) (CommentList, error) {
 	opts := FindCommentsOptions{
 		Type:     CommentTypeCode,
 		IssueID:  issue.ID,
 		TreePath: treePath,
 		Line:     line,
 	}
-	return findCodeComments(ctx, opts, issue, currentUser, nil, showOutdatedComments)
+	return findCodeComments(ctx, opts, issue, currentUser, nil, true)
 }
 
 func (comments CommentList) CodeConversations() (conversations []CommentList) {
@@ -157,15 +157,13 @@ func (comments CommentList) CodeConversation(comment *Comment) CommentList {
 	})
 }
 
-type CodeSuggestionState struct{ Reason string }
-
 func (c *Comment) RenderContent(ctx context.Context, repo *repo_model.Repository) (err error) {
 	rctx := renderhelper.NewRenderContextRepoComment(ctx, repo, renderhelper.RepoCommentOptions{
 		FootnoteContextID: strconv.FormatInt(c.ID, 10),
 	})
-	if startLine, commitID := c.CodeStartLine(), c.CodeCommitID(); c.Type == CommentTypeCode && startLine > 0 && commitID != "" {
+	if lines := c.OriginalCodeLines(); c.Type == CommentTypeCode && (lines.Start < 0) == (lines.End < 0) {
 		rctx.RenderOptions.CodeSuggestion = &markup.CodeSuggestionAnchor{
-			CommitID: commitID, FilePath: c.TreePath, StartLine: uint64(startLine), EndLine: uint64(c.Line),
+			CommitID: lines.CommitID, FilePath: c.TreePath, StartLine: uint64(max(lines.Start, -lines.Start)), EndLine: uint64(max(lines.End, -lines.End)),
 		}
 	}
 	c.RenderedContent, err = markdown.RenderString(rctx, c.Content)

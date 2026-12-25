@@ -6,8 +6,10 @@ package repo
 import (
 	"errors"
 	"fmt"
+	"html/template"
+	"maps"
 	"net/http"
-	"strconv"
+	"slices"
 	"strings"
 
 	issues_model "gitea.dev/models/issues"
@@ -25,6 +27,7 @@ import (
 	"gitea.dev/services/context"
 	"gitea.dev/services/context/upload"
 	"gitea.dev/services/forms"
+	"gitea.dev/services/gitdiff"
 	issue_service "gitea.dev/services/issue"
 	markup_service "gitea.dev/services/markup"
 	pull_service "gitea.dev/services/pull"
@@ -38,6 +41,27 @@ const (
 	tplTimelineConversation templates.TplName = "repo/issue/view_content/conversation"
 	tplNewComment           templates.TplName = "repo/diff/new_comment"
 )
+
+// pullFilesView is which commits the files page shows, "Query" passes it on to handlers that render a part of the page
+type pullFilesView struct {
+	BeforeCommitID, AfterCommitID string
+	IsCommitView                  bool
+	Query                         template.URL
+}
+
+func preparePullFilesView(ctx *context.Context, beforeCommitID, afterCommitID string, isAllCommits bool) pullFilesView {
+	query := templates.QueryBuild("before_commit_id", beforeCommitID, "after_commit_id", afterCommitID, "all_commits", isAllCommits)
+	ctx.Data["PageIsPullFiles"] = afterCommitID != ""
+	ctx.Data["BeforeCommitID"] = beforeCommitID
+	ctx.Data["AfterCommitID"] = afterCommitID
+	ctx.Data["IsShowingAllCommits"] = isAllCommits
+	ctx.Data["PullFilesQuery"] = query
+	return pullFilesView{beforeCommitID, afterCommitID, afterCommitID != "" && !isAllCommits, query}
+}
+
+func restorePullFilesView(ctx *context.Context) pullFilesView {
+	return preparePullFilesView(ctx, ctx.FormString("before_commit_id"), ctx.FormString("after_commit_id"), ctx.FormBool("all_commits"))
+}
 
 // RenderNewCodeCommentForm will render the form for creating a new review comment
 func RenderNewCodeCommentForm(ctx *context.Context) {
@@ -53,16 +77,19 @@ func RenderNewCodeCommentForm(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["PageIsPullFiles"] = true
 	ctx.Data["Issue"] = issue
 	ctx.Data["CurrentReview"] = currentReview
-	ctx.Data["IsShowingAllCommits"] = ctx.FormBool("all_commits")
+	view := restorePullFilesView(ctx)
+	startLine, line := ctx.FormInt64("start_line"), ctx.FormInt64("line")
+	if startLine < 0 && line > 0 && view.IsCommitView {
+		startLine = line // ranges across both sides start in the merge base, not in the displayed commit
+	}
 	ctx.Data["NewReviewComment"] = &issues_model.Comment{
 		TreePath: ctx.FormString("path"),
-		Line:     ctx.FormInt64("line"),
+		Line:     line,
 		CommentMetaData: &issues_model.CommentMetaData{
-			CodeCommitID:  ctx.FormString("commit_id"), // the displayed commit, the line numbers refer to it
-			CodeStartLine: ctx.FormInt64("start_line"),
+			CodeCommitID:  util.Iif(line < 0, view.BeforeCommitID, view.AfterCommitID),
+			CodeStartLine: startLine,
 		},
 	}
 	upload.AddUploadContext(ctx, "comment")
@@ -127,11 +154,11 @@ func createCodeCommentFromForm(ctx *context.Context, issue *issues_model.Issue, 
 		if err != nil {
 			return nil, err
 		}
-		return pull_service.ReplyToCodeComment(ctx, ctx.Doer, issue, parent, form.Content, attachments)
+		return pull_service.ReplyToCodeComment(ctx, ctx.Doer, issue, parent, form.Content, form.CodeCommitID, attachments)
 	}
-	line := util.Iif(form.Side == "previous", -form.Line, form.Line)
-	return pull_service.CreateCodeComment(ctx, ctx.Doer, ctx.Repo.GitRepo, issue, line, form.Content, form.TreePath,
-		!form.SingleReview, form.LatestCommitID, attachments, form.StartLine)
+	lines := issues_model.CodeLines{CommitID: form.CodeCommitID, Start: form.StartLine, End: util.Iif(form.Side == "previous", -form.Line, form.Line)}
+	return pull_service.CreateCodeComment(ctx, ctx.Doer, ctx.Repo.GitRepo, issue, lines, form.Content, form.TreePath,
+		!form.SingleReview, ctx.FormString("after_commit_id"), attachments)
 }
 
 // UpdateResolveConversation add or remove an Conversation resolved mark
@@ -185,16 +212,37 @@ func UpdateResolveConversation(ctx *context.Context) {
 	renderConversation(ctx, comment, origin)
 }
 
-func renderConversation(ctx *context.Context, comment *issues_model.Comment, origin string) {
-	ctx.Data["PageIsPullFiles"] = origin == "diff"
+func loadCodeSuggestions(ctx *context.Context, issue *issues_model.Issue, comments issues_model.CommentList, isCommitView bool) {
+	pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, issue, comments, isCommitView)
+	for _, comment := range comments {
+		for index, reason := range comment.CodeSuggestionReasons {
+			footer, err := ctx.RenderToHTML("repo/diff/code_suggestion_footer", map[string]any{"Comment": comment, "Index": index, "Reason": reason})
+			if err != nil {
+				log.Error("loadCodeSuggestions: render footer of comment %d: %v", comment.ID, err)
+				return
+			}
+			comment.RenderedContent = template.HTML(strings.Replace(string(comment.RenderedContent), fmt.Sprintf(`<div class="code-suggestion-footer-%d"></div>`, index), string(footer), 1))
+		}
+	}
+}
 
-	showOutdatedComments := origin == "timeline" || GetShowOutdatedComments(ctx)
-	comments, err := issues_model.FetchCodeCommentsByLine(ctx, comment.Issue, ctx.Doer, comment.TreePath, comment.Line, showOutdatedComments)
+func renderConversation(ctx *context.Context, comment *issues_model.Comment, origin string) {
+	comments, err := issues_model.FetchCodeCommentsByLine(ctx, comment.Issue, ctx.Doer, comment.TreePath, comment.Line)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 	comments = comments.CodeConversation(comment)
+	view := restorePullFilesView(ctx)
+	if origin == "diff" {
+		lineComments, err := gitdiff.FollowCodeComments(ctx, ctx.Repo.GitRepo, map[int64]issues_model.CommentList{comment.Line: comments},
+			view.BeforeCommitID, view.AfterCommitID, !view.IsCommitView && GetShowOutdatedComments(ctx))
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		comments = slices.Concat(slices.Collect(maps.Values(lineComments))...)
+	}
 	if len(comments) == 0 {
 		// if the comments are empty (deleted, outdated, etc), it's better to tell the users that it is outdated
 		ctx.HTML(http.StatusOK, tplConversationOutdated)
@@ -215,7 +263,7 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 		return
 	}
 	ctx.Data["Issue"] = comment.Issue
-	pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, comment.Issue, comments)
+	loadCodeSuggestions(ctx, comment.Issue, comments, view.IsCommitView)
 	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
 		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
 	}
@@ -485,10 +533,9 @@ func ApplyCodeSuggestions(ctx *context.Context) {
 	}
 	var suggestions []pull_service.CodeSuggestionVersion
 	for item := range strings.SplitSeq(form.CommentIDs, ",") {
-		id, version, _ := strings.Cut(item, ":")
-		commentID, _ := strconv.ParseInt(id, 10, 64)
-		contentVersion, _ := strconv.Atoi(version)
-		suggestions = append(suggestions, pull_service.CodeSuggestionVersion{CommentID: commentID, ContentVersion: contentVersion})
+		var suggestion pull_service.CodeSuggestionVersion
+		_, _ = fmt.Sscanf(item, "%d:%d:%d", &suggestion.CommentID, &suggestion.ContentVersion, &suggestion.Index)
+		suggestions = append(suggestions, suggestion)
 	}
 	changes, err := pull_service.PrepareCodeSuggestionChanges(ctx, ctx.Doer, pr, suggestions, form.HeadCommitID)
 	if err != nil {

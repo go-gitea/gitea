@@ -272,7 +272,7 @@ func CreatePullReviewCommentReply(ctx *context.APIContext) {
 		return
 	}
 
-	comment, err := pull_service.ReplyToCodeComment(ctx, ctx.Doer, parent.Issue, parent, opts.Body, nil)
+	comment, err := pull_service.ReplyToCodeComment(ctx, ctx.Doer, parent.Issue, parent, opts.Body, "", nil)
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return
@@ -547,7 +547,7 @@ func CreatePullReview(ctx *context.APIContext) {
 			ctx.Doer,
 			ctx.Repo.GitRepo,
 			pr.Issue,
-			line,
+			issues_model.CodeLines{End: line},
 			c.Body,
 			c.Path,
 			true, // pending review

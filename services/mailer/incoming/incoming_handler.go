@@ -123,7 +123,7 @@ func (h *ReplyHandler) Handle(ctx context.Context, content *MailContent, doer *u
 
 		switch comment.Type {
 		case issues_model.CommentTypeCode:
-			if _, err := pull_service.ReplyToCodeComment(ctx, doer, issue, comment, content.Content, attachmentIDs); err != nil {
+			if _, err := pull_service.ReplyToCodeComment(ctx, doer, issue, comment, content.Content, "", attachmentIDs); err != nil {
 				return fmt.Errorf("ReplyToCodeComment failed: %w", err)
 			}
 		default:

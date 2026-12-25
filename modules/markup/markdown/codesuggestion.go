@@ -30,7 +30,7 @@ func transformCodeSuggestion(ctx *markup.RenderContext, fenced *ast.FencedCodeBl
 	if ctx.RenderOptions.CodeSuggestion == nil {
 		return
 	}
-	rendered, err := markup.DefaultRenderHelperFuncs.RenderCodeSuggestion(ctx, *ctx.RenderOptions.CodeSuggestion, replacement)
+	rendered, err := markup.DefaultRenderHelperFuncs.RenderCodeSuggestion(ctx, *ctx.RenderOptions.CodeSuggestion, len(ctx.CodeSuggestions)-1, replacement)
 	if err != nil {
 		log.Error("Unable to render code suggestion: %v", err)
 	}
