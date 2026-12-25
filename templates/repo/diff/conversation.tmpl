@@ -11,7 +11,8 @@
 	{{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived)}}
 	{{$canMarkAsResolved := and $root.CanMarkConversation $hasReview (not $isReviewPending)}}
 	{{$repoLink := $root.RepoLink}}
-	<div class="conversation-holder" data-path="{{$firstComment.TreePath}}" data-side="{{if lt $firstComment.Line 0}}left{{else}}right{{end}}" data-idx="{{$firstComment.UnsignedLine}}">
+	{{$lines := $firstComment.CodeLines}}
+	<div class="conversation-holder"{{if ne $lines.Start $lines.End}} data-range-start="{{$lines.Start}}" data-range-end="{{$lines.End}}"{{end}}>
 		{{if $resolved}}
 			<div class="resolved-placeholder">
 				<div class="flex-text-block tw-flex-wrap tw-text-text-light">
@@ -53,7 +54,7 @@
 					</button>
 				</div>
 				{{if $canMarkAsResolved}}
-					<button type="button" class="ui tiny basic button resolve-conversation" data-origin="diff" data-action="{{if not $resolved}}Resolve{{else}}UnResolve{{end}}" data-comment-id="{{$firstComment.ID}}" data-update-url="{{$repoLink}}/issues/resolve_conversation">
+					<button type="button" class="ui tiny basic button resolve-conversation" data-origin="diff" data-action="{{if not $resolved}}Resolve{{else}}UnResolve{{end}}" data-update-url="{{$repoLink}}/issues/resolve_conversation?{{$root.PullFilesQuery}}">
 						{{if $resolved}}
 							{{ctx.Locale.Tr "repo.issues.review.un_resolve_conversation"}}
 						{{else}}

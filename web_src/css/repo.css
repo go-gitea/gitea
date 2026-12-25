@@ -791,6 +791,7 @@
 }
 
 .repository .diff-file-box .code-diff .lines-num {
+  position: relative;
   padding: 0 5px !important;
 }
 
@@ -1249,6 +1250,42 @@ tbody.commit-list {
   font-size: 13px;
 }
 
+.toc-filter {
+  margin: 4px 8px 8px;
+}
+
+.toc-menu {
+  min-width: 256px;
+}
+
+.tippy-box[data-theme="menu"] .toc-menu .item {
+  display: block;
+  padding: var(--menu-item-padding);
+  padding-left: calc(8px + (var(--depth, 1) - 1) * 16px);
+  overflow-wrap: anywhere;
+}
+
+.sticky-header ~ * :is([id], [name]) {
+  scroll-margin-top: 70px; /* clears the file header and the taller wiki header */
+}
+
+.ui.header.sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+  box-shadow: 0 -1px 0 1px var(--color-body); /* covers the side borders of the scrolled content at the rounded corners */
+}
+
+@media (max-width: 991.98px) {
+  .ui.header.sticky-header.multi-row { /* the buttons wrap */
+    position: static;
+  }
+
+  .sticky-header.multi-row ~ * :is([id], [name]) {
+    scroll-margin-top: 0;
+  }
+}
+
 .file-info {
   display: flex;
   align-items: center;
@@ -1304,6 +1341,7 @@ tbody.commit-list {
 
 .ui.message.unicode-escape-prompt {
   margin-bottom: 0;
+  border-width: 0 0 1px;
   border-radius: 0;
   display: flex;
   flex-direction: column;

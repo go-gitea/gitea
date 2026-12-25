@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -87,6 +88,14 @@ func testAPIPullReviewGeneral(t *testing.T) {
 	assert.False(t, reviews[5].Stale)
 	assert.True(t, reviews[5].Official)
 
+	req = NewRequestf(t, http.MethodGet, "/api/v1/repos/%s/%s/pulls/%d/reviews?limit=1&page=2", repo.OwnerName, repo.Name, pullIssue.Index).
+		AddBasicAuth("user4")
+	resp = MakeRequest(t, req, http.StatusOK)
+	otherReviews := DecodeJSON(t, resp, []*api.PullReview{})
+	require.Len(t, otherReviews, 1)
+	assert.EqualValues(t, 7, otherReviews[0].ID)
+	assert.Equal(t, "7", resp.Header().Get("X-Total-Count"))
+
 	// test GetPullReview
 	req = NewRequestf(t, http.MethodGet, "/api/v1/repos/%s/%s/pulls/%d/reviews/%d", repo.OwnerName, repo.Name, pullIssue.Index, reviews[3].ID).
 		AddTokenAuth(token)
@@ -116,6 +125,10 @@ func testAPIPullReviewGeneral(t *testing.T) {
 	for _, invalidComment := range []api.CreatePullReviewComment{
 		{Body: "missing path", NewLineNum: 1},
 		{Path: "README.md", Body: "missing line"},
+		{Path: "README.md", Body: "range without line", StartLine: 1, NewLineNum: 2},
+		{Path: "README.md", Body: "backwards range", StartLine: 2, Line: 1},
+		{Path: "README.md", Body: "backwards sides", StartLine: 1, StartSide: api.DiffSideRight, Line: 2, Side: api.DiffSideLeft},
+		{Path: "README.md", Body: "invalid side", Line: 1, Side: "MIDDLE"},
 	} {
 		req = NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews", repo.OwnerName, repo.Name, pullIssue.Index), &api.CreatePullReviewOptions{
 			Comments: []api.CreatePullReviewComment{
@@ -468,7 +481,7 @@ func TestAPIPullReviewCommentResolveEndpoints(t *testing.T) {
 	latestCommitID, err := gitRepo.GetRefCommitID(t.Context(), pullIssue.PullRequest.GetGitHeadRefName())
 	require.NoError(t, err)
 
-	codeComment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, pullIssue, 1, "resolve comment", "README.md", false, 0, latestCommitID, nil)
+	codeComment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, pullIssue, issues_model.CodeLines{End: 1}, "resolve comment", "README.md", false, latestCommitID, nil)
 	require.NoError(t, err)
 	require.NotNil(t, codeComment)
 
@@ -613,48 +626,72 @@ func TestAPIPullReviewStayDismissed(t *testing.T) {
 func testAPIPullReviewCommentReply(t *testing.T) {
 	pullIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 3})
 	require.NoError(t, pullIssue.LoadRepo(t.Context()))
-	require.NoError(t, pullIssue.LoadPullRequest(t.Context()))
-	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	gitRepo, err := git.OpenRepository(t.Context(), pullIssue.Repo)
-	require.NoError(t, err)
-	defer gitRepo.Close()
+	pullURL := fmt.Sprintf("/api/v1/repos/%s/pulls/%d", pullIssue.Repo.FullName(), pullIssue.Index)
+	token := getTokenForLoggedInUser(t, loginUser(t, "user2"), auth_model.AccessTokenScopeWriteRepository)
 
-	commitID, err := gitRepo.GetRefCommitID(t.Context(), pullIssue.PullRequest.GetGitHeadRefName())
-	require.NoError(t, err)
+	listComments := func() []*api.PullReviewComment {
+		resp := MakeRequest(t, NewRequest(t, http.MethodGet, pullURL+"/comments").AddTokenAuth(token), http.StatusOK)
+		comments := DecodeJSON(t, resp, []*api.PullReviewComment{})
+		assert.Equal(t, strconv.Itoa(len(comments)), resp.Header().Get("X-Total-Count"))
+		return comments
+	}
+	createReview := func(opts api.CreatePullReviewOptions) *api.PullReview {
+		req := NewRequestWithJSON(t, http.MethodPost, pullURL+"/reviews", opts).AddTokenAuth(token)
+		return DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullReview{})
+	}
+	replyTo := func(commentID int64, body string, expectedStatus int) *api.PullReviewComment {
+		req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("%s/comments/%d/replies", pullURL, commentID), &api.CreatePullReviewCommentReplyOptions{Body: body}).AddTokenAuth(token)
+		return DecodeJSON(t, MakeRequest(t, req, expectedStatus), &api.PullReviewComment{})
+	}
 
-	parent, err := pull_service.CreateCodeComment(t.Context(), doer, gitRepo, pullIssue, 1, "parent comment", "README.md", false, 0, commitID, nil)
-	require.NoError(t, err)
-	require.NotZero(t, parent.ReviewID)
+	commentsBefore := listComments()
+	review := createReview(api.CreatePullReviewOptions{Event: api.ReviewStateComment, Comments: []api.CreatePullReviewComment{
+		{Path: "README.md", Body: "parent comment", StartLine: 1, StartSide: api.DiffSideLeft, Line: 2},
+		{Path: "README.md", Body: "old lines", StartLine: 1, Line: 2, Side: api.DiffSideLeft},
+	}})
+	pending := createReview(api.CreatePullReviewOptions{Comments: []api.CreatePullReviewComment{{Path: "README.md", Body: "pending", Line: 1}}})
+	MakeRequest(t, NewRequest(t, http.MethodGet, fmt.Sprintf("%s/reviews/%d", pullURL, pending.ID)), http.StatusNotFound)
+	comments := listComments()[len(commentsBefore):]
+	require.Len(t, comments, 2)
+	parent, oldLines := comments[0], comments[1]
+	assert.Equal(t, "parent comment", parent.Body)
+	assert.Equal(t, review.CommitID, parent.OrigCommitID)
+	assert.EqualValues(t, 1, *parent.StartLine)
+	assert.Equal(t, api.DiffSideLeft, *parent.StartSide)
+	assert.EqualValues(t, 2, *parent.Line)
+	assert.Equal(t, api.DiffSideRight, parent.Side)
+	assert.Zero(t, parent.InReplyToID)
+	assert.Equal(t, review.CommitID, oldLines.OrigCommitID)
+	assert.Equal(t, api.DiffSideLeft, *oldLines.StartSide)
+	assert.EqualValues(t, 2, oldLines.OldLineNum)
 
-	repo := pullIssue.Repo
-	session := loginUser(t, doer.Name)
-	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
-
-	url := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/comments/%d/replies", repo.OwnerName, repo.Name, pullIssue.Index, parent.ID)
-
-	// happy path
-	req := NewRequestWithJSON(t, http.MethodPost, url, &api.CreatePullReviewCommentReplyOptions{Body: "the reply"}).AddTokenAuth(token)
-	resp := MakeRequest(t, req, http.StatusCreated)
-	reply := DecodeJSON(t, resp, &api.PullReviewComment{})
+	reply := replyTo(parent.ID, "the reply", http.StatusCreated)
 	assert.Equal(t, "the reply", reply.Body)
 	assert.Equal(t, parent.ReviewID, reply.ReviewID)
 	assert.Equal(t, "README.md", reply.Path)
+	assert.Equal(t, parent.ID, reply.InReplyToID)
+	assert.Equal(t, reply, listComments()[len(commentsBefore)+2])
+
+	_, err := db.GetEngine(t.Context()).Where("review_id = ?", pending.ID).NoAutoTime().Cols("updated_unix").Update(&issues_model.Comment{UpdatedUnix: 1})
+	require.NoError(t, err)
+	req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("%s/reviews/%d", pullURL, pending.ID), &api.SubmitPullReviewOptions{Event: api.ReviewStateComment}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusOK)
+	submitted := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ReviewID: pending.ID, Content: "pending"})
+	assert.GreaterOrEqual(t, submitted.UpdatedUnix, submitted.CreatedUnix)
 
 	// empty body — caught by binding
-	req = NewRequestWithJSON(t, http.MethodPost, url, &api.CreatePullReviewCommentReplyOptions{}).AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusUnprocessableEntity)
+	replyTo(parent.ID, "", http.StatusUnprocessableEntity)
 
 	// reply to a non-existent comment
-	bad := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/comments/%d/replies", repo.OwnerName, repo.Name, pullIssue.Index, 999999)
-	req = NewRequestWithJSON(t, http.MethodPost, bad, &api.CreatePullReviewCommentReplyOptions{Body: "x"}).AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusNotFound)
+	replyTo(999999, "x", http.StatusNotFound)
 
 	// reply to a code comment that belongs to a different PR — 404
 	otherCodeComment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: 4, Type: issues_model.CommentTypeCode})
 	require.NotEqual(t, pullIssue.ID, otherCodeComment.IssueID)
-	wrongPR := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/comments/%d/replies", repo.OwnerName, repo.Name, pullIssue.Index, otherCodeComment.ID)
-	req = NewRequestWithJSON(t, http.MethodPost, wrongPR, &api.CreatePullReviewCommentReplyOptions{Body: "x"}).AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusNotFound)
+	replyTo(otherCodeComment.ID, "x", http.StatusNotFound)
+
+	commentWithoutCommit := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: 7, IssueID: pullIssue.ID})
+	assert.Equal(t, commentWithoutCommit.ID, replyTo(commentWithoutCommit.ID, "x", http.StatusCreated).InReplyToID)
 }
 
 func reviewsCountCheck(t *testing.T, name string, issueID, reviewerID int64, expectedDismissed, expectedRequested, expectedTotal int, expectApproval bool) {

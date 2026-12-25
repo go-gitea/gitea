@@ -31,7 +31,7 @@
 			</div>
 			{{template "repo/clone_panel" dict "CloneButtonOriginLink" $.CloneButtonOriginLink}}
 		</div>
-		<div class="ui dividing header">
+		<div class="ui dividing header sticky-header multi-row wiki-header">
 			<div class="flex-text-block tw-flex-wrap tw-justify-end">
 				<div class="flex-text-block tw-flex-1 tw-min-w-[300px]">
 					<a class="ui basic button tw-gap-3" title="{{ctx.Locale.Tr "repo.wiki.file_revision"}}" href="?action=_revision">
@@ -55,6 +55,7 @@
 						<a class="ui primary button" href="{{$.RepoLink}}/wiki/{{$.CurrentWikiPage.WebDirLink}}?action=_new">{{ctx.Locale.Tr "repo.wiki.new_page_button"}}</a>
 						<a class="ui red button link-action" href data-modal-confirm="#repo-wiki-delete-page-modal" data-url="?action=_delete&git_path={{.CurrentWikiPage.GitPath}}">{{ctx.Locale.Tr "repo.wiki.delete_page_button"}}</a>
 					{{end}}
+					{{template "repo/toc_popup" dict "TocHeadingItems" .TocHeadingItems "ButtonClass" "ui icon button"}}
 				</div>
 			</div>
 		</div>
@@ -70,15 +71,9 @@
 		{{end}}
 
 		<div class="wiki-content-parts">
-			{{if .WikiSidebarTocHTML}}
-			<div class="render-content markup wiki-content-sidebar wiki-content-toc" data-global-init="initRepoWikiSidebarToc">
-				{{.WikiSidebarTocHTML}}
-			</div>
-			{{end}}
-
-			<div class="render-content markup wiki-content-main {{if or .WikiSidebarTocHTML .WikiSidebarHTML}}with-sidebar{{end}}">
+			<div class="wiki-content-main {{if .WikiSidebarHTML}}with-sidebar{{end}}">
 				{{template "repo/unicode_escape_prompt" dict "EscapeStatus" .EscapeStatus}}
-				{{.WikiContentHTML}}
+				<div class="render-content markup">{{.WikiContentHTML}}</div>
 			</div>
 
 			{{if .WikiSidebarHTML}}

@@ -79,7 +79,7 @@ func testPullReviewLockedOrBlocked(t *testing.T) {
 
 		testSubmitReview(t, session, "user2", "repo1", strconv.FormatInt(tc.index, 10), "", "comment", tc.webStatus)
 		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/"+pullPath+"/files/reviews/comments", map[string]string{
-			"origin": "diff", "content": "test", "path": "README.md", "side": "proposed", "line": "1",
+			"origin": "diff", "content": "test", "path": "README.md", "line": "1",
 		}), tc.webStatus)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/"+pullPath+"/reviews", &api.CreatePullReviewOptions{Event: api.ReviewStateComment, Body: "test"}).AddTokenAuth(token), http.StatusForbidden)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/reviews/%d", pullPath, pendingReview.ID), &api.SubmitPullReviewOptions{Event: api.ReviewStateComment, Body: "test"}).AddTokenAuth(token), http.StatusForbidden)
@@ -234,6 +234,10 @@ func TestPullView_CodeOwner(t *testing.T) {
 			// now we should be able to merge
 			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
 			assert.True(t, hasCodeownerReviews)
+
+			resetLimit := test.MockVariableValue(&git.MaxChangedFilesSize, 1)
+			assert.False(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr), "too many changed files must not count as no match")
+			resetLimit()
 
 			_, err = files_service.ChangeRepoFiles(t.Context(), repo, user2, &files_service.ChangeRepoFilesOptions{
 				OldBranch: repo.DefaultBranch,
@@ -393,6 +397,22 @@ func TestPullView_CodeOwner(t *testing.T) {
 
 			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
 			assert.True(t, hasCodeownerReviews)
+
+			codeOwnersOptions := readmeBranchOptions("", "README.md @user8\n"+strings.Repeat("a", 1<<15+1)+" @user5\n")
+			codeOwnersOptions.Files[0].TreePath = "CODEOWNERS"
+			_, err = files_service.ChangeRepoFiles(t.Context(), repo, user2, codeOwnersOptions)
+			require.NoError(t, err)
+			assert.ErrorContains(t, pull_service.CheckPullBranchProtections(t.Context(), pr, false), "code owner")
+			fileView := session.MakeRequest(t, NewRequest(t, "GET", "/user2/test_codeowner/src/branch/master/CODEOWNERS"), http.StatusOK)
+			assert.Contains(t, fileView.Body.String(), "CODEOWNERS file has too many long patterns up to line 2")
+
+			_, err = files_service.ChangeRepoFiles(t.Context(), repo, user2, readmeBranchOptions("codeowner-repair", "# Repair\n"))
+			require.NoError(t, err)
+			testPullCreateDirectly(t, loginUser(t, "user2"), createPullRequestOptions{
+				BaseRepoOwner: "user2", BaseRepoName: repo.Name, BaseBranch: repo.DefaultBranch,
+				HeadBranch: "codeowner-repair", Title: "Repair CODEOWNERS",
+			})
+			unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: "codeowner-repair"})
 		})
 	})
 }
@@ -437,6 +457,88 @@ func TestPullView_GivenApproveOrRejectReviewOnClosedPR(t *testing.T) {
 			// Submit a reject review on the PR.
 			testSubmitReview(t, user2Session, "user2", "repo1", elem[4], "", "reject", http.StatusUnprocessableEntity)
 		})
+	})
+}
+
+func TestApplyPullReviewSuggestions(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ctx := t.Context()
+		pr, err := issues_model.GetPullRequestByIndex(ctx, 1, 3)
+		require.NoError(t, err)
+		require.NoError(t, pr.Issue.LoadRepo(ctx))
+		gitRepo, err := git.OpenRepository(ctx, pr.Issue.Repo)
+		require.NoError(t, err)
+		defer gitRepo.Close()
+		initialHead, err := gitRepo.GetBranchCommitID(ctx, pr.HeadBranch)
+		require.NoError(t, err)
+
+		const treePath = "README.md"
+		reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 24})
+		createComment := func(startLine, line int64, content string) string {
+			t.Helper()
+			comment, err := pull_service.CreateCodeComment(ctx, reviewer, gitRepo, pr.Issue, issues_model.CodeLines{Start: startLine, End: line}, content, treePath, false, initialHead, nil)
+			require.NoError(t, err)
+			return fmt.Sprintf("%d:%d:0", comment.ID, comment.ContentVersion)
+		}
+		suggest := func(line int64, replacement string) string {
+			t.Helper()
+			return createComment(line, line, "```suggestion\n"+replacement+"\n```")
+		}
+		firstID, secondID := suggest(1, "# Repository\nAdded line"), createComment(3, 3, "<div title=\"\n\n```suggestion\nA new\u202e description :+1:\n```")
+		suggest(-3, "Old side")
+		createComment(6, 6, "<iframe\n\n```suggestion\nhidden\n```\n\n</iframe>\n\n```suggestion\nshown\n```")
+
+		session := loginUser(t, pr.Issue.Repo.OwnerName)
+		resp := session.MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()+"/files"), http.StatusOK)
+		page := NewHTMLParser(t, resp.Body)
+		suggestions := page.Find(".code-suggestion")
+		assert.Contains(t, suggestions.Text(), "Unable to apply suggestions on deleted lines.")
+		assert.Regexp(t, `^\d+:\d+:1$`, suggestions.Filter(`:contains("shown")`).Find(".code-suggestion-footer").AttrOr("data-suggestion", ""))
+		addedCode := page.Find(".code-suggestion-row.add-code")
+		assert.Equal(t, 1, addedCode.Find(`.escaped-code-point[data-escaped="[U+202E]"]`).Length())
+		assert.Contains(t, addedCode.Text(), ":+1:")
+		commentID, _, _ := strings.Cut(firstID, ":")
+		resp = session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Repo.Link()+"/comments/"+commentID+"?after_commit_id="+initialHead, map[string]string{
+			"content": "```suggestion\n# Repository\nAdded line\n```",
+		}), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "Unable to apply suggestions when viewing specific commits.")
+		resp = session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/files/reviews/comments", map[string]string{
+			"origin": "diff", "content": "Review these lines", "path": treePath,
+			"line": "2", "start_line": "-1", "single_review": "true",
+			"after_commit_id": initialHead, "all_commits": "true",
+		}), http.StatusOK)
+		assert.Equal(t, "Lines L1 to R2", NewHTMLParser(t, resp.Body).Find(".code-comment-range").Text())
+
+		apply := func(ids, head string, status int) *httptest.ResponseRecorder {
+			t.Helper()
+			return session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/suggestions/apply", map[string]string{
+				"comment_ids": ids, "head_commit_id": head, "commit_summary": "Apply suggestion",
+			}), status)
+		}
+		assertCommit := func(parent, expected string) string {
+			t.Helper()
+			commit, err := gitRepo.GetBranchCommit(ctx, pr.HeadBranch)
+			require.NoError(t, err)
+			require.Len(t, commit.Parents, 1)
+			assert.Equal(t, parent, commit.Parents[0].String())
+			actual, err := commit.GetFileContent(ctx, gitRepo, treePath, 1024)
+			require.NoError(t, err)
+			assert.Equal(t, expected, actual)
+			return commit.ID.String()
+		}
+
+		apply(firstID, initialHead, http.StatusOK)
+		singleHead := assertCommit(initialHead, "# Repository\nAdded line\n\nDescription for repo1\n\nAnd change for branch2\nand a second one\n")
+		batchIDs := secondID + "," + suggest(5, "First branch change")
+		apply(batchIDs, initialHead, http.StatusConflict)
+		apply(batchIDs, singleHead, http.StatusOK)
+		batchHead := assertCommit(singleHead, "# Repository\nAdded line\n\nA new\u202e description :+1:\n\nFirst branch change\nand a second one\n")
+		unittest.AssertCount(t, &issues_model.Comment{IssueID: pr.IssueID, ResolveDoerID: pr.Issue.Repo.OwnerID}, 3)
+		apply(createComment(2, 6, "```suggestion\nReverts the lines in between\n```"), batchHead, http.StatusUnprocessableEntity)
+
+		require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: pr.HeadRepoID, RuleName: pr.HeadBranch, CanPush: true, ProtectedFilePatterns: treePath}))
+		resp = apply(suggest(6, "Protected change"), batchHead, http.StatusBadRequest)
+		assert.Contains(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage, "path is protected")
 	})
 }
 

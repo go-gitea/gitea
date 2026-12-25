@@ -1,0 +1,5 @@
+{{range $conversation := .comments.CodeConversations}}
+	{{if or (not $.side) (eq (index $conversation 0).DiffSide $.side)}}
+		{{template "repo/diff/conversation" dict "comments" $conversation}}
+	{{end}}
+{{end}}

@@ -1,6 +1,6 @@
-import {tryQuoteSelectedReply} from './repo-issue-edit.ts';
+import {extractSelectedMarkdown, tryQuoteSelectedReply} from './repo-issue-edit.ts';
 
-test('tryQuoteSelectedReply', () => {
+test('quote selection', () => {
   const container = document.createElement('div');
   container.innerHTML = `
     <div class="comment-container">
@@ -40,4 +40,11 @@ test('tryQuoteSelectedReply', () => {
 
   button.remove();
   expect(tryQuoteSelectedReply()).toBe(false);
+
+  const content = container.querySelector<HTMLElement>('.render-content')!;
+  content.innerHTML = '<p>text</p><div class="code-suggestion">Suggested change</div>';
+  selection.setBaseAndExtent(content.querySelector('p')!, 0, content.querySelector('.code-suggestion')!, 0);
+  expect(extractSelectedMarkdown(content)).toBe('text\n');
+  selection.selectAllChildren(content);
+  expect(extractSelectedMarkdown(content)).toBe('');
 });

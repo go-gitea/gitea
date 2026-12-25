@@ -1,0 +1,13 @@
+<div class="code-suggestion">
+	<div class="code-suggestion-heading">{{ctx.Locale.Tr "repo.diff.suggestion.suggested_change"}}</div>
+	<div class="chroma code-diff code-diff-unified unicode-escaped">
+		{{range .Rows}}
+			<div class="code-suggestion-row {{.Class}}">
+				<div class="lines-num">{{.Line}}</div>
+				<div class="unselectable">{{.Marker}}</div>
+				<div class="code-inner">{{.Content}}</div>
+			</div>
+		{{end}}
+	</div>
+	<div class="code-suggestion-footer-{{.Index}}"></div>
+</div>

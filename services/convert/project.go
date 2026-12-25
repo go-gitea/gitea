@@ -6,7 +6,6 @@ package convert
 import (
 	"context"
 	"fmt"
-	"time"
 
 	project_model "gitea.dev/models/project"
 	user_model "gitea.dev/models/user"
@@ -14,7 +13,7 @@ import (
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 )
 
 func projectTemplateTypeToString(t project_model.TemplateType) string {
@@ -100,15 +99,6 @@ func loadProjectCreators(ctx context.Context, projects []*project_model.Project,
 	return creators
 }
 
-// timeStampPtr returns nil for the zero timestamp, so a missing timestamp is not
-// reported to API clients as the unix epoch.
-func timeStampPtr(ts timeutil.TimeStamp) *time.Time {
-	if ts == 0 {
-		return nil
-	}
-	return ts.AsTimePtr()
-}
-
 // ToProject converts a project_model.Project to api.Project.
 // Caller is expected to preload p.Repo / p.Owner to avoid N+1 lookups.
 func ToProject(ctx context.Context, p *project_model.Project, doer *user_model.User) *api.Project {
@@ -117,13 +107,6 @@ func ToProject(ctx context.Context, p *project_model.Project, doer *user_model.U
 }
 
 func toProject(ctx context.Context, p *project_model.Project, doer *user_model.User, creators map[int64]*user_model.User) *api.Project {
-	state, closedAt := api.StateOpen, (*time.Time)(nil)
-	if p.IsClosed {
-		// changeProjectStatus stamps ClosedDateUnix on reopen too, so it only means
-		// anything while the project is closed
-		state, closedAt = api.StateClosed, timeStampPtr(p.ClosedDateUnix)
-	}
-
 	project := &api.Project{
 		ID:              p.ID,
 		Title:           p.Title,
@@ -131,7 +114,7 @@ func toProject(ctx context.Context, p *project_model.Project, doer *user_model.U
 		OwnerID:         p.OwnerID,
 		RepoID:          p.RepoID,
 		CreatorID:       p.CreatorID, //nolint:staticcheck // deprecated but useful to API response
-		State:           state,
+		State:           util.Iif(p.IsClosed, api.StateClosed, api.StateOpen),
 		IsClosed:        p.IsClosed, //nolint:staticcheck // deprecated but useful to API response
 		TemplateType:    projectTemplateTypeToString(p.TemplateType),
 		CardType:        projectCardTypeToString(p.CardType),
@@ -140,8 +123,8 @@ func toProject(ctx context.Context, p *project_model.Project, doer *user_model.U
 		NumClosedIssues: p.NumClosedIssues,
 		NumIssues:       p.NumIssues,
 		CreatedAt:       p.CreatedUnix.AsTime(),
-		UpdatedAt:       timeStampPtr(p.UpdatedUnix),
-		ClosedAt:        closedAt,
+		UpdatedAt:       p.UpdatedUnix.AsTimePtr(),
+		ClosedAt:        util.Iif(p.IsClosed, p.ClosedDateUnix.AsTimePtr(), nil), // changeProjectStatus also stamps ClosedDateUnix on reopen
 	}
 
 	if creator, ok := creators[p.CreatorID]; ok {
@@ -170,7 +153,7 @@ func toProjectColumn(ctx context.Context, column *project_model.Column, doer *us
 		Color:     column.Color,
 		ProjectID: column.ProjectID,
 		CreatedAt: column.CreatedUnix.AsTime(),
-		UpdatedAt: timeStampPtr(column.UpdatedUnix),
+		UpdatedAt: column.UpdatedUnix.AsTimePtr(),
 	}
 	if creator, ok := creators[column.CreatorID]; ok {
 		apiColumn.Creator = ToUser(ctx, creator, doer)

@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strconv"
 	"strings"
 
@@ -18,8 +17,15 @@ import (
 	"gitea.dev/modules/setting"
 )
 
+// Shared trees can make the file list of a diff much larger than the repository.
+var (
+	maxDiffTreeFiles = 20 * 1000
+	maxDiffTreeSize  = 32 * 1024 * 1024 // the web UI needs a full path for every directory of a file, so they all count
+)
+
 type DiffTree struct {
-	Files []*DiffTreeRecord
+	Files       []*DiffTreeRecord
+	IsTruncated bool
 }
 
 type DiffTreeRecord struct {
@@ -41,17 +47,6 @@ type DiffTreeRecord struct {
 // If useMergeBase is true, the diff will be calculated using the merge base of the two commits.
 // This is the same behavior as using a three-dot diff in git diff.
 func GetDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string) (*DiffTree, error) {
-	gitDiffTreeRecords, err := runGitDiffTree(ctx, gitRepo, useMergeBase, baseSha, headSha)
-	if err != nil {
-		return nil, err
-	}
-
-	return &DiffTree{
-		Files: gitDiffTreeRecords,
-	}, nil
-}
-
-func runGitDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string) ([]*DiffTreeRecord, error) {
 	useMergeBase, baseCommitID, headCommitID, err := validateGitDiffTreeArguments(ctx, gitRepo, useMergeBase, baseSha, headSha)
 	if err != nil {
 		return nil, err
@@ -68,14 +63,27 @@ func runGitDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase b
 	if useMergeBase {
 		cmd.AddArguments("--merge-base")
 	}
-	cmd.AddDynamicArguments(baseCommitID, headCommitID)
-	stdout, _, runErr := cmd.WithRepo(gitRepo).RunStdString(ctx)
-	if runErr != nil {
-		log.Warn("git diff-tree: %v", runErr)
-		return nil, runErr
+	cmd.AddDynamicArguments(baseCommitID, headCommitID).WithRepo(gitRepo)
+	diffTree := &DiffTree{Files: []*DiffTreeRecord{}}
+	size := 0
+	err = gitcmd.RunWithScannerSplit(ctx, cmd, bufio.ScanLines, func(ctx gitcmd.Context, line []byte) error {
+		record, err := parseGitDiffTreeLine(string(line))
+		if err != nil {
+			return err
+		}
+		size += len(record.BasePath) + len(record.HeadPath)*(1+strings.Count(record.HeadPath, "/"))
+		if len(diffTree.Files) >= maxDiffTreeFiles || size > maxDiffTreeSize {
+			diffTree.IsTruncated = true
+			return ctx.CancelPipeline(nil)
+		}
+		diffTree.Files = append(diffTree.Files, record)
+		return nil
+	})
+	if err != nil {
+		log.Warn("git diff-tree: %v", err)
+		return nil, err
 	}
-
-	return parseGitDiffTree(strings.NewReader(stdout))
+	return diffTree, nil
 }
 
 func validateGitDiffTreeArguments(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string) (shouldUseMergeBase bool, resolvedBaseSha, resolvedHeadSha string, err error) {
@@ -122,7 +130,7 @@ func validateGitDiffTreeArguments(ctx context.Context, gitRepo *git.Repository, 
 	return useMergeBase, baseCommit.ID.String(), headCommit.ID.String(), nil
 }
 
-func parseGitDiffTree(gitOutput io.Reader) ([]*DiffTreeRecord, error) {
+func parseGitDiffTreeLine(line string) (*DiffTreeRecord, error) {
 	/* The output of `git diff-tree --raw -r --find-renames` is of the form:
 	:<old_mode> <new_mode> <old_sha> <new_sha> <status>\t<path>
 
@@ -130,31 +138,6 @@ func parseGitDiffTree(gitOutput io.Reader) ([]*DiffTreeRecord, error) {
 	:<old_mode> <new_mode> <old_sha> <new_sha> <status>\t<old_path>\t<new_path>
 
 	See: <https://git-scm.com/docs/git-diff-tree#_raw_output_format> for more details */
-	results := make([]*DiffTreeRecord, 0)
-
-	lines := bufio.NewScanner(gitOutput)
-	for lines.Scan() {
-		line := lines.Text()
-		if line == "" {
-			continue
-		}
-
-		record, err := parseGitDiffTreeLine(line)
-		if err != nil {
-			return nil, err
-		}
-
-		results = append(results, record)
-	}
-
-	if err := lines.Err(); err != nil {
-		return nil, err
-	}
-
-	return results, nil
-}
-
-func parseGitDiffTreeLine(line string) (*DiffTreeRecord, error) {
 	line = strings.TrimPrefix(line, ":")
 	splitSections := strings.SplitN(line, "\t", 2)
 	if len(splitSections) < 2 {

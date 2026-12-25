@@ -70,5 +70,25 @@ func TestActionsInvalidWorkflowPush(t *testing.T) {
 				session.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("/%s/%s/actions/runs/%d/rerun", user.Name, repo.Name, run.ID)), http.StatusBadRequest)
 			})
 		}
+
+		t.Run("limit", func(t *testing.T) { // only reported for the events that trigger the workflow
+			repo := createActionsTestRepo(t, token, "invalid-workflow-limit", false)
+			content := "on: pull_request\njobs:\n"
+			for i := range actions_model.MaxJobNumPerRun + 1 {
+				content += fmt.Sprintf("  job%d: {name: '${{ github.ref }}', runs-on: ubuntu-latest, steps: [{run: echo}]}\n", i)
+			}
+			opts := getWorkflowCreateFileOptions(user, repo.DefaultBranch, "too many jobs", content)
+			opts.NewBranchName = "limit"
+			createWorkflowFile(t, token, user.Name, repo.Name, ".gitea/workflows/invalid.yml", opts)
+			unittest.AssertNotExistsBean(t, &actions_model.ActionRun{RepoID: repo.ID})
+
+			testPullCreateDirectly(t, session, createPullRequestOptions{
+				BaseRepoOwner: user.Name, BaseRepoName: repo.Name, BaseBranch: repo.DefaultBranch, HeadBranch: "limit", Title: "too many jobs",
+			})
+			run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: repo.ID})
+			assert.Equal(t, actions_model.StatusFailure, run.Status)
+			summary := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJobSummary{RunID: run.ID})
+			assert.Contains(t, summary.Content, "exceeds the maximum of 256 jobs")
+		})
 	})
 }

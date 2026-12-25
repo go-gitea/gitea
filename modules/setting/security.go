@@ -6,6 +6,7 @@ package setting
 import (
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"gitea.dev/modules/auth/password/hash"
@@ -44,6 +45,7 @@ var (
 	SecretKey                          string
 	InternalToken                      string // internal access token
 	LogInRememberDays                  int
+	LogInRememberMe                    string
 	CookieRememberName                 string
 	ReverseProxyAuthUser               string
 	ReverseProxyAuthEmail              string
@@ -127,6 +129,10 @@ func generateSaveInternalToken(rootCfg ConfigProvider) {
 func loadSecurityFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("security")
 	LogInRememberDays = sec.Key("LOGIN_REMEMBER_DAYS").MustInt(31)
+	LogInRememberMe = sec.Key("LOGIN_REMEMBER_ME").MustString("checked")
+	if !slices.Contains([]string{"never", "unchecked", "checked", "always"}, LogInRememberMe) {
+		log.Fatal("Invalid LOGIN_REMEMBER_ME option: %s", LogInRememberMe)
+	}
 	SecretKey = loadSecret(sec, "SECRET_KEY_URI", "SECRET_KEY")
 	if SecretKey == "" {
 		// FIXME: https://github.com/go-gitea/gitea/issues/16832

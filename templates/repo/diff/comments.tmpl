@@ -38,6 +38,7 @@
 				{{end}}
 			</div>
 			<div class="comment-header-right">
+				{{template "repo/diff/comment_range" $comment.CodeLines}}
 				{{if $comment.Invalidated}}
 					{{$referenceUrl := printf "%s#%s" $issue.Link $comment.HashTag}}
 					<a href="{{$referenceUrl}}" class="ui label basic small" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.review.outdated_description"}}">
@@ -68,7 +69,7 @@
 			{{end}}
 			</div>
 			<div id="{{$comment.HashTag}}-raw" class="raw-content tw-hidden">{{$comment.Content}}</div>
-			<div class="edit-content-zone tw-hidden" data-update-url="{{$repoLink}}/comments/{{$comment.ID}}" data-content-version="{{$comment.ContentVersion}}" data-context="{{$repoLink}}" data-attachment-url="{{$repoLink}}/comments/{{$comment.ID}}/attachments"></div>
+			<div class="edit-content-zone tw-hidden" data-update-url="{{$repoLink}}/comments/{{$comment.ID}}?{{$root.PullFilesQuery}}" data-content-version="{{$comment.ContentVersion}}" data-context="{{$repoLink}}" data-attachment-url="{{$repoLink}}/comments/{{$comment.ID}}/attachments"></div>
 			{{if $comment.Attachments}}
 				{{template "repo/issue/view_content/attachments" dict "Attachments" $comment.Attachments "RenderedContent" $comment.RenderedContent}}
 			{{end}}
@@ -80,4 +81,11 @@
 		}}
 	</div>
 </div>
+{{end}}
+
+{{define "repo/diff/comment_range"}}
+	{{if ne .Start .End}}
+		{{$rangeLabels := .RangeLabels}}
+		<span class="code-comment-range">{{ctx.Locale.Tr "repo.diff.comment.lines" (index $rangeLabels 0) (index $rangeLabels 1)}}</span>
+	{{end}}
 {{end}}

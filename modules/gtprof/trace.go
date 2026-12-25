@@ -6,6 +6,7 @@ package gtprof
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,7 +44,11 @@ type TraceSpan struct {
 	endTime    time.Time
 	attributes []*TraceAttribute
 	children   []*TraceSpan
+	omitted    int // number of children above the limit
 }
+
+// maxSpanChildren limits the spans kept in memory, a request can run any number of queries.
+const maxSpanChildren = 1000
 
 type TraceAttribute struct {
 	Key   string
@@ -100,7 +105,12 @@ func (s *TraceSpan) RecordError(err error, options ...EventOption) {
 	}
 }
 
+const maxTraceAttributeSize = 16 * 1024
+
 func (s *TraceSpan) SetAttributeString(key, value string) *TraceSpan {
+	if len(value) > maxTraceAttributeSize {
+		value = strings.ToValidUTF8(value[:maxTraceAttributeSize], "") + "..."
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -117,7 +127,11 @@ func (t *Tracer) Start(ctx context.Context, spanName string) (context.Context, *
 	parentSpan := GetContextSpan(ctx)
 	if parentSpan != nil {
 		parentSpan.mu.Lock()
-		parentSpan.children = append(parentSpan.children, ts)
+		if len(parentSpan.children) < maxSpanChildren {
+			parentSpan.children = append(parentSpan.children, ts)
+		} else {
+			parentSpan.omitted++
+		}
 		parentSpan.mu.Unlock()
 		ts.parent = parentSpan
 	}

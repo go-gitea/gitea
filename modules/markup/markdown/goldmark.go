@@ -46,13 +46,11 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 	ctx := pc.Get(renderContextKey).(*markup.RenderContext) //nolint:forcetypeassert // the renderer always seeds this key before parsing
 	rc := pc.Get(renderConfigKey).(*RenderConfig)           //nolint:forcetypeassert // the renderer always seeds this key before parsing
 
-	tocMode := ""
 	if rc.yamlNode != nil {
 		metaNode := rc.toMetaNode(g)
 		if metaNode != nil {
 			node.InsertBefore(node, firstChild, metaNode)
 		}
-		tocMode = rc.TOC
 	}
 	if ctx.RenderOptions.FeedExcerpt {
 		filterFeedExcerpt(node)
@@ -76,6 +74,7 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 		case *ast.CodeSpan:
 			g.transformCodeSpan(ctx, v, reader)
 		case *ast.FencedCodeBlock:
+			transformCodeSuggestion(ctx, v, reader.Source())
 			g.transformFencedCodeblock(v, reader)
 		case *ast.Blockquote:
 			return g.transformBlockquote(v, reader)
@@ -83,15 +82,11 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 		return ast.WalkContinue, nil
 	})
 
-	if ctx.RenderOptions.EnableHeadingIDGeneration {
-		showTocInMain := tocMode == "true" /* old behavior, in main view */ || tocMode == "main"
-		showTocInSidebar := !showTocInMain && tocMode != "false" // not hidden, not main, then show it in sidebar
-		switch {
-		case showTocInMain:
-			ctx.TocShowInSection = markup.TocShowInMain
-		case showTocInSidebar:
-			ctx.TocShowInSection = markup.TocShowInSidebar
-		}
+	switch rc.TOC {
+	case "main", "true":
+		ctx.TocShowInSection = markup.TocShowInMain
+	case "false":
+		ctx.TocShowInSection = markup.TocHidden
 	}
 
 	if rc.Lang != "" {
@@ -151,6 +146,9 @@ func (r *HTMLRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 }
 
 func (r *HTMLRenderer) renderCodeBlock(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+	if n.HasChildren() { // a rendered code suggestion
+		return ast.WalkContinue, nil
+	}
 	if entering {
 		var language string
 		if fenced, ok := n.(*ast.FencedCodeBlock); ok {

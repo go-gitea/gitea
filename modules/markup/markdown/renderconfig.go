@@ -16,7 +16,7 @@ import (
 // RenderConfig represents rendering configuration for this file
 type RenderConfig struct {
 	Meta     markup.RenderMetaMode
-	TOC      string // "false": hide,  "side"/empty: in sidebar,  "main"/"true": in main view
+	TOC      string // "false": hide, "main"/"true": in the content and the popup, others: only in the popup
 	Lang     string
 	yamlNode *yaml.Node
 

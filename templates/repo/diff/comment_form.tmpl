@@ -1,16 +1,20 @@
 {{$root := ctx.RootData -}}
 {{$replyReviewComment := $.ReplyReviewComment -}}{{/* can be nil */ -}}
+{{$comment := or $replyReviewComment $root.NewReviewComment -}}
 {{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived) -}}
 {{if $canAddComment}}
-	<form class="ui form {{if $replyReviewComment}}tw-hidden comment-form{{end}}" action="{{$root.Issue.Link}}/files/reviews/comments" method="post">
+	{{$lines := $comment.CodeLines}}
+	{{$canSuggest := and (or $root.IsShowingAllCommits (not $root.PageIsPullFiles)) (gt $lines.Start 0) $lines.CommitID ($root.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
+	<form class="ui form {{if $replyReviewComment}}tw-hidden comment-form{{end}}" action="{{$root.Issue.Link}}/files/reviews/comments?{{$root.PullFilesQuery}}" method="post"
+		{{if $canSuggest}}data-code-suggestion-source-url="{{$root.Issue.Link}}/files/reviews/suggestion_source?{{QueryBuild "path" $comment.TreePath "start_line" $lines.Start "line" $lines.End "commit_id" $lines.CommitID}}"{{end}}>
 		<input type="hidden" name="origin" value="{{if $root.PageIsPullFiles}}diff{{else}}timeline{{end}}">
-		<input type="hidden" name="latest_commit_id" value="{{$root.ReviewCommitID}}">
-		<input type="hidden" name="side" value="{{$replyReviewComment.DiffSide}}">
-		<input type="hidden" name="line" value="{{$replyReviewComment.UnsignedLine}}">
-		<input type="hidden" name="path" value="{{$replyReviewComment.TreePath}}">
-		<input type="hidden" name="diff_start_cid">
-		<input type="hidden" name="diff_end_cid">
-		<input type="hidden" name="diff_base_cid">
+		<input type="hidden" name="code_commit_id" value="{{$lines.CommitID}}">
+		<input type="hidden" name="start_line" value="{{$lines.Start}}">
+		<input type="hidden" name="line" value="{{$lines.End}}">
+		<input type="hidden" name="path" value="{{$comment.TreePath}}">
+		{{if not $replyReviewComment}}
+			{{template "repo/diff/comment_range" $lines}}
+		{{end}}
 		<div class="field">
 		{{template "shared/combomarkdowneditor" (dict
 			"CustomInit" true
@@ -19,6 +23,7 @@
 			"TextareaPlaceholder" (ctx.Locale.Tr "repo.diff.comment.placeholder")
 			"DropzoneParentContainer" "form"
 			"DisableAutosize" "true"
+			"CodeSuggestionButton" $canSuggest
 		)}}
 		</div>
 		{{if $root.IsAttachmentEnabled}}
@@ -31,7 +36,7 @@
 			<div class="flex-text-block tw-justify-end">
 				{{if $replyReviewComment}}
 					<button class="ui submit primary tiny button" type="submit">{{ctx.Locale.Tr "repo.diff.comment.reply"}}</button>
-					<input type="hidden" name="reply" value="{{$replyReviewComment.ReviewID}}">
+					<input type="hidden" name="reply" value="{{$replyReviewComment.ID}}">
 					<input type="hidden" name="single_review" value="true">
 				{{else}}
 					{{if $root.CurrentReview}}

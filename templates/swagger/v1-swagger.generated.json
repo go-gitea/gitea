@@ -14870,7 +14870,7 @@
             "name": "body",
             "in": "body",
             "schema": {
-              "$ref": "#/definitions/CreateKeyOption"
+              "$ref": "#/definitions/CreateDeployKeyOption"
             }
           }
         ],
@@ -17109,6 +17109,18 @@
             "in": "query"
           },
           {
+            "type": "string",
+            "description": "Alias of `base_branch`, for GitHub compatibility",
+            "name": "base",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Filter by head branch of the pull request, as `branch`, `owner:branch` or `owner/repo:branch`",
+            "name": "head",
+            "in": "query"
+          },
+          {
             "enum": [
               "open",
               "closed",
@@ -17363,6 +17375,7 @@
         ],
         "summary": "Get a pull request by base and head",
         "operationId": "repoGetPullRequestByBaseHead",
+        "deprecated": true,
         "parameters": [
           {
             "type": "string",
@@ -17553,6 +17566,76 @@
         "responses": {
           "200": {
             "$ref": "#/responses/string"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/comments": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List all review comments of a pull request, except for those of pending reviews",
+        "operationId": "repoListPullReviewComments",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "format": "date-time",
+            "description": "if provided, only comments updated since the specified time are returned.",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "format": "date-time",
+            "description": "if provided, only comments updated before the provided time are returned.",
+            "name": "before",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PullReviewCommentList"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -25667,6 +25750,12 @@
           "format": "date-time",
           "x-go-name": "Created"
         },
+        "expires_at": {
+          "description": "The timestamp when the token expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "id": {
           "description": "The unique identifier of the access token",
           "type": "integer",
@@ -25723,6 +25812,7 @@
           "x-go-name": "Expired"
         },
         "expires_at": {
+          "description": "The date and time when the artifact expires, null if it is kept forever",
           "type": "string",
           "format": "date-time",
           "x-go-name": "ExpiresAt"
@@ -27216,7 +27306,7 @@
           "x-go-name": "Path"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file that already exists, required for changing existing files",
+          "description": "the blob ID (SHA) for the file that already exists, as returned in `sha` by \"Get contents\", required for changing existing files. For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         }
@@ -27894,7 +27984,7 @@
           "x-go-name": "Path"
         },
         "sha": {
-          "description": "SHA is the Git blob or tree SHA",
+          "description": "SHA is the Git blob or tree SHA that the file APIs expect in `sha`. For Git LFS files, this is the pointer blob's SHA, not the LFS object's.",
           "type": "string",
           "x-go-name": "SHA"
         },
@@ -27934,6 +28024,12 @@
         "name"
       ],
       "properties": {
+        "expires_at": {
+          "description": "When the token expires, defaults to never or to the expiry of the authenticating access token, which it cannot exceed",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "name": {
           "type": "string",
           "x-go-name": "Name"
@@ -28223,12 +28319,52 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "CreateDeployKeyOption": {
+      "description": "CreateDeployKeyOption options when creating a deploy key",
+      "type": "object",
+      "required": [
+        "title",
+        "key"
+      ],
+      "properties": {
+        "expires_at": {
+          "description": "When the key expires, never if omitted",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
+        "key": {
+          "description": "An armored SSH key to add",
+          "type": "string",
+          "uniqueItems": true,
+          "x-go-name": "Key"
+        },
+        "read_only": {
+          "description": "Describe if the key has only read access or read/write",
+          "type": "boolean",
+          "x-go-name": "ReadOnly"
+        },
+        "title": {
+          "description": "Title of the key to add",
+          "type": "string",
+          "uniqueItems": true,
+          "x-go-name": "Title"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "CreateDeployKeyTokenOption": {
       "type": "object",
       "required": [
         "title"
       ],
       "properties": {
+        "expires_at": {
+          "description": "When the token expires, never if omitted",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "read_only": {
           "description": "Describe if the token has only read access or read/write",
           "type": "boolean",
@@ -28561,6 +28697,9 @@
     "CreateMilestoneOption": {
       "description": "CreateMilestoneOption options for creating a milestone",
       "type": "object",
+      "required": [
+        "title"
+      ],
       "properties": {
         "description": {
           "description": "Description provides details about the milestone",
@@ -28865,14 +29004,20 @@
           "type": "string",
           "x-go-name": "Body"
         },
+        "line": {
+          "description": "the line to comment on, or the last one of a multi-line comment",
+          "type": "integer",
+          "format": "uint32",
+          "x-go-name": "Line"
+        },
         "new_position": {
-          "description": "if comment to new file line or 0",
+          "description": "alternative to line on the right side",
           "type": "integer",
           "format": "int64",
           "x-go-name": "NewLineNum"
         },
         "old_position": {
-          "description": "if comment to old file line or 0",
+          "description": "alternative to line on the left side",
           "type": "integer",
           "format": "int64",
           "x-go-name": "OldLineNum"
@@ -28881,6 +29026,32 @@
           "description": "the tree path",
           "type": "string",
           "x-go-name": "Path"
+        },
+        "side": {
+          "description": "defaults to RIGHT",
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "Side"
+        },
+        "start_line": {
+          "description": "the first line of a multi-line comment",
+          "type": "integer",
+          "format": "uint32",
+          "x-go-name": "StartLine"
+        },
+        "start_side": {
+          "description": "defaults to side",
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "StartSide"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -29440,6 +29611,12 @@
           "format": "date-time",
           "x-go-name": "CreatedAt"
         },
+        "expires_at": {
+          "description": "The timestamp when the token expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "id": {
           "description": "The unique identifier of the access token",
           "type": "integer",
@@ -29523,7 +29700,7 @@
           "x-go-name": "NewBranchName"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file to delete",
+          "description": "the blob ID (SHA) for the file to delete, as returned in `sha` by \"Get contents\". For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         },
@@ -29543,6 +29720,12 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "Created"
+        },
+        "expires_at": {
+          "description": "ExpiresAt is the time when the deploy-key expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
         },
         "fingerprint": {
           "description": "Fingerprint is the key's fingerprint",
@@ -31006,7 +31189,7 @@
           "x-go-name": "Emails"
         },
         "expires_at": {
-          "description": "The date and time when the GPG key expires",
+          "description": "The date and time when the GPG key expires, null if it never expires",
           "type": "string",
           "format": "date-time",
           "x-go-name": "Expires"
@@ -33900,20 +34083,47 @@
           "format": "int64",
           "x-go-name": "ID"
         },
+        "in_reply_to_id": {
+          "description": "the comment that started the conversation, only set on replies",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "InReplyToID"
+        },
+        "line": {
+          "description": "the last commented line in the current diff, null if the comment is outdated",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "Line"
+        },
         "original_commit_id": {
+          "description": "the pull request head the comment was written on",
           "type": "string",
           "x-go-name": "OrigCommitID"
         },
+        "original_line": {
+          "description": "the last line the comment was written on",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "OriginalLine"
+        },
         "original_position": {
+          "description": "the line if it is on the left side, otherwise 0",
           "type": "integer",
           "format": "uint64",
           "x-go-name": "OldLineNum"
+        },
+        "original_start_line": {
+          "description": "the first line a multi-line comment was written on, null for a single line",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "OriginalStartLine"
         },
         "path": {
           "type": "string",
           "x-go-name": "Path"
         },
         "position": {
+          "description": "the line if it is on the right side, otherwise 0",
           "type": "integer",
           "format": "uint64",
           "x-go-name": "LineNum"
@@ -33929,6 +34139,31 @@
         },
         "resolver": {
           "$ref": "#/definitions/User"
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "Side"
+        },
+        "start_line": {
+          "description": "the first line of a multi-line comment, null for a single line or if the comment is outdated",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "StartLine"
+        },
+        "start_side": {
+          "description": "null for a single line",
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "StartSide"
         },
         "updated_at": {
           "type": "string",
@@ -35302,7 +35537,7 @@
           "x-go-name": "NewBranchName"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file that already exists to update, or leave it empty to create a new file",
+          "description": "the blob ID (SHA) for the file that already exists to update, as returned in `sha` by \"Get contents\", or leave it empty to create a new file. For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         },

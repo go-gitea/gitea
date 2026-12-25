@@ -1,12 +1,26 @@
-<div id="external-login-navigator" class="flex-relaxed-list tw-py-1">
-	{{range $provider := .OAuth2Providers}}
-		<a class="ui button external-login-link tw-gap-3" data-require-appurl-check="true" rel="nofollow" href="{{AppSubUrl}}/user/oauth2/{{$provider.DisplayName | PathEscape}}">
-			{{$provider.IconHTML 24}} {{ctx.Locale.Tr "sign_in_with_provider" $provider.DisplayName}}
-		</a>
+<div id="external-login-navigator">
+	{{if or .EnablePasswordSignInForm .PageIsSignUp}}
+		<div class="divider divider-text">{{ctx.Locale.Tr "sign_in_or"}}</div>
 	{{end}}
-	{{if .EnableSSPI}}
-		<a class="ui button external-login-link tw-gap-3" rel="nofollow" href="{{AppSubUrl}}/user/login?auth_with_sspi=1">
-			{{svg "fontawesome-windows" 24}} Windows SSPI
-		</a>
-	{{end}}
+	<div class="flex-text-block tw-flex-col tw-items-stretch tw-text-center">
+		{{range $provider := .OAuth2Providers}}
+			<a class="ui button external-login-link tw-gap-3" data-require-appurl-check="true" rel="nofollow" href="{{AppSubUrl}}/user/oauth2/{{$provider.DisplayName | PathEscape}}">
+				{{$provider.IconHTML 24}} {{ctx.Locale.Tr "sign_in_with_provider" $provider.DisplayName}}
+			</a>
+		{{end}}
+		{{if .EnableSSPI}}
+			<a class="ui button external-login-link tw-gap-3" rel="nofollow" href="{{AppSubUrl}}/user/login?auth_with_sspi=1">
+				{{svg "fontawesome-windows" 24}} Windows SSPI
+			</a>
+		{{end}}
+		{{if and .EnablePasskeyAuth (not .PageIsSignUp)}}
+			{{template "user/auth/webauthn_error" .}}
+			<button type="button" class="ui button signin-passkey tw-gap-3">
+				{{svg "octicon-key" 24}} {{ctx.Locale.Tr "auth.signin_passkey"}}
+			</button>
+		{{end}}
+		{{if .ShowRememberMe}}
+			<div class="tw-pt-2">{{template "user/auth/remember_me" .}}</div>
+		{{end}}
+	</div>
 </div>

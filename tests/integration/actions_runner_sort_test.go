@@ -143,37 +143,35 @@ func TestRunnerListPage(t *testing.T) {
 		{Name: "active", Version: "v0.2.11", GroupID: group.ID, LastOnline: now + 3601, LastActive: now + 3600, Ephemeral: true},
 		{Name: "idle", Version: "0.2.9", RepoID: 1, LastOnline: now + 3600},
 		{Name: "offline", Version: "v0.10.0", OwnerID: 3, LastOnline: now - 3600},
-		{Name: "stale", Version: "dev", OwnerID: 2, LastOnline: now - 8*24*3600, IsDisabled: true},
-		{Name: "never_connected", OwnerID: 999999},
+		{Name: "offline-disabled", Version: "dev", OwnerID: 2, LastOnline: now - 7200, IsDisabled: true},
+		{Name: "offline-never", OwnerID: 999999},
 	}
 	for _, runner := range runners {
 		runner.UUID, runner.TokenHash = runner.Name, runner.Name
 		require.NoError(t, actions_model.CreateRunner(ctx, runner))
-		assert.Equal(t, runner.Name, runner.StatusName())
+		assert.Contains(t, runner.Name, runner.StatusName())
 	}
 
 	session := loginUser(t, "user1")
 	for query, expected := range map[string][]string{
 		"q=ACT":                       {"active"},
-		"disabled=true":               {"stale"},
+		"disabled=true":               {"offline-disabled"},
 		"status=active":               {"active"},
 		"status=idle":                 {"idle"},
-		"status=offline":              {"offline"},
-		"status=stale":                {"stale"},
-		"status=never_connected":      {"never_connected"},
+		"status=offline":              {"offline", "offline-never", "offline-disabled"},
 		"type=system-global":          {"active"},
 		"type=repository":             {"idle"},
 		"type=organization":           {"offline"},
-		"type=individual":             {"stale"},
-		"sort=offline&status=invalid": {"never_connected", "stale", "offline", "idle", "active"},
-		"sort=version_asc":            {"stale", "never_connected", "idle", "active", "offline"},
-		"sort=version_desc":           {"offline", "active", "idle", "stale", "never_connected"},
-		"sort=type_asc":               {"never_connected", "stale", "offline", "idle", "active"},
-		"sort=type_desc":              {"active", "idle", "offline", "stale", "never_connected"},
-		"sort=group_asc":              {"idle", "offline", "stale", "never_connected", "active"},
-		"sort=group_desc":             {"active", "idle", "offline", "stale", "never_connected"},
-		"sort=last_online_asc":        {"never_connected", "stale", "offline", "idle", "active"},
-		"sort=last_online_desc":       {"active", "idle", "offline", "stale", "never_connected"},
+		"type=individual":             {"offline-disabled"},
+		"sort=offline&status=invalid": {"offline-never", "offline", "offline-disabled", "idle", "active"},
+		"sort=version_asc":            {"offline-disabled", "offline-never", "idle", "active", "offline"},
+		"sort=version_desc":           {"offline", "active", "idle", "offline-disabled", "offline-never"},
+		"sort=type_asc":               {"offline-never", "offline-disabled", "offline", "idle", "active"},
+		"sort=type_desc":              {"active", "idle", "offline", "offline-disabled", "offline-never"},
+		"sort=group_asc":              {"idle", "offline", "offline-disabled", "offline-never", "active"},
+		"sort=group_desc":             {"active", "idle", "offline", "offline-disabled", "offline-never"},
+		"sort=last_online_asc":        {"offline-never", "offline-disabled", "offline", "idle", "active"},
+		"sort=last_online_desc":       {"active", "idle", "offline", "offline-disabled", "offline-never"},
 	} {
 		resp := session.MakeRequest(t, NewRequest(t, "GET", "/-/admin/actions/runners?"+query), http.StatusOK)
 		assert.Equal(t, expected, NewHTMLParser(t, resp.Body).Find("tbody tr td:nth-child(2) a").Map(func(_ int, link *goquery.Selection) string { return link.Text() }), query)

@@ -118,6 +118,7 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		Deadline:       apiIssue.Deadline,
 		Created:        pr.Issue.CreatedUnix.AsTimePtr(),
 		Updated:        pr.Issue.UpdatedUnix.AsTimePtr(),
+		Closed:         pr.Issue.ClosedUnix.AsTimePtr(),
 		PinOrder:       util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
 		ContentVersion: apiIssue.ContentVersion,
 
@@ -161,10 +162,6 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		}
 
 		apiPullRequest.RequestedReviewersTeams = append(apiPullRequest.RequestedReviewersTeams, convertedTeam)
-	}
-
-	if pr.Issue.ClosedUnix != 0 {
-		apiPullRequest.Closed = pr.Issue.ClosedUnix.AsTimePtr()
 	}
 
 	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
@@ -417,6 +414,7 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 			Deadline:       apiIssue.Deadline,
 			Created:        pr.Issue.CreatedUnix.AsTimePtr(),
 			Updated:        pr.Issue.UpdatedUnix.AsTimePtr(),
+			Closed:         pr.Issue.ClosedUnix.AsTimePtr(),
 			PinOrder:       util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
 			ContentVersion: apiIssue.ContentVersion,
 
@@ -453,10 +451,6 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 			}
 
 			apiPullRequest.RequestedReviewersTeams = append(apiPullRequest.RequestedReviewersTeams, convertedTeam)
-		}
-
-		if pr.Issue.ClosedUnix != 0 {
-			apiPullRequest.Closed = pr.Issue.ClosedUnix.AsTimePtr()
 		}
 
 		baseBranch, ok := baseBranchCache[pr.BaseBranch]

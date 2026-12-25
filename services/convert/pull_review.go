@@ -81,29 +81,37 @@ func ToPullReviewList(ctx context.Context, rl []*issues_model.Review, doer *user
 	return result, nil
 }
 
-// ToPullReviewCommentList convert the CodeComments of an review to it's api format
-func ToPullReviewCommentList(ctx context.Context, review *issues_model.Review, doer *user_model.User) ([]*api.PullReviewComment, error) {
-	if err := review.LoadAttributes(ctx); err != nil {
-		if !user_model.IsErrUserNotExist(err) {
-			return nil, err
-		}
-		review.Reviewer = user_model.NewGhostUser()
+// ToPullReviewCommentList convert the code comments of a pull request to api format
+func ToPullReviewCommentList(ctx context.Context, issue *issues_model.Issue, comments issues_model.CommentList, doer *user_model.User) ([]*api.PullReviewComment, error) {
+	if err := comments.LoadPosters(ctx); err != nil {
+		return nil, err
+	}
+	if err := comments.LoadResolveDoers(ctx); err != nil {
+		return nil, err
+	}
+	if err := comments.LoadReviews(ctx); err != nil {
+		return nil, err
 	}
 
-	apiComments := make([]*api.PullReviewComment, 0, len(review.CodeComments))
-
-	for _, lines := range review.CodeComments {
-		for _, comments := range lines {
-			for _, comment := range comments {
-				apiComments = append(apiComments, ToPullReviewComment(ctx, comment, doer))
-			}
-		}
+	apiComments := make([]*api.PullReviewComment, len(comments))
+	for i, comment := range comments {
+		comment.Issue = issue
+		apiComments[i] = ToPullReviewComment(ctx, comment, doer)
 	}
 	return apiComments, nil
 }
 
+func toDiffLine(line int64) (uint64, api.DiffSide) {
+	if line < 0 {
+		return uint64(-line), api.DiffSideLeft
+	}
+	return uint64(line), api.DiffSideRight
+}
+
 // ToPullReviewComment convert a single code review comment to api format
 func ToPullReviewComment(ctx context.Context, comment *issues_model.Comment, doer *user_model.User) *api.PullReviewComment {
+	lines, original := comment.CodeLines(), comment.OriginalCodeLines()
+	line, side := toDiffLine(lines.End)
 	apiComment := &api.PullReviewComment{
 		ID:           comment.ID,
 		Body:         comment.Content,
@@ -114,16 +122,28 @@ func ToPullReviewComment(ctx context.Context, comment *issues_model.Comment, doe
 		Updated:      comment.UpdatedUnix.AsTime(),
 		Path:         comment.TreePath,
 		CommitID:     comment.CommitSHA,
-		OrigCommitID: comment.OldRef,
+		OrigCommitID: util.Iif(side == api.DiffSideLeft, comment.CommitSHA, original.CommitID),
 		DiffHunk:     patch2diff(comment.Patch),
 		HTMLURL:      comment.HTMLURL(ctx),
 		HTMLPullURL:  comment.Issue.HTMLURL(ctx),
+		LineNum:      uint64(max(lines.End, 0)),
+		OldLineNum:   uint64(max(-lines.End, 0)),
+		Side:         side,
+		OriginalLine: uint64(max(original.End, -original.End)),
 	}
 
-	if comment.Line < 0 {
-		apiComment.OldLineNum = comment.UnsignedLine()
-	} else {
-		apiComment.LineNum = comment.UnsignedLine()
+	if !comment.Invalidated && line != 0 {
+		apiComment.Line = &line
+	}
+	if lines.Start != lines.End {
+		startLine, startSide := toDiffLine(lines.Start)
+		apiComment.StartSide, apiComment.OriginalStartLine = &startSide, new(uint64(max(original.Start, -original.Start)))
+		if !comment.Invalidated {
+			apiComment.StartLine = &startLine
+		}
+	}
+	if comment.CommentMetaData != nil {
+		apiComment.InReplyToID = comment.CommentMetaData.CodeThreadID
 	}
 
 	return apiComment

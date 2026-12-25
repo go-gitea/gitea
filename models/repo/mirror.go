@@ -11,7 +11,6 @@ import (
 
 	"gitea.dev/models/db"
 	giturl "gitea.dev/modules/git/url"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -57,17 +56,11 @@ func (m *Mirror) BeforeInsert() {
 	}
 }
 
-// GetRepository returns the repository.
-func (m *Mirror) GetRepository(ctx context.Context) *Repository {
-	if m.Repo != nil {
-		return m.Repo
+func (m *Mirror) LoadRepo(ctx context.Context) (err error) {
+	if m.Repo == nil {
+		m.Repo, err = GetRepositoryByID(ctx, m.RepoID)
 	}
-	var err error
-	m.Repo, err = GetRepositoryByID(ctx, m.RepoID)
-	if err != nil {
-		log.Error("getRepositoryByID[%d]: %v", m.ID, err)
-	}
-	return m.Repo
+	return err
 }
 
 // GetRemoteName returns the name of the remote.
