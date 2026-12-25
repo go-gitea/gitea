@@ -1736,6 +1736,7 @@
   "repo.issues.dependency.add_error_dep_exists": "Dependency already exists.",
   "repo.issues.dependency.add_error_cannot_create_circular": "You cannot create a dependency with two issues that block each other.",
   "repo.issues.dependency.add_error_dep_not_same_repo": "Both issues must be in the same repository.",
+  "repo.issues.dependency.add_error_dep_not_same_owner": "Both issues must be in repositories of the same owner.",
   "repo.issues.review.self.approval": "You cannot approve your own pull request.",
   "repo.issues.review.self.rejection": "You cannot request changes on your own pull request.",
   "repo.issues.review.approve": "approved these changes %s",

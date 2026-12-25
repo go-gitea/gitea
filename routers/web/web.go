@@ -571,11 +571,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("/topics/search", explore.TopicSearch)
 	}, optExploreSignIn)
 
-	m.Group("/issues", func() {
-		m.Get("", user.Issues)
-		m.Get("/search", repo.SearchGlobalIssues)
-	}, reqSignIn)
-
+	m.Get("/issues", reqSignIn, user.Issues)
 	m.Get("/pulls", reqSignIn, user.Pulls)
 	m.Get("/milestones", reqSignIn, reqMilestonesDashboardPageEnabled, user.Milestones)
 
@@ -1336,13 +1332,10 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	// end "/{username}/{reponame}": issue list, issue view (pull-request redirection), external tracker
 
 	m.Group("/{username}/{reponame}", func() { // edit issues, pulls, labels, milestones, etc
-		m.Group("/issues", func() {
-			m.Group("/new", func() {
-				m.Combo("").Get(repo.NewIssue).
-					Post(web.Bind[*forms.CreateIssueForm](), repo.NewIssuePost)
-				m.Get("/choose", repo.NewIssueChooseTemplate)
-			})
-			m.Get("/search", repo.SearchRepoIssuesJSON)
+		m.Group("/issues/new", func() {
+			m.Combo("").Get(repo.NewIssue).
+				Post(web.Bind[*forms.CreateIssueForm](), repo.NewIssuePost)
+			m.Get("/choose", repo.NewIssueChooseTemplate)
 		}, reqUnitIssuesReader)
 
 		addIssuesPullsUpdateRoutes := func() {
@@ -1356,6 +1349,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/pin", reqRepoAdmin, repo.IssuePinOrUnpin)
 				m.Post("/viewed-files", repo.UpdateViewedFiles)
 				m.Group("/dependency", func() {
+					m.Get("/candidates", repo.IssueDependencyCandidates)
 					m.Post("/add", repo.AddDependency)
 					m.Post("/delete", repo.RemoveDependency)
 				})
