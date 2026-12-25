@@ -167,7 +167,7 @@ func TestRepoCommitsWithStatus(t *testing.T) {
 
 		for _, ref := range []string{
 			commitID,     // By SHA
-			commitID[:7], // By short SHA
+			commitID[:4], // By short SHA
 			"master",     // By Ref
 			"v1.1",       // Tag "v1.1" points to master
 		} {

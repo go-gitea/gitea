@@ -140,6 +140,15 @@ func testAPIGetContents(t *testing.T, _ *url.URL) {
 		assert.Equal(t, *expectedContentsResponse, *contentsResponse)
 	})
 
+	t.Run("ShortCommitRef", func(t *testing.T) {
+		ref := git.RefNameFromCommit(defaultBranchCommitID)
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/contents/%s?ref=%s", user2.Name, repo1.Name, treePath, defaultBranchCommitID[:4])
+		resp := MakeRequest(t, req, http.StatusOK)
+		contentsResponse := DecodeJSON(t, resp, &api.ContentsResponse{})
+		expectedContentsResponse := getExpectedContentsResponseForContents(defaultBranchCommitID[:4], ref, defaultBranchCommitID)
+		assert.Equal(t, *expectedContentsResponse, *contentsResponse)
+	})
+
 	t.Run("NotExistingRef", func(t *testing.T) {
 		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/contents/%s?ref=not-existing", user2.Name, repo1.Name, treePath)
 		MakeRequest(t, req, http.StatusNotFound)
@@ -200,14 +209,11 @@ func testAPIGetContentsRefFormats(t *testing.T) {
 	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/docs/README.md?ref=sub-home-md-img-check"), http.StatusOK)
 	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/docs/README.md?ref=4649299398e4d39a5c09eb4f534df6f1e1eb87cc"), http.StatusOK)
 	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/docs/README.md?ref=4649299"), http.StatusOK)
-	// Test 6-character short hash (unique prefix)
-	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/docs/README.md?ref=464929"), http.StatusOK)
-	// Test 5-character short hash (unique prefix)
-	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/docs/README.md?ref=46492"), http.StatusOK)
-	// Test 4-character short hash (minimum valid length)
 	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/docs/README.md?ref=4649"), http.StatusOK)
-	// Test 3-character short hash (below minimum) - should fall back to default branch, file not found
 	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/docs/README.md?ref=464"), http.StatusNotFound)
+	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/4649/docs/README.md"), http.StatusNotFound) // "4649" is a directory name here
+	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/README.md?ref=ffff"), http.StatusNotFound)
+	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/README.md?ref=ffffffffffffffffffffffffffffffffffffffff"), http.StatusNotFound)
 	_ = MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/raw/README.md?ref=sub-home-md-img-check"), http.StatusNotFound)
 
 	// FIXME: this is an incorrect behavior, non-existing branch falls back to default branch

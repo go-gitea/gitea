@@ -171,7 +171,7 @@ func GetCommitStatusesByRef(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	refCommit := resolveRefCommit(ctx, ctx.PathParam("ref"), 7)
+	refCommit := resolveRefCommit(ctx, ctx.PathParam("ref"))
 	if ctx.Written() {
 		return
 	}
@@ -243,7 +243,7 @@ func GetCombinedCommitStatusByRef(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	refCommit := resolveRefCommit(ctx, ctx.PathParam("ref"), 7)
+	refCommit := resolveRefCommit(ctx, ctx.PathParam("ref"))
 	if ctx.Written() {
 		return
 	}
