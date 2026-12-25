@@ -1181,6 +1181,7 @@ func MergePullRequest(ctx *context.Context) {
 	log.Trace("Pull request merged: %d", pr.ID)
 
 	if deleteBranchAfterMerge {
+		// FIXME: the ctx might have been canceled ("Merge" might take a very long time and the user closes their browser)
 		deleteBranchAfterMergeAndFlashMessage(ctx, pr.ID)
 	}
 	ctx.JSONRedirect(issue.Link())
