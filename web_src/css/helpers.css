@@ -50,7 +50,7 @@ Gitea's private styles use `g-` prefix.
 
 .interact-danger:hover { color: var(--color-danger) !important; }
 
-/* primary-color dot centered on the top-right corner of the element */
+/* primary-color dot on the top-right corner of the element */
 .indicator-dot {
   position: relative;
 }
@@ -58,14 +58,13 @@ Gitea's private styles use `g-` prefix.
 .indicator-dot::after {
   content: "";
   position: absolute;
-  top: 0;
-  right: 0;
-  width: 9px;
-  height: 9px;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--color-primary);
   border: 1px solid var(--color-secondary);
-  transform: translate(50%, -50%);
 }
 
 @media (max-width: 767.98px) {
