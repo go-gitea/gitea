@@ -127,6 +127,12 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 		repo.Owner = u
 	}
 
+	latestRepo, err := repo_model.GetRepositoryByID(ctx, repo.ID)
+	if err != nil {
+		return repo, err
+	}
+	repo.IsPrivate = latestRepo.IsPrivate // may have been changed during the clone
+
 	if err := CheckDaemonExportOK(ctx, repo); err != nil {
 		return nil, fmt.Errorf("CheckDaemonExportOK: %w", err)
 	}
