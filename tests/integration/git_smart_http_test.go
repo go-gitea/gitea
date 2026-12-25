@@ -38,6 +38,7 @@ func TestGitSmartHTTP(t *testing.T) {
 			uiToken := getTokenForLoggedInUser(t, loginUser(t, user.Name), auth_model.AccessTokenScopeAll)
 			for name, token := range map[string]string{"API": apiToken.Token, "UI": uiToken} {
 				t.Run(name, func(t *testing.T) {
+					MakeRequest(t, NewRequest(t, "GET", "/org3/repo3.git/info/refs?service=git-upload-pack").AddBasicAuth(user.Name, token), http.StatusOK)
 					cloneURL := u.JoinPath("org3/repo3.git")
 					cloneURL.User = url.UserPassword(user.Name, token)
 					require.NoError(t, git.Clone(t.Context(), cloneURL.String(), t.TempDir(), git.CloneRepoOptions{}))
