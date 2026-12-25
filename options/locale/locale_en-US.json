@@ -596,6 +596,7 @@
   "form.last_org_owner": "You cannot remove the last user from the 'owners' team. There must be at least one owner for an organization.",
   "form.cannot_add_org_to_team": "An organization cannot be added as a team member.",
   "form.duplicate_invite_to_team": "The user was already invited as a team member.",
+  "form.daily_mail_limit": "You have reached the daily limit for verification and invitation emails. Please try again tomorrow.",
   "form.organization_leave_success": "You have successfully left the organization %s.",
   "form.invalid_ssh_key": "Cannot verify your SSH key: %s",
   "form.invalid_gpg_key": "Cannot verify your GPG key: %s",

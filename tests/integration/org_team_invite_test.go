@@ -9,12 +9,14 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"gitea.dev/models/organization"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/mailer"
 	sender_service "gitea.dev/services/mailer/sender"
 	"gitea.dev/tests"
@@ -238,5 +240,17 @@ func TestOrgTeamEmailInvite(t *testing.T) {
 		isMember, err := organization.IsTeamMember(t.Context(), team.OrgID, team.ID, user.ID)
 		assert.NoError(t, err)
 		assert.True(t, isMember)
+	})
+
+	t.Run("DailyLimit", func(t *testing.T) {
+		defer prepare(t)()
+		session := loginUser(t, "user1")
+		defer timeutil.MockSet(time.Now().AddDate(0, 0, 1))()
+		for range 50 {
+			_ = mailer.AcquireDailyMail(t.Context(), &user_model.User{ID: 1})
+		}
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/team1/action/add", map[string]string{"uname": "limited@example.com"}), http.StatusSeeOther)
+		assert.Contains(t, session.GetCookieFlashMessage().ErrorMsg, "You have reached the daily limit")
+		unittest.AssertNotExistsBean(t, &organization.TeamInvite{Email: "limited@example.com"})
 	})
 }

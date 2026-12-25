@@ -12,10 +12,13 @@ import (
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/cache"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
+	"gitea.dev/services/mailer"
+	sender_service "gitea.dev/services/mailer/sender"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -27,6 +30,7 @@ func TestUserSettings(t *testing.T) {
 	t.Run("Account", testUserSettingsAccount)
 	t.Run("UpdatePassword", testUserSettingsUpdatePassword)
 	t.Run("UpdateEmail", testUserSettingsUpdateEmail)
+	t.Run("MailCooldown", testUserSettingsMailCooldown)
 	t.Run("DeleteEmail", testUserSettingsDeleteEmail)
 	t.Run("Delete", testUserSettingsDelete)
 	t.Run("Pages", testUserSettingsPages)
@@ -196,6 +200,40 @@ func testUserSettingsUpdateEmail(t *testing.T) {
 			assert.Equal(t, "The selected email address could not be found.", flashMsg.ErrorMsg)
 		})
 	}
+}
+
+func testUserSettingsMailCooldown(t *testing.T) {
+	var sentTo []string
+	defer test.MockVariableValue(&mailer.SendAsync, func(msgs ...*sender_service.Message) {
+		for _, msg := range msgs {
+			sentTo = append(sentTo, msg.To)
+		}
+	})()
+
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
+	defer mailer.ResetVerificationMailCooldown(user)
+	defer cache.Remove(fmt.Sprintf("password_reset_mail_cooldown_%d", user.ID))
+
+	requestPasswordReset := func(name string) {
+		t.Helper()
+		MakeRequest(t, NewRequestWithValues(t, "POST", "/user/forgot_password", map[string]string{"email": name + "@" + setting.Service.NoReplyAddress}), http.StatusOK)
+	}
+	inactiveUser, unconfirmedUser := "user9", "user11"
+	requestPasswordReset(inactiveUser)
+	defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
+	requestPasswordReset(unconfirmedUser)
+	requestPasswordReset(user.Name)
+	requestPasswordReset(user.Name)
+
+	session := loginUser(t, user.Name)
+	addEmail := func(email string, expectedStatus int) {
+		t.Helper()
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/account/email", map[string]string{"email": email}), expectedStatus)
+	}
+	addEmail("user4@example.com", http.StatusBadRequest)
+	addEmail("cooldown@example.com", http.StatusOK)
+	addEmail("cooldown2@example.com", http.StatusUnprocessableEntity)
+	assert.Equal(t, []string{user.EmailTo(), "cooldown@example.com"}, sentTo)
 }
 
 func testUserSettingsDeleteEmail(t *testing.T) {
