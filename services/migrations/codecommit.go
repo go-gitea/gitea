@@ -18,7 +18,6 @@ import (
 
 	git_module "gitea.dev/modules/git"
 	"gitea.dev/modules/json"
-	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/structs"
@@ -69,7 +68,7 @@ func NewCodeCommitDownloader(_ context.Context, repoName, baseURL, accessKeyID, 
 	downloader := CodeCommitDownloader{
 		repoName:        repoName,
 		baseURL:         baseURL,
-		client:          getMigrationHTTPClient(),
+		client:          newMigrationHTTPClient("", ""),
 		endpoint:        "https://codecommit." + region + ".amazonaws.com",
 		region:          region,
 		accessKeyID:     accessKeyID,
@@ -321,7 +320,7 @@ func (c *CodeCommitDownloader) callAPI(ctx context.Context, operation string, in
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
-		return jsonlimit.DecodeWithLimit(resp.Body, 100*1024*1024, output)
+		return json.NewDecoder(resp.Body).Decode(output)
 	}
 	respBody, _ := io.ReadAll(resp.Body)
 	return fmt.Errorf("CodeCommit %s: %s: %s", operation, resp.Status, respBody)

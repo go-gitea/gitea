@@ -40,7 +40,7 @@ import (
 // finished, so there would be no next pass to retry in. After the placeholder has been claimed a
 // returned error additionally has to roll the caller's transaction back, because committing it would
 // drop the remaining combinations for good.
-func expandDeferredMatrix(ctx context.Context, job *actions_model.ActionRunJob, vars map[string]string) ([]*actions_model.ActionRunJob, error) {
+func expandDeferredMatrix(ctx context.Context, job *actions_model.ActionRunJob, results map[string]*jobparser.JobResult, vars map[string]string) ([]*actions_model.ActionRunJob, error) {
 	if !job.IsMatrixDeferred {
 		return nil, nil
 	}
@@ -68,12 +68,6 @@ func expandDeferredMatrix(ctx context.Context, job *actions_model.ActionRunJob, 
 			job.Status, job.Stopped = prevStatus, prevStopped
 		}
 		return nil
-	}
-
-	// The resolver only calls this once every need is done, as it does for job concurrency.
-	results, err := findJobNeedsAndFillJobResults(ctx, job)
-	if err != nil {
-		return nil, fmt.Errorf("find needs: %w", err)
 	}
 
 	if err := job.LoadAttributes(ctx); err != nil {

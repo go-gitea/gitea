@@ -13,6 +13,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -131,6 +132,14 @@ func TestCreateComment(t *testing.T) {
 		assert.Equal(t, attachment.Name, attachment2.Name)
 		assert.Equal(t, comment.ID, attachment2.CommentID)
 		assert.Equal(t, comment.IssueID, attachment2.IssueID)
+
+		assert.NoError(t, issues_model.UpdateCommentAttachments(t.Context(), comment, []string{attachment.UUID}), "resubmit")
+
+		otherComment := &issues_model.Comment{ID: 3, IssueID: comment.IssueID}
+		issueAttachment := unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ID: 1, IssueID: comment.IssueID})
+		for _, uuid := range []string{attachment.UUID, issueAttachment.UUID} {
+			assert.ErrorIs(t, issues_model.UpdateCommentAttachments(t.Context(), otherComment, []string{uuid}), util.ErrPermissionDenied)
+		}
 	})
 
 	t.Run("UpdateIssueNumComments", func(t *testing.T) {

@@ -45,16 +45,16 @@ func Update(ctx context.Context, pullLimit, pushLimit int) error {
 		var referenceID int64
 
 		if m, ok := bean.(*repo_model.Mirror); ok {
-			if m.GetRepository(ctx) == nil {
-				log.Error("Disconnected mirror found: %d", m.ID)
+			if err := m.LoadRepo(ctx); err != nil {
+				log.Error("Unable to load repository of mirror %d: %v", m.ID, err)
 				return nil
 			}
 			repo = m.Repo
 			mirrorType = PullMirrorType
 			referenceID = m.RepoID
 		} else if m, ok := bean.(*repo_model.PushMirror); ok {
-			if m.GetRepository(ctx) == nil {
-				log.Error("Disconnected push-mirror found: %d", m.ID)
+			if err := m.LoadRepo(ctx); err != nil {
+				log.Error("Unable to load repository of push mirror %d: %v", m.ID, err)
 				return nil
 			}
 			repo = m.Repo

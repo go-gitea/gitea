@@ -1,0 +1,26 @@
+<div class="tw-hidden tw-mb-4" id="{{.PanelID}}">
+	<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
+		<div class="field">{{.Description}}</div>
+		<div class="field">
+			<label>{{ctx.Locale.Tr "repo.settings.title"}}</label>
+			<input name="title" autofocus required>
+		</div>
+		{{if .IsSSH}}
+			<div class="field">
+				<label>{{ctx.Locale.Tr "settings.key_content"}}</label>
+				<textarea name="content" placeholder="{{ctx.Locale.Tr "settings.key_content_ssh_placeholder"}}" required></textarea>
+			</div>
+		{{end}}
+		{{template "shared/expires_field"}}
+		<div class="field">
+			<div class="ui checkbox">
+				<input name="is_writable" type="checkbox" value="1">
+				<label>{{ctx.Locale.Tr "repo.settings.is_writable"}}</label>
+				<small class="tw-pl-[20px]">{{ctx.Locale.Tr "repo.settings.is_writable_info"}}</small>
+			</div>
+		</div>
+		<button type="submit" class="ui primary button">{{.SubmitText}}</button>
+		<button type="button" class="ui hide-panel button" data-panel="#{{.PanelID}}">{{ctx.Locale.Tr "cancel"}}</button>
+	</form>
+	<div class="divider"></div>
+</div>

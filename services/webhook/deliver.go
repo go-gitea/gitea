@@ -162,44 +162,11 @@ func Deliver(ctx context.Context, t *webhook_model.HookTask) error {
 	}()
 
 	t.IsDelivered = true
-
-	newRequest := webhookRequesters[w.Type]
-	if t.PayloadVersion == 1 || newRequest == nil {
-		newRequest = newDefaultRequest
-	}
-
-	req, body, err := newRequest(ctx, w, t)
-	if err != nil {
-		return fmt.Errorf("cannot create http request for webhook %s[%d %s]: %w", w.Type, w.ID, w.URL, err)
-	}
-
-	// Record delivery information.
-	t.RequestInfo = &webhook_model.HookRequest{
-		URL:        req.URL.String(),
-		HTTPMethod: req.Method,
-		Headers:    map[string]string{},
-		Body:       string(body),
-	}
-	for k, vals := range req.Header {
-		t.RequestInfo.Headers[k] = strings.Join(vals, ",")
-	}
-
-	// Add Authorization Header
-	authorization, err := w.HeaderAuthorization()
-	if err != nil {
-		return fmt.Errorf("cannot get Authorization header for webhook %s[%d %s]: %w", w.Type, w.ID, w.URL, err)
-	}
-	if authorization != "" {
-		req.Header.Set("Authorization", authorization)
-		t.RequestInfo.Headers["Authorization"] = "******"
-	}
-
 	t.ResponseInfo = &webhook_model.HookResponse{
 		Headers: map[string]string{},
 	}
 
-	// OK We're now ready to attempt to deliver the task - we must double check that it
-	// has not been delivered in the meantime
+	// Claim before building the request, otherwise a failure there re-queues the task on every start
 	updated, err := webhook_model.MarkTaskDelivered(ctx, t)
 	if err != nil {
 		log.Error("MarkTaskDelivered[%d]: %v", t.ID, err)
@@ -241,6 +208,38 @@ func Deliver(ctx context.Context, t *webhook_model.HookTask) error {
 			return
 		}
 	}()
+
+	newRequest := webhookRequesters[w.Type]
+	if t.PayloadVersion == 1 || newRequest == nil {
+		newRequest = newDefaultRequest
+	}
+
+	req, body, err := newRequest(ctx, w, t)
+	if err != nil {
+		t.ResponseInfo.Body = fmt.Sprintf("Delivery: %v", err)
+		return fmt.Errorf("cannot create http request for webhook %s[%d %s]: %w", w.Type, w.ID, w.URL, err)
+	}
+
+	// Record delivery information.
+	t.RequestInfo = &webhook_model.HookRequest{
+		URL:        req.URL.String(),
+		HTTPMethod: req.Method,
+		Headers:    map[string]string{},
+		Body:       string(body),
+	}
+	for k, vals := range req.Header {
+		t.RequestInfo.Headers[k] = strings.Join(vals, ",")
+	}
+
+	// Add Authorization Header
+	authorization, err := w.HeaderAuthorization()
+	if err != nil {
+		return fmt.Errorf("cannot get Authorization header for webhook %s[%d %s]: %w", w.Type, w.ID, w.URL, err)
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+		t.RequestInfo.Headers["Authorization"] = "******"
+	}
 
 	if setting.DisableWebhooks {
 		return fmt.Errorf("webhook task skipped (webhooks disabled): [%d]", t.ID)

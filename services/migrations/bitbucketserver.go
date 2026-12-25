@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -29,10 +28,9 @@ var (
 )
 
 const (
-	bitbucketServerMaxPageSize     = 100
-	bitbucketServerMaxResponseSize = 64 * 1024 * 1024
-	bitbucketServerMaxAttempts     = 5
-	bitbucketServerMaxRetryWait    = time.Minute
+	bitbucketServerMaxPageSize  = 100
+	bitbucketServerMaxAttempts  = 5
+	bitbucketServerMaxRetryWait = time.Minute
 )
 
 func init() {
@@ -113,7 +111,7 @@ type BitbucketServerDownloader struct {
 // NewBitbucketServerDownloader creates a Bitbucket Server downloader
 func NewBitbucketServerDownloader(_ context.Context, baseURL, username, password, token, projectKey, repoSlug string) *BitbucketServerDownloader {
 	return &BitbucketServerDownloader{
-		client:     &http.Client{Transport: getMigrationTransport()}, // not retrying, callAPI retries rate limits itself
+		client:     &http.Client{Transport: limitJSON(getMigrationTransport())}, // not retrying, callAPI retries rate limits itself
 		sleep:      bitbucketServerSleep,
 		baseURL:    strings.TrimSuffix(baseURL, "/"),
 		projectKey: projectKey,
@@ -335,14 +333,7 @@ func (d *BitbucketServerDownloader) callAPI(ctx context.Context, path string, qu
 	if resp.StatusCode != http.StatusOK {
 		return nil, &bbsStatusError{Status: resp.StatusCode, URL: endpoint}
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, bitbucketServerMaxResponseSize+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > bitbucketServerMaxResponseSize {
-		return nil, errors.New("bitbucket server API response is too large")
-	}
-	return resp.Header, json.Unmarshal(data, result)
+	return resp.Header, json.NewDecoder(resp.Body).Decode(result)
 }
 
 func (d *BitbucketServerDownloader) doRequest(ctx context.Context, apiURL string) (*http.Response, error) {

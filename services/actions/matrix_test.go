@@ -105,7 +105,9 @@ func TestExpandDeferredMatrix(t *testing.T) {
 	t.Run("expands into siblings", func(t *testing.T) {
 		job := setupDeferredMatrixJob(t, "${{ fromJson(needs.generate.outputs.values) }}", map[string]string{"values": `["a","b","c"]`})
 
-		siblings, err := expandDeferredMatrix(t.Context(), job, nil)
+		results, err := findJobNeedsAndFillJobResults(t.Context(), job)
+		require.NoError(t, err)
+		siblings, err := expandDeferredMatrix(t.Context(), job, results, nil)
 		require.NoError(t, err)
 		require.Len(t, siblings, 2)
 
@@ -176,7 +178,9 @@ func TestExpandDeferredMatrix(t *testing.T) {
 				tt.prepare(t, job)
 			}
 
-			siblings, err := expandDeferredMatrix(t.Context(), job, nil)
+			results, err := findJobNeedsAndFillJobResults(t.Context(), job)
+			require.NoError(t, err)
+			siblings, err := expandDeferredMatrix(t.Context(), job, results, nil)
 			require.NoError(t, err)
 			assert.Empty(t, siblings)
 			assert.Equal(t, actions_model.StatusFailure, job.Status)

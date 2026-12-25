@@ -109,7 +109,6 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 
 	assigneeCommentMap := make(map[int64]*issues_model.Comment)
 	assignees := make(map[int64]*user_model.User)
-	var reviewNotifiers []*issue_service.ReviewRequestNotifier
 	var addedProjectIDs []int64
 	err = db.WithTx(ctx, func(ctx context.Context) error {
 		err := issues_model.NewPullRequest(ctx, repo, issue, labelIDs, uuids, pr)
@@ -157,13 +156,6 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 		if _, _, err := CreatePushPullComment(ctx, issue.Poster, pr, git.BranchPrefix+pr.BaseBranch, pr.GetGitHeadRefName(), false); err != nil {
 			return err
 		}
-
-		if !pr.IsWorkInProgress(ctx) {
-			reviewNotifiers, err = issue_service.PullRequestCodeOwnersReview(ctx, pr)
-			if err != nil {
-				return err
-			}
-		}
 		return nil
 	})
 	if err != nil {
@@ -179,6 +171,10 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 		log.Error("UpdateMergeRef for %-v: %v", pr, err)
 	}
 
+	reviewNotifiers, err := issue_service.PullRequestCodeOwnersReview(ctx, pr)
+	if err != nil { // an invalid CODEOWNERS file must not prevent the pull request that fixes it
+		log.Error("PullRequestCodeOwnersReview: %v", err)
+	}
 	issue_service.ReviewRequestNotify(ctx, issue, issue.Poster, reviewNotifiers)
 
 	// Request reviews, these should be requested before other notifications because they will add request reviews record

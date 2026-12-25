@@ -31,6 +31,8 @@ func (t *traceBuiltinSpan) recordError(err error, cfg *EventConfig) {
 	// Actually Gitea doesn't handle err this way in most cases
 }
 
+const maxTraceSize = 256 * 1024 // the recorder keeps many traces in memory
+
 func (t *traceBuiltinSpan) toString(out *strings.Builder, indent int) {
 	t.ts.mu.RLock()
 	defer t.ts.mu.RUnlock()
@@ -62,9 +64,14 @@ func (t *traceBuiltinSpan) toString(out *strings.Builder, indent int) {
 		out.WriteString(value)
 	}
 	out.WriteString("\n")
-	for _, c := range t.ts.children {
-		span := c.internalSpans[t.internalSpanIdx].(*traceBuiltinSpan) //nolint:forcetypeassert // this tracer only stores its own spans
+	children := t.ts.children
+	for len(children) > 0 && out.Len() < maxTraceSize {
+		span := children[0].internalSpans[t.internalSpanIdx].(*traceBuiltinSpan) //nolint:forcetypeassert // this tracer only stores its own spans
 		span.toString(out, indent+2)
+		children = children[1:]
+	}
+	if omitted := t.ts.omitted + len(children); omitted > 0 {
+		fmt.Fprintf(out, "%s(%d more spans omitted)\n", strings.Repeat(" ", indent+2), omitted)
 	}
 }
 

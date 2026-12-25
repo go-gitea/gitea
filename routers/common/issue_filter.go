@@ -5,14 +5,19 @@ package common
 
 import (
 	"context"
+	"slices"
 
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
+
+	"xorm.io/builder"
 )
 
 func ParseIssueFilterStateIsClosed(state string) optional.Option[bool] {
@@ -62,6 +67,7 @@ type SearchIssuesRepoIDsOptions struct {
 	Doer      *user_model.User
 	OwnerName string
 	TeamName  string
+	IsPull    optional.Option[bool]
 }
 
 // SearchIssuesRepoIDs resolves the repository filter of an issue search. allPublic makes the indexer
@@ -93,7 +99,7 @@ func SearchIssuesRepoIDs(ctx context.Context, opts SearchIssuesRepoIDsOptions) (
 
 	// SearchRepoOptions.AllPublic and AllLimited only apply under an owner filter, so the indexer covers them
 	allPublic = opts.OwnerName == ""
-	cond := repo_model.SearchRepositoryCondition(searchOpts)
+	cond := repo_model.IssuesOrPullsRepoCondition(searchOpts, opts.IsPull)
 	if allPublic {
 		if !user_model.DoerCanViewPrivate(opts.Doer) {
 			return []int64{0}, allPublic, nil // sees nothing beyond is_public, so skip the query
@@ -110,4 +116,25 @@ func SearchIssuesRepoIDs(ctx context.Context, opts SearchIssuesRepoIDsOptions) (
 	}
 
 	return repoIDs, allPublic, nil
+}
+
+// GetSearchedIssues loads the search results the doer can read, because neither the repository IDs
+// of an untyped search nor the indexer's is_public know which of the two units is readable.
+func GetSearchedIssues(ctx context.Context, doer *user_model.User, issueIDs []int64) (issues_model.IssueList, error) {
+	if len(issueIDs) == 0 {
+		return issues_model.IssueList{}, nil
+	}
+	repoOpts := repo_model.SearchRepoOptions{Private: doer != nil, Actor: doer}
+	readableIDs, _, err := issues_model.IssueIDs(ctx, &issues_model.IssuesOptions{
+		IssueIDs: issueIDs,
+		RepoCond: builder.Or(
+			builder.Eq{"issue.is_pull": false}.And(repo_model.IssuesOrPullsRepoCondition(repoOpts, optional.Some(false))),
+			builder.Eq{"issue.is_pull": true}.And(repo_model.IssuesOrPullsRepoCondition(repoOpts, optional.Some(true))),
+		),
+	})
+	if err != nil {
+		return nil, err
+	}
+	readable := container.SetOf(readableIDs...)
+	return issues_model.GetIssuesByIDs(ctx, slices.DeleteFunc(issueIDs, func(id int64) bool { return !readable.Contains(id) }), true)
 }

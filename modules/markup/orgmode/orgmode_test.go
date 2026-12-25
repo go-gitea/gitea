@@ -46,11 +46,11 @@ func TestRender_InternalLinks(t *testing.T) {
 		`<p><a href="path/to/test.org">Test</a></p>`)
 	testRender(t, `#+OPTIONS: toc:nil
 * A
-[[*A]] [[*A][desc]] [[*missing]]`, `<div id="outline-container-headline-1" class="outline-2">
-<h2 id="headline-1">
+[[*A]] [[*A][desc]] [[*missing]]`, `<div id="outline-container-headline-1" class="outline-1">
+<h1 id="headline-1">
 A
-</h2>
-<div id="outline-text-headline-1" class="outline-text-2">
+</h1>
+<div id="outline-text-headline-1" class="outline-text-1">
 <p><a href="#headline-1">A</a> <a href="#headline-1">desc</a> <a href="*missing">*missing</a></p>
 </div>
 </div>`)

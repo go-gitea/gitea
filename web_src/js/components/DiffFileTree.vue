@@ -85,6 +85,7 @@ function updateState(visible: boolean) {
       </div>
       <DiffFileExtensionFilter :locale="props.locale"/>
     </div>
+    <div v-if="store.diffFileTree.IsTruncated" class="tw-text-text-light-2 tw-p-2">{{ props.locale.fileTreeTruncated }}</div>
     <div class="diff-file-tree-items">
       <DiffFileTreeItem v-for="item in visibleTreeItems" :key="item.FullName" :item="item"/>
     </div>

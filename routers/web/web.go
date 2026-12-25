@@ -154,7 +154,7 @@ func newWebAuthMiddleware() *AuthMiddleware {
 
 		if enableSSPI {
 			// it MUST be the last, see the comment of SSPI
-			group.Add(&auth_service.SSPI{CreateSession: !isSessionless})
+			group.Add(&auth_service.SSPI{})
 		}
 
 		ar, err := common.AuthShared(ctx.Base, ctx.Session, group)
@@ -1281,7 +1281,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	// user/org home, including rss feeds like "/{username}/{reponame}.rss"
 	m.Get("/{username}/{reponame}", optSignIn, webAuth.AllowBasic, context.RepoAssignment, context.RepoRefByType(git.RefTypeBranch), repo.Home)
 
-	m.Post("/{username}/{reponame}/markup", optSignIn, context.RepoAssignment, reqUnitsWithMarkdown, web.Bind[*structs.MarkupOption](), misc.Markup)
+	m.Post("/{username}/{reponame}/markup", reqSignIn, context.RepoAssignment, reqUnitsWithMarkdown, web.Bind[*structs.MarkupOption](), misc.Markup)
 
 	m.Group("/{username}/{reponame}", func() {
 		m.Group("/tree-list", func() {

@@ -5,7 +5,6 @@ package markup
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"html/template"
 	"io"
@@ -42,8 +41,9 @@ type globalVarsType struct {
 	issueFullPattern    *regexp.Regexp
 	codePreviewPattern  *regexp.Regexp
 
-	tagCleaner *regexp.Regexp
-	nulCleaner *strings.Replacer
+	tagCleaner        *regexp.Regexp
+	nulCleaner        *strings.Replacer
+	plainAttrsPattern *regexp.Regexp
 }
 
 var globalVars = sync.OnceValue(func() *globalVarsType {
@@ -86,6 +86,9 @@ var globalVars = sync.OnceValue(func() *globalVarsType {
 	// cleans: "<foo/bar", "<any words/", ("<html", "<head", "<script", "<style", "<?", "<%")
 	v.tagCleaner = regexp.MustCompile(`(?i)<(/?\w+/\w+|/[\w ]+/|/?(html|head|script|style|%|\?)\b)`)
 	v.nulCleaner = strings.NewReplacer("\000", "")
+
+	const attr = `[^\s"'<>/=]+(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=]+))?`
+	v.plainAttrsPattern = regexp.MustCompile(`^(?:[\s/]+` + attr + `(?:[\s/]*` + attr + `)*)?[\s/]*$`)
 	return v
 })
 
@@ -213,13 +216,12 @@ func postProcessHTML(ctx *RenderContext, procs []processor, content template.HTM
 	return template.HTML(buf.String())
 }
 
-func RenderTocHeadingItems(ctx *RenderContext, nodeDetailsAttrs map[string]string, out io.Writer) {
+func renderTocHeadingItems(ctx *RenderContext, out io.Writer) {
 	locale, ok := ctx.Value(translation.ContextKey).(translation.Locale)
 	if !ok {
 		locale = translation.NewLocale("")
 	}
-	_, _ = htmlutil.HTMLPrintTag(out, "details", nodeDetailsAttrs)
-	_, _ = htmlutil.HTMLPrintf(out, "<summary>%s</summary>\n", locale.TrString("toc"))
+	_, _ = htmlutil.HTMLPrintf(out, "<details><summary>%s</summary>\n", locale.TrString("toc"))
 
 	baseLevel := 6
 	for _, header := range ctx.TocHeadingItems {
@@ -268,12 +270,17 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
 	}
 
+	// strip out NULLs (they're always invalid), and escape known tags
+	cleanedHTML := globalVars().tagCleaner.ReplaceAllString(globalVars().nulCleaner.Replace(string(rawHTML)), "&lt;$1")
+	if estimateReopenedHTMLNodes(cleanedHTML) > maxReopenedHTMLNodes {
+		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
+	}
+
 	// parse the HTML
 	node, err := html.Parse(io.MultiReader(
 		// prepend "<html><body>"
 		strings.NewReader("<html><body>"),
-		// strip out NULLs (they're always invalid), and escape known tags
-		bytes.NewReader(globalVars().tagCleaner.ReplaceAll([]byte(globalVars().nulCleaner.Replace(string(rawHTML))), []byte("&lt;$1"))),
+		strings.NewReader(cleanedHTML),
 		// close the tags
 		strings.NewReader("</body></html>"),
 	))
@@ -314,7 +321,7 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	// Render everything to buf.
 	writer := bufio.NewWriter(&internal.LimitWriter{Writer: output})
 	if ctx.TocShowInSection == TocShowInMain && len(ctx.TocHeadingItems) > 0 {
-		RenderTocHeadingItems(ctx, nil, writer)
+		renderTocHeadingItems(ctx, writer)
 	}
 	for _, node := range newNodes {
 		if err := html.Render(writer, node); err != nil {

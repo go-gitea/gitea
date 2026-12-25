@@ -35,8 +35,8 @@ type GPGKey struct {
 	// The date and time when the GPG key was created
 	Created time.Time `json:"created_at"`
 	// swagger:strfmt date-time
-	// The date and time when the GPG key expires
-	Expires time.Time `json:"expires_at"`
+	// The date and time when the GPG key expires, null if it never expires
+	Expires *time.Time `json:"expires_at"`
 }
 
 // GPGKeyEmail an email attached to a GPGKey

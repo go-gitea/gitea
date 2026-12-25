@@ -14870,7 +14870,7 @@
             "name": "body",
             "in": "body",
             "schema": {
-              "$ref": "#/definitions/CreateKeyOption"
+              "$ref": "#/definitions/CreateDeployKeyOption"
             }
           }
         ],
@@ -17109,6 +17109,18 @@
             "in": "query"
           },
           {
+            "type": "string",
+            "description": "Alias of `base_branch`, for GitHub compatibility",
+            "name": "base",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Filter by head branch of the pull request, as `branch`, `owner:branch` or `owner/repo:branch`",
+            "name": "head",
+            "in": "query"
+          },
+          {
             "enum": [
               "open",
               "closed",
@@ -17363,6 +17375,7 @@
         ],
         "summary": "Get a pull request by base and head",
         "operationId": "repoGetPullRequestByBaseHead",
+        "deprecated": true,
         "parameters": [
           {
             "type": "string",
@@ -25667,6 +25680,12 @@
           "format": "date-time",
           "x-go-name": "Created"
         },
+        "expires_at": {
+          "description": "The timestamp when the token expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "id": {
           "description": "The unique identifier of the access token",
           "type": "integer",
@@ -25723,6 +25742,7 @@
           "x-go-name": "Expired"
         },
         "expires_at": {
+          "description": "The date and time when the artifact expires, null if it is kept forever",
           "type": "string",
           "format": "date-time",
           "x-go-name": "ExpiresAt"
@@ -27216,7 +27236,7 @@
           "x-go-name": "Path"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file that already exists, required for changing existing files",
+          "description": "the blob ID (SHA) for the file that already exists, as returned in `sha` by \"Get contents\", required for changing existing files. For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         }
@@ -27894,7 +27914,7 @@
           "x-go-name": "Path"
         },
         "sha": {
-          "description": "SHA is the Git blob or tree SHA",
+          "description": "SHA is the Git blob or tree SHA that the file APIs expect in `sha`. For Git LFS files, this is the pointer blob's SHA, not the LFS object's.",
           "type": "string",
           "x-go-name": "SHA"
         },
@@ -27934,6 +27954,12 @@
         "name"
       ],
       "properties": {
+        "expires_at": {
+          "description": "When the token expires, defaults to never or to the expiry of the authenticating access token, which it cannot exceed",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "name": {
           "type": "string",
           "x-go-name": "Name"
@@ -28223,12 +28249,52 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "CreateDeployKeyOption": {
+      "description": "CreateDeployKeyOption options when creating a deploy key",
+      "type": "object",
+      "required": [
+        "title",
+        "key"
+      ],
+      "properties": {
+        "expires_at": {
+          "description": "When the key expires, never if omitted",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
+        "key": {
+          "description": "An armored SSH key to add",
+          "type": "string",
+          "uniqueItems": true,
+          "x-go-name": "Key"
+        },
+        "read_only": {
+          "description": "Describe if the key has only read access or read/write",
+          "type": "boolean",
+          "x-go-name": "ReadOnly"
+        },
+        "title": {
+          "description": "Title of the key to add",
+          "type": "string",
+          "uniqueItems": true,
+          "x-go-name": "Title"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "CreateDeployKeyTokenOption": {
       "type": "object",
       "required": [
         "title"
       ],
       "properties": {
+        "expires_at": {
+          "description": "When the token expires, never if omitted",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "read_only": {
           "description": "Describe if the token has only read access or read/write",
           "type": "boolean",
@@ -29443,6 +29509,12 @@
           "format": "date-time",
           "x-go-name": "CreatedAt"
         },
+        "expires_at": {
+          "description": "The timestamp when the token expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "id": {
           "description": "The unique identifier of the access token",
           "type": "integer",
@@ -29526,7 +29598,7 @@
           "x-go-name": "NewBranchName"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file to delete",
+          "description": "the blob ID (SHA) for the file to delete, as returned in `sha` by \"Get contents\". For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         },
@@ -29546,6 +29618,12 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "Created"
+        },
+        "expires_at": {
+          "description": "ExpiresAt is the time when the deploy-key expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
         },
         "fingerprint": {
           "description": "Fingerprint is the key's fingerprint",
@@ -31009,7 +31087,7 @@
           "x-go-name": "Emails"
         },
         "expires_at": {
-          "description": "The date and time when the GPG key expires",
+          "description": "The date and time when the GPG key expires, null if it never expires",
           "type": "string",
           "format": "date-time",
           "x-go-name": "Expires"
@@ -35305,7 +35383,7 @@
           "x-go-name": "NewBranchName"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file that already exists to update, or leave it empty to create a new file",
+          "description": "the blob ID (SHA) for the file that already exists to update, as returned in `sha` by \"Get contents\", or leave it empty to create a new file. For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         },

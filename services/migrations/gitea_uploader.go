@@ -812,10 +812,12 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 	if pullRequest.Issue.IsClosed && pr.Closed != nil {
 		pullRequest.Issue.ClosedUnix = timeutil.TimeStamp(pr.Closed.Unix())
 	}
-	if pullRequest.HasMerged && pr.MergedTime != nil {
-		pullRequest.MergedUnix = timeutil.TimeStamp(pr.MergedTime.Unix())
+	if pullRequest.HasMerged {
 		pullRequest.MergedCommitID = pr.MergeCommitSHA
 		pullRequest.MergerID = g.doer.ID
+		if pr.MergedTime != nil {
+			pullRequest.MergedUnix = timeutil.TimeStamp(pr.MergedTime.Unix())
+		}
 	}
 
 	// TODO: assignees

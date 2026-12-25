@@ -9,8 +9,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/yamllimit"
 )
+
+const maxFrontMatterSize = 128 * 1024 // parsing YAML and rendering it as a table needs several hundred times its size
 
 func isYAMLSeparator(line []byte) bool {
 	idx := 0
@@ -96,6 +99,9 @@ func ExtractMetadataBytes(contents []byte, out any) ([]byte, error) {
 		return contents, errors.New("could not determine metadata")
 	}
 
+	if len(front) > maxFrontMatterSize {
+		return contents, util.NewInvalidArgumentErrorf("frontmatter is larger than %d bytes", maxFrontMatterSize)
+	}
 	if err := yamllimit.Unmarshal(front, yamllimit.MaxAliasExpansion, out); err != nil {
 		return contents, err
 	}

@@ -69,15 +69,17 @@ func (ts TimeStamp) AsTimeInLocation(loc *time.Location) time.Time {
 	return time.Unix(int64(ts), 0).In(loc)
 }
 
-// AsTimePtr convert timestamp as *time.Time in Local locale
+// AsTimePtr convert timestamp as *time.Time in Local locale, nil if it is zero
 func (ts TimeStamp) AsTimePtr() *time.Time {
 	return ts.AsTimePtrInLocation(setting.DefaultUILocation)
 }
 
-// AsTimePtrInLocation convert timestamp as *time.Time in customize location
+// AsTimePtrInLocation convert timestamp as *time.Time in customize location, nil if it is zero
 func (ts TimeStamp) AsTimePtrInLocation(loc *time.Location) *time.Time {
-	tm := time.Unix(int64(ts), 0).In(loc)
-	return &tm
+	if ts.IsZero() {
+		return nil
+	}
+	return new(ts.AsTimeInLocation(loc))
 }
 
 // Format formats timestamp as given format
@@ -93,6 +95,11 @@ func (ts TimeStamp) FormatInLocation(f string, loc *time.Location) string {
 // FormatDate formats a date in YYYY-MM-DD
 func (ts TimeStamp) FormatDate() string {
 	return ts.Format("2006-01-02")
+}
+
+// IsExpired treats 0 as never expiring
+func (ts TimeStamp) IsExpired() bool {
+	return ts != 0 && ts <= TimeStampNow()
 }
 
 // IsZero is zero time

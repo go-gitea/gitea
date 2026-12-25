@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/packages"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/validation"
 )
@@ -108,6 +109,8 @@ type Changelog struct {
 	Text   string             `json:"text,omitempty" xml:",chardata"`
 }
 
+const maxFilePathsSize = 16 * 1024 * 1024 // many files can share one long directory name
+
 // ParsePackage parses the RPM package file
 func ParsePackage(r io.Reader) (*Package, error) {
 	_, sig, h, err := readHeaders(r)
@@ -124,6 +127,11 @@ func ParsePackage(r io.Reader) (*Package, error) {
 	version := fmt.Sprintf("%s-%s", ver, rel)
 	if epoch != "0" {
 		version = fmt.Sprintf("%s-%s", epoch, version)
+	}
+
+	files, err := getFiles(h)
+	if err != nil {
+		return nil, err
 	}
 
 	p := &Package{
@@ -158,7 +166,7 @@ func ParsePackage(r io.Reader) (*Package, error) {
 			Suggests:    getEntries(h, tagSuggestName, tagSuggestVersion, tagSuggestFlags),
 			Supplements: getEntries(h, tagSupplementName, tagSupplementVersion, tagSupplementFlags),
 			Enhances:    getEntries(h, tagEnhanceName, tagEnhanceVersion, tagEnhanceFlags),
-			Files:       getFiles(h),
+			Files:       files,
 			Changelogs:  getChangelogs(h),
 		},
 	}
@@ -218,19 +226,25 @@ func getEntries(h *header, namesTag, versionsTag, flagsTag uint32) []*Entry {
 	return entries
 }
 
-func getFiles(h *header) []*File {
+func getFiles(h *header) ([]*File, error) {
 	baseNames := h.getStrings(tagBaseNames)
 	dirNames := h.getStrings(tagDirNames)
 	dirIndexes := h.getUints(tagDirIndexes)
 	fileFlags := h.getUints(tagFileFlags)
 	fileModes := h.getUints(tagFileModes)
 
+	pathsSize := 0
 	files := make([]*File, 0, len(baseNames))
 	for i := range baseNames {
 		if i >= len(dirIndexes) || dirIndexes[i] >= uint64(len(dirNames)) {
 			continue
 		}
 		dirIndex := dirIndexes[i]
+
+		pathsSize += len(dirNames[dirIndex]) + len(baseNames[i])
+		if pathsSize > maxFilePathsSize {
+			return nil, packages.ErrContentTooLarge
+		}
 
 		var fileType string
 		var isExecutable bool
@@ -252,7 +266,7 @@ func getFiles(h *header) []*File {
 		})
 	}
 
-	return files
+	return files, nil
 }
 
 func getChangelogs(h *header) []*Changelog {
