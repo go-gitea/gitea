@@ -378,6 +378,17 @@ func TestPullCloseDuringMerge(t *testing.T) {
 		onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 			pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, Index: 3})
 			require.NoError(t, pr.LoadBaseRepo(t.Context()))
+			require.Eventually(t, func() bool {
+				pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, Index: 3})
+				if pr.IsStatusMergeable() {
+					return true
+				}
+				if pr.Status == issues_model.PullRequestStatusChecking {
+					MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3"), http.StatusOK)
+				}
+				return false
+			}, 5*time.Second, 50*time.Millisecond)
+			require.NoError(t, pr.LoadBaseRepo(t.Context()))
 			headCommitID, err := git.GetFullCommitID(t.Context(), pr.BaseRepo, pr.GetGitHeadRefName())
 			require.NoError(t, err)
 
