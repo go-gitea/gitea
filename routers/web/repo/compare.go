@@ -760,14 +760,11 @@ func ExcerptBlob(ctx *context.Context) {
 			diffBlobExcerptData.PullFilesQuery = view.Query
 
 			diff := &gitdiff.Diff{Files: []*gitdiff.DiffFile{{Name: filePath, Sections: []*gitdiff.DiffSection{section}}}}
-			if err := diff.LoadComments(ctx, gitRepo, view.BeforeCommitID, view.AfterCommitID, !view.IsCommitView, issue, ctx.Doer, false); err != nil {
+			if comments, err := diff.LoadComments(ctx, gitRepo, view.BeforeCommitID, view.AfterCommitID, !view.IsCommitView, issue, ctx.Doer, false); err != nil {
 				log.Error("LoadComments error: %v", err)
+			} else if err := renderCodeComments(ctx, issue, comments, view.IsCommitView); err != nil {
+				log.Error("renderCodeComments error: %v", err)
 			}
-			var comments issues_model.CommentList
-			for _, line := range section.Lines {
-				comments = append(comments, line.Comments...)
-			}
-			loadCodeSuggestions(ctx, issue, comments, view.IsCommitView)
 		}
 	}
 

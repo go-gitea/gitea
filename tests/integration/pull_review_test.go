@@ -79,7 +79,7 @@ func testPullReviewLockedOrBlocked(t *testing.T) {
 
 		testSubmitReview(t, session, "user2", "repo1", strconv.FormatInt(tc.index, 10), "", "comment", tc.webStatus)
 		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/"+pullPath+"/files/reviews/comments", map[string]string{
-			"origin": "diff", "content": "test", "path": "README.md", "side": "proposed", "line": "1",
+			"origin": "diff", "content": "test", "path": "README.md", "line": "1",
 		}), tc.webStatus)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/"+pullPath+"/reviews", &api.CreatePullReviewOptions{Event: api.ReviewStateComment, Body: "test"}).AddTokenAuth(token), http.StatusForbidden)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/reviews/%d", pullPath, pendingReview.ID), &api.SubmitPullReviewOptions{Event: api.ReviewStateComment, Body: "test"}).AddTokenAuth(token), http.StatusForbidden)
@@ -504,7 +504,7 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 		assert.Contains(t, resp.Body.String(), "Unable to apply suggestions when viewing specific commits.")
 		resp = session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/files/reviews/comments", map[string]string{
 			"origin": "diff", "content": "Review these lines", "path": treePath,
-			"side": "proposed", "line": "2", "start_line": "-1", "single_review": "true",
+			"line": "2", "start_line": "-1", "single_review": "true",
 			"after_commit_id": initialHead, "all_commits": "true",
 		}), http.StatusOK)
 		assert.Equal(t, "Lines L1 to R2", NewHTMLParser(t, resp.Body).Find(".code-comment-range").Text())

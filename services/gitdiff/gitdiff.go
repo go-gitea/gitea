@@ -691,20 +691,20 @@ type Diff struct {
 }
 
 // LoadComments loads comments into each line, comments outdated in the latest commit can still belong to the lines of others
-func (diff *Diff) LoadComments(ctx context.Context, gitRepo *git.Repository, beforeCommitID, afterCommitID string, isAllCommits bool, issue *issues_model.Issue, currentUser *user_model.User, showOutdatedComments bool) error {
+func (diff *Diff) LoadComments(ctx context.Context, gitRepo *git.Repository, beforeCommitID, afterCommitID string, isAllCommits bool, issue *issues_model.Issue, currentUser *user_model.User, showOutdatedComments bool) (lineComments issues_model.CommentList, _ error) {
 	var treePath string
 	if len(diff.Files) == 1 {
 		treePath = diff.Files[0].Name
 	}
 	allComments, err := issues_model.FetchCodeComments(ctx, issue, currentUser, treePath, showOutdatedComments || !isAllCommits)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, file := range diff.Files {
 		if lineCommits, ok := allComments[file.Name]; ok {
 			lineCommits, err = FollowCodeComments(ctx, gitRepo, lineCommits, beforeCommitID, afterCommitID, isAllCommits && showOutdatedComments)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			for _, section := range file.Sections {
 				for _, line := range section.Lines {
@@ -717,13 +717,14 @@ func (diff *Diff) LoadComments(ctx context.Context, gitRepo *git.Repository, bef
 					sort.SliceStable(line.Comments, func(i, j int) bool {
 						return line.Comments[i].CreatedUnix < line.Comments[j].CreatedUnix
 					})
+					lineComments = append(lineComments, line.Comments...)
 					// Mark expand buttons that have comments in hidden lines
 					FillHiddenCommentIDsForDiffLine(line, lineCommits)
 				}
 			}
 		}
 	}
-	return nil
+	return lineComments, nil
 }
 
 const cmdDiffHead = "diff --git "

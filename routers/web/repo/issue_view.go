@@ -693,7 +693,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 				return
 			}
 			participants = addParticipant(comment.Poster, participants)
-			if comment.Review == nil {
+			if comment.Review == nil || comment.Review.CodeComments != nil { // shared by all comments of a review
 				continue
 			}
 			if comment.Poster.ID == comment.Review.ReviewerID {
@@ -769,7 +769,10 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		}
 	}
 
-	loadCodeSuggestions(ctx, issue, reviewComments, false)
+	if err = renderCodeComments(ctx, issue, reviewComments, false); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	ctx.Data["LatestCloseCommentID"] = latestCloseCommentID
 
 	// Combine multiple label assignments into a single comment

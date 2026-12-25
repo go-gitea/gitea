@@ -5,7 +5,6 @@ package markdown
 
 import (
 	"fmt"
-	"html/template"
 
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/highlight"
@@ -147,11 +146,7 @@ func (r *HTMLRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 }
 
 func (r *HTMLRenderer) renderCodeBlock(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
-	suggestion, _ := n.AttributeString(codeSuggestionAttribute)
-	if rendered, ok := suggestion.(template.HTML); ok {
-		if entering {
-			_, _ = w.WriteString(string(r.internalVar.Value.ProtectSafeAttrs(rendered)))
-		}
+	if n.HasChildren() { // a rendered code suggestion
 		return ast.WalkContinue, nil
 	}
 	if entering {

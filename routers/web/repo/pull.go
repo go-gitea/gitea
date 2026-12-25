@@ -792,24 +792,15 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		"numberOfViewedFiles": numViewedFiles,
 	}
 
-	if err = diff.LoadComments(ctx, gitRepo, beforeCommitID, afterCommitID, isShowAllCommits, issue, ctx.Doer, GetShowOutdatedComments(ctx)); err != nil {
+	comments, err := diff.LoadComments(ctx, gitRepo, beforeCommitID, afterCommitID, isShowAllCommits, issue, ctx.Doer, GetShowOutdatedComments(ctx))
+	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	allComments := issues_model.CommentList{}
-	for _, file := range diff.Files {
-		for _, section := range file.Sections {
-			for _, line := range section.Lines {
-				allComments = append(allComments, line.Comments...)
-			}
-		}
-	}
-	if err := allComments.LoadAttachments(ctx); err != nil {
+	if err := renderCodeComments(ctx, issue, comments, filesView.IsCommitView); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	loadCodeSuggestions(ctx, issue, allComments, filesView.IsCommitView)
 
 	pb := prViewInfo.ProtectedBranchRule
 	if prViewInfo.ProtectedBranchRule != nil {

@@ -98,7 +98,6 @@ func composeIssueCommentMessages(ctx context.Context, comment *mailComment, lang
 		for _, lines := range comment.Comment.Review.CodeComments {
 			for _, comments := range lines {
 				for _, codeComment := range comments {
-					codeComment = new(*codeComment) // rendered again, the markup of code suggestions is only styled on the web
 					if codeComment.RenderedContent, err = renderContent(codeComment.Content); err != nil {
 						return nil, err
 					}

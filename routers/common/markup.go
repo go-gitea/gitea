@@ -5,7 +5,6 @@
 package common
 
 import (
-	"cmp"
 	"errors"
 	"net/http"
 	"path"
@@ -126,11 +125,10 @@ func renderMarkupError(ctx *context.Base, err error) {
 }
 
 func CodeSuggestionAnchorFromForm(ctx *context.Base) markup.CodeSuggestionAnchor {
-	line := uint64(ctx.FormInt64("line"))
 	return markup.CodeSuggestionAnchor{
 		CommitID:  ctx.FormString("commit_id"),
 		FilePath:  ctx.FormString("path"),
-		StartLine: cmp.Or(uint64(ctx.FormInt64("start_line")), line),
-		EndLine:   line,
+		StartLine: uint64(ctx.FormInt64("start_line")),
+		EndLine:   uint64(ctx.FormInt64("line")),
 	}
 }

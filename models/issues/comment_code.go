@@ -101,9 +101,6 @@ func findCodeComments(ctx context.Context, opts FindCommentsOptions, issue *Issu
 
 	for _, comment := range comments {
 		comment.Issue = issue
-		if err := comment.RenderContent(ctx, issue.Repo); err != nil {
-			return nil, err
-		}
 	}
 	return comments, nil
 }

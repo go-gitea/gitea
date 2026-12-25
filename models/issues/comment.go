@@ -814,14 +814,6 @@ func (c *Comment) DiffSide() string {
 	return "proposed"
 }
 
-// UnsignedLine returns the LOC of the code comment without + or -
-func (c *Comment) UnsignedLine() uint64 {
-	if c.Line < 0 {
-		return uint64(c.Line * -1)
-	}
-	return uint64(c.Line)
-}
-
 func (c *Comment) CodeLines() CodeLines {
 	if c.CommentMetaData == nil {
 		return CodeLines{Start: c.Line, End: c.Line}

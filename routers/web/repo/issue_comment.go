@@ -178,13 +178,10 @@ func UpdateCommentContent(ctx *context.Context) {
 		}
 	}
 
-	if comment.Content != "" {
-		if err := comment.RenderContent(ctx, ctx.Repo.Repository); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
+	if err := renderCodeComments(ctx, comment.Issue, issues_model.CommentList{comment}, restorePullFilesView(ctx).IsCommitView); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
-	loadCodeSuggestions(ctx, comment.Issue, issues_model.CommentList{comment}, restorePullFilesView(ctx).IsCommitView)
 
 	ctx.JSON(http.StatusOK, map[string]any{
 		"content":        commentContentHTML(ctx, comment.RenderedContent),

@@ -44,9 +44,6 @@ func renderCodeSuggestion(ctx context.Context, anchor markup.CodeSuggestionAncho
 
 	lexer := highlight.DetectChromaLexerByFileName(anchor.FilePath, "")
 	highlightLines := func(code string) (lines []template.HTML) {
-		if code == "" {
-			return nil
-		}
 		for _, line := range highlight.UnsafeSplitHighlightedLines(highlight.RenderCodeByLexer(lexer, code)) {
 			lines = append(lines, template.HTML(line))
 		}

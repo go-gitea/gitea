@@ -1,5 +1,7 @@
 {{$diffBlobExcerptData := .DiffBlobExcerptData}}
 {{$canCreateComment := and ctx.RootData.SignedUserID $diffBlobExcerptData.PullIssueIndex}}
+{{$addLeftComment := ctx.RenderUtils.RenderAddCodeCommentButton "left"}}
+{{$addRightComment := ctx.RenderUtils.RenderAddCodeCommentButton "right"}}
 {{if $.IsSplitStyle}}
 	{{range $line := $.section.Lines}}
 	<tr class="{{.GetHTMLDiffLineType}}-code line-expanded">
@@ -16,11 +18,7 @@
 			<td class="lines-type-marker lines-type-marker-old">{{if $line.LeftIdx}}<span class="tw-font-mono" data-type-marker=""></span>{{end}}</td>
 			<td class="lines-code lines-code-old">
 				{{/* ATTENTION: BLOB-EXCERPT-COMMENT-RIGHT: here it intentionally use "right" side to comment, because the backend code depends on the assumption that the comment only happens on right side*/}}
-				{{- if and $canCreateComment $line.RightIdx -}}
-					<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment" data-side="right">
-						{{- svg "octicon-plus" -}}
-					</button>
-				{{- end -}}
+				{{- if and $canCreateComment $line.RightIdx}}{{$addRightComment}}{{end -}}
 				{{- if $line.LeftIdx -}}
 					{{- template "repo/diff/section_code" dict "diff" $inlineDiff -}}
 				{{- else -}}
@@ -31,11 +29,7 @@
 			<td class="lines-escape lines-escape-new">{{if and $line.RightIdx}}{{ctx.RenderUtils.RenderUnicodeEscapeToggleButton $inlineDiff.EscapeStatus}}{{end}}</td>
 			<td class="lines-type-marker lines-type-marker-new">{{if $line.RightIdx}}<span class="tw-font-mono" data-type-marker=""></span>{{end}}</td>
 			<td class="lines-code lines-code-new">
-				{{- if and $canCreateComment $line.RightIdx -}}
-					<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment" data-side="right">
-						{{- svg "octicon-plus" -}}
-					</button>
-				{{- end -}}
+				{{- if and $canCreateComment $line.RightIdx}}{{$addRightComment}}{{end -}}
 				{{- if $line.RightIdx -}}
 					{{- template "repo/diff/section_code" dict "diff" $inlineDiff -}}
 				{{- else -}}
@@ -68,11 +62,7 @@
 		<td class="lines-escape">{{ctx.RenderUtils.RenderUnicodeEscapeToggleButton $inlineDiff.EscapeStatus}}</td>
 		<td class="lines-type-marker"><span class="tw-font-mono" data-type-marker="{{$line.GetLineTypeMarker}}"></span></td>
 		<td class="lines-code{{if (not $line.RightIdx)}} lines-code-old{{end}}">
-			{{- if and $canCreateComment (not $line.IsDiffLineSection) -}}
-				<button type="button" aria-label="{{ctx.Locale.Tr "repo.diff.comment.add_line_comment"}}" class="ui primary button add-code-comment" data-side="{{if $line.RightIdx}}right{{else}}left{{end}}">
-					{{- svg "octicon-plus" -}}
-				</button>
-			{{- end -}}
+			{{- if and $canCreateComment (not $line.IsDiffLineSection)}}{{Iif $line.RightIdx $addRightComment $addLeftComment}}{{end -}}
 			<code class="code-inner {{if $inlineDiff.EscapeStatus.Escaped}}has-escaped{{end}}">{{$inlineDiff.Content}}</code>
 		</td>
 	</tr>

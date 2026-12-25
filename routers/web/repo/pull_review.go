@@ -156,7 +156,7 @@ func createCodeCommentFromForm(ctx *context.Context, issue *issues_model.Issue, 
 		}
 		return pull_service.ReplyToCodeComment(ctx, ctx.Doer, issue, parent, form.Content, form.CodeCommitID, attachments)
 	}
-	lines := issues_model.CodeLines{CommitID: form.CodeCommitID, Start: form.StartLine, End: util.Iif(form.Side == "previous", -form.Line, form.Line)}
+	lines := issues_model.CodeLines{CommitID: form.CodeCommitID, Start: form.StartLine, End: form.Line}
 	return pull_service.CreateCodeComment(ctx, ctx.Doer, ctx.Repo.GitRepo, issue, lines, form.Content, form.TreePath,
 		!form.SingleReview, ctx.FormString("after_commit_id"), attachments)
 }
@@ -212,18 +212,23 @@ func UpdateResolveConversation(ctx *context.Context) {
 	renderConversation(ctx, comment, origin)
 }
 
-func loadCodeSuggestions(ctx *context.Context, issue *issues_model.Issue, comments issues_model.CommentList, isCommitView bool) {
+func renderCodeComments(ctx *context.Context, issue *issues_model.Issue, comments issues_model.CommentList, isCommitView bool) error {
+	for _, comment := range comments {
+		if err := comment.RenderContent(ctx, ctx.Repo.Repository); err != nil {
+			return err
+		}
+	}
 	pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, issue, comments, isCommitView)
 	for _, comment := range comments {
 		for index, reason := range comment.CodeSuggestionReasons {
 			footer, err := ctx.RenderToHTML("repo/diff/code_suggestion_footer", map[string]any{"Comment": comment, "Index": index, "Reason": reason})
 			if err != nil {
-				log.Error("loadCodeSuggestions: render footer of comment %d: %v", comment.ID, err)
-				return
+				return err
 			}
 			comment.RenderedContent = template.HTML(strings.Replace(string(comment.RenderedContent), fmt.Sprintf(`<div class="code-suggestion-footer-%d"></div>`, index), string(footer), 1))
 		}
 	}
+	return nil
 }
 
 func renderConversation(ctx *context.Context, comment *issues_model.Comment, origin string) {
@@ -249,7 +254,7 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 		return
 	}
 
-	if err := comments.LoadAttachments(ctx); err != nil {
+	if err := renderCodeComments(ctx, comment.Issue, comments, view.IsCommitView); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -263,7 +268,6 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 		return
 	}
 	ctx.Data["Issue"] = comment.Issue
-	loadCodeSuggestions(ctx, comment.Issue, comments, view.IsCommitView)
 	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
 		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
 	}

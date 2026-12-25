@@ -134,7 +134,17 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("resolved")
 	}
 
-	edit, err := loader.validateEdit(ctx, comment, comment.SuggestedCode[index])
+	content, err := loader.readHeadFile(ctx, comment.TreePath)
+	if err != nil {
+		return codeSuggestionEdit{}, nil, err
+	}
+	lines, intact, err := gitdiff.FollowCodeLines(ctx, loader.headRepo, comment, loader.headCommit.ID.String())
+	if err != nil {
+		return codeSuggestionEdit{}, nil, err
+	} else if !intact {
+		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("outdated")
+	}
+	edit, err := validateSuggestionLines(content, lines.Start, lines.End, comment.SuggestedCode[index])
 	return edit, conversation[0], err
 }
 
@@ -149,20 +159,6 @@ func (loader *codeSuggestionLoader) validateAll(ctx context.Context, comment *is
 		}
 	}
 	return reasons, comment.LoadPoster(ctx)
-}
-
-func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *issues_model.Comment, suggestion string) (codeSuggestionEdit, error) {
-	content, err := loader.readHeadFile(ctx, comment.TreePath)
-	if err != nil {
-		return codeSuggestionEdit{}, err
-	}
-	lines, intact, err := gitdiff.FollowCodeLines(ctx, loader.headRepo, comment, loader.headCommit.ID.String())
-	if err != nil {
-		return codeSuggestionEdit{}, err
-	} else if !intact {
-		return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
-	}
-	return validateSuggestionLines(content, lines.Start, lines.End, suggestion)
 }
 
 func validateSuggestionLines(head []byte, startLine, endLine int64, suggestion string) (codeSuggestionEdit, error) {
@@ -221,35 +217,34 @@ func spliceCodeSuggestions(content []byte, edits []codeSuggestionEdit) ([]byte, 
 	return append(result, content[previousEnd:]...), nil
 }
 
-func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, comments []*issues_model.Comment, isCommitView bool) {
-	if doer == nil {
+func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, comments issues_model.CommentList, isCommitView bool) {
+	comments = slices.DeleteFunc(slices.Clone(comments), func(comment *issues_model.Comment) bool {
+		return comment.CodeCommitID() == "" || len(comment.SuggestedCode) == 0
+	})
+	if doer == nil || len(comments) == 0 {
+		return
+	}
+	if issue.IsClosed || isCommitView {
+		reason := codeSuggestionReasonPrefix + util.Iif(issue.IsClosed, "closed", "commit_view")
+		for _, comment := range comments {
+			comment.CodeSuggestionReasons = slices.Repeat([]string{reason}, len(comment.SuggestedCode))
+		}
 		return
 	}
 
-	var loader *codeSuggestionLoader
+	if err := issue.LoadPullRequest(ctx); err != nil {
+		log.Error("LoadCodeSuggestionStates: load pull request for issue %d: %v", issue.ID, err)
+		return
+	}
+	loader, err := openCodeSuggestionLoader(ctx, doer, issue.PullRequest)
+	if err != nil {
+		if !errors.Is(err, util.ErrPermissionDenied) {
+			log.Error("LoadCodeSuggestionStates: open loader for pull request %d: %v", issue.PullRequest.ID, err)
+		}
+		return
+	}
+	defer loader.headRepo.Close()
 	for _, comment := range comments {
-		if comment.CodeCommitID() == "" || len(comment.SuggestedCode) == 0 {
-			continue
-		}
-		if issue.IsClosed || isCommitView {
-			comment.CodeSuggestionReasons = slices.Repeat([]string{codeSuggestionReasonPrefix + util.Iif(issue.IsClosed, "closed", "commit_view")}, len(comment.SuggestedCode))
-			continue
-		}
-		if loader == nil {
-			if err := issue.LoadPullRequest(ctx); err != nil {
-				log.Error("LoadCodeSuggestionStates: load pull request for issue %d: %v", issue.ID, err)
-				return
-			}
-			var err error
-			loader, err = openCodeSuggestionLoader(ctx, doer, issue.PullRequest)
-			if err != nil {
-				if !errors.Is(err, util.ErrPermissionDenied) {
-					log.Error("LoadCodeSuggestionStates: open loader for pull request %d: %v", issue.PullRequest.ID, err)
-				}
-				return
-			}
-			defer loader.headRepo.Close()
-		}
 		reasons, err := loader.validateAll(ctx, comment)
 		if err != nil {
 			log.Error("LoadCodeSuggestionStates: validate comment %d: %v", comment.ID, err)

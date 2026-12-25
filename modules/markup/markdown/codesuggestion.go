@@ -12,8 +12,6 @@ import (
 	"github.com/yuin/goldmark/ast"
 )
 
-const codeSuggestionAttribute = "gitea-code-suggestion"
-
 func transformCodeSuggestion(ctx *markup.RenderContext, fenced *ast.FencedCodeBlock, source []byte) {
 	if fenced.Info == nil {
 		return
@@ -35,6 +33,6 @@ func transformCodeSuggestion(ctx *markup.RenderContext, fenced *ast.FencedCodeBl
 		log.Error("Unable to render code suggestion: %v", err)
 	}
 	if rendered != "" {
-		fenced.SetAttributeString(codeSuggestionAttribute, rendered)
+		fenced.AppendChild(fenced, NewRawHTML(rendered))
 	}
 }
