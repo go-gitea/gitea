@@ -149,19 +149,38 @@ func TestUpdateUserVisibility(t *testing.T) {
 	}))
 }
 
-func TestLimitUserVisibilityRevokesLegacyExport(t *testing.T) {
+func TestNonPublicUserVisibilityRevokesLegacyExport(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	defer test.MockVariableValue(&setting.RepoRootPath, t.TempDir())()
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1, OwnerID: user.ID})
-	f, err := git.CreateRepoFile(t.Context(), repo, "git-daemon-export-ok")
-	require.NoError(t, err)
-	require.NoError(t, f.Close())
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1, OwnerID: 2})
+	createMarker := func() {
+		f, err := git.CreateRepoFile(t.Context(), repo, "git-daemon-export-ok")
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
+	}
+	markerExists := func() bool {
+		exists, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
+		require.NoError(t, err)
+		return exists
+	}
 
-	require.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{Visibility: optional.Some(structs.VisibleTypeLimited)}))
-	exists, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
-	require.NoError(t, err)
-	assert.False(t, exists)
+	// a refused update leaves the user public, so the export stays
+	createMarker()
+	bot := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	bot.Type = user_model.UserTypeBot
+	require.ErrorIs(t, UpdateUser(t.Context(), bot, &UpdateOptions{
+		IsAdmin:    UpdateOptionFieldFromValue(true),
+		Visibility: optional.Some(structs.VisibleTypeLimited),
+	}), user_model.ErrBotCanNotBeAdmin)
+	assert.True(t, markerExists())
+
+	// limited to private also revokes, older versions left the marker when the user became limited
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	for _, visibility := range []structs.VisibleType{structs.VisibleTypeLimited, structs.VisibleTypePrivate} {
+		createMarker()
+		require.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{Visibility: optional.Some(visibility)}))
+		assert.False(t, markerExists())
+	}
 }
 
 func TestConvertUserType(t *testing.T) {

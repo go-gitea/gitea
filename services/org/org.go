@@ -189,7 +189,7 @@ func ChangeOrganizationVisibility(ctx context.Context, org *org_model.Organizati
 			return err
 		}
 		for _, repo := range repos {
-			if oldVisibility.IsPublic() && !visibility.IsPublic() && !repo.IsPrivate {
+			if !visibility.IsPublic() {
 				if err := repo_service.RemoveLegacyDaemonExport(ctx, repo); err != nil {
 					return err
 				}

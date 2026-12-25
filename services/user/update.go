@@ -202,14 +202,17 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		cols = append(cols, "last_login_unix")
 	}
 
-	if oldVisibility.IsPublic() && !u.Visibility.IsPublic() {
-		if err := db.Iterate(ctx, builder.Eq{"owner_id": u.ID, "is_private": false}, func(ctx context.Context, repo *repo_model.Repository) error {
-			return repo_service.RemoveLegacyDaemonExport(ctx, repo)
-		}); err != nil {
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
+		if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
 			return err
 		}
-	}
-	if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
+		if u.Visibility == oldVisibility || u.Visibility.IsPublic() {
+			return nil
+		}
+		return db.Iterate(ctx, builder.Eq{"owner_id": u.ID}, func(ctx context.Context, repo *repo_model.Repository) error {
+			return repo_service.RemoveLegacyDaemonExport(ctx, repo)
+		})
+	}); err != nil {
 		return err
 	}
 
