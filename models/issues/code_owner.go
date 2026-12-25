@@ -75,7 +75,8 @@ func parseCodeOwnerLines(data string) (lines []*codeOwnerLine, err error) {
 	section := ""
 	var owners []string
 
-	ruleCount, patternCost, referenceCount := 0, 0, 0
+	ruleCount, referenceCount := 0, 0
+	var patternCost int64 // the squared length overflows int on 32-bit builds
 	lineNum := 0
 	for text := range strings.SplitSeq(data, "\n") {
 		lineNum++
@@ -119,7 +120,7 @@ func parseCodeOwnerLines(data string) (lines []*codeOwnerLine, err error) {
 		}
 
 		ruleCount++
-		patternCost += len(tokens[0]) * len(tokens[0])
+		patternCost += int64(len(tokens[0])) * int64(len(tokens[0]))
 		referenceCount += len(tokens) - 1
 		switch {
 		case ruleCount > maxCodeOwnerRules:

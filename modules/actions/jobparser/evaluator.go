@@ -86,8 +86,10 @@ func (b *evaluationBudget) expandMatrix(strategy *Strategy) ([]model.MatrixCombi
 		combinations = min(combinations*valueCount, model.MaxMatrixCombinations)
 		size += evaluatedValueSize * countNodes(values) / valueCount
 	}
-	if err := b.spend(size * combinations); err != nil {
-		return nil, err
+	for range combinations { // the product overflows int on 32-bit builds
+		if err := b.spend(size); err != nil {
+			return nil, err
+		}
 	}
 	return (&model.Job{Strategy: strategy.actStrategy()}).MatrixCombinations()
 }
