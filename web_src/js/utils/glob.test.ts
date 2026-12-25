@@ -121,7 +121,7 @@ test('GlobCompiler', () => {
   // then our cases
   expect(globCompile('*/**/x').regexpPattern).toBe('^.*/.*/x$');
   expect(globCompile('*/**/x', '/').regexpPattern).toBe('^[^/]*/.*/x$');
-  expect(globCompile('[a-b][^-\\]]', '/').regexpPattern).toBe('^[a-b][^-\\]]$');
+  expect(globCompile('[a-b][!-\\]]', '/').regexpPattern).toBe('^[a-b][^-\\]]$');
   expect(globCompile('.+^$()|', '/').regexpPattern).toBe('^\\.\\+\\^\\$\\(\\)\\|$');
 });
 
@@ -133,6 +133,9 @@ test('GlobCompiler character class escapes', () => {
     {pattern: '[a\\-]', matches: ['a', '-'], misses: [']']},
     {pattern: '[\\\\x]', matches: ['\\', 'x'], misses: ['/']},
     {pattern: '[\\]x]', matches: [']', 'x'], misses: ['[']},
+    {pattern: '[\\d]', matches: ['d'], misses: ['5']},
+    {pattern: '[^a]', matches: ['^', 'a'], misses: ['b']},
+    {pattern: '[!^a]', matches: ['b'], misses: ['^', 'a']},
   ]) {
     const compiled = globCompile(pattern, '/');
     for (const input of matches) {
@@ -148,4 +151,14 @@ test('GlobCompiler character class escapes', () => {
     expect(() => globCompile(pattern)).toThrow();
     expect(globMatch('a', pattern)).toBe(false);
   }
+});
+
+test('GlobCompiler escaped letters are literals, not regexp classes', () => {
+  expect(globMatch('d', '\\d')).toBe(true);
+  expect(globMatch('5', '\\d')).toBe(false);
+  expect(globMatch('w', '\\w')).toBe(true);
+  expect(globMatch('a', '\\w')).toBe(false);
+  expect(globMatch('s', '\\s')).toBe(true);
+  expect(globMatch(' ', '\\s')).toBe(false);
+  expect(globCompile('\\d').regexpPattern).toBe('^d$');
 });

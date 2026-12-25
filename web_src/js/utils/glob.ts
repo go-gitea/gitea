@@ -27,6 +27,12 @@
 //                    comma-separated (without spaces) patterns
 //
 
+// Escapes only ASCII punctuation: an escaped letter like \d would otherwise
+// become a regexp class. Mirrors writeLiteral in modules/glob/glob.go.
+function literalChar(c: string): string {
+  return c.charCodeAt(0) <= 0x7f && !/^[A-Za-z0-9]$/.test(c) ? `\\${c}` : c;
+}
+
 class GlobCompiler {
   nonSeparatorChars: string;
   globPattern: string;
@@ -40,6 +46,10 @@ class GlobCompiler {
       this.pos++;
       result += '^';
     }
+    if (this.globPattern[this.pos] === '^') {
+      this.pos++;
+      result += '\\^'; // a leading ^ is a literal in glob, not regexp negation
+    }
     while (this.pos < this.globPattern.length) {
       const c = this.globPattern[this.pos];
       this.pos++;
@@ -50,7 +60,7 @@ class GlobCompiler {
         if (this.pos >= this.globPattern.length) {
           throw new Error('Unterminated character class escape');
         }
-        result += `\\${this.globPattern[this.pos]}`;
+        result += literalChar(this.globPattern[this.pos]);
         this.pos++;
       } else {
         result += c;
@@ -92,7 +102,7 @@ class GlobCompiler {
           if (this.pos >= this.globPattern.length) {
             throw new Error('No character to escape');
           }
-          result += `\\${this.globPattern[this.pos]}`;
+          result += literalChar(this.globPattern[this.pos]);
           this.pos++;
           break;
         case '.': case '+': case '^': case '$': case '(': case ')': case '|':
