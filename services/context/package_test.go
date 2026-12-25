@@ -29,6 +29,11 @@ func TestDeterminePackageAccessModeForLimitedOwner(t *testing.T) {
 	accessMode, err = determineAccessMode(&packageAssignmentCtx{ContextUser: owner, Doer: &user.User{ID: 3, IsActive: true, IsRestricted: true}})
 	assert.NoError(t, err)
 	assert.Equal(t, perm.AccessModeNone, accessMode)
+
+	publicOnlyAdmin := &user.User{ID: 4, IsActive: true, IsAdmin: true, ExtDoerData: user.NewTokenExtDoerData(user.CredentialAccessToken, 1, "public-only,read:package")}
+	accessMode, err = determineAccessMode(&packageAssignmentCtx{ContextUser: owner, Doer: publicOnlyAdmin})
+	assert.NoError(t, err)
+	assert.Equal(t, perm.AccessModeNone, accessMode)
 }
 
 func TestDeterminePackageAccessModeForRepoVisibility(t *testing.T) {
@@ -84,11 +89,6 @@ func TestDeterminePackageAccessModeForOrgRepoVisibility(t *testing.T) {
 	// a private organization is invisible, regardless of repository visibility
 	privateOrg := &user.User{ID: 201, IsActive: true, Type: user.UserTypeOrganization, Visibility: structs.VisibleTypePrivate}
 	accessMode, err = determineAccessMode(&packageAssignmentCtx{ContextUser: privateOrg, Repository: publicRepo})
-	assert.NoError(t, err)
-	assert.Equal(t, perm.AccessModeNone, accessMode)
-
-	publicOnlyAdmin := &user.User{ID: 4, IsActive: true, IsAdmin: true, ExtDoerData: user.NewTokenExtDoerData(user.CredentialAccessToken, 1, "public-only,read:package")}
-	accessMode, err = determineAccessMode(&Base{}, owner, publicOnlyAdmin)
 	assert.NoError(t, err)
 	assert.Equal(t, perm.AccessModeNone, accessMode)
 }
