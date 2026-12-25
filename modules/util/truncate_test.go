@@ -96,7 +96,7 @@ func TestEllipsisString(t *testing.T) {
 			{limit: 2, left: "", right: "...\xef\x03\xfe\xef\x03\xfe"},
 			{limit: 3, left: "...", right: "...\xef\x03\xfe\xef\x03\xfe"},
 			{limit: 4, left: "...", right: "...\xef\x03\xfe\xef\x03\xfe"},
-			{limit: 5, left: "\xef\x03\xfe...", right: "...\xef\x03\xfe"},
+			{limit: 5, left: "\xef...", right: "...\x03\xfe\xef\x03\xfe"},
 			{limit: 6, left: "\xef\x03\xfe\xef\x03\xfe", right: ""},
 			{limit: 7, left: "\xef\x03\xfe\xef\x03\xfe", right: ""},
 		}
@@ -107,6 +107,10 @@ func TestEllipsisString(t *testing.T) {
 				assert.Equal(t, c.right, right, "right")
 			})
 		}
+
+		left, right := EllipsisDisplayStringX("\xffabcdefghij", 5)
+		assert.Equal(t, "\xff...", left)
+		assert.Equal(t, "...abcdefghij", right)
 	})
 
 	t.Run("IsLikelyEllipsisLeftPart", func(t *testing.T) {
@@ -137,4 +141,8 @@ func TestTruncateStringBytes(t *testing.T) {
 	assert.Equal(t, "测", TruncateStringBytes("测试", 5))
 	assert.Equal(t, "测试", TruncateStringBytes("测试", 6))
 	assert.Equal(t, "\xff\xff", TruncateStringBytes("\xff\xff", 2))
+	assert.Equal(t, "\xff\xff", TruncateStringBytes("\xff\xff\xff", 2))
+	assert.Equal(t, "a\xff", TruncateStringBytes("a\xffb", 2))
+	assert.Equal(t, "\uFFFD", TruncateStringBytes("\uFFFDa", 3))
+	assert.Empty(t, TruncateStringBytes("\uFFFDa", 2))
 }
