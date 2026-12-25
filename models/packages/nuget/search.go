@@ -84,8 +84,7 @@ func GetLatestVersionIDs(ctx context.Context, pvs []*packages_model.PackageVersi
 	var candidates []*packages_model.PackageVersion
 	if err := db.GetEngine(ctx).
 		Cols("id", "package_id", "lower_version").
-		Where("is_internal = ?", false).
-		In("package_id", packageIDs).
+		In("package_id", packageIDs). // NuGet has no internal versions, filtering on them would make SQLite ignore this index
 		Find(&candidates); err != nil {
 		return nil, err
 	}
