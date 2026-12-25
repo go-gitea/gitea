@@ -148,6 +148,49 @@ func TestRepoCommits(t *testing.T) {
 	})
 }
 
+func TestRepoCommitPullLinks(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	session := loginUser(t, "user2")
+
+	pullLinks := func(t *testing.T, commit string) (links []string) {
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/commit/"+commit+"/load-branches-and-tags"), http.StatusOK)
+		var result struct {
+			PullRequests []struct {
+				WebLink string `json:"web_link"`
+			} `json:"pull_requests"`
+		}
+		DecodeJSON(t, resp, &result)
+		for _, pull := range result.PullRequests {
+			links = append(links, pull.WebLink)
+		}
+		return links
+	}
+
+	for _, testCase := range []struct {
+		name   string
+		commit string
+		links  []string
+	}{
+		// in pull 3 and pull 5, but pull 5's merge base already has it
+		{"OpenPull", "5c050d3b6d2db231ab1f64e324f1b6b9a0b181c2", []string{"/user2/repo1/pulls/3"}},
+		{"PullOnBranch", "62fb502a7172d4453f0322a2cc85bddffa57f07a", []string{"/user2/repo1/pulls/5"}},
+		{"MergeBase", "4a357436d925b5c974181ff12a994538ddc5a269", nil},
+		{"DefaultBranch", "65f1bf27bc3bf70f64657658635e66094edbcb4d", nil},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			assert.Equal(t, testCase.links, pullLinks(t, testCase.commit))
+		})
+	}
+
+	t.Run("ClosedPull", func(t *testing.T) {
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
+		closed := "closed"
+		req := NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1/pulls/3", &api.EditPullRequestOption{State: &closed}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+		assert.Empty(t, pullLinks(t, "5c050d3b6d2db231ab1f64e324f1b6b9a0b181c2"))
+	})
+}
+
 func TestRepoCommitsWithStatus(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
