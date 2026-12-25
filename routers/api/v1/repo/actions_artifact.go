@@ -279,7 +279,7 @@ func DownloadArtifact(ctx *context.APIContext) {
 	}
 
 	// if artifacts status is not uploaded-confirmed, treat it as not found
-	if art.Status == actions_model.ArtifactStatusExpired {
+	if art.Status.IsExpired() {
 		ctx.APIError(http.StatusNotFound, "Artifact has expired")
 		return
 	}
@@ -334,7 +334,7 @@ func DownloadArtifactRaw(ctx *context.APIContext) {
 	}
 
 	// if artifacts status is not uploaded-confirmed, treat it as not found
-	if art.Status == actions_model.ArtifactStatusExpired {
+	if art.Status.IsExpired() {
 		ctx.APIError(http.StatusNotFound, "Artifact has expired")
 		return
 	}
@@ -363,7 +363,7 @@ func getArtifactByPathParam(ctx *context.APIContext, repo *repo_model.Repository
 	// only check RepoID here, because the repository owner may change over the time
 	if !ok ||
 		art.RepoID != repo.ID ||
-		art.Status != actions_model.ArtifactStatusUploadConfirmed && art.Status != actions_model.ArtifactStatusExpired {
+		art.Status != actions_model.ArtifactStatusUploadConfirmed && !art.Status.IsExpired() {
 		ctx.APIError(http.StatusNotFound, "artifact not found")
 		return nil
 	}
