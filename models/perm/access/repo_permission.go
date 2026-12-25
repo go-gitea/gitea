@@ -589,7 +589,8 @@ func HasAccessUnit(ctx context.Context, user *user_model.User, repo *repo_model.
 	return testMode <= mode, err
 }
 
-// CanBeAssigned returns whether the user can write any unit or read pull requests or unitType, like repo_model.GetRepoAssignees
+// CanBeAssigned returns whether the user can write any unit or read pull requests or unitType.
+// It accepts more users than repo_model.GetRepoAssignees lists, e.g. any signed-in user on a public repository.
 func CanBeAssigned(ctx context.Context, user *user_model.User, repo *repo_model.Repository, unitType unit.Type) (bool, error) {
 	if user.IsOrganization() {
 		return false, util.NewInvalidArgumentErrorf("organization can't be added as assignee [user_id: %d, repo_id: %d]", user.ID, repo.ID)
