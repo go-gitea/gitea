@@ -761,14 +761,14 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 		t.Run("v2", func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
 
-			for _, version := range []string{"1.1.0-beta", "1.1.0-RC", "1.0.2"} {
+			for _, version := range []string{"1.1.0-RC", "1.1.0-beta", "1.0.4", "1.0.2"} {
 				req := NewRequestWithBody(t, "PUT", url, createPackage(packageName, version)).
 					AddBasicAuth(user.Name)
 				MakeRequest(t, req, http.StatusCreated)
 				defer MakeRequest(t, NewRequestf(t, "DELETE", "%s/%s/%s", url, packageName, version).AddBasicAuth(user.Name), http.StatusNoContent)
 			}
 
-			req := NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()?id='%s'&$top=2", url, packageName)).
+			req := NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()?id='%s'&$top=3", url, packageName)).
 				AddBasicAuth(user.Name)
 			resp := MakeRequest(t, req, http.StatusOK)
 
@@ -781,14 +781,14 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 				props := entry.Properties
 				actual[props.Version] = flags{props.IsLatestVersion.Value, props.IsAbsoluteLatestVersion.Value, props.IsPrerelease.Value}
 			}
-			assert.Equal(t, map[string]flags{"1.1.0-RC": {absoluteLatest: true, prerelease: true}, "1.0.2": {}}, actual)
-			assert.Condition(t, containsOneNextLink(t, result.Links, "2"))
+			assert.Equal(t, map[string]flags{"1.1.0-beta": {prerelease: true}, "1.0.4": {latest: true}, "1.0.2": {}}, actual)
+			assert.Condition(t, containsOneNextLink(t, result.Links, "3"))
 
 			req = NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()/$count?id='%s'", url, packageName)).
 				AddBasicAuth(user.Name)
 			resp = MakeRequest(t, req, http.StatusOK)
 
-			assert.Equal(t, "4", resp.Body.String())
+			assert.Equal(t, "5", resp.Body.String())
 		})
 
 		t.Run("v3", func(t *testing.T) {
