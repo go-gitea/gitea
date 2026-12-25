@@ -194,6 +194,7 @@ func SubmitInstall(ctx *context.Context) {
 	}
 
 	form := web.GetForm[*forms.InstallForm](ctx)
+	oldHTTPPort := setting.HTTPPort
 
 	// fix form values
 	if form.AppURL != "" && form.AppURL[len(form.AppURL)-1] != '/' {
@@ -297,7 +298,9 @@ func SubmitInstall(ctx *context.Context) {
 		return
 	}
 
-	InstallDone(ctx) // render the "install done" page
+	// the new server listens on a different port, so the browser must be sent to the new ROOT_URL,
+	// a relative link would keep pointing at the install server which is going to shut down
+	renderInstallDone(ctx, oldHTTPPort != setting.HTTPPort) // render the "install done" page
 	restartServer(ctx)
 }
 
@@ -506,7 +509,25 @@ func restartServer(ctx *context.Context) {
 // InstallDone shows the "post-install" page, makes it easier to develop the page.
 // The name is not called as "PostInstall" to avoid misinterpretation as a handler for "POST /install"
 func InstallDone(ctx *context.Context) { //nolint:revive // export stutter
+	renderInstallDone(ctx, false)
+}
+
+func renderInstallDone(ctx *context.Context, listenPortChanged bool) {
 	hasUsers, _ := user_model.HasUsers(ctx)
-	ctx.Data["IsAccountCreated"] = hasUsers.HasAnyUser
+	ctx.Data["PostInstallTargetURL"] = postInstallTargetURL(hasUsers.HasAnyUser, listenPortChanged)
 	ctx.HTML(http.StatusOK, tplPostInstall)
+}
+
+// postInstallTargetURL returns the URL which the "post-install" page should wait for and then redirect to.
+// If the listen port has been changed, the install server's origin won't serve Gitea anymore,
+// so the absolute ROOT_URL must be used, otherwise a relative URL (current origin) is enough.
+func postInstallTargetURL(isAccountCreated, listenPortChanged bool) string {
+	link := "user/sign_up"
+	if isAccountCreated {
+		link = "user/login"
+	}
+	if listenPortChanged {
+		return setting.AppURL + link
+	}
+	return setting.AppSubURL + "/" + link
 }
