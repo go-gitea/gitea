@@ -121,7 +121,8 @@ func SignInOAuthCallback(ctx *context.Context) {
 			default:
 				ctx.Flash.Error(ctx.Tr("auth.oauth.signin.error.general", callbackErr.Description))
 			}
-			isLinkingFailed := ctx.IsSigned && callbackErr.Code == "missing_user_id" // other errors also occur when another tab completed the sign-in
+			// other errors also occur when another tab completed the sign-in, and any link can set the "error" parameter
+			isLinkingFailed := ctx.IsSigned && callbackErr.Code == "missing_user_id" && ctx.Req.FormValue("error") == ""
 			ctx.Redirect(setting.AppSubURL + util.Iif(isLinkingFailed, "/user/settings/security", "/user/login"))
 			return
 		}

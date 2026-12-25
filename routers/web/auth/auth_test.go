@@ -92,9 +92,9 @@ func TestWebAuthOAuth2(t *testing.T) {
 		assert.Equal(t, template.HTML("auth.oauth_callback_unable_auto_reg:dummy+auth&#39;s source,email"), ctx.Data["AutoRegistrationFailedPrompt"])
 	})
 
-	testCallbackError := func(t *testing.T, isSigned bool, expectedRedirect string) {
+	testCallbackError := func(t *testing.T, query string, isSigned bool, expectedRedirect string) {
 		mockOpt := contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid")}
-		ctx, resp := contexttest.MockContext(t, "/user/oauth2/...../callback", mockOpt)
+		ctx, resp := contexttest.MockContext(t, "/user/oauth2/...../callback"+query, mockOpt)
 		ctx.SetPathParamRaw("provider", "dummy+auth%27s%20source")
 		ctx.IsSigned = isSigned
 		SignInOAuthCallback(ctx)
@@ -104,7 +104,8 @@ func TestWebAuthOAuth2(t *testing.T) {
 	}
 
 	t.Run("OAuth2CallbackError", func(t *testing.T) {
-		testCallbackError(t, true, "/user/login")
+		testCallbackError(t, "", true, "/user/login")
+		testCallbackError(t, "?error=missing_user_id&error_description=spoofed", true, "/user/login")
 	})
 
 	t.Run("OAuth2MissingUserIDIgnoresExistingLink", func(t *testing.T) {
@@ -114,8 +115,8 @@ func TestWebAuthOAuth2(t *testing.T) {
 		})()
 		for _, userID = range []string{"", "0"} {
 			require.NoError(t, db.Insert(t.Context(), &user_model.ExternalLoginUser{ExternalID: userID, UserID: 2, LoginSourceID: authSource.ID}))
-			testCallbackError(t, false, "/user/login")
-			testCallbackError(t, true, "/user/settings/security")
+			testCallbackError(t, "", false, "/user/login")
+			testCallbackError(t, "", true, "/user/settings/security")
 		}
 	})
 
