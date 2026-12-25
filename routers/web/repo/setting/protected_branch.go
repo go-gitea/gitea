@@ -436,7 +436,11 @@ func RenameBranchPost(ctx *context.Context) {
 		case git_model.IsErrBranchAlreadyExists(err):
 			ctx.Flash.Error(ctx.Tr("repo.branch.branch_already_exists", form.To))
 		case git_model.IsErrBranchNameConflict(err):
-			ctx.Flash.Error(ctx.Tr("repo.branch.branch_name_conflict", form.To, err.(git_model.ErrBranchNameConflict).BranchName))
+			conflictBranch := ""
+			if e, ok := err.(git_model.ErrBranchNameConflict); ok {
+				conflictBranch = e.BranchName
+			}
+			ctx.Flash.Error(ctx.Tr("repo.branch.branch_name_conflict", form.To, conflictBranch))
 		case errors.Is(err, git_model.ErrBranchIsProtected):
 			ctx.Flash.Error(ctx.Tr("repo.branch.rename_protected_branch_failed"))
 		case errors.Is(err, issues_model.ErrQueuedPullHead), errors.Is(err, repo_model.ErrImmutableTag):
