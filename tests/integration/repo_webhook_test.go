@@ -600,38 +600,37 @@ func Test_WebhookIssueDelete(t *testing.T) {
 }
 
 func Test_WebhookIssueLock(t *testing.T) {
-	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
-		var events, actions []string
-		var locked []bool
-		provider := newMockWebhookProvider(func(r *http.Request) {
-			var payload struct {
-				Action      string           `json:"action"`
-				Issue       *api.Issue       `json:"issue"`
-				PullRequest *api.PullRequest `json:"pull_request"`
-			}
-			content, _ := io.ReadAll(r.Body)
-			assert.NoError(t, json.Unmarshal(content, &payload))
-			events = append(events, r.Header.Get("X-Gitea-Event"))
-			actions = append(actions, payload.Action)
-			locked = append(locked, payload.Issue != nil && payload.Issue.IsLocked || payload.PullRequest != nil && payload.PullRequest.IsLocked)
-		}, http.StatusOK)
-		defer provider.Close()
+	defer tests.PrepareTestEnv(t)()
+	var events, actions []string
+	var locked []bool
+	provider := newMockWebhookProvider(func(r *http.Request) {
+		var payload struct {
+			Action      string           `json:"action"`
+			Issue       *api.Issue       `json:"issue"`
+			PullRequest *api.PullRequest `json:"pull_request"`
+		}
+		content, _ := io.ReadAll(r.Body)
+		assert.NoError(t, json.Unmarshal(content, &payload))
+		events = append(events, r.Header.Get("X-Gitea-Event"))
+		actions = append(actions, payload.Action)
+		locked = append(locked, payload.Issue != nil && payload.Issue.IsLocked || payload.PullRequest != nil && payload.PullRequest.IsLocked)
+	}, http.StatusOK)
+	defer provider.Close()
 
-		session := loginUser(t, "user2")
-		testAPICreateWebhookForRepo(t, session, "user2", "repo1", provider.URL(), "issues")
-		testAPICreateWebhookForRepo(t, session, "user2", "repo1", provider.URL(), "pull_request_only")
-		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteIssue)
+	session := loginUser(t, "user2")
+	testAPICreateWebhookForRepo(t, session, "user2", "repo1", provider.URL(), "issues")
+	testAPICreateWebhookForRepo(t, session, "user2", "repo1", provider.URL(), "pull_request_only")
+	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteIssue)
 
-		// issue 1 is an issue and issue 2 is a pull request of repo1
-		MakeRequest(t, NewRequestWithJSON(t, "PUT", "/api/v1/repos/user2/repo1/issues/1/lock", api.LockIssueOption{Reason: "Spam"}).AddTokenAuth(token), http.StatusNoContent)
-		MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/repos/user2/repo1/issues/1/lock").AddTokenAuth(token), http.StatusNoContent)
-		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/issues/2/lock", map[string]string{"reason": "Spam"}), http.StatusOK)
-		session.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/issues/2/unlock"), http.StatusOK)
+	// issue 1 is an issue and issue 2 is a pull request of repo1
+	MakeRequest(t, NewRequestWithJSON(t, "PUT", "/api/v1/repos/user2/repo1/issues/1/lock", api.LockIssueOption{Reason: "Spam"}).AddTokenAuth(token), http.StatusNoContent)
+	MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/repos/user2/repo1/issues/1/lock").AddTokenAuth(token), http.StatusNoContent)
+	session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/issues/2/lock", map[string]string{"reason": "Spam"}), http.StatusOK)
+	session.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/issues/2/unlock"), http.StatusOK)
 
-		assert.Equal(t, []string{"issues", "issues", "pull_request", "pull_request"}, events)
-		assert.Equal(t, []string{"locked", "unlocked", "locked", "unlocked"}, actions)
-		assert.Equal(t, []bool{true, false, true, false}, locked)
-	})
+	assert.Equal(t, []string{"issues", "issues", "pull_request", "pull_request"}, events)
+	assert.Equal(t, []string{"locked", "unlocked", "locked", "unlocked"}, actions)
+	assert.Equal(t, []bool{true, false, true, false}, locked)
 }
 
 func Test_WebhookIssueAssign(t *testing.T) {
