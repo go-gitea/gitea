@@ -166,16 +166,18 @@ func parseGitHookCommitRefLine(line string) (oldCommitID, newCommitID string, re
 	return fields[0], fields[1], git.RefName(fields[2]), true
 }
 
+func checkHookEnvironment(ctx context.Context) error {
+	if os.Getenv("SSH_ORIGINAL_COMMAND") == "" {
+		return fail(ctx, "Gitea environment not set. Push through Gitea's SSH or HTTP interface.", "")
+	}
+	return nil
+}
+
 func runHookPreReceive(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
 
-	if len(os.Getenv("SSH_ORIGINAL_COMMAND")) == 0 {
-		if setting.OnlyAllowPushIfGiteaEnvironmentSet {
-			return fail(ctx, `Rejecting changes as Gitea environment not set.
-If you are pushing over SSH you must push with a key managed by
-Gitea or set your environment appropriately.`, "")
-		}
-		return nil
+	if err := checkHookEnvironment(ctx); err != nil {
+		return err
 	}
 
 	// the environment is set by serv command
@@ -289,13 +291,8 @@ func runHookUpdate(_ context.Context, c *cli.Command) error {
 func runHookPostReceive(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
 
-	if len(os.Getenv("SSH_ORIGINAL_COMMAND")) == 0 {
-		if setting.OnlyAllowPushIfGiteaEnvironmentSet {
-			return fail(ctx, `Rejecting changes as Gitea environment not set.
-If you are pushing over SSH you must push with a key managed by
-Gitea or set your environment appropriately.`, "")
-		}
-		return nil
+	if err := checkHookEnvironment(ctx); err != nil {
+		return err
 	}
 
 	out := io.Discard
@@ -427,13 +424,8 @@ func pushOptions() map[string]string {
 func runHookProcReceive(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
 
-	if len(os.Getenv("SSH_ORIGINAL_COMMAND")) == 0 {
-		if setting.OnlyAllowPushIfGiteaEnvironmentSet {
-			return fail(ctx, `Rejecting changes as Gitea environment not set.
-If you are pushing over SSH you must push with a key managed by
-Gitea or set your environment appropriately.`, "")
-		}
-		return nil
+	if err := checkHookEnvironment(ctx); err != nil {
+		return err
 	}
 
 	reader := bufio.NewReader(os.Stdin)

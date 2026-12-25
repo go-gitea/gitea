@@ -9,6 +9,8 @@ import (
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	password_module "gitea.dev/modules/auth/password"
 	"gitea.dev/modules/log"
@@ -18,6 +20,9 @@ import (
 	"gitea.dev/modules/system"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
+	repo_service "gitea.dev/services/repository"
+
+	"xorm.io/builder"
 )
 
 type UpdateOptionField[T any] struct {
@@ -197,7 +202,17 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		cols = append(cols, "last_login_unix")
 	}
 
-	if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
+		if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
+			return err
+		}
+		if u.Visibility == oldVisibility || u.Visibility.IsPublic() {
+			return nil
+		}
+		return db.Iterate(ctx, builder.Eq{"owner_id": u.ID}, func(ctx context.Context, repo *repo_model.Repository) error {
+			return repo_service.RemoveLegacyDaemonExport(ctx, repo)
+		})
+	}); err != nil {
 		return err
 	}
 

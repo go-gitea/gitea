@@ -283,12 +283,7 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 		}
 	}
 
-	// 5 - Update git daemon access
-	if err = CheckDaemonExportOK(ctx, repo); err != nil {
-		return nil, fmt.Errorf("CheckDaemonExportOK: %w", err)
-	}
-
-	// 6 - update licenses
+	// 5 - update licenses
 	if len(opts.License) > 0 {
 		licenses := make([]repo_model.DetectedLicense, 0, 1)
 		var stdout string
@@ -303,7 +298,7 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 		}
 	}
 
-	// 7 - update repository status to be ready
+	// 6 - update repository status to be ready
 	if needsUpdateToReady {
 		repo.Status = repo_model.RepositoryReady
 		if err = repo_model.UpdateRepositoryColsWithAutoTime(ctx, repo, "status"); err != nil {

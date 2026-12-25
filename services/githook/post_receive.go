@@ -107,6 +107,11 @@ func postReceiveUpdateRepoByOptions(ctx context.Context, opts *ReceiveOptions) {
 	if isPrivate.Has() && repo.IsPrivate != isPrivate.Value() &&
 		(isPrivate.Value() || !setting.Repository.ForcePrivate || opts.Doer.IsAdmin) {
 		repo.IsPrivate = isPrivate.Value()
+		if repo.IsPrivate {
+			if err := repo_service.RemoveLegacyDaemonExport(ctx, repo); err != nil {
+				log.Error("Failed to remove legacy daemon export for %s: %v", repo.FullName(), err)
+			}
+		}
 		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_private"); err != nil {
 			log.Error("failed to update repo is_private: %v", err)
 		} else {

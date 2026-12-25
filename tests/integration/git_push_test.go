@@ -55,9 +55,15 @@ func TestGitPush(t *testing.T) {
 
 			// The first push into an empty repository is a "push-to-create", so the
 			// repo.private push option is honored to set the initial visibility.
+			marker, err := git.CreateRepoFile(t.Context(), repo, "git-daemon-export-ok")
+			require.NoError(t, err)
+			require.NoError(t, marker.Close())
 			doGitPushTestRepository(gitPath, "origin", "master", "-o", "repo.private=true")(t)
 			repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
 			assert.True(t, repo.IsPrivate, "repo.private option should apply on push-to-create")
+			exists, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
+			require.NoError(t, err)
+			assert.False(t, exists)
 
 			// The repository is now populated; a later push must NOT silently flip
 			// visibility, otherwise a repo admin could change it bypassing the audit

@@ -18,6 +18,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/feed"
 	notify_service "gitea.dev/services/notify"
@@ -59,6 +60,10 @@ func TestTransferOwnership(t *testing.T) {
 	for _, ownerID := range []int64{0, sourceRepo.OwnerID, 1} {
 		require.NoError(t, actions_model.AddScopedWorkflowSource(t.Context(), ownerID, sourceRepo.ID))
 	}
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 1, Visibility: structs.VisibleTypeLimited}, "visibility"))
+	marker, err := git.CreateRepoFile(t.Context(), sourceRepo, "git-daemon-export-ok")
+	require.NoError(t, err)
+	require.NoError(t, marker.Close())
 	assert.NoError(t, AcceptTransferOwnership(t.Context(), sourceRepo, doer))
 	unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: oldOwnerGroup.ID, RepoID: sourceRepo.ID})
 	unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerAccess{GroupID: globalGroup.ID, RepoID: sourceRepo.ID})
@@ -77,6 +82,9 @@ func TestTransferOwnership(t *testing.T) {
 	exist, err = git.IsRepositoryExist(t.Context(), transferredRepo)
 	assert.NoError(t, err)
 	assert.True(t, exist)
+	exist, err = git.IsRepoFileExist(t.Context(), transferredRepo, "git-daemon-export-ok")
+	assert.NoError(t, err)
+	assert.False(t, exist, "a non-public owner must not keep the export granted by older versions")
 	unittest.AssertExistsAndLoadBean(t, &activities_model.Action{
 		OpType:    activities_model.ActionTransferRepo,
 		ActUserID: 1,

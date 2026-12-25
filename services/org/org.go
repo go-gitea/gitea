@@ -152,11 +152,6 @@ func updateRepoForVisibilityChanged(ctx context.Context, repo *repo_model.Reposi
 		}
 	}
 
-	// Create/Remove git-daemon-export-ok for git-daemon...
-	if err := repo_service.CheckDaemonExportOK(ctx, repo); err != nil {
-		return err
-	}
-
 	// If visibility is changed, we need to update the issue indexer.
 	// Since the data in the issue indexer have field to indicate if the repo is public or not.
 	// FIXME: it should check organization visibility instead of repository visibility only.
@@ -194,6 +189,11 @@ func ChangeOrganizationVisibility(ctx context.Context, org *org_model.Organizati
 			return err
 		}
 		for _, repo := range repos {
+			if !visibility.IsPublic() {
+				if err := repo_service.RemoveLegacyDaemonExport(ctx, repo); err != nil {
+					return err
+				}
+			}
 			if err := updateRepoForVisibilityChanged(ctx, repo, visibility == structs.VisibleTypePrivate); err != nil {
 				return fmt.Errorf("updateRepoForVisibilityChanged: %w", err)
 			}

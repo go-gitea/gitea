@@ -10,12 +10,9 @@ import (
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/repostats"
-	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/structs"
 
-	lru "github.com/hashicorp/golang-lru/v2"
 	"xorm.io/builder"
 )
 
@@ -65,66 +62,6 @@ func checkUserStarNum(ctx context.Context, logger log.Logger, autofix bool) erro
 	} else {
 		logger.Info("No check available for User Stars numbers (skipped)")
 	}
-	return nil
-}
-
-func checkDaemonExport(ctx context.Context, logger log.Logger, autofix bool) error {
-	numRepos := 0
-	numNeedUpdate := 0
-	cache, err := lru.New[int64, *user_model.User](512)
-	if err != nil {
-		logger.Critical("Unable to create cache: %v", err)
-		return err
-	}
-	if err := iterateRepositories(ctx, func(repo *repo_model.Repository) error {
-		numRepos++
-
-		if owner, has := cache.Get(repo.OwnerID); has {
-			repo.Owner = owner
-		} else {
-			if err := repo.LoadOwner(ctx); err != nil {
-				return err
-			}
-			cache.Add(repo.OwnerID, repo.Owner)
-		}
-
-		// Create/Remove git-daemon-export-ok for git-daemon...
-		daemonExportFile := `git-daemon-export-ok`
-		isExist, err := git.IsRepoFileExist(ctx, repo, daemonExportFile)
-		if err != nil {
-			log.Error("Unable to check if %s:%s exists. Error: %v", repo.FullName(), daemonExportFile, err)
-			return err
-		}
-		isPublic := !repo.IsPrivate && repo.Owner.Visibility == structs.VisibleTypePublic
-
-		if isPublic != isExist {
-			numNeedUpdate++
-			if autofix {
-				if !isPublic && isExist {
-					if err = git.RemoveRepoFileOrDir(ctx, repo, daemonExportFile); err != nil {
-						log.Error("Failed to remove %s:%s: %v", repo.FullName(), daemonExportFile, err)
-					}
-				} else if isPublic && !isExist {
-					if f, err := git.CreateRepoFile(ctx, repo, daemonExportFile); err != nil {
-						log.Error("Failed to create %s:%s: %v", repo.FullName(), daemonExportFile, err)
-					} else {
-						f.Close()
-					}
-				}
-			}
-		}
-		return nil
-	}); err != nil {
-		logger.Critical("Unable to checkDaemonExport: %v", err)
-		return err
-	}
-
-	if autofix {
-		logger.Info("Updated git-daemon-export-ok files for %d of %d repositories.", numNeedUpdate, numRepos)
-	} else {
-		logger.Info("Checked %d repositories, %d need updates.", numRepos, numNeedUpdate)
-	}
-
 	return nil
 }
 
@@ -207,13 +144,6 @@ func init() {
 		IsDefault: false,
 		Run:       checkUserStarNum,
 		Priority:  6,
-	})
-	Register(&Check{
-		Title:     "Check git-daemon-export-ok files",
-		Name:      "check-git-daemon-export-ok",
-		IsDefault: false,
-		Run:       checkDaemonExport,
-		Priority:  8,
 	})
 	Register(&Check{
 		Title:     "Check commit-graphs",

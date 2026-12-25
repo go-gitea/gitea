@@ -177,12 +177,7 @@ func GenerateRepository(ctx context.Context, doer, owner *user_model.User, templ
 		}
 	}
 
-	// 5 - Update git daemon access
-	if err = CheckDaemonExportOK(ctx, generateRepo); err != nil {
-		return nil, fmt.Errorf("CheckDaemonExportOK: %w", err)
-	}
-
-	// 6 - update repository status to be ready
+	// 5 - update repository status to be ready
 	generateRepo.Status = repo_model.RepositoryReady
 	if err = repo_model.UpdateRepositoryColsWithAutoTime(ctx, generateRepo, "status"); err != nil {
 		return nil, fmt.Errorf("UpdateRepositoryCols: %w", err)
