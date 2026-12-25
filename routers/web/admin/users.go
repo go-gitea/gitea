@@ -19,6 +19,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/auth/password"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -28,6 +29,7 @@ import (
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/web/explore"
 	user_setting "gitea.dev/routers/web/user/setting"
+	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
 	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
@@ -148,25 +150,8 @@ func NewUser(ctx *context.Context) {
 
 // NewUserPost response for adding a new user
 func NewUserPost(ctx *context.Context) {
-	form := web.GetForm[*forms.AdminCreateUserForm](ctx)
-	ctx.Data["Title"] = ctx.Tr("admin.users.new_account")
-	ctx.Data["PageIsAdminUsers"] = true
-	ctx.Data["DefaultUserVisibilityMode"] = setting.Service.DefaultUserVisibilityMode
-	ctx.Data["AllowedUserVisibilityModes"] = setting.Service.AllowedUserVisibilityModesSlice.ToVisibleTypeSlice()
-
-	sources, err := db.Find[auth.Source](ctx, auth.FindSourcesOptions{
-		IsActive: optional.Some(true),
-	})
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.Data["Sources"] = sources
-
-	ctx.Data["CanSendEmail"] = setting.MailService != nil
-
-	if ctx.HasError() {
-		ctx.HTML(http.StatusOK, tplUserNew)
+	form := context.GetFetchActionForm[*forms.AdminCreateUserForm](ctx)
+	if ctx.Written() {
 		return
 	}
 
@@ -196,23 +181,20 @@ func NewUserPost(ctx *context.Context) {
 	}
 	if !u.IsTypeBot() && (u.LoginType == auth.NoType || u.LoginType == auth.Plain) {
 		if len(form.Password) < setting.MinPasswordLength {
-			ctx.Data["Err_Password"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_too_short", setting.MinPasswordLength), tplUserNew, &form)
+			ctx.JSONErrorWithField(ctx.Tr("auth.password_too_short", setting.MinPasswordLength), "Password")
 			return
 		}
 		if !password.IsComplexEnough(form.Password) {
-			ctx.Data["Err_Password"] = true
-			ctx.RenderWithErrDeprecated(password.BuildComplexityError(ctx.Locale), tplUserNew, &form)
+			ctx.JSONErrorWithField(password.BuildComplexityError(ctx.Locale), "Password")
 			return
 		}
 		if err := password.IsPwned(ctx, form.Password); err != nil {
-			ctx.Data["Err_Password"] = true
 			errMsg := ctx.Tr("auth.password_pwned", "https://haveibeenpwned.com/Passwords")
 			if password.IsErrIsPwnedRequest(err) {
 				log.Error(err.Error())
 				errMsg = ctx.Tr("auth.password_pwned_err")
 			}
-			ctx.RenderWithErrDeprecated(errMsg, tplUserNew, &form)
+			ctx.JSONErrorWithField(errMsg, "Password")
 			return
 		}
 		u.MustChangePassword = form.MustChangePassword
@@ -225,23 +207,17 @@ func NewUserPost(ctx *context.Context) {
 		var errEmailInvalid user_model.ErrEmailInvalid
 		switch {
 		case user_model.IsErrUserAlreadyExist(err):
-			ctx.Data["Err_UserName"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.username_been_taken"), tplUserNew, &form)
+			ctx.JSONErrorWithField(ctx.Tr("form.username_been_taken"), "UserName")
 		case user_model.IsErrEmailAlreadyUsed(err):
-			ctx.Data["Err_Email"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.email_been_used"), tplUserNew, &form)
+			ctx.JSONErrorWithField(ctx.Tr("form.email_been_used"), "Email")
 		case errors.As(err, &errEmailInvalid):
-			ctx.Data["Err_Email"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.email_invalid"), tplUserNew, &form)
+			ctx.JSONErrorWithField(ctx.Tr("form.email_invalid"), "Email")
 		case errors.As(err, &errNameReserved):
-			ctx.Data["Err_UserName"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("user.form.name_reserved", errNameReserved.Name), tplUserNew, &form)
+			ctx.JSONErrorWithField(ctx.Tr("user.form.name_reserved", errNameReserved.Name), "UserName")
 		case errors.As(err, &errNamePatternNotAllowed):
-			ctx.Data["Err_UserName"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("user.form.name_pattern_not_allowed", errNamePatternNotAllowed.Pattern), tplUserNew, &form)
+			ctx.JSONErrorWithField(ctx.Tr("user.form.name_pattern_not_allowed", errNamePatternNotAllowed.Pattern), "UserName")
 		case errors.As(err, &errNameCharsNotAllowed):
-			ctx.Data["Err_UserName"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("user.form.name_chars_not_allowed", errNameCharsNotAllowed.Name), tplUserNew, &form)
+			ctx.JSONErrorWithField(ctx.Tr("user.form.name_chars_not_allowed", errNameCharsNotAllowed.Name), "UserName")
 		default:
 			ctx.ServerErrorAuto(err)
 		}
@@ -262,7 +238,7 @@ func NewUserPost(ctx *context.Context) {
 	}
 
 	ctx.Flash.Success(ctx.Tr("admin.users.new_success", u.Name))
-	ctx.Redirect(setting.AppSubURL + "/-/admin/users/" + strconv.FormatInt(u.ID, 10))
+	ctx.JSONRedirect(setting.AppSubURL + "/-/admin/users/" + strconv.FormatInt(u.ID, 10))
 }
 
 func prepareUserInfo(ctx *context.Context) *user_model.User {
@@ -356,12 +332,16 @@ func ViewUser(ctx *context.Context) {
 		if ctx.Written() {
 			return
 		}
+		user_setting.LoadSSHKeysData(ctx, u, ctx.Link+"/ssh_keys")
+		if ctx.Written() {
+			return
+		}
 	}
 
 	ctx.HTML(http.StatusOK, tplUserView)
 }
 
-// getTargetBot loads the bot whose tokens an admin manages, other accounts manage their own
+// getTargetBot loads the bot whose tokens and SSH keys an admin manages, other accounts manage their own
 func getTargetBot(ctx *context.Context) *user_model.User {
 	u, err := user_model.GetUserByID(ctx, ctx.PathParamInt64("userid"))
 	if err != nil {
@@ -393,13 +373,31 @@ func RegenerateBotToken(ctx *context.Context) {
 	}
 }
 
+func BotSSHKeysPost(ctx *context.Context) {
+	if u := getTargetBot(ctx); u != nil {
+		user_setting.SSHKeysPost(ctx, u, setting.AppSubURL+"/-/admin/users/"+strconv.FormatInt(u.ID, 10))
+	}
+}
+
+func DeleteBotSSHKey(ctx *context.Context) {
+	u := getTargetBot(ctx)
+	if u == nil {
+		return
+	}
+	if err := asymkey_service.DeletePublicKey(ctx, u, ctx.FormInt64("id")); err != nil {
+		ctx.JSONError("Failed to delete SSH key")
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("settings.ssh_key_deletion_success"))
+	ctx.JSONRedirect("")
+}
+
 func editUserCommon(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("admin.users.edit_account")
 	ctx.Data["PageIsAdminUsers"] = true
 	ctx.Data["DisableRegularOrgCreation"] = setting.Admin.DisableRegularOrgCreation
 	ctx.Data["DisableMigrations"] = setting.Repository.DisableMigrations
 	ctx.Data["DisableGitHooks"] = setting.DisableGitHooks
-	ctx.Data["DisableImportLocal"] = !setting.ImportLocalPaths
 	ctx.Data["AllowedUserVisibilityModes"] = setting.Service.AllowedUserVisibilityModesSlice.ToVisibleTypeSlice()
 	ctx.Data["DisableGravatar"] = setting.Config().Picture.DisableGravatar.Value(ctx)
 }
@@ -407,25 +405,33 @@ func editUserCommon(ctx *context.Context) {
 // EditUser show editing user page
 func EditUser(ctx *context.Context) {
 	editUserCommon(ctx)
-	prepareUserInfo(ctx)
+	u := prepareUserInfo(ctx)
 	if ctx.Written() {
 		return
 	}
+
+	emails, err := user_model.GetEmailAddresses(ctx, u.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["OtherEmails"] = container.FilterSlice(emails, func(email *user_model.EmailAddress) (string, bool) {
+		return email.Email, !email.IsPrimary
+	})
 
 	ctx.HTML(http.StatusOK, tplUserEdit)
 }
 
 // EditUserPost response for editing user
 func EditUserPost(ctx *context.Context) {
-	editUserCommon(ctx)
-	u := prepareUserInfo(ctx)
-	if ctx.Written() {
+	u, err := user_model.GetUserByID(ctx, ctx.PathParamInt64("userid"))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	form := web.GetForm[*forms.AdminEditUserForm](ctx)
-	if ctx.HasError() {
-		ctx.HTML(http.StatusOK, tplUserEdit)
+	form := context.GetFetchActionForm[*forms.AdminEditUserForm](ctx)
+	if ctx.Written() {
 		return
 	}
 
@@ -435,20 +441,15 @@ func EditUserPost(ctx *context.Context) {
 		if err := user_service.RenameUser(ctx, u, form.UserName, ctx.Doer); err != nil {
 			switch {
 			case user_model.IsErrUserIsNotLocal(err):
-				ctx.Data["Err_UserName"] = true
-				ctx.RenderWithErrDeprecated(ctx.Tr("form.username_change_not_local_user"), tplUserEdit, &form)
+				ctx.JSONErrorWithField(ctx.Tr("form.username_change_not_local_user"), "UserName")
 			case user_model.IsErrUserAlreadyExist(err):
-				ctx.Data["Err_UserName"] = true
-				ctx.RenderWithErrDeprecated(ctx.Tr("form.username_been_taken"), tplUserEdit, &form)
+				ctx.JSONErrorWithField(ctx.Tr("form.username_been_taken"), "UserName")
 			case db.IsErrNameReserved(err):
-				ctx.Data["Err_UserName"] = true
-				ctx.RenderWithErrDeprecated(ctx.Tr("user.form.name_reserved", form.UserName), tplUserEdit, &form)
+				ctx.JSONErrorWithField(ctx.Tr("user.form.name_reserved", form.UserName), "UserName")
 			case db.IsErrNamePatternNotAllowed(err):
-				ctx.Data["Err_UserName"] = true
-				ctx.RenderWithErrDeprecated(ctx.Tr("user.form.name_pattern_not_allowed", form.UserName), tplUserEdit, &form)
+				ctx.JSONErrorWithField(ctx.Tr("user.form.name_pattern_not_allowed", form.UserName), "UserName")
 			case db.IsErrNameCharsNotAllowed(err):
-				ctx.Data["Err_UserName"] = true
-				ctx.RenderWithErrDeprecated(ctx.Tr("user.form.name_chars_not_allowed", form.UserName), tplUserEdit, &form)
+				ctx.JSONErrorWithField(ctx.Tr("user.form.name_chars_not_allowed", form.UserName), "UserName")
 			default:
 				ctx.ServerErrorAuto(err)
 			}
@@ -481,20 +482,16 @@ func EditUserPost(ctx *context.Context) {
 	if err := user_service.UpdateAuth(ctx, u, authOpts); err != nil {
 		switch {
 		case errors.Is(err, password.ErrMinLength):
-			ctx.Data["Err_Password"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_too_short", setting.MinPasswordLength), tplUserEdit, &form)
+			ctx.JSONErrorWithField(ctx.Tr("auth.password_too_short", setting.MinPasswordLength), "Password")
 		case errors.Is(err, password.ErrComplexity):
-			ctx.Data["Err_Password"] = true
-			ctx.RenderWithErrDeprecated(password.BuildComplexityError(ctx.Locale), tplUserEdit, &form)
+			ctx.JSONErrorWithField(password.BuildComplexityError(ctx.Locale), "Password")
 		case errors.Is(err, password.ErrIsPwned):
-			ctx.Data["Err_Password"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_pwned", "https://haveibeenpwned.com/Passwords"), tplUserEdit, &form)
+			ctx.JSONErrorWithField(ctx.Tr("auth.password_pwned", "https://haveibeenpwned.com/Passwords"), "Password")
 		case password.IsErrIsPwnedRequest(err):
-			ctx.Data["Err_Password"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_pwned_err"), tplUserEdit, &form)
+			ctx.JSONErrorWithField(ctx.Tr("auth.password_pwned_err"), "Password")
 		case errors.Is(err, util.ErrInvalidArgument):
 			ctx.Flash.Error(err.Error())
-			ctx.Redirect(userLink)
+			ctx.JSONRedirect(userLink)
 		default:
 			ctx.ServerErrorAuto(err)
 		}
@@ -505,11 +502,9 @@ func EditUserPost(ctx *context.Context) {
 		if err := user_service.ReplacePrimaryEmailAddress(ctx, u, form.Email); err != nil {
 			switch {
 			case user_model.IsErrEmailAlreadyUsed(err):
-				ctx.Data["Err_Email"] = true
-				ctx.RenderWithErrDeprecated(ctx.Tr("form.email_been_used"), tplUserEdit, &form)
+				ctx.JSONErrorWithField(ctx.Tr("form.email_been_used"), "Email")
 			case errors.Is(err, util.ErrInvalidArgument):
-				ctx.Data["Err_Email"] = true
-				ctx.RenderWithErrDeprecated(ctx.Tr("form.email_invalid"), tplUserEdit, &form)
+				ctx.JSONErrorWithField(ctx.Tr("form.email_invalid"), "Email")
 			default:
 				ctx.ServerErrorAuto(err)
 			}
@@ -527,7 +522,6 @@ func EditUserPost(ctx *context.Context) {
 		IsActive:                optional.Some(form.Active),
 		IsAdmin:                 user_service.UpdateOptionFieldFromValue(form.Admin),
 		AllowGitHook:            optional.Some(form.AllowGitHook),
-		AllowImportLocal:        optional.Some(form.AllowImportLocal),
 		MaxRepoCreation:         optional.Some(form.MaxRepoCreation),
 		AllowCreateOrganization: optional.Some(form.AllowCreateOrganization),
 		IsRestricted:            optional.Some(form.Restricted),
@@ -539,13 +533,13 @@ func EditUserPost(ctx *context.Context) {
 	if err := user_service.UpdateUser(ctx, u, opts); err != nil {
 		switch {
 		case user_model.IsErrDeleteLastAdminUser(err):
-			ctx.RenderWithErrDeprecated(ctx.Tr("auth.last_admin"), tplUserEdit, &form)
+			ctx.JSONError(ctx.Tr("auth.last_admin"))
 		case errors.Is(err, user_model.ErrBotCanNotBeAdmin):
 			ctx.Flash.Error(ctx.Tr("admin.users.convert_type.admin_not_allowed"))
-			ctx.Redirect(userLink)
+			ctx.JSONRedirect(userLink)
 		case errors.Is(err, util.ErrInvalidArgument):
 			ctx.Flash.Error(err.Error())
-			ctx.Redirect(userLink)
+			ctx.JSONRedirect(userLink)
 		default:
 			ctx.ServerErrorAuto(err)
 		}
@@ -555,14 +549,18 @@ func EditUserPost(ctx *context.Context) {
 	log.Trace("Account profile updated by admin (%s): %s", ctx.Doer.Name, u.Name)
 
 	if form.Reset2FA {
-		if _, _, err := auth.DisableTwoFactor(ctx, u.ID); err != nil {
+		totp, webAuthn, err := auth.DisableTwoFactor(ctx, u.ID)
+		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
+		}
+		if totp+webAuthn > 0 {
+			audit.Record(ctx, audit_model.UserTwoFactorDisable, u)
 		}
 	}
 
 	ctx.Flash.Success(ctx.Tr("admin.users.update_profile_success"))
-	ctx.Redirect(userLink)
+	ctx.JSONRedirect(userLink)
 }
 
 func ImpersonateUser(ctx *context.Context) {

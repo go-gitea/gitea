@@ -177,9 +177,9 @@ func GenerateRepository(ctx context.Context, doer, owner *user_model.User, templ
 		}
 	}
 
-	// 5 - Update the git repository
-	if err = updateGitRepoAfterCreate(ctx, generateRepo); err != nil {
-		return nil, fmt.Errorf("updateGitRepoAfterCreate: %w", err)
+	// 5 - Update git daemon access
+	if err = CheckDaemonExportOK(ctx, generateRepo); err != nil {
+		return nil, fmt.Errorf("CheckDaemonExportOK: %w", err)
 	}
 
 	// 6 - update repository status to be ready

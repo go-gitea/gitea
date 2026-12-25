@@ -33,11 +33,11 @@ import (
 )
 
 const (
-	tplSettingsLFS         templates.TplName = "repo/settings/lfs"
-	tplSettingsLFSLocks    templates.TplName = "repo/settings/lfs_locks"
-	tplSettingsLFSFile     templates.TplName = "repo/settings/lfs_file"
-	tplSettingsLFSFileFind templates.TplName = "repo/settings/lfs_file_find"
-	tplSettingsLFSPointers templates.TplName = "repo/settings/lfs_pointers"
+	tplSettingsLFS         templates.TplName = "repo/settings/lfs/lfs"
+	tplSettingsLFSLocks    templates.TplName = "repo/settings/lfs/lfs_locks"
+	tplSettingsLFSFile     templates.TplName = "repo/settings/lfs/lfs_file"
+	tplSettingsLFSFileFind templates.TplName = "repo/settings/lfs/lfs_file_find"
+	tplSettingsLFSPointers templates.TplName = "repo/settings/lfs/lfs_pointers"
 )
 
 // LFSFiles shows a repository's LFS files
@@ -130,12 +130,7 @@ func LFSLocks(ctx *context.Context) {
 	}
 	defer gitRepo.Close()
 
-	checker, err := attribute.NewBatchChecker(ctx, gitRepo, ctx.Repo.Repository.DefaultBranch, []string{attribute.Lockable})
-	if err != nil {
-		log.Error("Unable to check attributes in %s (%v)", tmpBasePath, err)
-		ctx.ServerErrorAuto(err)
-		return
-	}
+	checker := attribute.NewBatchChecker(ctx, gitRepo, ctx.Repo.Repository.DefaultBranch, []string{attribute.Lockable})
 	defer checker.Close()
 
 	lockables := make([]bool, len(lfsLocks))
@@ -387,6 +382,7 @@ func LFSPointerFiles(ctx *context.Context) {
 		ctx.NotFound()
 		return
 	}
+	ctx.Data["Title"] = ctx.Tr("repo.settings.lfs_findpointerfiles")
 	ctx.Data["PageIsSettingsLFS"] = true
 	ctx.Data["LFSFilesLink"] = ctx.Repo.RepoLink + "/settings/lfs"
 

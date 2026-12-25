@@ -8,6 +8,7 @@ import (
 
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/repository"
 	notify_service "gitea.dev/services/notify"
 )
@@ -27,5 +28,13 @@ func (m *mirrorNotifier) PushCommits(ctx context.Context, _ *user_model.User, re
 }
 
 func (m *mirrorNotifier) SyncPushCommits(ctx context.Context, _ *user_model.User, repo *repo_model.Repository, _ *repository.PushUpdateOptions, _ *repository.PushCommits) {
+	syncPushMirrorWithSyncOnCommit(ctx, repo.ID)
+}
+
+func (m *mirrorNotifier) DeleteRef(ctx context.Context, _ *user_model.User, repo *repo_model.Repository, _ git.RefName) {
+	syncPushMirrorWithSyncOnCommit(ctx, repo.ID)
+}
+
+func (m *mirrorNotifier) SyncDeleteRef(ctx context.Context, _ *user_model.User, repo *repo_model.Repository, _ git.RefName) {
 	syncPushMirrorWithSyncOnCommit(ctx, repo.ID)
 }

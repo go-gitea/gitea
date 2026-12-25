@@ -9,15 +9,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"html"
 	"html/template"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
@@ -25,18 +22,16 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/commitstatus"
+	actions_module "gitea.dev/modules/actions"
 	"gitea.dev/modules/emoji"
 	"gitea.dev/modules/fileicon"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/glob"
-	issue_template "gitea.dev/modules/issue/template"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
-	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/utils"
@@ -49,6 +44,7 @@ import (
 	"gitea.dev/services/forms"
 	git_service "gitea.dev/services/git"
 	"gitea.dev/services/gitdiff"
+	"gitea.dev/services/mergequeue"
 	"gitea.dev/services/notifications"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
@@ -155,17 +151,20 @@ func getPullInfo(ctx *context.Context) (issue *issues_model.Issue, ok bool) {
 
 func (prInfo *pullRequestViewInfo) setTemplateDataMergeTarget(ctx *context.Context) {
 	pull := prInfo.issue.PullRequest
+	headBranchCopyText := pull.HeadBranch
 	if ctx.Repo.Owner.Name == pull.OptionalHeadUserName(ctx) {
 		prInfo.headTarget = pull.HeadBranch
 	} else if pull.HeadRepo == nil {
 		prInfo.headTarget = ctx.Locale.TrString("repo.pull.deleted_branch", pull.HeadBranch)
 	} else {
 		prInfo.headTarget = pull.OptionalHeadUserName(ctx) + "/" + pull.HeadRepo.Name + ":" + pull.HeadBranch
+		headBranchCopyText = prInfo.headTarget
 	}
 	ctx.Data["HeadTarget"] = prInfo.headTarget
 	ctx.Data["BaseTarget"] = pull.BaseBranch
 	headBranchLink := ""
 	if pull.Flow == issues_model.PullRequestFlowGithub {
+		ctx.Data["HeadBranchCopyText"] = headBranchCopyText
 		headBranchExists, _ := git_model.IsBranchExist(ctx, pull.HeadRepoID, pull.HeadBranch)
 		if headBranchExists {
 			headBranchLink = pull.GetHeadBranchLink(ctx)
@@ -235,7 +234,6 @@ func GetMergedBaseCommitID(ctx *context.Context, issue *issues_model.Issue) stri
 			if err == nil {
 				parentCommit = strings.TrimSpace(parentCommit)
 			}
-			// Special case on Git < 2.25 that doesn't fail on immediate empty history
 			if err != nil || parentCommit == "" {
 				log.Info("No known parent commit for PR %d, error: %v", pull.Index, err)
 				// bring at least partial history if it can work
@@ -252,61 +250,61 @@ func GetMergedBaseCommitID(ctx *context.Context, issue *issues_model.Issue) stri
 }
 
 type pullMergeBoxData struct {
-	ShowMergeBox      bool
 	ReloadingInterval int
+	IsMergeStateClean bool // mergeable now without bypass and every check passed, GitHub's "clean" merge state
 
-	TimelineIconClass string
+	StatusCheckData *pullCommitStatusCheckData
 
-	ClosedInfoTitle template.HTML
-	ClosedInfoBody  template.HTML
-
-	enableStatusCheck bool
-	StatusCheckData   *pullCommitStatusCheckData
-	ShowStatusCheck   bool
-	// hasRequiredStatusContexts is true when at least one required status-check context must be satisfied:
-	// the branch protection's own contexts and/or required scoped workflow checks.
-	// The latter gate the merge even when the rule's own status check is disabled.
-	hasRequiredStatusContexts bool
-
-	hasOverridableBlockers     bool
-	canMergeNow                bool // PR is mergeable, either no blocker, or doer can bypass the blockers
-	hasPermToMerge             bool // doer has permission to merge
-	canBypassProtection        bool
-	canBypassProtectionAsAdmin bool
+	hasOverridableBlockers bool
+	canBypassProtection    bool
+	hasOpenDependencies    bool
+	hasPermToMerge         bool
+	mergeSigningError      error
+	mergeBlockers          []template.HTML
 
 	ShowUpdatePullInfo  bool
 	UpdatePrimaryAction *pullUpdateAction
 	UpdateStyleOptions  []*pullUpdateAction
 
+	AutoMerge          *pull_model.AutoMerge
+	AutoMergeStyleName template.HTML
+	CanCancelAutoMerge bool
+
 	MergeFormProps        map[string]any
+	MergeQueueLink        string
+	IsQueued              bool
+	CanDequeue            bool
 	ShowPullCommands      bool
 	ShowMergeInstructions bool
 	AutodetectManualMerge bool
-
-	// don't expose unneeded fields to templates, need more refactoring changes
-	hasStatusCheckBlocker bool
 	IsPullBranchDeletable bool
 
-	isBlockedByApprovals              bool
-	isBlockedByRejection              bool
-	isBlockedByOfficialReviewRequests bool
-	isBlockedByCodeowners             bool
-	isBlockedByOutdatedBranch         bool
-	isBlockedByChangedProtectedFiles  bool
-	requireSigned, willSign           bool
-	signingKeyMergeDisplay            string
+	ReviewSection         *pullMergeBoxSection
+	MergeSection          *pullMergeBoxSection
+	BlockedSection        *pullMergeBoxSection
+	WorkInProgressSection *pullMergeBoxSection
+}
 
-	infoCommitBlockers     pullMergeBoxInfoItemCollection
-	infoProtectionBlockers pullMergeBoxInfoItemCollection
-	infoMergePrompts       pullMergeBoxInfoItemCollection
+// MergeFailureMessage is hook output, shown only to those who could merge
+func (d *pullMergeBoxData) MergeFailureMessage(comment *issues_model.Comment) string {
+	if !d.hasPermToMerge || comment.CommentMetaData == nil {
+		return ""
+	}
+	return comment.CommentMetaData.MergeFailureMessage
+}
 
-	InfoSections []*pullInfoSection
+func (d *pullMergeBoxData) addOverridableBlocker(info template.HTML) {
+	d.hasOverridableBlockers = true
+	d.mergeBlockers = append(d.mergeBlockers, info)
 }
 
 type pullUpdateAction struct {
 	URL      string
-	Text     template.HTML
 	Selected bool
+
+	StyleTitle       template.HTML
+	StyleDescription template.HTML
+	StyleButtonText  template.HTML
 }
 
 // pullRequestViewInfo is a structured type for viewing pull request
@@ -325,6 +323,7 @@ type pullRequestViewInfo struct {
 	MergeBoxData        *pullMergeBoxData
 
 	workInProgressPrefix string
+	queueEntry           *pull_model.MergeQueueEntry
 }
 
 func newPullRequestViewInfo() *pullRequestViewInfo {
@@ -397,20 +396,17 @@ func (prInfo *pullRequestViewInfo) prepareViewFillCompareInfo(ctx *context.Conte
 
 func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.Context) {
 	headCommitID := prInfo.CompareInfo.HeadCommitID
-	if headCommitID == "" || prInfo.issue.IsClosed {
+	if headCommitID == "" {
 		return
 	}
 
 	data := prInfo.MergeBoxData
 
 	var pbRequiredContexts []string
-	data.enableStatusCheck = prInfo.ProtectedBranchRule != nil && prInfo.ProtectedBranchRule.EnableStatusCheck
+	enableStatusCheck := prInfo.ProtectedBranchRule != nil && prInfo.ProtectedBranchRule.EnableStatusCheck
 	if prInfo.ProtectedBranchRule != nil {
 		pbRequiredContexts = prInfo.ProtectedBranchRule.StatusCheckContexts
 	}
-
-	statusCheckData := &pullCommitStatusCheckData{}
-	data.StatusCheckData = statusCheckData
 
 	commitStatuses, err := pull_service.GetLatestPullCommitStatuses(ctx, ctx.Repo.Repository.ID, prInfo.CompareInfo.HeadCommitID)
 	if err != nil {
@@ -424,21 +420,25 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.C
 	} else {
 		requiredContexts = effective
 	}
-	data.hasRequiredStatusContexts = len(requiredContexts) > 0
 
 	git_model.CommitStatusesApplyDoerPermission(ctx, ctx.Doer, commitStatuses)
-	combinedCommitStatus := git_model.CalcCommitStatus(commitStatuses)
-	statusCheckData.ApproveLink = fmt.Sprintf("%s/actions/approve-all-checks?commit_id=%s", ctx.Repo.Repository.Link(), headCommitID)
-	statusCheckData.PullCommitStatuses = commitStatuses
-	if combinedCommitStatus != nil {
-		statusCheckData.pullCommitStatusState = combinedCommitStatus.State
+
+	// Required scoped workflow checks gate the merge even when the branch protection's own status check is disabled
+	if (enableStatusCheck || len(requiredContexts) > 0) && !pull_service.MergeRequiredContextsCommitStatus(commitStatuses, requiredContexts).IsSuccess() {
+		data.hasOverridableBlockers = true
+	}
+	if len(commitStatuses) == 0 && len(requiredContexts) == 0 {
+		if enableStatusCheck { // without a checks section, this is the only place showing why merging is blocked
+			data.addOverridableBlocker(ctx.Locale.Tr("repo.pulls.status_checks_waiting"))
+		}
+		return
 	}
 
-	// Required scoped workflow checks gate the merge even when the branch protection's own status check is disabled,
-	// so the status-check section must render when there are any required contexts, not only when enableStatusCheck is on.
-	data.ShowStatusCheck = data.enableStatusCheck || data.hasRequiredStatusContexts || len(statusCheckData.PullCommitStatuses) > 0
+	statusCheckData := &pullCommitStatusCheckData{}
+	data.StatusCheckData = statusCheckData
+	statusCheckData.ApproveLink = fmt.Sprintf("%s/actions/approve-all-checks?commit_id=%s", ctx.Repo.Repository.Link(), headCommitID)
 
-	runs, err := actions_service.GetRunsFromCommitStatuses(ctx, ctx.Repo.Repository.ID, commitStatuses)
+	runs, err := actions_service.GetRunsFromCommitStatuses(ctx, ctx.Repo.Repository.ID, headCommitID)
 	if err != nil {
 		log.Error("GetRunsFromCommitStatuses: %v", err)
 	}
@@ -451,48 +451,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.C
 		statusCheckData.CanApprove = ctx.Repo.Permission.CanWrite(unit.TypeActions)
 	}
 
-	var missingRequiredChecks []string
-	for _, requiredContext := range requiredContexts {
-		contextFound := false
-		matchesRequiredContext := createRequiredContextMatcher(requiredContext)
-		for _, presentStatus := range commitStatuses {
-			if matchesRequiredContext(presentStatus.Context) {
-				contextFound = true
-				break
-			}
-		}
-
-		if !contextFound {
-			missingRequiredChecks = append(missingRequiredChecks, requiredContext)
-		}
-	}
-	statusCheckData.MissingRequiredChecks = missingRequiredChecks
-
-	statusCheckData.IsContextRequired = func(context string) bool {
-		for _, c := range requiredContexts {
-			if c == context {
-				return true
-			}
-			if gp, err := glob.Compile(c); err != nil {
-				// All newly created status_check_contexts are checked to ensure they are valid glob expressions before being stored in the database.
-				// But some old status_check_context created before glob was introduced may be invalid glob expressions.
-				// So log the error here for debugging.
-				log.Error("compile glob %q: %v", c, err)
-			} else if gp.Match(context) {
-				return true
-			}
-		}
-		return false
-	}
-	statusCheckData.RequiredChecksState = pull_service.MergeRequiredContextsCommitStatus(commitStatuses, requiredContexts)
-
-	if data.enableStatusCheck || data.hasRequiredStatusContexts {
-		if statusCheckData.RequiredChecksState.IsError() || statusCheckData.RequiredChecksState.IsFailure() {
-			data.infoProtectionBlockers.AddErrorItem(ctx.Locale.Tr("repo.pulls.required_status_check_failed"))
-		} else if !statusCheckData.RequiredChecksState.IsSuccess() {
-			data.infoProtectionBlockers.AddErrorItem(ctx.Locale.Tr("repo.pulls.required_status_check_missing"))
-		}
-	}
+	statusCheckData.groupStatuses(commitStatuses, requiredContexts, actions_module.GetCommitActionsStatusMap(ctx, commitStatuses), ctx.Locale)
 }
 
 // prepareViewMergedPullInfo show meta information for a merged pull request view page
@@ -503,33 +462,11 @@ func (prInfo *pullRequestViewInfo) prepareViewMergedPullInfo(ctx *context.Contex
 }
 
 type pullCommitStatusCheckData struct {
-	MissingRequiredChecks   []string          // list of missing required checks
-	IsContextRequired       func(string) bool // function to check whether a context is required
-	RequireApprovalRunCount int               // number of workflow runs that require approval
-	CanApprove              bool              // whether the user can approve workflow runs
-	ApproveLink             string            // link to approve all checks
-	RequiredChecksState     commitstatus.CommitStatusState
-
-	pullCommitStatusState commitstatus.CommitStatusState
-	PullCommitStatuses    []*git_model.CommitStatus
-}
-
-func (d *pullCommitStatusCheckData) CommitStatusCheckPrompt(locale translation.Locale) string {
-	if d.RequiredChecksState.IsPending() || len(d.MissingRequiredChecks) > 0 {
-		return locale.TrString("repo.pulls.status_checking")
-	} else if d.RequiredChecksState.IsSuccess() {
-		if d.pullCommitStatusState.IsFailure() {
-			return locale.TrString("repo.pulls.status_checks_failure_optional")
-		}
-		return locale.TrString("repo.pulls.status_checks_success")
-	} else if d.RequiredChecksState.IsWarning() {
-		return locale.TrString("repo.pulls.status_checks_warning")
-	} else if d.RequiredChecksState.IsFailure() {
-		return locale.TrString("repo.pulls.status_checks_failure_required")
-	} else if d.RequiredChecksState.IsError() {
-		return locale.TrString("repo.pulls.status_checks_error")
-	}
-	return locale.TrString("repo.pulls.status_checking")
+	RequireApprovalRunCount int    // number of workflow runs that require approval
+	CanApprove              bool   // whether the user can approve workflow runs
+	ApproveLink             string // link to approve all checks
+	StatusCheckGroups       []*statusCheckGroup
+	counts                  map[statusCheckKind]int
 }
 
 func getViewPullHeadBranchCommitID(ctx *context.Context, pull *issues_model.PullRequest) (string, error) {
@@ -538,13 +475,13 @@ func getViewPullHeadBranchCommitID(ctx *context.Context, pull *issues_model.Pull
 		if pull.HeadRepo == nil {
 			return "", util.ErrNotExist
 		}
-		headGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, pull.HeadRepo)
+		headGitRepo, err := git.RepositoryFromRequestContext(ctx, pull.HeadRepo)
 		if err != nil {
 			return "", err
 		}
 		return headGitRepo.GetRefCommitID(ctx, git.RefNameFromBranch(pull.HeadBranch).String())
 	case issues_model.PullRequestFlowAGit:
-		baseGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, pull.BaseRepo)
+		baseGitRepo, err := git.RepositoryFromRequestContext(ctx, pull.BaseRepo)
 		if err != nil {
 			return "", err
 		}
@@ -556,6 +493,11 @@ func getViewPullHeadBranchCommitID(ctx *context.Context, pull *issues_model.Pull
 
 func (prInfo *pullRequestViewInfo) prepareViewOpenPullInfo(ctx *context.Context) {
 	pull := prInfo.issue.PullRequest
+	var err error
+	if prInfo.queueEntry, err = pull_model.GetMergeQueueEntryByPullID(ctx, pull.ID); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	if exist, _ := git_model.IsBranchExist(ctx, pull.BaseRepo.ID, pull.BaseBranch); !exist {
 		// if base branch doesn't exist, prepare from the merge base
 		ctx.Data["BaseBranchNotExist"] = true
@@ -589,6 +531,7 @@ func createRequiredContextMatcher(requiredContext string) func(string) bool {
 		}
 	}
 
+	// Legacy status-check contexts can contain invalid glob expressions.
 	return func(contextToCheck string) bool {
 		return requiredContext == contextToCheck
 	}
@@ -661,7 +604,9 @@ func ViewPullCommits(ctx *context.Context) {
 	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
 
 	// For PR commits page
-	PrepareBranchList(ctx)
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		PrepareBranchList(ctx)
+	}
 	if ctx.Written() {
 		return
 	}
@@ -736,6 +681,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	// it's questionable why single commit review can be submitted, but the range commits review cannot be submitted
 	ctx.Data["CanSubmitReview"] = isShowAllCommits || isSingleCommit
 	ctx.Data["IsShowingAllCommits"] = isShowAllCommits
+	ctx.Data["SupportRefreshButton"] = isShowAllCommits && ctx.IsSigned && !issue.IsClosed
 
 	// "commits list" is half-open, half-closed: (base, head]
 	// * base commit is not in the list
@@ -811,6 +757,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		MaxLines:          maxLines,
 		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
 		MaxFiles:          maxFiles,
+		EnableRichDiff:    ctx.Repo.Permission.CanRead(unit.TypeCode),
 	}
 
 	diff, err := gitdiff.GetDiffForRender(ctx, ctx.Repo.RepoLink, gitRepo, diffOptions, files...)
@@ -872,7 +819,8 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		protectedFilePatterns := pb.GetProtectedFilePatterns()
 		if len(protectedFilePatterns) != 0 {
 			for _, file := range diff.Files {
-				file.IsProtected = pb.IsProtectedFile(protectedFilePatterns, file.Name)
+				// when a file is renamed, we need to check both the old and new names against the protected file patterns
+				file.IsProtected = pb.IsProtectedFile(protectedFilePatterns, file.OldName) || pb.IsProtectedFile(protectedFilePatterns, file.Name)
 			}
 		}
 	}
@@ -906,7 +854,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	ctx.Data["DiffNotAvailable"] = diffShortStat.NumFiles == 0
 	ctx.Data["ShowDiffSummaryInToolbar"] = diffShortStat.NumFiles != 0
 
-	if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, issue, ctx.Doer); err != nil {
+	if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, issue, ctx.Doer, ctx.Repo.Permission); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -947,7 +895,9 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
 
 	// For files changed page
-	PrepareBranchList(ctx)
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		PrepareBranchList(ctx)
+	}
 	if ctx.Written() {
 		return
 	}
@@ -958,28 +908,18 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
 		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
 	}
-	if isShowAllCommits && pull.Flow == issues_model.PullRequestFlowGithub {
-		if err := pull.LoadHeadRepo(ctx); err != nil {
+	if isShowAllCommits && pull.Flow == issues_model.PullRequestFlowGithub && pull.HeadRepo != nil && !pull.HasMerged && ctx.Doer != nil {
+		headPerm, err := ctx.DoerRepoPermission(pull.HeadRepo)
+		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
-
-		if pull.HeadRepo != nil {
-			if !pull.HasMerged && ctx.Doer != nil {
-				headPerm, err := access_model.GetDoerRepoPermission(ctx, pull.HeadRepo, ctx.Doer)
-				if err != nil {
-					ctx.ServerErrorAuto(err)
-					return
-				}
-
-				if issues_model.CanMaintainerWriteToBranch(ctx, headPerm, pull.HeadBranch, ctx.Doer) {
-					ctx.Data["CanEditFile"] = true
-					ctx.Data["EditFileTooltip"] = ctx.Tr("repo.editor.edit_this_file")
-					ctx.Data["HeadRepoLink"] = pull.HeadRepo.Link()
-					ctx.Data["HeadBranchName"] = pull.HeadBranch
-					ctx.Data["BackToLink"] = setting.AppSubURL + ctx.Req.URL.RequestURI()
-				}
-			}
+		if issues_model.CanMaintainerWriteToBranch(ctx, headPerm, pull.HeadBranch, ctx.Doer) {
+			ctx.Data["CanEditFile"] = true
+			ctx.Data["EditFileTooltip"] = ctx.Tr("repo.editor.edit_this_file")
+			ctx.Data["HeadRepoLink"] = pull.HeadRepo.Link()
+			ctx.Data["HeadBranchName"] = pull.HeadBranch
+			ctx.Data["BackToLink"] = setting.AppSubURL + ctx.Req.URL.RequestURI()
 		}
 	}
 
@@ -1015,16 +955,7 @@ func UpdatePullRequest(ctx *context.Context) {
 		return
 	}
 
-	if err := issue.PullRequest.LoadBaseRepo(ctx); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	if err := issue.PullRequest.LoadHeadRepo(ctx); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	userUpdateStyles, err := pull_service.CheckUserAllowedToUpdate(ctx, issue.PullRequest, ctx.Doer)
+	userUpdateStyles, err := pull_service.CheckUserAllowedToUpdate(ctx, issue.PullRequest, ctx.Doer, ctx.Repo.Permission)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -1063,6 +994,9 @@ func UpdatePullRequest(ctx *context.Context) {
 				return
 			}
 			ctx.JSONError(flashError)
+			return
+		} else if errors.Is(err, issues_model.ErrQueuedPullHead) {
+			ctx.JSONErrorAuto(err)
 			return
 		}
 		log.Error("Update pull request failed: %v", err)
@@ -1108,7 +1042,7 @@ func MergePullRequest(ctx *context.Context) {
 				ctx.JSONError(ctx.Tr("repo.issues.closed_title"))
 			}
 		case errors.Is(err, pull_service.ErrNoPermissionToMerge):
-			ctx.JSONError(ctx.Tr("repo.pulls.update_not_allowed"))
+			ctx.JSONError(ctx.Tr("repo.pulls.no_merge_access"))
 		case errors.Is(err, pull_service.ErrHasMerged):
 			ctx.JSONError(ctx.Tr("repo.pulls.has_merged"))
 		case errors.Is(err, pull_service.ErrIsWorkInProgress):
@@ -1124,7 +1058,7 @@ func MergePullRequest(ctx *context.Context) {
 		case errors.Is(err, pull_service.ErrDependenciesLeft):
 			ctx.JSONError(ctx.Tr("repo.issues.dependency.pr_close_blocked"))
 		default:
-			ctx.ServerErrorAuto(err)
+			ctx.JSONErrorAuto(err)
 		}
 
 		return
@@ -1164,33 +1098,46 @@ func MergePullRequest(ctx *context.Context) {
 		message += "\n\n" + form.MergeMessageField
 	}
 
-	// There is always a checkbox on the UI (the DeleteBranchAfterMerge is nil if the checkbox is not checked),
-	// just use the user's choice, don't use pull_service.ShouldDeleteBranchAfterMerge to decide
-	deleteBranchAfterMerge := optional.FromPtr(form.DeleteBranchAfterMerge).Value()
+	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, form.DeleteBranchAfterMerge, ctx.Repo.Repository, pr)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 
 	if form.MergeWhenChecksSucceed {
-		// delete all scheduled auto merges
-		_, _ = pull_model.DeleteScheduledAutoMerge(ctx, pr.ID)
 		// schedule auto merge
-		scheduled, err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge)
-		if err != nil {
+		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, deleteBranchAfterMerge); pull_model.IsErrAlreadyScheduledToAutoMerge(err) {
+			ctx.JSONError(ctx.Tr("repo.pulls.auto_merge_already_enabled"))
+			return
+		} else if pull_service.IsErrSHADoesNotMatch(err) {
+			ctx.Flash.Error(ctx.Tr("repo.pulls.head_out_of_date"))
+			ctx.JSONRedirect(issue.Link())
+			return
+		} else if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
-		} else if scheduled {
+		} else {
 			// nothing more to do ...
-			ctx.Flash.Success(ctx.Tr("repo.pulls.auto_merge_newly_scheduled"))
+			ctx.Flash.Success(ctx.Tr("repo.pulls.auto_merge_enabled"))
 			ctx.JSONRedirect(fmt.Sprintf("%s/pulls/%d", ctx.Repo.RepoLink, pr.Index))
 			return
 		}
 	}
 
-	if err := pull_service.Merge(ctx, pr.ID, ctx.Doer, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, false); err != nil {
-		if pull_service.IsErrInvalidMergeStyle(err) {
-			ctx.JSONError(ctx.Tr("repo.pulls.invalid_merge_option"))
-		} else if conflictError, ok := err.(pull_service.ErrMergeConflicts); ok {
+	queued, err := mergequeue.EnqueueIfRequired(ctx, ctx.Doer, pr, form.HeadCommitID, form.ForceMerge, deleteBranchAfterMerge)
+	if queued {
+		ctx.Flash.Success(ctx.Tr("repo.pulls.merge_queue.added"))
+		ctx.JSONRedirect(issue.Link())
+		return
+	}
+	if err == nil {
+		err = pull_service.Merge(ctx, pr.ID, ctx.Doer, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, false)
+	}
+	if err != nil {
+		if conflictError, ok := err.(pull_service.ErrMergeConflicts); ok {
 			flashError, err := ctx.RenderToHTML(tplAlertDetails, map[string]any{
-				"Message": ctx.Tr("repo.editor.merge_conflict"),
-				"Summary": ctx.Tr("repo.editor.merge_conflict_summary"),
+				"Message": ctx.Tr("repo.pulls.merge_conflict"),
+				"Summary": ctx.Tr("repo.pulls.merge_conflict_summary"),
 				"Details": utils.EscapeFlashErrorString(conflictError.StdErr) + "\n" + utils.EscapeFlashErrorString(conflictError.StdOut),
 			})
 			if err != nil {
@@ -1242,7 +1189,7 @@ func MergePullRequest(ctx *context.Context) {
 			}
 			ctx.JSONRedirect(issue.Link())
 		} else {
-			ctx.ServerErrorAuto(err)
+			ctx.JSONErrorAuto(err)
 		}
 		return
 	}
@@ -1282,39 +1229,15 @@ func CancelAutoMergePullRequest(ctx *context.Context) {
 		return
 	}
 
-	exist, autoMerge, err := pull_model.GetScheduledMergeByPullID(ctx, issue.PullRequest.ID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	switch err := automerge.CancelScheduledAutoMerge(ctx, ctx.Doer, issue.PullRequest, ctx.Repo.Permission); {
+	case errors.Is(err, automerge.ErrAutoMergeNotScheduled):
+		ctx.JSONError(ctx.Tr("repo.pulls.auto_merge_not_scheduled"))
+	case err != nil:
+		ctx.JSONErrorAuto(err)
+	default:
+		ctx.Flash.Success(ctx.Tr("repo.pulls.auto_merge_canceled_schedule"))
+		ctx.JSONRedirect(issue.Link())
 	}
-	if !exist {
-		ctx.NotFound()
-		return
-	}
-
-	if ctx.Doer.ID != autoMerge.DoerID {
-		allowed, err := pull_service.IsUserAllowedToMerge(ctx, issue.PullRequest, ctx.Repo.Permission, ctx.Doer)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if !allowed {
-			ctx.HTTPError(http.StatusForbidden, "user has no permission to cancel the scheduled auto merge")
-			return
-		}
-	}
-
-	if err := automerge.RemoveScheduledAutoMerge(ctx, ctx.Doer, issue.PullRequest); err != nil {
-		if db.IsErrNotExist(err) {
-			ctx.Flash.Error(ctx.Tr("repo.pulls.auto_merge_not_scheduled"))
-			ctx.Redirect(fmt.Sprintf("%s/pulls/%d", ctx.Repo.RepoLink, issue.Index))
-			return
-		}
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.Flash.Success(ctx.Tr("repo.pulls.auto_merge_canceled_schedule"))
-	ctx.Redirect(fmt.Sprintf("%s/pulls/%d", ctx.Repo.RepoLink, issue.Index))
 }
 
 func stopTimerIfAvailable(ctx *context.Context, user *user_model.User, issue *issues_model.Issue) error {
@@ -1348,7 +1271,10 @@ func CompareAndPullRequestPost(ctx *context.Context) {
 	repo := ctx.Repo.Repository
 	comparePageInfo := newComparePageInfo()
 	err := comparePageInfo.parseCompareInfo(ctx, ctx.PathParam("*"))
-	if err != nil {
+	if errors.Is(err, util.ErrNotExist) {
+		ctx.JSONErrorNotFound()
+		return
+	} else if err != nil {
 		ctx.JSONErrorAuto(err)
 		return
 	}
@@ -1381,15 +1307,8 @@ func CompareAndPullRequestPost(ctx *context.Context) {
 		return
 	}
 	if pr != nil {
-		ctx.JSONError(ctx.Tr("repo.pulls.new.already_existed"))
+		ctx.JSONError(existingPullRequestMessage(ctx, pr.Index))
 		return
-	}
-
-	content := form.Content
-	if filename := ctx.Req.Form.Get("template-file"); filename != "" {
-		if template, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename); err == nil {
-			content = issue_template.RenderToMarkdown(template, ctx.Req.Form)
-		}
 	}
 
 	pullIssue := &issues_model.Issue{
@@ -1400,7 +1319,7 @@ func CompareAndPullRequestPost(ctx *context.Context) {
 		Poster:      ctx.Doer,
 		MilestoneID: milestoneID,
 		IsPull:      true,
-		Content:     content,
+		Content:     renderTemplateFileContent(ctx, form.Content),
 	}
 	pullRequest := &issues_model.PullRequest{
 		HeadRepoID:          ci.HeadRepo.ID,
@@ -1492,6 +1411,11 @@ func DownloadPullDiffOrPatch(ctx *context.Context, patch bool) {
 	}
 }
 
+func existingPullRequestMessage(ctx *context.Context, index int64) template.HTML {
+	link := htmlutil.HTMLFormat(`<a href="%s/pulls/%d">%s#%d</a>`, ctx.Repo.RepoLink, index, ctx.Repo.Repository.FullName(), index)
+	return ctx.Tr("repo.pulls.has_pull_request_link", link)
+}
+
 // UpdatePullRequestTarget change pull request's target branch
 func UpdatePullRequestTarget(ctx *context.Context) {
 	issue := GetActionIssue(ctx)
@@ -1504,7 +1428,7 @@ func UpdatePullRequestTarget(ctx *context.Context) {
 		return
 	}
 
-	if !ctx.IsSigned || (!issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)) {
+	if !ctx.IsSigned || !ctx.Repo.Permission.CanRead(unit.TypeCode) || (!issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)) {
 		ctx.HTTPError(http.StatusForbidden)
 		return
 	}
@@ -1518,6 +1442,8 @@ func UpdatePullRequestTarget(ctx *context.Context) {
 	if err := pull_service.ChangeTargetBranch(ctx, pr, ctx.Doer, targetBranch); err != nil {
 		var prExistsErr issues_model.ErrPullRequestAlreadyExists
 		switch {
+		case errors.Is(err, pull_service.ErrRetargetQueuedPull):
+			ctx.JSONErrorAuto(err)
 		case git_model.IsErrBranchNotExist(err):
 			errorMessage := ctx.Tr("form.target_branch_not_exist")
 
@@ -1527,8 +1453,7 @@ func UpdatePullRequestTarget(ctx *context.Context) {
 				"user_error": errorMessage,
 			})
 		case errors.As(err, &prExistsErr):
-			RepoRelPath := ctx.Repo.Owner.Name + "/" + ctx.Repo.Repository.Name
-			errorMessage := ctx.Tr("repo.pulls.has_pull_request", html.EscapeString(ctx.Repo.RepoLink+"/pulls/"+strconv.FormatInt(prExistsErr.IssueID, 10)), html.EscapeString(RepoRelPath), prExistsErr.IssueID) // FIXME: Creates url inside locale string
+			errorMessage := existingPullRequestMessage(ctx, prExistsErr.IssueID)
 
 			ctx.Flash.Error(errorMessage)
 			ctx.JSON(http.StatusConflict, map[string]any{
@@ -1564,8 +1489,6 @@ func UpdatePullRequestTarget(ctx *context.Context) {
 		}
 		return
 	}
-	notify_service.PullRequestChangeTargetBranch(ctx, ctx.Doer, pr, targetBranch)
-
 	ctx.JSON(http.StatusOK, map[string]any{
 		"base_branch": pr.BaseBranch,
 	})

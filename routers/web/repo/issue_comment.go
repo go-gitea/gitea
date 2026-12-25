@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strconv"
 
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/renderhelper"
@@ -78,39 +77,6 @@ func NewComment(ctx *context.Context) {
 	if (ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull) || (ctx.IsSigned && issue.IsPoster(ctx.Doer.ID))) &&
 		(form.Status == "reopen" || form.Status == "close") &&
 		!(issue.IsPull && issue.PullRequest.HasMerged) {
-		// TODO: move the code to services package, don't make route handler logic so complex
-		// Duplication and conflict check should apply to reopen pull request.
-		var branchOtherUnmergedPR *issues_model.PullRequest
-		var err error
-		if form.Status == "reopen" && issue.IsPull {
-			pull := issue.PullRequest
-			branchOtherUnmergedPR, err = issues_model.GetUnmergedPullRequest(ctx, pull.HeadRepoID, pull.BaseRepoID, pull.HeadBranch, pull.BaseBranch, pull.Flow)
-			if err != nil {
-				if !issues_model.IsErrPullRequestNotExist(err) {
-					ctx.Flash.Error(ctx.Tr("repo.issues.dependency.pr_close_blocked"))
-				}
-			}
-
-			if branchOtherUnmergedPR != nil {
-				ctx.Flash.Error(ctx.Tr("repo.pulls.open_unmerged_pull_exists", branchOtherUnmergedPR.Index))
-			} else {
-				// sync ref of PR <refs/pulls/pr_index/head> in base repo for a reopened PR
-				if pull.Flow == issues_model.PullRequestFlowGithub {
-					if exist, _ := git_model.IsBranchExist(ctx, pull.HeadRepoID, pull.HeadBranch); !exist {
-						ctx.Flash.Error("The origin branch is delete, cannot reopen.")
-						return
-					}
-					if err := pull_service.PushToBaseRepo(ctx, pull); err != nil {
-						ctx.ServerErrorAuto(err)
-						return
-					}
-				}
-				// Regenerate patch and test conflict.
-				issue.PullRequest.HeadCommitID = ""
-				pull_service.StartPullRequestCheckImmediately(ctx, issue.PullRequest)
-			}
-		}
-
 		if form.Status == "close" && !issue.IsClosed {
 			if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, ""); err != nil {
 				log.Error("CloseIssue: %v", err)
@@ -128,10 +94,15 @@ func NewComment(ctx *context.Context) {
 				}
 				log.Trace("Issue [%d] status changed to closed: %v", issue.ID, issue.IsClosed)
 			}
-		} else if form.Status == "reopen" && issue.IsClosed && branchOtherUnmergedPR == nil {
-			if err := issue_service.ReopenIssue(ctx, issue, ctx.Doer, ""); err != nil {
-				log.Error("ReopenIssue: %v", err)
-				ctx.Flash.Error("Unable to reopen.")
+		} else if form.Status == "reopen" && issue.IsClosed {
+			var err error
+			if issue.IsPull {
+				err = pull_service.ReopenPullRequest(ctx, issue, ctx.Doer)
+			} else {
+				err = issue_service.ReopenIssue(ctx, issue, ctx.Doer, "")
+			}
+			if err != nil {
+				ctx.FlashErrorAuto(err)
 			}
 		}
 	} // end if: handle close or reopen

@@ -18,17 +18,20 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
-	"net/netip"
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"time"
 
+	"gitea.dev/modules/consts"
 	"gitea.dev/modules/egress"
 	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 
 	"github.com/Azure/go-ntlmssp"
 	"golang.org/x/net/proxy"
@@ -42,7 +45,7 @@ const (
 // proxyDialer reaches the operator's proxies, which are configuration rather than user input
 var proxyDialer = &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 
-// copyBuffers beats the reverse proxy's 32 KiB default as it flushes every write, the transport's ReadBufferSize lets a read span chunks
+// copyBuffers uses a 256 KiB buffer, flushing every write.
 type copyBuffers struct{}
 
 func (copyBuffers) Get() []byte { return make([]byte, 256*1024) }
@@ -60,10 +63,10 @@ type server struct {
 
 func newServer(p *policy.Policy, auth string, proxyTLS *tls.Config) *server {
 	s := &server{auth: auth, policy: p, dial: p.NewDialContext(), proxyTLS: cmp.Or(proxyTLS, &tls.Config{})}
-	transport := p.NewHTTPTransport()
-	transport.Proxy = s.upstreamProxy
-	transport.TLSClientConfig = s.proxyTLS.Clone() // the transport adds its ALPN protocols to the config it gets
-	transport.ReadBufferSize = 64 * 1024
+	base := policy.DefaultHTTPTransport()
+	base.TLSClientConfig = s.proxyTLS.Clone() // the transport adds its ALPN protocols to the config it gets
+	base.ReadBufferSize = 64 * 1024
+	transport := p.WrapTransport(base)
 	s.reverseProxy = &httputil.ReverseProxy{
 		Rewrite:       func(*httputil.ProxyRequest) {},
 		Transport:     transport,
@@ -94,25 +97,43 @@ func Run(ctx context.Context) error {
 	handler := newServer(gitPolicy, basicAuth(user), proxyTLS)
 	handler.proxyNTLM = strings.EqualFold(gitOption("http.proxyAuthMethod", "GIT_HTTP_PROXY_AUTHMETHOD"), "ntlm")
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	context.AfterFunc(ctx, func() { _ = srv.Close() })
+	context.AfterFunc(ctx, func() {
+		running.Store(false)
+		_ = srv.Close()
+	})
 	go func() {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			log.Error("git proxy: %v", err)
 		}
 	}()
 	gitcmd.SetExtraEnvs(gitEnvs((&url.URL{Scheme: "http", User: user, Host: ln.Addr().String()}).String()))
+	running.Store(true)
 	return nil
 }
 
-// gitEnvs route git's http(s) remotes through proxyURL and its git:// remotes through MaybeTunnel, command scope config beats every config file and keeps the credentials out of process listings
+var running atomic.Bool
+
+// SSHProxyCommand tunnels ssh like git:// remotes, empty while the proxy isn't running
+func SSHProxyCommand() string {
+	if !running.Load() {
+		return ""
+	}
+	if consts.IsWindows { // Win32-OpenSSH runs it without a POSIX shell
+		return `"` + setting.AppPath + `" %h %p`
+	}
+	return util.ShellEscape(setting.AppPath) + " %h %p"
+}
+
+// gitEnvs routes git remotes through the proxy, keeping credentials out of process listings.
 func gitEnvs(proxyURL string) []string {
 	envs := []string{
 		"GIT_CONFIG_PARAMETERS=" + strings.TrimSpace(os.Getenv("GIT_CONFIG_PARAMETERS")+" 'http.proxy="+proxyURL+"'"),
 		"GIT_HTTP_PROXY_AUTHMETHOD=basic",
 		"no_proxy=", "NO_PROXY=", // git honors no_proxy even for a configured proxy
+		proxyURLEnv + "=" + proxyURL,
 	}
 	if setting.GitConfig.GetOption("core.gitProxy") == "" { // the operator's own git:// proxy command stays in charge
-		envs = append(envs, "GIT_PROXY_COMMAND="+setting.AppPath, proxyURLEnv+"="+proxyURL)
+		envs = append(envs, "GIT_PROXY_COMMAND="+setting.AppPath)
 	}
 	return envs
 }
@@ -146,8 +167,7 @@ func tunnel(proxyURL, target string) error {
 		_, _ = io.Copy(conn, os.Stdin)
 		closeWrite(conn)
 	}()
-	_, err = io.Copy(os.Stdout, conn)
-	return err
+	return copyConn(os.Stdout, conn)
 }
 
 // proxyTLSConfig loads the files of git's http.proxySSL* options, like curl the CA file replaces the system roots
@@ -201,8 +221,11 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	// X-Gitea-Direct marks the git:// helper's tunnels — curl, the only other client,
+	// never sets it — which skip the operator's proxy
+	gitHelper := r.Header.Get(directHeader) != ""
 	dial := s.dialUpstream
-	if r.Header.Get(directHeader) != "" {
+	if gitHelper {
 		dial = func(ctx context.Context, target string) (net.Conn, error) { return s.dial(ctx, "tcp", target) }
 	}
 	upstream, err := dial(ctx, r.URL.Host)
@@ -221,34 +244,26 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		_ = upstream.Close()
 		return
 	}
-	relay(withBuffered(client, buffered.Reader), upstream)
+	relay(withBuffered(client, buffered.Reader), upstream, gitHelper)
 }
 
-// upstreamProxy selects the operator's proxy for req, local targets are dialed directly as they would name the proxy's own host
-func (s *server) upstreamProxy(req *http.Request) (proxyURL *url.URL, err error) {
-	if !isLocalHost(req.URL.Hostname()) {
-		proxyURL, err = s.policy.Proxy(req)
-	}
-	return proxyURL, err
-}
-
-func isLocalHost(host string) bool {
-	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return true
-	}
-	ip, err := netip.ParseAddr(host)
-	return err == nil && (ip.Unmap().IsLoopback() || ip.IsUnspecified())
-}
-
+// dialUpstream dials the CONNECT target directly or through the operator's proxy.
+// Proxied targets are prechecked here; direct targets by the connect-time check.
 func (s *server) dialUpstream(ctx context.Context, target string) (net.Conn, error) {
-	proxyURL, err := s.upstreamProxy(&http.Request{URL: &url.URL{Scheme: "https", Host: strings.TrimSuffix(target, ":443")}})
+	// hostsProxy matches against URL.Host with port, so the default HTTPS port is
+	// stripped here; it should match Hostname() instead — see modules/proxy/proxy.go.
+	proxyURL, err := s.policy.Proxy(&http.Request{URL: &url.URL{Scheme: "https", Host: strings.TrimSuffix(target, ":443")}})
 	switch {
 	case err != nil:
 		return nil, err
 	case proxyURL == nil:
 		return s.dial(ctx, "tcp", target)
-	case proxyURL.Scheme == "socks5" || proxyURL.Scheme == "socks5h":
+	}
+	if err := s.policy.CheckProxiedHostIPs(ctx, &url.URL{Scheme: "https", Host: target}); err != nil {
+		return nil, err
+	}
+	switch proxyURL.Scheme {
+	case "socks5", "socks5h":
 		dialer, err := proxy.FromURL(proxyURL, proxyDialer)
 		if err != nil {
 			return nil, err
@@ -373,19 +388,33 @@ func withBuffered(conn net.Conn, r *bufio.Reader) net.Conn {
 	return &bufferedConn{Conn: conn, r: r}
 }
 
-// relay copies both ways and passes each end of stream on, the git:// protocol needs the half-close
-func relay(client, upstream net.Conn) {
+// relay copies both ways, passing half-closes through for git:// helper tunnels
+// but closing the upstream outright when curl's stream ends.
+func relay(client, upstream net.Conn, halfClose bool) {
 	done := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(upstream, client)
-		closeWrite(upstream)
+		_ = copyConn(upstream, client)
+		if halfClose {
+			closeWrite(upstream)
+		} else {
+			_ = upstream.Close()
+		}
 		close(done)
 	}()
-	_, _ = io.Copy(client, upstream)
+	_ = copyConn(client, upstream)
 	closeWrite(client)
 	<-done
 	_ = client.Close()
 	_ = upstream.Close()
+}
+
+// copyConn falls back to a plain copy on EBADF — https://github.com/go-gitea/gitea/issues/40367
+func copyConn(dst io.Writer, src io.Reader) error {
+	n, err := io.Copy(dst, src)
+	if n == 0 && errors.Is(err, syscall.EBADF) {
+		_, err = io.Copy(struct{ io.Writer }{dst}, struct{ io.Reader }{src})
+	}
+	return err
 }
 
 func closeWrite(conn net.Conn) {

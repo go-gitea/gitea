@@ -17,7 +17,6 @@ import (
 	"gitea.dev/modules/auth/httpauth"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/actions"
 	"gitea.dev/services/oauth2_provider"
@@ -57,7 +56,7 @@ func GetOAuthAccessTokenScopeAndUserID(ctx context.Context, accessToken string) 
 	return accessTokenScope, grant.UserID, grant.ID
 }
 
-// CheckTaskIsRunning verifies that the TaskID corresponds to a running task
+// CheckTaskIsRunning also accepts cancelling tasks, their cleanup steps still need access
 func CheckTaskIsRunning(ctx context.Context, taskID int64) bool {
 	// Verify the task exists
 	task, err := actions_model.GetTaskByID(ctx, taskID)
@@ -65,8 +64,7 @@ func CheckTaskIsRunning(ctx context.Context, taskID int64) bool {
 		return false
 	}
 
-	// Verify that it's running
-	return task.Status == actions_model.StatusRunning
+	return task.Status.In(actions_model.StatusRunning, actions_model.StatusCancelling)
 }
 
 // OAuth2 implements the Auth interface and authenticates requests
@@ -82,18 +80,19 @@ func (o *OAuth2) Name() string {
 // parseToken returns the token from request, and a boolean value
 // representing whether the token exists or not
 func parseToken(req *http.Request) (string, bool) {
-	_ = req.ParseForm()
-	if !setting.DisableQueryAuthToken {
-		// Check token.
-		if token := req.Form.Get("token"); token != "" {
-			return token, true
+	if strings.Contains(req.URL.RawQuery, "token=") {
+		// only parse the legacy query parameters if the query parameters contain "token=" (also includes "access_token=")
+		queryParams := req.URL.Query()
+		if !setting.DisableQueryAuthToken {
+			if token := queryParams.Get("token"); token != "" {
+				return token, true
+			}
+			if token := queryParams.Get("access_token"); token != "" {
+				return token, true
+			}
+		} else if queryParams.Get("token") != "" || queryParams.Get("access_token") != "" {
+			log.Warn("API token sent in query string but DISABLE_QUERY_AUTH_TOKEN=true")
 		}
-		// Check access token.
-		if token := req.Form.Get("access_token"); token != "" {
-			return token, true
-		}
-	} else if req.Form.Get("token") != "" || req.Form.Get("access_token") != "" {
-		log.Warn("API token sent in query string but DISABLE_QUERY_AUTH_TOKEN=true")
 	}
 
 	// check header token
@@ -138,15 +137,14 @@ func (o *OAuth2) userFromToken(ctx context.Context, tokenSHA string) (*user_mode
 		return nil, err
 	}
 
-	t.UpdatedUnix = timeutil.TimeStampNow()
-	if err = auth_model.UpdateAccessToken(ctx, t); err != nil {
-		log.Error("UpdateAccessToken: %v", err)
+	if err = auth_model.TouchAccessToken(ctx, t); err != nil {
+		log.Error("userFromToken: %v", err)
 	}
 	user, err := user_model.GetUserByID(ctx, t.UID)
 	if err != nil {
 		return nil, err
 	}
-	user.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, t.ID, t.Scope)
+	user.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, t.ID, t.Scope, t.ExpiresUnix)
 	return user, nil
 }
 

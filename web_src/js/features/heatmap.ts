@@ -12,9 +12,9 @@ export async function initHeatmap() {
   const el = document.querySelector<HTMLElement>('#user-heatmap');
   if (!el) return;
 
-  try {
+  const loadData = async (year: number) => {
     const url = el.getAttribute('data-heatmap-url')!;
-    const resp = await GET(url);
+    const resp = await GET(`${url}?year=${year}`);
     if (!resp.ok) throw new Error(`Failed to load heatmap data: ${resp.status} ${resp.statusText}`);
     const {heatmapData, totalContributions} = await resp.json() as HeatmapResponse;
 
@@ -31,6 +31,15 @@ export async function initHeatmap() {
 
     const totalFormatted = totalContributions.toLocaleString();
     const textTotalContributions = trString(el.getAttribute('data-locale-total-contributions')!, totalFormatted);
+    return {year, values, textTotalContributions};
+  };
+
+  try {
+    const firstYear = Number(el.getAttribute('data-user-created-year'));
+    const currentYear = new Date().getFullYear();
+    const years = [0, ...Array.from({length: currentYear - firstYear + 1}, (_, idx) => currentYear - idx)]; // 0 means the last 12 months
+    const urlYear = Number(new URLSearchParams(window.location.search).get('year'));
+    const initialData = await loadData(years.includes(urlYear) ? urlYear : 0);
 
     // last heatmap tooltip localization attempt https://github.com/go-gitea/gitea/pull/24131/commits/a83761cbbae3c2e3b4bced71e680f44432073ac8
     const locale = {
@@ -42,12 +51,14 @@ export async function initHeatmap() {
         less: el.getAttribute('data-locale-less'),
       },
       tooltipUnit: 'contributions',
-      textTotalContributions,
       noDataText: el.getAttribute('data-locale-no-contributions'),
+      last12Months: el.getAttribute('data-locale-last-12-months'),
+      previous: el.getAttribute('data-locale-previous'),
+      next: el.getAttribute('data-locale-next'),
     };
 
     const {default: ActivityHeatmap} = await import('../components/ActivityHeatmap.vue');
-    const View = createApp(ActivityHeatmap, {values, locale});
+    const View = createApp(ActivityHeatmap, {years, initialData, loadData, locale});
     View.mount(el);
     el.classList.remove('is-loading');
   } catch (err) {

@@ -5,6 +5,7 @@
 package user
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -13,11 +14,12 @@ import (
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
-	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/audit"
+	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	"gitea.dev/services/forms"
@@ -60,14 +62,7 @@ func ListAccessTokens(ctx *context.APIContext) {
 
 	apiTokens := make([]*api.AccessToken, len(tokens))
 	for i := range tokens {
-		apiTokens[i] = &api.AccessToken{
-			ID:             tokens[i].ID,
-			Name:           tokens[i].Name,
-			TokenLastEight: tokens[i].TokenLastEight,
-			Scopes:         tokens[i].Scope.StringSlice(),
-			Created:        tokens[i].CreatedUnix.AsTime(),
-			Updated:        tokens[i].UpdatedUnix.AsTime(),
-		}
+		apiTokens[i] = convert.ToAccessToken(tokens[i])
 	}
 
 	ctx.SetTotalCountHeader(count)
@@ -101,21 +96,6 @@ func CreateAccessToken(ctx *context.APIContext) {
 
 	form := web.GetForm[*api.CreateAccessTokenOption](ctx)
 
-	t := &auth_model.AccessToken{
-		UID:  ctx.ContextUser.ID,
-		Name: form.Name,
-	}
-
-	exist, err := auth_model.AccessTokenByNameExists(ctx, t)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	if exist {
-		ctx.APIError(http.StatusBadRequest, "access token name has been used already")
-		return
-	}
-
 	scope, err := auth_model.AccessTokenScope(strings.Join(form.Scopes, ",")).Normalize()
 	if err != nil {
 		ctx.APIError(http.StatusBadRequest, fmt.Sprintf("invalid access token scope provided: %v", err))
@@ -125,41 +105,21 @@ func CreateAccessToken(ctx *context.APIContext) {
 		ctx.APIError(http.StatusBadRequest, "access token must have a scope")
 		return
 	}
-	t.Scope = scope
-
-	// a token-authenticated request must not mint a token with a broader scope than its own
-	apiTokenScope, hasApiTokenScope := user_model.GetDoerTokenScope(ctx.Doer)
-	if hasApiTokenScope {
-		hasScope, err := apiTokenScope.CanCreateChildScope(scope)
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-		if !hasScope {
-			ctx.APIError(http.StatusForbidden, "cannot create an access token with a broader scope than the authenticating token")
-			return
-		}
-		// a public-only token must not mint a token that drops the public-only restriction
-		if t.Scope, err = t.Scope.EnforcePublicOnlyFrom(apiTokenScope); err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-	}
-
-	if err := auth_model.NewAccessToken(ctx, t); err != nil {
-		ctx.APIErrorInternal(err)
+	expiresUnix, ok := utils.ParseExpiresAt(ctx, form.ExpiresAt)
+	if !ok {
 		return
 	}
 
-	audit.Record(ctx, audit_model.UserAccessTokenAdd, ctx.ContextUser, "token", t.Name, "token_scope", t.Scope)
+	t := &auth_model.AccessToken{Name: form.Name, Scope: scope, ExpiresUnix: expiresUnix}
+	if err := auth_service.CreateAccessToken(ctx, ctx.Doer, ctx.ContextUser, t); errors.Is(err, util.ErrAlreadyExist) {
+		ctx.APIError(http.StatusBadRequest, err.Error())
+		return
+	} else if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
 
-	ctx.JSON(http.StatusCreated, &api.AccessToken{
-		Name:           t.Name,
-		Token:          t.Token,
-		ID:             t.ID,
-		TokenLastEight: t.TokenLastEight,
-		Scopes:         t.Scope.StringSlice(),
-	})
+	ctx.JSON(http.StatusCreated, convert.ToAccessToken(t))
 }
 
 // DeleteAccessToken delete access tokens
@@ -257,6 +217,7 @@ func CreateOauth2Application(ctx *context.APIContext) {
 		RedirectURIs:               data.RedirectURIs,
 		ConfidentialClient:         data.ConfidentialClient,
 		SkipSecondaryAuthorization: data.SkipSecondaryAuthorization,
+		EnableDeviceFlow:           data.EnableDeviceFlow,
 	})
 	if err != nil {
 		ctx.APIError(http.StatusBadRequest, "error creating oauth2 application")
@@ -433,6 +394,7 @@ func UpdateOauth2Application(ctx *context.APIContext) {
 		ID:                         appID,
 		RedirectURIs:               data.RedirectURIs,
 		ConfidentialClient:         data.ConfidentialClient,
+		EnableDeviceFlow:           data.EnableDeviceFlow,
 		SkipSecondaryAuthorization: data.SkipSecondaryAuthorization,
 	})
 	if err != nil {
@@ -450,6 +412,7 @@ func UpdateOauth2Application(ctx *context.APIContext) {
 	}
 
 	audit.Record(ctx, audit_model.UserOAuth2ApplicationUpdate, ctx.Doer, "oauth2_application", app.Name)
+	audit.Record(ctx, audit_model.UserOAuth2ApplicationSecret, ctx.Doer, "oauth2_application", app.Name)
 
 	ctx.JSON(http.StatusOK, convert.ToOAuth2Application(app))
 }

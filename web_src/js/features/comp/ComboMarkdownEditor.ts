@@ -26,11 +26,7 @@ import type EasyMDE from 'easymde';
 import type Dropzone from '@deltablot/dropzone';
 import {localUserSettings} from '../../modules/user-settings.ts';
 
-/**
- * validate if the given textarea is non-empty.
- * @param {HTMLTextAreaElement} textarea - The textarea element to be validated.
- * @returns {boolean} returns true if validation succeeded.
- */
+/** validate if the given textarea is non-empty. */
 export function validateTextareaNonEmpty(textarea: HTMLTextAreaElement) {
   // When using EasyMDE, the original edit area HTML element is hidden, breaking HTML5 input validation.
   // The workaround (https://github.com/sparksuite/simplemde-markdown-editor/issues/324) doesn't work with contenteditable, so we just show an alert.
@@ -256,7 +252,6 @@ export class ComboMarkdownEditor {
             return;
           }
           this.value(newContent);
-          triggerEditorContentChanged(this.container);
         });
       }
     };
@@ -270,7 +265,7 @@ export class ComboMarkdownEditor {
       formData.append('context', this.previewContext);
       formData.append('text', this.value());
       const resp = this.previewFetch.request(this.previewUrl, {method: 'POST', data: formData});
-      resp.onResponseError((resp) => showErrorToast(`Failed to render preview: ${resp.status} ${resp.statusText}`));
+      resp.onResponseError((details) => showErrorToast(`Failed to render preview: ${details.message}`, {duration: 2500}));
       await resp.fetchText(renderPreview);
     }, {capture: true});
   }
@@ -411,6 +406,7 @@ export class ComboMarkdownEditor {
         this.easyMDE.value(v);
       } else {
         this.textarea.value = v;
+        triggerEditorContentChanged(this.container);
       }
       this.textareaAutosize?.resizeToFit();
     }

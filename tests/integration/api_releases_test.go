@@ -20,6 +20,7 @@ import (
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -113,7 +114,7 @@ func testAPIListReleasesWithWriteToken(t *testing.T) {
 	testAPIListReleasesTagNames(t, link+"?draft=false&pre-release=false", token, []string{"v1.1"}, "exclude drafts and pre-releases")
 	testAPIListReleasesTagNames(t, link+"?pre-release=true", token, []string{"v1.0"}, "only get pre-release")
 	testAPIListReleasesTagNames(t, link+"?draft=true&pre-release=true", token, nil, "there is no pre-release draft")
-	testAPIListReleasesTagNames(t, link+"?tag_filter=v1*", token, []string{"v1.0", "v1.1"}, "prefix tag filter")
+	testAPIListReleasesTagNames(t, link+"?tag_filter=V1*", token, []string{"v1.0", "v1.1"}, "case insensitive prefix tag filter")
 	testAPIListReleasesTagNames(t, link+"?tag_filter=*1.0", token, []string{"v1.0"}, "suffix tag filter")
 	testAPIListReleasesTagNames(t, link+"?tag_filter=*raft*", token, []string{"draft-release"}, "substring tag filter")
 	testAPIListReleasesTagNames(t, link+"?tag_filter=v1._", token, nil, "underscore is not a wildcard")
@@ -248,7 +249,10 @@ func TestAPICreateAndUpdateRelease(t *testing.T) {
 	}
 	unittest.AssertExistsAndLoadBean(t, rel)
 	assert.Equal(t, rel.Note, newRelease.Note)
-	unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID, LatestReleaseID: rel.ID})
+	MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/%s", owner.Name, repo.Name), &api.EditRepoOption{HasReleases: new(true), ImmutableReleases: new(true)}).AddTokenAuth(token), http.StatusOK)
+	assert.Equal(t, rel.ID, repo_model.GetLatestReleaseID(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})))
+	MakeRequest(t, NewRequestWithJSON(t, "PATCH", urlStr, &api.EditReleaseOption{MakeLatest: "true"}).AddTokenAuth(token), http.StatusOK)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID}).IsImmutableReleasesEnabled(t.Context()))
 }
 
 func TestAPICreateRelease(t *testing.T) {
@@ -276,13 +280,14 @@ func TestAPICreateRelease(t *testing.T) {
 
 			if scenario == "InvalidTarget" {
 				urlStr := fmt.Sprintf("/api/v1/repos/%s/%s/releases", owner.Name, repo.Name)
-				req := NewRequestWithJSON(t, "POST", urlStr, &api.CreateReleaseOption{
-					TagName: "i-point-to-an-invalid-target",
-					Title:   "Invalid Target",
-					Target:  "invalid-target",
-				}).AddTokenAuth(token)
-
-				MakeRequest(t, req, http.StatusNotFound)
+				for _, target := range []string{"invalid-target", "refs/pull/2/head"} {
+					req := NewRequestWithJSON(t, "POST", urlStr, &api.CreateReleaseOption{
+						TagName: "i-point-to-an-invalid-target",
+						Title:   "Invalid Target",
+						Target:  target,
+					}).AddTokenAuth(token)
+					MakeRequest(t, req, http.StatusNotFound)
+				}
 			} else {
 				createNewReleaseUsingAPI(t, token, owner, repo, "v0.0.1", "", "v0.0.1", "test")
 			}
@@ -333,8 +338,11 @@ func testAPIGetDraftReleaseByTag(t *testing.T) {
 	req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/releases/tags/%s", owner.Name, repo.Name, tag))
 	MakeRequest(t, req, http.StatusNotFound)
 
-	// user 40 should be able to get draft release because he has write access to the repository
-	token := getUserToken(t, "user40", auth_model.AccessTokenScopeReadRepository)
+	readToken := getUserToken(t, "user40", auth_model.AccessTokenScopeReadRepository)
+	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/releases/tags/%s", owner.Name, repo.Name, tag)).AddTokenAuth(readToken)
+	MakeRequest(t, req, http.StatusNotFound)
+
+	token := getUserToken(t, "user40", auth_model.AccessTokenScopeWriteRepository)
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/releases/tags/%s", owner.Name, repo.Name, tag)).AddTokenAuth(token)
 	resp := MakeRequest(t, req, http.StatusOK)
 	release := DecodeJSON(t, resp, &api.Release{})
@@ -349,7 +357,7 @@ func testAPIGetDraftReleaseByTag(t *testing.T) {
 	MakeRequest(t, req, http.StatusNotFound)
 
 	// user 2 should be able to get draft release because he is the publisher
-	user2Token := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
+	user2Token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/releases/tags/%s", owner.Name, repo.Name, tag)).AddTokenAuth(user2Token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	release = DecodeJSON(t, resp, &api.Release{})
@@ -424,6 +432,7 @@ func TestAPIUploadAssetRelease(t *testing.T) {
 			attachment := DecodeJSON(t, resp, &api.Attachment{})
 			assert.Equal(t, filename, attachment.Name)
 			assert.EqualValues(t, len(bufImageBytes), attachment.Size)
+			assert.Equal(t, "sha256:"+base.EncodeSha256(string(bufImageBytes)), attachment.Digest)
 		})
 		t.Run("UploadWithName", func(t *testing.T) {
 			resp := performUpload(t, assetURL+"?name=test-asset", bufImageBytes, http.StatusCreated)

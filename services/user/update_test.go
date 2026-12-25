@@ -42,7 +42,6 @@ func TestUpdateUser(t *testing.T) {
 		Location:                     optional.Some("location"),
 		Description:                  optional.Some("description"),
 		AllowGitHook:                 optional.Some(true),
-		AllowImportLocal:             optional.Some(true),
 		MaxRepoCreation:              optional.Some(10),
 		IsRestricted:                 optional.Some(true),
 		IsActive:                     optional.Some(false),
@@ -65,7 +64,6 @@ func TestUpdateUser(t *testing.T) {
 		assert.Equal(t, opts.Location.Value(), user.Location)
 		assert.Equal(t, opts.Description.Value(), user.Description)
 		assert.Equal(t, opts.AllowGitHook.Value(), user.AllowGitHook)
-		assert.Equal(t, opts.AllowImportLocal.Value(), user.AllowImportLocal)
 		assert.Equal(t, opts.MaxRepoCreation.Value(), user.MaxRepoCreation)
 		assert.Equal(t, opts.IsRestricted.Value(), user.IsRestricted)
 		assert.Equal(t, opts.IsActive.Value(), user.IsActive)
@@ -80,6 +78,11 @@ func TestUpdateUser(t *testing.T) {
 	}
 	assertUpdatedUser(user)
 	assertUpdatedUser(unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 28}))
+
+	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
+	org := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
+	assert.NoError(t, UpdateUser(t.Context(), org, &UpdateOptions{RepoAdminChangeTeamAccess: optional.Some(!org.RepoAdminChangeTeamAccess)}))
+	unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.OrganizationTeamAccess, ScopeType: audit_model.ScopeOrganization, ScopeID: org.ID})
 }
 
 func TestUpdateAuth(t *testing.T) {
@@ -101,10 +104,12 @@ func TestUpdateAuth(t *testing.T) {
 	assert.NotEqual(t, userCopy.Passwd, user.Passwd)
 	assert.NotEqual(t, userCopy.Salt, user.Salt)
 
+	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 	assert.NoError(t, UpdateAuth(t.Context(), user, &UpdateAuthOptions{
 		ProhibitLogin: optional.Some(true),
 	}))
 	assert.True(t, user.ProhibitLogin)
+	unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserProhibitLogin, ScopeType: audit_model.ScopeUser, ScopeID: user.ID})
 
 	assert.ErrorIs(t, UpdateAuth(t.Context(), user, &UpdateAuthOptions{
 		Password: optional.Some("aaaa"),

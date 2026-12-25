@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/issues"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/charset"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -133,7 +134,7 @@ func prepareEditorCommitSubmittedForm[T forms.CommitCommonFormInterface](ctx *co
 
 	// check commit behavior
 	fromBaseBranch := ctx.FormString("from_base_branch")
-	if fromBaseBranch != "" && ctx.Repo.Repository.BaseRepo == nil {
+	if fromBaseBranch != "" && (ctx.Repo.Repository.BaseRepo == nil || !git.IsValidRefPattern(fromBaseBranch)) {
 		ctx.NotFound()
 		return nil
 	}
@@ -352,6 +353,18 @@ func EditFilePost(ctx *context.Context) {
 		return
 	}
 
+	var oldContent string
+	if operation == "update" {
+		commit, err := ctx.Repo.GitRepo.GetBranchCommit(ctx, parsed.OldBranchName) // when editing in a fork, ctx.Repo.Commit is not the edited branch
+		if err == nil {
+			oldContent, err = commit.GetFileContent(ctx, ctx.Repo.GitRepo, ctx.Repo.TreePath, int(setting.UI.MaxDisplayFileSize))
+		}
+		if err != nil {
+			editorHandleFileOperationError(ctx, parsed.NewBranchName, err)
+			return
+		}
+	}
+
 	_, err := files_service.ChangeRepoFiles(ctx, ctx.Repo.Repository, ctx.Doer, &files_service.ChangeRepoFilesOptions{
 		LastCommitID: parsed.form.LastCommit,
 		OldBranch:    parsed.OldBranchName,
@@ -362,7 +375,7 @@ func EditFilePost(ctx *context.Context) {
 				Operation:     operation,
 				FromTreePath:  ctx.Repo.TreePath,
 				TreePath:      parsed.form.TreePath,
-				ContentReader: strings.NewReader(strings.ReplaceAll(parsed.form.Content.Value(), "\r", "")),
+				ContentReader: strings.NewReader(editorContentWithDominantLineEnding(parsed.form.Content.Value(), oldContent)),
 			},
 		},
 		Signoff:   parsed.form.Signoff,

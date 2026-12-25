@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gitea.dev/modules/cache"
@@ -23,16 +24,12 @@ import (
 	"github.com/hashicorp/go-version"
 )
 
-const RequiredVersion = "2.34.0" // the minimum Git version required
+const RequiredVersion = "2.43.0" // the minimum Git version required
 
 type Features struct {
 	gitVersion *version.Version
 
-	SupportHashSha256          bool           // >= 2.42, SHA-256 repositories no longer an ‘experimental curiosity’
-	SupportedObjectFormats     []ObjectFormat // sha1, sha256
-	SupportCheckAttrOnBare     bool           // >= 2.40
-	SupportCatFileBatchCommand bool           // >= 2.36, support `git cat-file --batch-command`
-	SupportGitMergeTree        bool           // >= 2.40 // we also need "--merge-base"
+	SupportedObjectFormats []ObjectFormat // sha1, sha256
 }
 
 type GlobalConfigStruct struct {
@@ -77,14 +74,7 @@ func loadGitVersionFeatures() (*Features, error) {
 	}
 
 	features := &Features{gitVersion: ver}
-	features.SupportHashSha256 = features.CheckVersionAtLeast("2.42")
-	features.SupportedObjectFormats = []ObjectFormat{Sha1ObjectFormat}
-	if features.SupportHashSha256 {
-		features.SupportedObjectFormats = append(features.SupportedObjectFormats, Sha256ObjectFormat)
-	}
-	features.SupportCheckAttrOnBare = features.CheckVersionAtLeast("2.40")
-	features.SupportCatFileBatchCommand = features.CheckVersionAtLeast("2.36")
-	features.SupportGitMergeTree = features.CheckVersionAtLeast("2.40") // we also need "--merge-base"
+	features.SupportedObjectFormats = []ObjectFormat{Sha1ObjectFormat, Sha256ObjectFormat}
 	return features, nil
 }
 
@@ -163,7 +153,7 @@ func InitSimple() error {
 
 	// when git works with gnupg (commit signing), there should be a stable home for gnupg commands
 	if _, ok := os.LookupEnv("GNUPGHOME"); !ok {
-		_ = os.Setenv("GNUPGHOME", filepath.Join(gitcmd.HomeDir(), ".gnupg"))
+		_ = os.Setenv("GNUPGHOME", defaultGnupgHome())
 	}
 	return nil
 }
@@ -174,7 +164,21 @@ func InitFull() (err error) {
 	if err = InitSimple(); err != nil {
 		return err
 	}
-	return syncGitConfig(context.Background())
+	// remove keyboxd's stale lock, gpg times out on it after a hostname change, like on container restarts
+	gnupgHome := filepath.Join(gitcmd.HomeDir(), ".gnupg")
+	switch os.Getenv("GNUPGHOME") {
+	case defaultGnupgHome(), gnupgHome:
+		_ = os.Remove(filepath.Join(gnupgHome, "public-keys.d", "pubring.db.lock"))
+	}
+	ctx := context.Background()
+	if err = syncGitConfig(ctx); err != nil {
+		return err
+	}
+	abbrev, _ := configGet(ctx, "core.abbrev")
+	if n, err := strconv.Atoi(abbrev); err == nil && n >= 7 { // markup only links hashes of at least 7 characters
+		setting.GitConfig.ShortHashLength = n
+	}
+	return nil
 }
 
 // RunGitTests helps to init the git module and run tests.

@@ -8,12 +8,14 @@ import (
 	"errors"
 	"net/http"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	wa "gitea.dev/modules/auth/webauthn"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -149,13 +151,10 @@ func WebAuthnPasskeyLogin(ctx *context.Context) {
 		return
 	}
 
-	if err := completePendingLinks(ctx, user); err != nil {
-		ctx.ServerErrorAuto(err)
+	handleSignInFull(ctx, user, ctx.FormBool("remember"))
+	if ctx.Written() {
 		return
 	}
-
-	remember := false // TODO: implement remember me
-	handleSignInFull(ctx, user, remember)
 	ctx.JSONRedirect(consumeAuthRedirectLink(ctx))
 }
 
@@ -211,6 +210,10 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 		_ = ctx.Session.Delete("webauthnAssertion")
 	}()
 
+	if rejectExpiredPendingOAuth2(ctx) {
+		return
+	}
+
 	// Load the user from the db
 	user, err := user_model.GetUserByID(ctx, idSess)
 	if err != nil {
@@ -226,6 +229,7 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 	if err != nil {
 		// Failed authentication attempt.
 		log.Info("Failed authentication attempt for %s from %s: %v", user.Name, ctx.RemoteAddr(), err)
+		audit.RecordAs(ctx, user, audit_model.UserAuthenticationFailTwoFactor, user)
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -236,6 +240,7 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 	if err != nil {
 		// Failed authentication attempt.
 		log.Info("Failed authentication attempt for %s from %s: %v", user.Name, ctx.RemoteAddr(), err)
+		audit.RecordAs(ctx, user, audit_model.UserAuthenticationFailTwoFactor, user)
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -244,6 +249,7 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 	// (This is set if the sign counter is less than the one we have stored.)
 	if cred.Authenticator.CloneWarning {
 		log.Info("Failed authentication attempt for %s from %s: cloned credential", user.Name, ctx.RemoteAddr())
+		audit.RecordAs(ctx, user, audit_model.UserAuthenticationFailTwoFactor, user)
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -261,13 +267,8 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 		return
 	}
 
-	if err := completePendingLinks(ctx, user); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
 	remember := ctx.Session.Get("twofaRemember").(bool) //nolint:forcetypeassert // must exist
-	handleSignInFull(ctx, user, remember)
-	_ = ctx.Session.Delete("twofaUid")
-	ctx.JSONRedirect(consumeAuthRedirectLink(ctx))
+	if finishTwoFactorSignIn(ctx, user, remember) {
+		ctx.JSONRedirect(consumeAuthRedirectLink(ctx))
+	}
 }

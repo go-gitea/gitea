@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -14,7 +15,6 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
-	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
@@ -37,8 +37,8 @@ import (
 	git_service "gitea.dev/services/git"
 	"gitea.dev/services/gitdiff"
 	issue_service "gitea.dev/services/issue"
+	"gitea.dev/services/mergequeue"
 	"gitea.dev/services/notifications"
-	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
 )
@@ -64,6 +64,14 @@ func ListPullRequests(ctx *context.APIContext) {
 	// - name: base_branch
 	//   in: query
 	//   description: Filter by target base branch of the pull request
+	//   type: string
+	// - name: base
+	//   in: query
+	//   description: Alias of `base_branch`, for GitHub compatibility
+	//   type: string
+	// - name: head
+	//   in: query
+	//   description: Filter by head branch of the pull request, as `branch`, `owner:branch` or `owner/repo:branch`
 	//   type: string
 	// - name: state
 	//   in: query
@@ -128,28 +136,45 @@ func ListPullRequests(ctx *context.APIContext) {
 		}
 		posterID = poster.ID
 	}
-	listOptions := utils.GetListOptions(ctx)
-	prs, maxResults, err := issues_model.PullRequests(ctx, ctx.Repo.Repository.ID, &issues_model.PullRequestsOptions{
-		ListOptions: listOptions,
+	opts := &issues_model.PullRequestsOptions{
+		ListOptions: utils.GetListOptions(ctx),
 		IsClosed:    common.ParseIssueFilterStateIsClosed(ctx.FormTrim("state")),
 		SortType:    ctx.FormTrim("sort"),
 		Labels:      labelIDs,
 		MilestoneID: ctx.FormInt64("milestone"),
 		PosterID:    posterID,
-		BaseBranch:  ctx.FormTrim("base_branch"),
-	})
+		BaseBranch:  cmp.Or(ctx.FormTrim("base_branch"), ctx.FormTrim("base")),
+	}
+	if head := ctx.FormTrim("head"); head != "" {
+		opts.HeadRepoIDs, opts.HeadBranch, err = parsePullRequestHead(ctx, head)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		if len(opts.HeadRepoIDs) == 0 {
+			ctx.SetTotalCountHeader(0)
+			ctx.JSON(http.StatusOK, []*api.PullRequest{})
+			return
+		}
+	}
+	prs, maxResults, err := issues_model.PullRequests(ctx, ctx.Repo.Repository.ID, opts)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	if len(opts.HeadRepoIDs) > 0 {
+		for _, pr := range prs {
+			pull_service.StartPullRequestCheckOnView(ctx, pr)
+		}
+	}
+
+	apiPrs, err := convert.ToAPIPullRequests(ctx, ctx.Repo.Repository, ctx.Repo.Permission, prs, ctx.Doer)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
 
-	apiPrs, err := convert.ToAPIPullRequests(ctx, ctx.Repo.Repository, prs, ctx.Doer)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	ctx.SetLinkHeader(maxResults, listOptions.PageSize)
+	ctx.SetLinkHeader(maxResults, opts.PageSize)
 	ctx.SetTotalCountHeader(maxResults)
 	ctx.JSON(http.StatusOK, &apiPrs)
 }
@@ -206,7 +231,9 @@ func GetPullRequest(ctx *context.APIContext) {
 	// Consider API access a view for delayed checking.
 	pull_service.StartPullRequestCheckOnView(ctx, pr)
 
-	ctx.JSON(http.StatusOK, convert.ToAPIPullRequest(ctx, pr, ctx.Doer))
+	apiPullRequest := convert.ToAPIPullRequest(ctx, pr, ctx.Doer)
+	apiPullRequest.MergeableState = pull_service.MergeableState(ctx, pr)
+	ctx.JSON(http.StatusOK, apiPullRequest)
 }
 
 // GetPullRequest returns a single PR based on index
@@ -214,6 +241,7 @@ func GetPullRequestByBaseHead(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/pulls/{base}/{head} repository repoGetPullRequestByBaseHead
 	// ---
 	// summary: Get a pull request by base and head
+	// deprecated: true
 	// produces:
 	// - application/json
 	// parameters:
@@ -295,7 +323,32 @@ func GetPullRequestByBaseHead(ctx *context.APIContext) {
 	// Consider API access a view for delayed checking.
 	pull_service.StartPullRequestCheckOnView(ctx, pr)
 
-	ctx.JSON(http.StatusOK, convert.ToAPIPullRequest(ctx, pr, ctx.Doer))
+	apiPullRequest := convert.ToAPIPullRequest(ctx, pr, ctx.Doer)
+	apiPullRequest.MergeableState = pull_service.MergeableState(ctx, pr)
+	ctx.JSON(http.StatusOK, apiPullRequest)
+}
+
+// parsePullRequestHead treats an inaccessible fork as missing so its existence stays hidden
+func parsePullRequestHead(ctx *context.APIContext, head string) (headRepoIDs []int64, headBranch string, err error) {
+	ownerRepo, headBranch, qualified := strings.Cut(head, ":")
+	if !qualified {
+		return []int64{ctx.Repo.Repository.ID}, head, nil
+	}
+	headOwner, headRepoName, _ := strings.Cut(ownerRepo, "/")
+	headRepos, err := issues_model.FindPullRequestHeadRepos(ctx, ctx.Repo.Repository.ID, headOwner, headRepoName, headBranch)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, headRepo := range headRepos {
+		permHead, err := access_model.GetDoerRepoPermission(ctx, headRepo, ctx.Doer)
+		if err != nil {
+			return nil, "", err
+		}
+		if permHead.HasAnyUnitAccessOrPublicAccess() {
+			headRepoIDs = append(headRepoIDs, headRepo.ID)
+		}
+	}
+	return headRepoIDs, headBranch, nil
 }
 
 // DownloadPullDiffOrPatch render a pull's raw diff or patch
@@ -604,7 +657,7 @@ func EditPullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
+	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -625,7 +678,7 @@ func EditPullRequest(ctx *context.APIContext) {
 			return
 		}
 	}
-	if form.Body != nil {
+	if form.Body != nil && *form.Body != issue.Content {
 		contentVersion := issue.ContentVersion
 		if form.ContentVersion != nil {
 			contentVersion = *form.ContentVersion
@@ -701,7 +754,7 @@ func EditPullRequest(ctx *context.APIContext) {
 			labels = append(labels, orgLabels...)
 		}
 
-		if err = issues_model.ReplaceIssueLabels(ctx, issue, labels, ctx.Doer); err != nil {
+		if err = issue_service.ReplaceLabels(ctx, issue, ctx.Doer, labels); err != nil {
 			ctx.APIErrorInternal(err)
 			return
 		}
@@ -745,7 +798,6 @@ func EditPullRequest(ctx *context.APIContext) {
 			ctx.APIErrorInternal(err)
 			return
 		}
-		notify_service.PullRequestChangeTargetBranch(ctx, ctx.Doer, pr, form.Base)
 	}
 
 	// update allow edits
@@ -817,8 +869,50 @@ func IsPullRequestMerged(ctx *context.APIContext) {
 
 	if pr.HasMerged {
 		ctx.Status(http.StatusNoContent)
+		return
 	}
 	ctx.APIErrorNotFound()
+}
+
+func getPullRequestToMerge(ctx *context.APIContext) *issues_model.PullRequest {
+	pr, err := issues_model.GetPullRequestByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return nil
+	}
+	pr.Issue.Repo = ctx.Repo.Repository
+	return pr
+}
+
+func checkPullMergeable(ctx *context.APIContext, pr *issues_model.PullRequest, checkType pull_service.MergeCheckType, style repo_model.MergeStyle, force bool) bool {
+	err := pull_service.CheckPullMergeable(ctx, ctx.Doer, &ctx.Repo.Permission, pr, checkType, style, force)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, pull_service.ErrIsClosed):
+		ctx.APIErrorNotFound()
+	case errors.Is(err, pull_service.ErrNoPermissionToMerge):
+		ctx.APIError(http.StatusMethodNotAllowed, "User not allowed to merge PR")
+	case errors.Is(err, pull_service.ErrHasMerged):
+		ctx.APIError(http.StatusMethodNotAllowed, "The PR is already merged")
+	case errors.Is(err, pull_service.ErrIsWorkInProgress):
+		ctx.APIError(http.StatusMethodNotAllowed, "Work in progress PRs cannot be merged")
+	case errors.Is(err, pull_service.ErrNotMergeableState):
+		ctx.APIError(http.StatusMethodNotAllowed, "Please try again later")
+	case errors.Is(err, pull_service.ErrNotReadyToMerge), asymkey_service.IsErrWontSign(err), errors.Is(err, pull_service.ErrHeadCommitsNotAllVerified):
+		ctx.APIError(http.StatusMethodNotAllowed, err.Error())
+	default:
+		ctx.APIErrorInternal(err)
+	}
+	return false
+}
+
+func writeMergeError(ctx *context.APIContext, err error) {
+	if pull_service.IsErrSHADoesNotMatch(err) {
+		ctx.APIError(http.StatusConflict, "head out of date")
+	} else {
+		ctx.APIErrorAuto(err)
+	}
 }
 
 // MergePullRequest merges a PR given an index
@@ -852,14 +946,15 @@ func MergePullRequest(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/empty"
+	//   "201":
+	//     "$ref": "#/responses/empty"
 	//   default:
 	//     "$ref": "#/responses/error"
 
 	form := web.GetForm[*forms.MergePullRequestForm](ctx)
 
-	pr, err := issues_model.GetPullRequestByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
-	if err != nil {
-		ctx.APIErrorAuto(err)
+	pr := getPullRequestToMerge(ctx)
+	if pr == nil {
 		return
 	}
 
@@ -868,11 +963,9 @@ func MergePullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if err := pr.LoadIssue(ctx); err != nil {
-		ctx.APIErrorInternal(err)
-		return
+	if form.Do == "" {
+		form.Do = string(util.IfZero(ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig().DefaultMergeStyle, repo_model.MergeStyleMerge))
 	}
-	pr.Issue.Repo = ctx.Repo.Repository
 
 	if ctx.IsSigned {
 		// Update issue-user.
@@ -893,26 +986,7 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 
 	// start with merging by checking
-	if err := pull_service.CheckPullMergeable(ctx, ctx.Doer, &ctx.Repo.Permission, pr, mergeCheckType, repo_model.MergeStyle(form.Do), form.ForceMerge); err != nil {
-		if errors.Is(err, pull_service.ErrIsClosed) {
-			ctx.APIErrorNotFound()
-		} else if errors.Is(err, pull_service.ErrNoPermissionToMerge) {
-			ctx.APIError(http.StatusMethodNotAllowed, "User not allowed to merge PR")
-		} else if errors.Is(err, pull_service.ErrHasMerged) {
-			ctx.APIError(http.StatusMethodNotAllowed, "The PR is already merged")
-		} else if errors.Is(err, pull_service.ErrIsWorkInProgress) {
-			ctx.APIError(http.StatusMethodNotAllowed, "Work in progress PRs cannot be merged")
-		} else if errors.Is(err, pull_service.ErrNotMergeableState) {
-			ctx.APIError(http.StatusMethodNotAllowed, "Please try again later")
-		} else if errors.Is(err, pull_service.ErrNotReadyToMerge) {
-			ctx.APIError(http.StatusMethodNotAllowed, err.Error())
-		} else if asymkey_service.IsErrWontSign(err) {
-			ctx.APIError(http.StatusMethodNotAllowed, err.Error())
-		} else if errors.Is(err, pull_service.ErrHeadCommitsNotAllVerified) {
-			ctx.APIError(http.StatusMethodNotAllowed, err.Error())
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+	if !checkPullMergeable(ctx, pr, mergeCheckType, repo_model.MergeStyle(form.Do), form.ForceMerge) {
 		return
 	}
 
@@ -924,10 +998,6 @@ func MergePullRequest(ctx *context.APIContext) {
 		}
 		ctx.Status(http.StatusOK)
 		return
-	}
-
-	if len(form.Do) == 0 {
-		form.Do = string(repo_model.MergeStyleMerge)
 	}
 
 	message := strings.TrimSpace(form.MergeTitleField)
@@ -960,25 +1030,24 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 
 	if form.MergeWhenChecksSucceed {
-		scheduled, err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge)
-		if err != nil {
-			if pull_model.IsErrAlreadyScheduledToAutoMerge(err) {
-				ctx.APIError(http.StatusConflict, err.Error())
-				return
-			}
-			ctx.APIErrorInternal(err)
-			return
-		} else if scheduled {
-			// nothing more to do ...
+		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, deleteBranchAfterMerge); err != nil {
+			writeMergeError(ctx, err)
+		} else {
 			ctx.Status(http.StatusCreated)
-			return
 		}
+		return
+	}
+
+	if queued, err := mergequeue.EnqueueIfRequired(ctx, ctx.Doer, pr, form.HeadCommitID, form.ForceMerge, deleteBranchAfterMerge); err != nil {
+		writeMergeError(ctx, err)
+		return
+	} else if queued {
+		ctx.Status(http.StatusCreated)
+		return
 	}
 
 	if err := pull_service.Merge(ctx, pr.ID, ctx.Doer, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, false); err != nil {
-		if pull_service.IsErrInvalidMergeStyle(err) {
-			ctx.APIError(http.StatusMethodNotAllowed, fmt.Sprintf("%s is not allowed an allowed merge style for this repository", repo_model.MergeStyle(form.Do)))
-		} else if conflictError, ok := err.(pull_service.ErrMergeConflicts); ok {
+		if conflictError, ok := err.(pull_service.ErrMergeConflicts); ok {
 			ctx.JSON(http.StatusConflict, conflictError)
 		} else if conflictError, ok := err.(pull_service.ErrRebaseConflicts); ok {
 			ctx.JSON(http.StatusConflict, conflictError)
@@ -986,8 +1055,6 @@ func MergePullRequest(ctx *context.APIContext) {
 			ctx.JSON(http.StatusConflict, conflictError)
 		} else if git.IsErrPushOutOfDate(err) {
 			ctx.APIError(http.StatusConflict, "merge push out of date")
-		} else if pull_service.IsErrSHADoesNotMatch(err) {
-			ctx.APIError(http.StatusConflict, "head out of date")
 		} else if errPushRej, ok := err.(*git.ErrPushRejected); ok {
 			if len(errPushRej.Message) == 0 {
 				ctx.APIError(http.StatusConflict, "PushRejected without remote error message")
@@ -995,7 +1062,7 @@ func MergePullRequest(ctx *context.APIContext) {
 				ctx.APIError(http.StatusConflict, "PushRejected with remote message: "+errPushRej.Message)
 			}
 		} else {
-			ctx.APIErrorInternal(err)
+			writeMergeError(ctx, err)
 		}
 		return
 	}
@@ -1171,15 +1238,12 @@ func UpdatePullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if err = pr.LoadBaseRepo(ctx); err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
+	pr.BaseRepo = ctx.Repo.Repository
 	// keep API back-compat: when no style is given, default to "merge" rather than the repo's DefaultUpdateStyle,
 	// so existing API clients keep getting a merge update.
 	rebase := repo_model.UpdateStyle(ctx.FormString("style", string(repo_model.UpdateStyleMerge))) == repo_model.UpdateStyleRebase
 
-	userUpdateStyles, err := pull_service.CheckUserAllowedToUpdate(ctx, pr, ctx.Doer)
+	userUpdateStyles, err := pull_service.CheckUserAllowedToUpdate(ctx, pr, ctx.Doer, ctx.Repo.Permission)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -1208,7 +1272,7 @@ func UpdatePullRequest(ctx *context.APIContext) {
 	ctx.Status(http.StatusOK)
 }
 
-// MergePullRequest cancel an auto merge scheduled for a given PullRequest by index
+// CancelScheduledAutoMerge cancels an auto merge scheduled for a given PullRequest by index
 func CancelScheduledAutoMerge(ctx *context.APIContext) {
 	// swagger:operation DELETE /repos/{owner}/{repo}/pulls/{index}/merge repository repoCancelScheduledAutoMerge
 	// ---
@@ -1249,30 +1313,8 @@ func CancelScheduledAutoMerge(ctx *context.APIContext) {
 		return
 	}
 
-	exist, autoMerge, err := pull_model.GetScheduledMergeByPullID(ctx, pull.ID)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	if !exist {
-		ctx.APIErrorNotFound()
-		return
-	}
-
-	if ctx.Doer.ID != autoMerge.DoerID {
-		allowed, err := pull_service.IsUserAllowedToMerge(ctx, pull, ctx.Repo.Permission, ctx.Doer)
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-		if !allowed {
-			ctx.APIError(http.StatusForbidden, "user has no permission to cancel the scheduled auto merge")
-			return
-		}
-	}
-
-	if err := automerge.RemoveScheduledAutoMerge(ctx, ctx.Doer, pull); err != nil {
-		ctx.APIErrorInternal(err)
+	if err := automerge.CancelScheduledAutoMerge(ctx, ctx.Doer, pull, ctx.Repo.Permission); err != nil {
+		ctx.APIErrorAuto(err)
 	} else {
 		ctx.Status(http.StatusNoContent)
 	}
@@ -1339,12 +1381,12 @@ func GetPullRequestCommits(ctx *context.APIContext) {
 		return
 	}
 
-	baseGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	baseGitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	defer closer.Close()
+	defer baseGitRepo.Close()
 
 	baseRef := git.RefNameFromBranch(pr.BaseBranch)
 	if pr.HasMerged {
@@ -1503,7 +1545,7 @@ func GetPullRequestFiles(ctx *context.APIContext) {
 	startCommitID := compareInfo.CompareBase
 	endCommitID := headCommitID
 
-	maxLines := setting.Git.MaxGitDiffLines
+	listOptions := utils.GetListOptions(ctx)
 
 	// FIXME: If there are too many files in the repo, may cause some unpredictable issues.
 	diffCommonOptions := gitdiff.DiffCommonOptions{
@@ -1515,9 +1557,9 @@ func GetPullRequestFiles(ctx *context.APIContext) {
 		&gitdiff.DiffOptions{
 			DiffCommonOptions: diffCommonOptions,
 			SkipTo:            ctx.FormString("skip-to"),
-			MaxLines:          maxLines,
+			MaxLines:          setting.Git.MaxGitDiffLines,
 			MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
-			MaxFiles:          -1, // GetDiff() will return all files
+			MaxFiles:          listOptions.Page * listOptions.PageSize,
 		})
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -1530,7 +1572,6 @@ func GetPullRequestFiles(ctx *context.APIContext) {
 		return
 	}
 
-	listOptions := utils.GetListOptions(ctx)
 	totalNumberOfFiles := diffShortStat.NumFiles
 	totalNumberOfPages := int(math.Ceil(float64(totalNumberOfFiles) / float64(listOptions.PageSize)))
 

@@ -21,7 +21,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git/gitcmd"
@@ -35,8 +38,8 @@ import (
 const testAuth = "Basic dGVzdDp0ZXN0"
 
 var (
-	allowLoopback = policy.NewPolicy("test", policy.Lax, policy.WithAllow("loopback", ""))
-	blockLoopback = policy.NewPolicy("test", policy.Lax, policy.WithBlock("loopback", ""))
+	allowLoopback = policy.NewPolicy("test", policy.Lax, policy.WithAllowRules(mustRules(policy.RuleSpec{CIDRs: []string{"loopback"}}), ""))
+	blockLoopback = policy.NewPolicy("test", policy.Lax, policy.WithBlockRules(mustRules(policy.RuleSpec{CIDRs: []string{"loopback"}}), ""))
 )
 
 func listen(t *testing.T) net.Listener {
@@ -74,7 +77,7 @@ func startProxy(t *testing.T, srv *server) string {
 }
 
 func viaProxy(u *url.URL) *policy.Policy {
-	return policy.NewPolicy("test", policy.Lax, policy.WithAllow("loopback", ""), policy.WithProxy(http.ProxyURL(u)))
+	return policy.NewPolicy("test", policy.Lax, policy.WithAllowRules(mustRules(policy.RuleSpec{CIDRs: []string{"loopback"}}), ""), policy.WithProxy(http.ProxyURL(u)))
 }
 
 func serve(srv *server, method, target, auth string) *httptest.ResponseRecorder {
@@ -145,7 +148,17 @@ func startSOCKS5(t *testing.T) string {
 			return
 		}
 		_, _ = conn.Write([]byte{1, 0})
-		_ = read(int(read(5)[4]) + 2)
+		// connect request: ver, cmd, rsv, atyp, address, port — the address form depends on atyp
+		head := read(4)
+		switch head[3] {
+		case 1: // IPv4
+			_ = read(4)
+		case 3: // domain name
+			_ = read(int(read(1)[0]))
+		case 4: // IPv6
+			_ = read(16)
+		}
+		_ = read(2) // port
 		_, _ = conn.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
 		_, _ = io.Copy(conn, br)
 	})
@@ -164,12 +177,7 @@ func TestUpstreamProxy(t *testing.T) {
 		assert.ErrorIs(t, err, errStop)
 	}
 	assert.Equal(t, []string{"github.com", "github.com:8443", "[2001:db8::1]"}, seen)
-
-	for _, host := range []string{"localhost", "git.localhost.", "127.0.0.2", "::1", "::ffff:127.0.0.1", "0.0.0.0", "::"} {
-		u, err := s.upstreamProxy(&http.Request{URL: &url.URL{Host: net.JoinHostPort(host, "80")}})
-		assert.NoError(t, err, host)
-		assert.Nil(t, u, host)
-	}
+	// the local-target bypass lives in the policy selector now, tested in egress.TestNewGitPolicy
 }
 
 func TestWriteUpstreamError(t *testing.T) {
@@ -186,19 +194,99 @@ func TestWriteUpstreamError(t *testing.T) {
 	}
 }
 
+type spliceFailConn struct{ net.Conn }
+
+func (spliceFailConn) WriteTo(io.Writer) (int64, error)  { return 0, syscall.EBADF }
+func (spliceFailConn) ReadFrom(io.Reader) (int64, error) { return 0, syscall.EBADF }
+
 func TestRelay(t *testing.T) {
 	t.Parallel()
 	client, clientEnd := net.Pipe()
 	upstreamEnd, upstream := net.Pipe()
 	done := make(chan struct{})
 	go func() {
-		relay(clientEnd, upstreamEnd)
+		relay(spliceFailConn{clientEnd}, upstreamEnd, false)
 		close(done)
 	}()
+	go func() { _, _ = io.Copy(upstream, upstream) }()
+	assertEcho(t, client, bufio.NewReader(client))
 	require.NoError(t, upstream.Close())
 	_, err := client.Read(make([]byte, 1))
 	assert.ErrorIs(t, err, io.EOF)
 	<-done
+}
+
+// tcpPair returns the two ends of a loopback TCP connection
+func tcpPair(t *testing.T) (a, b net.Conn) {
+	t.Helper()
+	ln := listen(t)
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err == nil {
+			accepted <- conn
+		}
+	}()
+	a, err := net.Dial("tcp", ln.Addr().String())
+	require.NoError(t, err)
+	b = <-accepted
+	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+	return a, b
+}
+
+func TestRelayClientCloseEndsTunnel(t *testing.T) {
+	t.Parallel()
+	client, relayClient := tcpPair(t)
+	relayUpstream, remote := tcpPair(t)
+	returned := make(chan struct{})
+	go func() {
+		relay(relayClient, relayUpstream, false)
+		close(returned)
+	}()
+
+	// curl closes the socket once the framed response is complete; the remote
+	// stays open and silent, holding its end of the tunnel
+	require.NoError(t, client.Close())
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the tunnel outlived the client: the silent remote holds it open")
+	}
+	_ = remote.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, err := remote.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, io.EOF, "the upstream was closed outright")
+}
+
+func TestRelayHelperHalfClose(t *testing.T) {
+	t.Parallel()
+	client, relayClient := tcpPair(t)
+	relayUpstream, remote := tcpPair(t)
+	returned := make(chan struct{})
+	go func() {
+		relay(relayClient, relayUpstream, true)
+		close(returned)
+	}()
+
+	// the git:// helper half-closes at end of request and still reads the response
+	tcpClient, ok := client.(*net.TCPConn)
+	require.True(t, ok, "tcpPair dials TCP")
+	require.NoError(t, tcpClient.CloseWrite())
+	_ = remote.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, err := remote.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, io.EOF, "the half-close is passed on to the upstream")
+
+	select {
+	case <-returned:
+		t.Fatal("the tunnel ended on a half-close")
+	default:
+	}
+	_, err = remote.Write([]byte("response"))
+	require.NoError(t, err, "the upstream still writes after the half-close")
+	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, len("response"))
+	_, err = io.ReadFull(client, buf)
+	require.NoError(t, err)
+	assert.Equal(t, "response", string(buf))
 }
 
 func TestProxyCONNECT(t *testing.T) {
@@ -217,6 +305,8 @@ func TestProxyCONNECT(t *testing.T) {
 
 func TestProxyCONNECTOperator(t *testing.T) {
 	t.Parallel()
+	// domain target: the precheck's lookup gets NXDOMAIN and the name-only
+	// fallback applies; wildcard DNS resolving it to a private address would deny
 	const target = "git.example.com:443"
 
 	t.Run("HTTP", func(t *testing.T) {
@@ -344,6 +434,30 @@ func TestProxyCONNECTOperator(t *testing.T) {
 	})
 }
 
+func TestProxyCONNECTPrecheck(t *testing.T) {
+	t.Parallel()
+	echo := startEcho(t)
+	operatorHits := make(chan struct{}, 1)
+	operator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		operatorHits <- struct{}{}
+	}))
+	defer operator.Close()
+	opURL, err := url.Parse(operator.URL)
+	require.NoError(t, err)
+	// loopback is block-listed, so the precheck denies the CONNECT target before
+	// the operator proxy is ever contacted
+	p := policy.NewPolicy("test", policy.Lax,
+		policy.WithBlockRules(mustRules(policy.RuleSpec{CIDRs: []string{"loopback"}}), ""),
+		policy.WithProxy(http.ProxyURL(opURL)))
+	rec := serve(newServer(p, testAuth, nil), http.MethodConnect, echo, testAuth)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	select {
+	case <-operatorHits:
+		t.Fatal("the operator must not be contacted for a denied target")
+	default:
+	}
+}
+
 func TestProxyHTTP(t *testing.T) {
 	t.Parallel()
 
@@ -423,13 +537,16 @@ func TestRun(t *testing.T) {
 	require.NoError(t, err)
 	defer test.MockVariableValue(&setting.Git.HomePath, base)()
 	defer test.MockVariableValue(&setting.AppPath, exe)()
-	defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "127.0.0.1/32")()
+	defer test.MockVariableValue(&setting.Egress)()
+	setting.Egress.Migrations.Allow = []policy.Rule{mustEgressRule(policy.RuleSpec{CIDRs: []string{"127.0.0.1/32"}})}
 	t.Cleanup(func() { gitcmd.SetExtraEnvs(nil) })
 	require.NoError(t, Run(t.Context()))
 
 	stdout, _, runErr := gitcmd.NewCommand("config", "--get", "http.proxy").RunStdString(t.Context())
 	require.NoError(t, runErr)
 	assert.Contains(t, stdout, "http://gitea:")
+	assert.Contains(t, SSHProxyCommand(), exe)
+	assert.True(t, strings.HasSuffix(SSHProxyCommand(), " %h %p"))
 
 	_, port, err := net.SplitHostPort(serveConns(t, func(conn net.Conn) {
 		daemon := exec.Command("git", "daemon", "--inetd", "--export-all", "--base-path="+repos)
@@ -441,4 +558,20 @@ func TestRun(t *testing.T) {
 	_, stderr, runErr := gitcmd.NewCommand("clone", "-q", "--bare").AddDynamicArguments("git://127.0.0.2:"+port+"/repo1_bare", filepath.Join(base, "denied")).RunStdString(t.Context())
 	require.Error(t, runErr)
 	assert.Contains(t, stderr, "target denied by policy")
+}
+
+func mustEgressRule(spec policy.RuleSpec) policy.Rule {
+	rule, err := policy.NewRule(spec)
+	if err != nil {
+		panic(err)
+	}
+	return rule
+}
+
+func mustRules(specs ...policy.RuleSpec) []policy.Rule {
+	rules := make([]policy.Rule, 0, len(specs))
+	for _, spec := range specs {
+		rules = append(rules, mustEgressRule(spec))
+	}
+	return rules
 }

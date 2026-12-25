@@ -266,7 +266,7 @@ func TestIssueListsRespectUnitReadPermission(t *testing.T) {
 				contexttest.LoadRepo(t, ctx, 1) // restores the owner permission of user2
 			}
 			contexttest.LoadGitRepo(t, ctx)
-			defer ctx.Repo.GitRepo.Close()
+
 			ctx.SetPathParam("id", "1")
 			MilestoneIssuesAndPulls(ctx)
 			assert.Equal(t, http.StatusOK, resp.Code)
@@ -276,4 +276,51 @@ func TestIssueListsRespectUnitReadPermission(t *testing.T) {
 		assert.Len(t, view(false), 1)
 		assert.Empty(t, view(true))
 	})
+}
+
+func TestIssuePagesRequireCodeAccess(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+
+	newContext := func(link, index string) *context.Context {
+		ctx, _ := contexttest.MockContext(t, link)
+		contexttest.LoadUser(t, ctx, 5)
+		contexttest.LoadRepo(t, ctx, 1)
+		contexttest.LoadGitRepo(t, ctx)
+		ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeIssues}, {Type: unit.TypePullRequests}}, perm.AccessModeWrite)
+		ctx.SetPathParam("index", index)
+		return ctx
+	}
+
+	ctx := newContext("user2/repo1/issues/new?template=README.md", "")
+	NewIssue(ctx)
+	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
+	assert.Nil(t, ctx.Data["Branches"])
+	assert.Nil(t, ctx.Data["Tags"])
+	assert.Nil(t, ctx.Data[issueTemplateKey])
+
+	ctx = newContext("user2/repo1/issues/1", "1")
+	ViewIssue(ctx)
+	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
+	assert.Nil(t, ctx.Data["Branches"])
+	assert.Nil(t, ctx.Data["Tags"])
+
+	ctx = newContext("user2/repo1/pulls/2/commits", "2")
+	ViewPullCommits(ctx)
+	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
+	assert.Nil(t, ctx.Data["Branches"])
+
+	ctx = newContext("POST user2/repo1/pull/3/target_branch", "3")
+	UpdatePullRequestTarget(ctx)
+	assert.Equal(t, http.StatusForbidden, ctx.Resp.WrittenStatus())
+}
+
+func TestRenderTemplateFileContent(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+
+	ctx, _ := contexttest.MockContext(t, "POST user2/repo1/issues/new")
+	contexttest.LoadUser(t, ctx, 2)
+	contexttest.LoadRepo(t, ctx, 1)
+	contexttest.LoadGitRepo(t, ctx)
+	ctx.Req.Form.Set("template-file", "README.md") // not a YAML issue form, so the submitted content is kept
+	assert.Equal(t, "content", renderTemplateFileContent(ctx, "content"))
 }
