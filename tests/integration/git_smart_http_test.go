@@ -15,6 +15,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -28,6 +29,21 @@ func TestGitSmartHTTP(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
 		testGitSmartHTTP(t, u)
 		testGitSmartHTTPTokenScopes(t)
+		t.Run("OrganizationTokenClone", func(t *testing.T) {
+			user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3, OwnerName: "org3", Name: "repo3"})
+			require.True(t, repo.IsPrivate)
+
+			apiToken := createAPIAccessTokenWithoutCleanUp(t, "org-clone", user, []auth_model.AccessTokenScope{auth_model.AccessTokenScopeAll})
+			uiToken := getTokenForLoggedInUser(t, loginUser(t, user.Name), auth_model.AccessTokenScopeAll)
+			for name, token := range map[string]string{"API": apiToken.Token, "UI": uiToken} {
+				t.Run(name, func(t *testing.T) {
+					cloneURL := u.JoinPath("org3/repo3.git")
+					cloneURL.User = url.UserPassword(user.Name, token)
+					require.NoError(t, git.Clone(t.Context(), cloneURL.String(), t.TempDir(), git.CloneRepoOptions{}))
+				})
+			}
+		})
 		testRenamedRepo(t, u)
 		testGitArchiveRemote(t, u)
 		t.Run("AnonymousAccess-Repo", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, false) })
