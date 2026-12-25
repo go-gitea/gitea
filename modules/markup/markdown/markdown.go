@@ -71,6 +71,7 @@ func (s *goldmarkEmphasisParser) Parse(parent ast.Node, block text.Reader, pc pa
 func goldmarkDefaultParser() parser.Parser {
 	return parser.NewParser(parser.WithBlockParsers(parser.DefaultBlockParsers()...),
 		parser.WithInlineParsers([]gmutil.PrioritizedValue{
+			gmutil.Prioritized(goldmarkNewTaskParser(), 0),
 			gmutil.Prioritized(parser.NewCodeSpanParser(), 100),
 			gmutil.Prioritized(parser.NewLinkParser(), 200),
 			gmutil.Prioritized(parser.NewAutoLinkParser(), 300),
@@ -88,7 +89,6 @@ func specializedMarkdown() (goldmark.Markdown, *internal.RenderVarMutable[intern
 		goldmark.WithExtensions(
 			extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
 			extension.Strikethrough,
-			extension.TaskList,
 			extension.DefinitionList,
 			common.FootnoteExtension,
 			math.NewExtension(internalVar, math.Options{
@@ -226,29 +226,27 @@ func RenderString(ctx *markup.RenderContext, content string) (template.HTML, err
 	return template.HTML(buf.String()), nil
 }
 
+func walkParsed(ctx *markup.RenderContext, content string, walker ast.Walker) {
+	pc := newParserContext(ctx)
+	pc.Set(renderConfigKey, &RenderConfig{})
+	sharedRender, release := acquireMarkdownRender(ctx)
+	defer release()
+	_ = ast.Walk(sharedRender.converter.Parser().Parse(text.NewReader([]byte(content)), parser.WithContext(pc)), walker)
+}
+
 // FeedExcerpt returns the source of the prose rendered by a feed excerpt, truncated outside of inline markup.
 func FeedExcerpt(ctx context.Context, content string) string {
 	rctx := markup.NewRenderContext(ctx)
 	rctx.RenderOptions.FeedExcerpt = true
-	pc := newParserContext(rctx)
-	pc.Set(renderConfigKey, &RenderConfig{})
 	start, texts := len(content), []text.Segment(nil)
-
-	sharedRender, release := acquireMarkdownRender(rctx)
-	defer release()
-	converter := sharedRender.converter
-
-	mdParser := converter.Parser()
-	mdReader := text.NewReader([]byte(content))
-	mdWalker := func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+	walkParsed(rctx, content, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if entering && node.Type() == ast.TypeBlock && node.Lines().Len() > 0 {
 			start = min(start, strings.LastIndexByte(content[:node.Lines().At(0).Start], '\n')+1)
 		} else if textNode, ok := node.(*ast.Text); ok && entering && node.Parent().Type() == ast.TypeBlock {
 			texts = append(texts, textNode.Segment)
 		}
 		return ast.WalkContinue, nil
-	}
-	_ = ast.Walk(mdParser.Parse(mdReader, parser.WithContext(pc)), mdWalker)
+	})
 
 	excerpt := giteautil.EllipsisDisplayString(content[start:], 200)
 	kept, ok := strings.CutSuffix(excerpt, "…")

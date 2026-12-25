@@ -67,7 +67,7 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 		case *ast.Paragraph:
 			g.applyElementDir(v)
 		case *ast.List:
-			g.transformList(ctx, v, rc)
+			g.transformList(v)
 		case *ast.Text:
 			if v.SoftLineBreak() && !v.HardLineBreak() {
 				newLineHardBreak := ctx.RenderOptions.Metas["markdownNewLineHardBreak"] == "true"
@@ -79,6 +79,10 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 			g.transformFencedCodeblock(v, reader)
 		case *ast.Blockquote:
 			return g.transformBlockquote(v, reader)
+		case *east.TaskCheckBox:
+			setTaskPosition(v, v.Pos(), rc)
+		case *ast.HTMLBlock:
+			transformHTMLBlockTasks(v, reader.Source(), rc)
 		}
 		return ast.WalkContinue, nil
 	})

@@ -6,6 +6,8 @@ package markdown_test
 import (
 	"context"
 	"html/template"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -618,4 +620,46 @@ func TestMarkdownCodeBlock(t *testing.T) {
 	testRender("```js,ignore\ncode\n```", jsCommon)
 	testRender("```js ignore\ncode\n```", jsCommon)
 	testRender("    <any&content>\n", prefix+`<code class="chroma language-text">&lt;any&amp;content&gt;`+nl+`</code>`+suffix)
+}
+
+func TestMarkdownTasks(t *testing.T) {
+	rendered, err := markdown.RenderString(markup.NewTestRenderContext(), "| [x] | <ul><li>- [ ] a</li></ul> |\n|---|---|\n\n<ul>\n<li>[X] b</li>\n<li>c</li>\n</ul>\n")
+	assert.NoError(t, err)
+	assert.Equal(t, `<table>
+<thead>
+<tr>
+<th><input type="checkbox" disabled="" data-source-position="2" checked=""/></th>
+<th><ul><li><input type="checkbox" disabled="" data-source-position="18"/>a</li></ul></th>
+</tr>
+</thead>
+</table>
+<ul>
+<li><input type="checkbox" disabled="" data-source-position="56" checked=""/>b</li>
+<li>c</li>
+</ul>`, strings.TrimSpace(string(rendered)))
+
+	rePosition := regexp.MustCompile(`data-source-position="(\d+)"`)
+	for _, testCase := range []struct {
+		input string
+		tasks string
+	}{
+		{"- [x] a\n* [ ] b\n+ [X] c\n\n1. [ ] d\n2) [x] e\n", "[x][ ][X][ ][x]"},
+		{"- [ ] a\n  - [x] nested\n\n> - [x] quoted\n", "[ ][x][x]"},
+		{"> <ul>\n> <li>[x] a</li><li>1. [ ] b</li></ul>\n\n- c\n\n\t<ul>\n\t<li>[x] d</li>\n\t</ul>\n", "[x][ ][x]"},
+		{"| a |\n|---|\n| [x] b |\n| `[x]` |\n| <ul><li>[x]c</li><li>d [x] e</li></ul> |\n", ""},
+		{"<div title=\"<li>[x] a\">\n<!-- <li>[x] b</li> -->\n<ul><li>[x]c</li><li>d [x] e</li></ul>\n</div>\n", ""},
+		{"[x] a\n\n```\n- [x] b\n<li>[x] c</li>\n```\n\n`<li>[x] d</li>`\n", ""},
+	} {
+		rendered, err := markdown.RenderString(markup.NewTestRenderContext(), testCase.input)
+		assert.NoError(t, err)
+		var tasks strings.Builder
+		for _, match := range rePosition.FindAllStringSubmatch(string(rendered), -1) {
+			position, _ := strconv.Atoi(match[1])
+			tasks.WriteString(testCase.input[position : position+len("[x]")])
+		}
+		assert.Equal(t, testCase.tasks, tasks.String(), "input: %s", testCase.input)
+		total := strings.Count(testCase.tasks, "[")
+		stats := markdown.TaskStats{Total: total, Done: total - strings.Count(testCase.tasks, "[ ]")}
+		assert.Equal(t, stats, markdown.GetTaskStats(t.Context(), testCase.input), "input: %s", testCase.input)
+	}
 }
