@@ -28,6 +28,7 @@ type AccessToken struct {
 	TokenSalt      string // only set for legacy pbkdf2 hashes
 	TokenLastEight string `xorm:"INDEX token_last_eight"`
 	Scope          AccessTokenScope
+	ExpiresUnix    timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 
 	CreatedUnix       timeutil.TimeStamp `xorm:"INDEX created"`
 	UpdatedUnix       timeutil.TimeStamp `xorm:"INDEX updated"`
@@ -38,7 +39,7 @@ type AccessToken struct {
 // AfterLoad is invoked from XORM after setting the values of all fields of this object.
 func (t *AccessToken) AfterLoad() {
 	t.HasUsed = t.UpdatedUnix > t.CreatedUnix
-	t.HasRecentActivity = t.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
+	t.HasRecentActivity = t.HasUsed && t.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
 }
 
 func init() {
@@ -64,7 +65,7 @@ func NewAccessToken(ctx context.Context, t *AccessToken) error {
 }
 
 // RegenerateAccessToken regenerates the token value of an existing access token owned by userID, keeping its name and scope.
-func RegenerateAccessToken(ctx context.Context, id, userID int64) (*AccessToken, error) {
+func RegenerateAccessToken(ctx context.Context, id, userID int64, expiresUnix timeutil.TimeStamp) (*AccessToken, error) {
 	t := &AccessToken{}
 	has, err := db.GetEngine(ctx).Where("id=? AND uid=?", id, userID).Get(t)
 	if err != nil {
@@ -74,7 +75,8 @@ func RegenerateAccessToken(ctx context.Context, id, userID int64) (*AccessToken,
 	}
 
 	t.setNewTokenValue()
-	if _, err := db.GetEngine(ctx).ID(t.ID).Cols("token_hash", "token_salt", "token_last_eight").NoAutoTime().Update(t); err != nil {
+	t.ExpiresUnix = expiresUnix
+	if _, err := db.GetEngine(ctx).ID(t.ID).Cols("token_hash", "token_salt", "token_last_eight", "expires_unix").NoAutoTime().Update(t); err != nil {
 		return nil, err
 	}
 	return t, nil
@@ -89,7 +91,7 @@ func (t *AccessToken) DisplayPublicOnly() bool {
 	return publicOnly
 }
 
-// GetAccessTokenBySHA returns access token by given token value
+// GetAccessTokenBySHA returns the unexpired access token by given token value
 func GetAccessTokenBySHA(ctx context.Context, token string) (*AccessToken, error) {
 	if len(token) < 8 {
 		return nil, util.NewNotExistErrorf("access token not found")
@@ -101,6 +103,9 @@ func GetAccessTokenBySHA(ctx context.Context, token string) (*AccessToken, error
 	}
 	for _, t := range tokens {
 		if VerifyToken(ctx, &t, token, t.TokenSalt, t.TokenHash) {
+			if t.ExpiresUnix.IsExpired() {
+				return nil, util.NewNotExistErrorf("access token has expired")
+			}
 			return &t, nil
 		}
 	}

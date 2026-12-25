@@ -12,6 +12,10 @@ const (
 
 	KeyDashboardTab = "dashboardTab"
 
+	KeyOAuth2PendingSignIn = "oauth2PendingSignIn"
+
+	KeyOAuth2Remember = "oauth2Remember"
+
 	// KeySignInMethod records how the current session was authenticated so logout
 	// can decide whether RP-initiated OIDC logout is appropriate.
 	KeySignInMethod = "signInMethod"

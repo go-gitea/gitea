@@ -6,6 +6,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -151,7 +152,7 @@ func TestTaskCancellingFinalizesToCancelled(t *testing.T) {
 			Id:        task.ID,
 			Result:    result,
 			StoppedAt: timestamppb.Now(),
-		})
+		}, nil)
 		require.NoError(t, err)
 		assert.Equal(t, StatusCancelled, updatedTask.Status)
 
@@ -226,7 +227,7 @@ func TestStopTaskCancellingFallsBackToCancelled(t *testing.T) {
 			Id:        task.ID,
 			Result:    runnerv1.Result_RESULT_SUCCESS,
 			StoppedAt: timestamppb.Now(),
-		})
+		}, nil)
 		require.NoError(t, err)
 		assert.Equal(t, StatusCancelled, late.Status)
 		assert.Equal(t, runnerv1.Result_RESULT_CANCELLED, late.Status.AsResult())
@@ -365,7 +366,8 @@ func TestReleaseTaskForRunner(t *testing.T) {
 				require.Equal(t, task.ID, claimed.TaskID)
 				assert.Equal(t, runner.Name, unittest.AssertExistsAndLoadBean(t, &ActionTask{ID: task.ID}).RunnerName)
 
-				require.NoError(t, ReleaseTaskForRunner(t.Context(), task))
+				_, err = ReleaseTaskForRunner(t.Context(), task, StatusWaiting)
+				require.NoError(t, err)
 
 				// Job is back in the waiting queue with no task assigned.
 				released := unittest.AssertExistsAndLoadBean(t, &ActionRunJob{ID: job.ID})
@@ -428,7 +430,8 @@ func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
 	require.NotNil(t, task)
 	assert.Equal(t, job.ID, task.JobID)
 
-	require.NoError(t, ReleaseTaskForRunner(t.Context(), task))
+	_, err = ReleaseTaskForRunner(t.Context(), task, StatusWaiting)
+	require.NoError(t, err)
 	require.NoError(t, UpdateRunnerGroup(t.Context(), group, true, []int64{-1}, []int64{runner.ID}, nil), "a stale selection is ignored with all repositories")
 	task, _, err = CreateTaskForRunner(t.Context(), runner)
 	require.NoError(t, err)
@@ -461,7 +464,8 @@ func TestCreateTaskForRunnerOwnerGroupPrecedence(t *testing.T) {
 	assert.Nil(t, claim(globalRunner), "the owner's group takes precedence for a bare name")
 	task := claim(ownerRunner)
 	require.NotNil(t, task)
-	require.NoError(t, ReleaseTaskForRunner(t.Context(), task))
+	_, err = ReleaseTaskForRunner(t.Context(), task, StatusWaiting)
+	require.NoError(t, err)
 
 	_, err = db.Exec(t.Context(), "UPDATE action_run_job SET runs_on_group = ? WHERE id = ?", "ent/gpu", job.ID)
 	require.NoError(t, err)
@@ -595,6 +599,9 @@ func TestRunnerGroupMembership(t *testing.T) {
 type failFirstStepWrite struct{ fired atomic.Bool }
 
 func (h *failFirstStepWrite) BeforeProcess(c *contexts.ContextHook) (context.Context, error) {
+	if strings.HasPrefix(c.SQL, "INSERT") && slices.Contains(c.Args, any("refused")) {
+		return nil, errors.New("refused")
+	}
 	if !h.fired.Load() && strings.HasPrefix(c.SQL, "UPDATE") && strings.Contains(c.SQL, "action_task_step") {
 		h.fired.Store(true)
 		return nil, errors.New("interrupted")
@@ -613,13 +620,15 @@ func TestUpdateTaskByStateIsAtomic(t *testing.T) {
 	unittest.GetXORMEngine().AddHook(&failFirstStepWrite{})
 	skewed := &timestamppb.Timestamp{Seconds: 1}
 	finalState := &runnerv1.TaskState{Id: task.ID, Result: runnerv1.Result_RESULT_SUCCESS, StoppedAt: skewed, Steps: []*runnerv1.StepState{{StartedAt: skewed}}}
+	outputs := map[string]string{"key": "a\x00b", "other": "refused"}
 	before := timeutil.TimeStampNow()
-	_, err := UpdateTaskByState(t.Context(), task.RunnerID, finalState)
+	_, err := UpdateTaskByState(t.Context(), task.RunnerID, finalState, outputs)
 	require.Error(t, err)
 	assert.Equal(t, StatusRunning, unittest.AssertExistsAndLoadBean(t, &ActionTask{ID: task.ID}).Status)
 	assert.Equal(t, StatusRunning, unittest.AssertExistsAndLoadBean(t, &ActionRunJob{ID: job.ID}).Status)
-	_, err = UpdateTaskByState(t.Context(), task.RunnerID, finalState)
+	_, err = UpdateTaskByState(t.Context(), task.RunnerID, finalState, outputs)
 	require.NoError(t, err)
+	assert.Equal(t, "a b", unittest.AssertExistsAndLoadBean(t, &ActionTaskOutput{TaskID: task.ID}).OutputValue)
 	gotJob := unittest.AssertExistsAndLoadBean(t, &ActionRunJob{ID: job.ID})
 	assert.Equal(t, StatusSuccess, gotJob.Status)
 	assert.GreaterOrEqual(t, gotJob.Stopped, before)
@@ -633,7 +642,7 @@ func TestUpdateTaskByStateReportedSteps(t *testing.T) {
 
 	report := func(t *testing.T, steps []*runnerv1.StepState, reported ...*runnerv1.StepState) []*ActionTaskStep {
 		t.Helper()
-		_, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{Id: task.ID, Steps: steps, ReportedSteps: reported})
+		_, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{Id: task.ID, Steps: steps, ReportedSteps: reported}, nil)
 		require.NoError(t, err)
 		got, err := GetTaskStepsByTaskID(t.Context(), task.ID)
 		require.NoError(t, err)
@@ -694,7 +703,7 @@ func TestUpdateTaskByStateReportedSteps(t *testing.T) {
 		_, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{
 			Id: task.ID, Result: runnerv1.Result_RESULT_FAILURE,
 			ReportedSteps: []*runnerv1.StepState{doneSetup, runningMain, cleanup},
-		})
+		}, nil)
 		require.NoError(t, err)
 		got, err := GetTaskStepsByTaskID(t.Context(), task.ID)
 		require.NoError(t, err)

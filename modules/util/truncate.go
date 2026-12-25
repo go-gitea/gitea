@@ -81,22 +81,21 @@ func ellipsisDisplayString(str string, limit int, widthGuess func(rune) int) (re
 	// because the returned string will also be used as database value. UTF-8 VARCHAR(10) could store 10 rune characters,
 	// So each rune must be countered as at least 1 width.
 	// Even if there are some special Unicode characters (zero-width, combining, etc.), they should NEVER be counted as zero.
-	pos, used := 0, 0
+	used := 0
 	for i, r := range str {
 		encounterInvalid = encounterInvalid || r == utf8.RuneError
-		pos = i
+		offset = i
 		runeWidth := widthGuess(r)
 		if used+runeWidth+3 > limit {
 			break
 		}
 		used += runeWidth
-		offset += utf8.RuneLen(r)
 	}
 
 	// if the remaining are fewer than 3 runes, then maybe we could add them, no need to ellipse
-	if len(str)-pos <= 12 {
+	if len(str)-offset <= 12 {
 		var nextCnt, nextWidth int
-		for _, r := range str[pos:] {
+		for _, r := range str[offset:] {
 			if nextCnt >= 4 {
 				break
 			}

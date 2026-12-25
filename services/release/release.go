@@ -138,6 +138,13 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 			if err != nil {
 				return err
 			}
+			if !rel.IsTag { // unlike tags, releases can be created without code write access
+				if contained, err := git.IsCommitInBranchOrTag(ctx, rel.Repo, commit.ID.String()); err != nil {
+					return err
+				} else if !contained {
+					return util.NewNotExistErrorf("target %q is not in any branch or tag", target)
+				}
+			}
 
 			if len(msg) > 0 {
 				if err = gitRepo.CreateAnnotatedTag(ctx, rel.TagName, msg, commit.ID.String()); err != nil {

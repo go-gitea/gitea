@@ -23,35 +23,20 @@ type camelCaseKeepWholeFilter struct {
 }
 
 func (f *camelCaseKeepWholeFilter) Filter(input analysis.TokenStream) analysis.TokenStream {
-	// First, do exactly what the stock camelCase filter does: split by "camelCase" tokens
-	split := f.inner.Filter(input)
-
-	// Index the resulting position of the *first* sub-token produced for
-	// each original token (matched by start offset), so the duplicated
-	// whole-word token we add below lines up at the same position as the
-	// sub-word it stands in for, instead of drifting out of sync for
-	// fields with more than one original token.
-	posByStart := make(map[int]int, len(split))
-	for _, tok := range split {
-		if _, ok := posByStart[tok.Start]; !ok {
-			posByStart[tok.Start] = tok.Position
-		}
-	}
-
-	rv := make(analysis.TokenStream, 0, len(split)+len(input))
-	rv = append(rv, split...)
-
-	// Then append one extra, un-split copy of every original token, so the
-	// whole word survives as a standalone, independently searchable term.
+	rv := make(analysis.TokenStream, 0, len(input))
+	nextPosition := 1
 	for _, token := range input {
-		dup := *token
-		dup.Term = append([]byte(nil), token.Term...)
-		if pos, ok := posByStart[token.Start]; ok {
-			dup.Position = pos
+		split := f.inner.Filter(analysis.TokenStream{token})
+		for i, part := range split {
+			part.Position = nextPosition + i
 		}
-		rv = append(rv, &dup)
+		rv = append(rv, split...)
+		if len(split) > 1 { // a copy of an unsplit word would make phrase search branch at its position
+			token.Position = nextPosition // line up with the first sub-word
+			rv = append(rv, token)
+		}
+		nextPosition += len(split)
 	}
-
 	return rv
 }
 

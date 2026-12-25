@@ -12,6 +12,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/modules/actions/jobparser"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
@@ -109,16 +110,18 @@ func calledWorkflowInputs(ctx context.Context, run *actions_model.ActionRun, cal
 	if err != nil {
 		return nil, err
 	}
-	for name, value := range workflowCallInputs {
-		maps.DeleteFunc(inputs, func(key string, _ any) bool { return strings.EqualFold(key, name) }) // input names are case-insensitive
-		inputs[name] = value
+	overlaid := make(container.Set[string], len(workflowCallInputs)) // input names are case-insensitive
+	for name := range workflowCallInputs {
+		overlaid.Add(strings.ToLower(name))
 	}
+	maps.DeleteFunc(inputs, func(key string, _ any) bool { return overlaid.Contains(strings.ToLower(key)) })
+	maps.Copy(inputs, workflowCallInputs)
 	return inputs, nil
 }
 
 // evaluateJobIf evaluates a job's `if:`. An invalid `if:` skips the job and is reported in its summary.
-func evaluateJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, job *actions_model.ActionRunJob, vars map[string]string, allNeedsSucceed bool) (bool, error) {
-	shouldStart, err := resolveJobIf(ctx, run, attempt, job, vars, allNeedsSucceed)
+func evaluateJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, job *actions_model.ActionRunJob, jobResults map[string]*jobparser.JobResult, vars map[string]string, allNeedsSucceed bool) (bool, error) {
+	shouldStart, err := resolveJobIf(ctx, run, attempt, job, jobResults, vars, allNeedsSucceed)
 	if errors.Is(err, util.ErrInvalidArgument) {
 		return false, upsertJobErrorSummary(ctx, job, "if", err)
 	}
@@ -130,7 +133,7 @@ func decideJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *act
 	if job.Status != actions_model.StatusWaiting {
 		return nil, nil
 	}
-	shouldStart, err := resolveJobIf(ctx, run, attempt, job, vars, true)
+	shouldStart, err := resolveJobIf(ctx, run, attempt, job, nil, vars, true)
 	if errors.Is(err, util.ErrInvalidArgument) {
 		invalidIf, err = err, nil
 	}
@@ -141,7 +144,7 @@ func decideJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *act
 }
 
 // resolveJobIf evaluates a job's `if:` and returns an invalid `if:` as util.ErrInvalidArgument.
-func resolveJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, job *actions_model.ActionRunJob, vars map[string]string, allNeedsSucceed bool) (bool, error) {
+func resolveJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, job *actions_model.ActionRunJob, jobResults map[string]*jobparser.JobResult, vars map[string]string, allNeedsSucceed bool) (bool, error) {
 	parsedJob, err := job.ParseJob()
 	if err != nil {
 		return false, util.NewInvalidArgumentErrorf("%v", err)
@@ -149,10 +152,6 @@ func resolveJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *ac
 	// Empty `if:` reduces to implicit `success()` - true iff every need finished as Success.
 	if len(parsedJob.If.Value) == 0 {
 		return allNeedsSucceed, nil
-	}
-	jobResults, err := findJobNeedsAndFillJobResults(ctx, job)
-	if err != nil {
-		return false, err
 	}
 	inputs, err := getInputsForJob(ctx, run, job)
 	if err != nil {
@@ -176,7 +175,7 @@ func resolveJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *ac
 }
 
 func upsertJobErrorSummary(ctx context.Context, job *actions_model.ActionRunJob, key string, err error) error {
-	content := fmt.Sprintf("Error when evaluating `%s` for job `%s`.\n\n```\n%v\n```\n", key, job.JobID, err)
+	content := fmt.Sprintf("Error when evaluating `%s` for job `%s`.\n\n```\n%v\n```\n", key, job.JobID, util.TruncateStringBytes(err.Error(), 64*1024))
 	return actions_model.UpsertActionRunJobSummary(ctx, job.RepoID, job.RunID, job.RunAttemptID, job.ID, 0, actions_model.JobSummaryContentTypeMarkdown, []byte(content))
 }
 

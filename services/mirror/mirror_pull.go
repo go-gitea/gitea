@@ -39,7 +39,10 @@ func UpdateAddress(ctx context.Context, doer *user_model.User, m *repo_model.Mir
 	util.RemoveURLCredentials(u.URL)
 
 	remoteName := m.GetRemoteName()
-	repo := m.GetRepository(ctx)
+	if err := m.LoadRepo(ctx); err != nil {
+		return err
+	}
+	repo := m.Repo
 
 	// a key binds to the address it was chosen for, only through a doer who may use it and never under a running sync
 	oldURL, err := git.ParseRemoteAddressURL(ctx, repo, remoteName)
@@ -329,7 +332,10 @@ func SyncPullMirror(ctx context.Context, repoID int64) bool {
 		log.Error("SyncMirrors [repo_id: %v]: unable to GetMirrorByRepoID: %v", repoID, err)
 		return false
 	}
-	m.GetRepository(ctx) // force load repository of mirror
+	if err := m.LoadRepo(ctx); err != nil {
+		log.Error("SyncMirrors [repo_id: %v]: unable to LoadRepo: %v", repoID, err)
+		return false
+	}
 
 	ctx, _, finished := process.GetManager().AddContext(ctx, fmt.Sprintf("Syncing Mirror %s/%s", m.Repo.OwnerName, m.Repo.Name))
 	defer finished()

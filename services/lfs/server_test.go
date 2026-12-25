@@ -22,6 +22,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/context"
 	"gitea.dev/services/contexttest"
 
@@ -116,15 +117,20 @@ func TestAuthenticate(t *testing.T) {
 
 	// a deploy-key doer has no user row, so the token must carry its ext doer data to stay redeemable
 	t.Run("handleLFSToken resolves deploy-key doers", func(t *testing.T) {
-		key, err := deploykey_model.AddDeployKeyToken(t.Context(), repo1.ID, "lfs", perm_model.AccessModeRead)
+		key, err := deploykey_model.AddDeployKey(t.Context(), &deploykey_model.DeployKey{RepoID: repo1.ID, KeyType: deploykey_model.KeyTypeToken, Name: "lfs", Mode: perm_model.AccessModeRead, ExpiresUnix: timeutil.TimeStampNow().Add(60)}, "")
 		require.NoError(t, err)
 		doer := user_model.NewDeployKeyUserWithKeyID(key.ID)
 
-		u, err := handleLFSToken(ctx, getUserToken("download", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeRead)
+		downloadToken := getUserToken("download", doer.ID, repo1, doer.ExtDoerData.EncodeToString())
+		u, err := handleLFSToken(ctx, downloadToken, repo1, perm_model.AccessModeRead)
 		require.NoError(t, err)
 		assert.Equal(t, user_model.DeployKeyUserID, u.ID)
 
 		_, err = handleLFSToken(ctx, getUserToken("upload", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeWrite)
+		assert.ErrorContains(t, err, "no permission to access the repository")
+
+		defer timeutil.MockSet(key.ExpiresUnix.AsTime())()
+		_, err = handleLFSToken(ctx, downloadToken, repo1, perm_model.AccessModeRead)
 		assert.ErrorContains(t, err, "no permission to access the repository")
 	})
 

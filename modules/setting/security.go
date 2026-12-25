@@ -6,10 +6,10 @@ package setting
 import (
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"gitea.dev/modules/auth/password/hash"
-	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/generate"
 	"gitea.dev/modules/log"
 )
@@ -21,12 +21,9 @@ var Security = struct {
 	XContentTypeOptions string
 
 	ContentSecurityPolicyGeneral string // it only supports empty (default policy) or "unset", maybe it can support more in the future
-	EgressMode                   string
-	AllowedHostList              string
 }{
 	XFrameOptions:       "SAMEORIGIN",
 	XContentTypeOptions: "nosniff",
-	EgressMode:          "lax",
 }
 
 // normalizePolicyMode validates a lax/strict egress policy EGRESS_MODE value, empty defaults to lax
@@ -43,22 +40,12 @@ func normalizePolicyMode(mode string) string {
 	}
 }
 
-// checkHostList reports the entries an egress host list drops, a dropped block entry would allow a blocked host so it stops startup
-func checkHostList(key, hostList string, isBlockList bool) {
-	rejected := policy.NewAllowList(hostList, policy.Lax).Rejected()
-	for _, reason := range rejected {
-		LogStartupProblem(1, log.ERROR, "%s ignores an invalid entry: %s", key, reason)
-	}
-	if isBlockList && len(rejected) > 0 {
-		log.Fatal("%s has invalid entries, fix them so no blocked host is allowed", key)
-	}
-}
-
 var (
 	InstallLock                bool
 	SecretKey                  string
 	InternalToken              string // internal access token
 	LogInRememberDays          int
+	LogInRememberMe            string
 	CookieRememberName         string
 	ReverseProxyAuthUser       string
 	ReverseProxyAuthEmail      string
@@ -141,6 +128,10 @@ func generateSaveInternalToken(rootCfg ConfigProvider) {
 func loadSecurityFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("security")
 	LogInRememberDays = sec.Key("LOGIN_REMEMBER_DAYS").MustInt(31)
+	LogInRememberMe = sec.Key("LOGIN_REMEMBER_ME").MustString("checked")
+	if !slices.Contains([]string{"never", "unchecked", "checked", "always"}, LogInRememberMe) {
+		log.Fatal("Invalid LOGIN_REMEMBER_ME option: %s", LogInRememberMe)
+	}
 	SecretKey = loadSecret(sec, "SECRET_KEY_URI", "SECRET_KEY")
 	if SecretKey == "" {
 		// FIXME: https://github.com/go-gitea/gitea/issues/16832
@@ -180,13 +171,6 @@ func loadSecurityFrom(rootCfg ConfigProvider) {
 	if err := sec.MapTo(&Security); err != nil {
 		log.Fatal("Failed to map security settings: %v", err)
 	}
-	egressModeSet := sec.HasKey("EGRESS_MODE")
-	Security.EgressMode = normalizePolicyMode(sec.Key("EGRESS_MODE").String())
-	checkHostList("[security] ALLOWED_HOST_LIST", Security.AllowedHostList, false)
-	if Security.AllowedHostList != "" && !egressModeSet {
-		LogStartupProblem(1, log.WARN, "[security] ALLOWED_HOST_LIST only restricts private hosts in the default lax mode, set EGRESS_MODE = strict to allow only the listed hosts, or lax to keep this")
-	}
-
 	twoFactorAuth := sec.Key("TWO_FACTOR_AUTH").String()
 	switch twoFactorAuth {
 	case "":

@@ -18,8 +18,6 @@ func TestLoadSecurityFrom(t *testing.T) {
 
 	assert.Equal(t, "SAMEORIGIN", Security.XFrameOptions)
 	assert.Equal(t, "nosniff", Security.XContentTypeOptions)
-	assert.Equal(t, "lax", Security.EgressMode)
-	assert.Equal(t, "", Security.AllowedHostList)
 
 	cfg, err := NewConfigProviderFromData(`[security]
 ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET = false
@@ -34,7 +32,5 @@ CONTENT_SECURITY_POLICY_GENERAL = "script-src *; foo"
 	assert.Contains(t, strings.Join(StartupProblems, "\n"), "ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET")
 	assert.Equal(t, "DENY", Security.XFrameOptions)
 	assert.Equal(t, "unset", Security.XContentTypeOptions)
-	assert.Equal(t, "strict", Security.EgressMode)
-	assert.Equal(t, "foo", Security.AllowedHostList)
 	assert.Equal(t, "script-src *; foo", Security.ContentSecurityPolicyGeneral)
 }

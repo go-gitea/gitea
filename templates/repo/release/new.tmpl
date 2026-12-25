@@ -164,7 +164,12 @@
 		<p>{{ctx.Locale.Tr "repo.release.generate_notes_desc"}}</p>
 		<div class="field">
 			<label>{{ctx.Locale.Tr "repo.release.previous_tag"}}</label>
-			<select name="previous_tag" class="ui selection dropdown"></select>
+			<div class="ui selection dropdown">
+				<input type="hidden" name="previous_tag">
+				<div class="default text"></div>
+				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+				<div class="menu"></div>
+			</div>
 		</div>
 		<div class="actions">
 			<button type="button" class="ui primary ok button">{{ctx.Locale.Tr "repo.release.generate_notes"}}</button>

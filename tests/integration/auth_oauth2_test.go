@@ -19,6 +19,8 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/tests"
 
@@ -184,7 +186,6 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		}
 	})
 
-	// TestOAuth2CallbackReactivationGating exercises the gate in handleOAuth2SignIn:
 	// an inactive user can only be reactivated when who was disabled by auto-sync
 	t.Run("OAuth2CallbackReactivationGating", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
@@ -314,13 +315,13 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				Name:         "user in both admin and restricted groups",
 				IsAdmin:      true,
 				IsRestricted: true,
-				SourceName:   "test-group-claims-manual-linking",
+				SourceName:   "test-group-claims-link",
 			},
 			{
 				Name:         "no groups",
 				IsAdmin:      false,
 				IsRestricted: false,
-				SourceName:   "test-no-groups-manual-linking",
+				SourceName:   "test-no-groups-link",
 			},
 		}
 
@@ -369,73 +370,112 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		}
 	})
 
-	// TestOAuth2AutoLinkWithTwoFactor verifies that automatic account linking completes
-	// after the user passes local 2FA when an OIDC identity matches an existing account.
-	t.Run("OAuth2AutoLinkWithTwoFactor", func(t *testing.T) {
+	t.Run("OAuth2TwoFactor", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
 		defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
 		defer test.MockVariableValue(&setting.OAuth2Client.Username, setting.OAuth2UsernameEmail)()
 
-		const (
-			sourceName = "test-oauth-auto-link-2fa"
-			sub        = "oidc-auto-link-2fa-sub"
-			email      = "oidc-auto-link-2fa@example.com"
-			userName   = "oidc-auto-link-2fa"
-		)
+		for _, linked := range []bool{false, true} {
+			t.Run(fmt.Sprintf("linked=%v", linked), func(t *testing.T) {
+				userName := fmt.Sprintf("oidc-2fa-%v", linked)
+				sourceName, sub, email := "test-"+userName, "sub-"+userName, userName+"@example.com"
 
-		srv := newFakeOIDCServer(t, FakeOIDCConfig{Sub: sub, Email: email, Name: "OIDC Auto Link 2FA"})
-		addOAuth2Source(t, sourceName, oauth2.Source{
-			Provider:                      "openidConnect",
-			ClientID:                      "test-client-id",
-			ClientSecret:                  "test-client-secret",
-			OpenIDConnectAutoDiscoveryURL: srv.URL + "/.well-known/openid-configuration",
-		})
-		authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), sourceName)
-		require.NoError(t, err)
+				srv := newFakeOIDCServer(t, FakeOIDCConfig{Sub: sub, Email: email, Groups: []string{"admins"}})
+				addOAuth2Source(t, sourceName, newOIDCSource(srv, true, false))
+				authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), sourceName)
+				require.NoError(t, err)
 
-		localUser := &user_model.User{Name: userName, Email: email}
-		require.NoError(t, user_model.CreateUser(t.Context(), localUser, &user_model.Meta{}))
+				localUser := &user_model.User{Name: userName, Email: email}
+				require.NoError(t, user_model.CreateUser(t.Context(), localUser, &user_model.Meta{}))
+				if linked {
+					require.NoError(t, user_model.LinkExternalToUser(t.Context(), localUser, &user_model.ExternalLoginUser{
+						ExternalID: sub, UserID: localUser.ID, LoginSourceID: authSource.ID, Provider: "openidConnect",
+					}))
+				}
 
-		otpKey, err := totp.Generate(totp.GenerateOpts{
-			SecretSize:  40,
-			Issuer:      "gitea-test",
-			AccountName: localUser.Name,
-		})
-		require.NoError(t, err)
+				otpKey, err := totp.Generate(totp.GenerateOpts{SecretSize: 40, Issuer: "gitea-test", AccountName: localUser.Name})
+				require.NoError(t, err)
+				tfa := &auth_model.TwoFactor{UID: localUser.ID}
+				require.NoError(t, tfa.SetSecret(otpKey.Secret()))
+				scratchToken, err := tfa.GenerateScratchToken()
+				require.NoError(t, err)
+				require.NoError(t, auth_model.NewTwoFactor(t.Context(), tfa))
 
-		tfa := &auth_model.TwoFactor{UID: localUser.ID}
-		require.NoError(t, tfa.SetSecret(otpKey.Secret()))
+				firstFactor := func() *TestSession {
+					session := emptyTestSession(t)
+					resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName+util.Iif(linked, "", "?remember=false")), http.StatusTemporaryRedirect)
+					u, err := url.Parse(resp.Header().Get("Location"))
+					require.NoError(t, err)
+					callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(u.Query().Get("state")))
+					resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+					assert.Contains(t, resp.Header().Get("Location"), "/user/two_factor")
+					return session
+				}
+
+				session := firstFactor()
+				assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: localUser.ID}).IsAdmin)
+				externalLink := &user_model.ExternalLoginUser{ExternalID: sub, LoginSourceID: authSource.ID}
+				if !linked {
+					unittest.AssertCount(t, externalLink, 0)
+				}
+
+				// a second factor answered too late applies nothing and keeps the scratch code
+				unmockTime := timeutil.MockSet(time.Now().Add(time.Hour))
+				resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/two_factor/scratch", map[string]string{"token": scratchToken}), http.StatusOK)
+				unmockTime()
+				assert.Equal(t, "/user/login", test.RedirectURL(resp))
+				assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: localUser.ID}).IsAdmin)
+				assert.True(t, unittest.AssertExistsAndLoadBean(t, &auth_model.TwoFactor{UID: localUser.ID}).VerifyScratchToken(scratchToken))
+
+				session = firstFactor()
+				passcode, err := totp.GenerateCode(otpKey.Secret(), time.Now())
+				require.NoError(t, err)
+				session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/two_factor", map[string]string{"passcode": passcode}), http.StatusSeeOther)
+				assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: localUser.ID}).IsAdmin)
+				assert.Equal(t, localUser.ID, unittest.AssertExistsAndLoadBean(t, externalLink, unittest.OrderBy("external_id ASC")).UserID)
+				unittest.AssertCount(t, &auth_model.AuthToken{UserID: localUser.ID, SignInMethod: "oauth2"}, util.Iif(linked, 1, 0))
+				session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+			})
+		}
+	})
+
+	// "Skip local 2FA" of an OAuth2 source only applies to its OAuth2 sign-in, its users' passwords are checked by the local db
+	t.Run("SkipLocalTwoFAOnlyForOAuth2SignIn", func(t *testing.T) {
+		const sourceName, sub, otpSecret = "oauth-skip-2fa", "skip-2fa-sub", "JBSWY3DPEHPK3PXP"
+		srv := newFakeOIDCServer(t, FakeOIDCConfig{Sub: sub})
+		cfg := newOIDCSource(srv, false, false)
+		authSource := &auth_model.Source{Type: auth_model.OAuth2, Name: sourceName, IsActive: true, TwoFactorPolicy: "skip", Cfg: &cfg}
+		require.NoError(t, auth_model.CreateSource(t.Context(), authSource))
+
+		u := &user_model.User{Name: "oauth-skip-2fa", Email: sub + "@example.com", Passwd: userPassword, LoginType: auth_model.OAuth2, LoginSource: authSource.ID, LoginName: sub}
+		require.NoError(t, user_model.CreateUser(t.Context(), u, &user_model.Meta{}))
+		require.NoError(t, user_model.LinkExternalToUser(t.Context(), u, &user_model.ExternalLoginUser{
+			ExternalID: sub, UserID: u.ID, LoginSourceID: authSource.ID, Provider: "openidConnect",
+		}))
+		tfa := &auth_model.TwoFactor{UID: u.ID}
+		require.NoError(t, tfa.SetSecret(otpSecret))
 		require.NoError(t, auth_model.NewTwoFactor(t.Context(), tfa))
-
-		unittest.AssertNotExistsBean(t, &user_model.ExternalLoginUser{ExternalID: sub, LoginSourceID: authSource.ID}, unittest.OrderBy("external_id ASC"))
 
 		session := emptyTestSession(t)
 		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
-
-		location := resp.Header().Get("Location")
-		u, err := url.Parse(location)
+		location, err := url.Parse(resp.Header().Get("Location"))
 		require.NoError(t, err)
-		state := u.Query().Get("state")
-		require.NotEmpty(t, state)
-
-		callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(state))
+		callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(location.Query().Get("state")))
 		resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
-		assert.Contains(t, resp.Header().Get("Location"), "/user/two_factor")
-
-		session.MakeRequest(t, NewRequest(t, "GET", "/user/two_factor"), http.StatusOK)
-
-		passcode, err := totp.GenerateCode(otpKey.Secret(), time.Now())
-		require.NoError(t, err)
-
-		req := NewRequestWithValues(t, "POST", "/user/two_factor", map[string]string{
-			"passcode": passcode,
-		})
-		session.MakeRequest(t, req, http.StatusSeeOther)
-
-		externalLink := unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: sub, LoginSourceID: authSource.ID}, unittest.OrderBy("external_id ASC"))
-		assert.Equal(t, localUser.ID, externalLink.UserID)
-
+		assert.NotContains(t, resp.Header().Get("Location"), "/user/two_factor")
+		unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{UserID: u.ID, SignInMethod: "oauth2"})
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+
+		passwordSession := emptyTestSession(t)
+		req := NewRequestWithValues(t, "POST", "/user/login", map[string]string{"user_name": u.Name, "password": userPassword})
+		resp = passwordSession.MakeRequest(t, req, http.StatusSeeOther)
+		assert.Contains(t, resp.Header().Get("Location"), "/user/two_factor")
+		passwordSession.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
+
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddBasicAuth(u.Name), http.StatusUnauthorized)
+		passcode, err := totp.GenerateCode(otpSecret, time.Now())
+		require.NoError(t, err)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddBasicAuth(u.Name).SetHeader("X-Gitea-OTP", passcode), http.StatusOK)
 	})
 
 	// a security key must be challenged on every path that issues a session, not just the password login

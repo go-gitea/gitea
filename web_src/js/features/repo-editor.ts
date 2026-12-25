@@ -48,7 +48,6 @@ function initEditPreviewTab(elForm: HTMLFormElement) {
     // the "diff" tab only exists for an existing file, but not for a new file
     elDiffTab.addEventListener('click', async () => {
       const diffUrl = `${repoLink}/_preview/${pathEscapeSegments(branchName)}/${pathEscapeSegments(elTreePath.value)}`;
-      // don't use FormData, because FormData sends "\r\n" line endings, backend assumes "\n" line endings
       const resp = diffFetch.request(diffUrl, {method: 'POST', data: new URLSearchParams({content: elTextarea.value})});
       resp.onResponseError((details) => showErrorToast(`Failed to render diff: ${details.message}`, {duration: 2500}));
       await resp.fetchText((data) => elDiffPanel.innerHTML = data);
