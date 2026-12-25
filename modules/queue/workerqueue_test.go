@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
@@ -197,6 +198,18 @@ func TestWorkerPoolQueueActiveWorkers(t *testing.T) {
 			stop()
 		}
 	})
+}
+
+func TestWorkerPoolQueuePopError(t *testing.T) {
+	logChecker, flushLogs := test.NewLogChecker(log.DEFAULT)
+	logChecker.StopMark(errChannelClosed.Error())
+
+	q, _ := newWorkerPoolQueueForTest("test-workpoolqueue", setting.QueueSettings{Type: "channel"}, func(...int) []int { return nil }, false)
+	assert.NoError(t, q.baseQueue.Close())
+	q.Run()
+	flushLogs()
+	_, logged := logChecker.Check(0)
+	assert.True(t, logged)
 }
 
 func TestWorkerPoolQueueShutdown(t *testing.T) {
