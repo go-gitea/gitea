@@ -1,5 +1,6 @@
 import {validateTextareaNonEmpty, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 import {POST} from '../modules/fetch.ts';
+import {showErrorToast} from '../modules/toast.ts';
 import type {ComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 import {html, htmlRaw} from '../utils/html.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
@@ -28,7 +29,11 @@ async function initRepoWikiForm(form: HTMLFormElement) {
         const response = await POST(editor.previewUrl, {data: formData});
         const data = await response.text();
         lastContent = newContent;
-        previewTarget.innerHTML = html`<div class="render-content markup ui segment">${htmlRaw(data)}</div>`;
+        if (response.ok) {
+          previewTarget.innerHTML = html`<div class="render-content markup ui segment">${htmlRaw(data)}</div>`;
+        } else {
+          showErrorToast(`Failed to render preview: http: ${response.status} ${response.statusText}`, {duration: 2500});
+        }
       } catch (error) {
         console.error('Error rendering preview:', error);
       } finally {

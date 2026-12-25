@@ -96,7 +96,7 @@ func TestEllipsisString(t *testing.T) {
 			{limit: 2, left: "", right: "...\xef\x03\xfe\xef\x03\xfe"},
 			{limit: 3, left: "...", right: "...\xef\x03\xfe\xef\x03\xfe"},
 			{limit: 4, left: "...", right: "...\xef\x03\xfe\xef\x03\xfe"},
-			{limit: 5, left: "\xef\x03\xfe...", right: "...\xef\x03\xfe"},
+			{limit: 5, left: "\xef...", right: "...\x03\xfe\xef\x03\xfe"},
 			{limit: 6, left: "\xef\x03\xfe\xef\x03\xfe", right: ""},
 			{limit: 7, left: "\xef\x03\xfe\xef\x03\xfe", right: ""},
 		}

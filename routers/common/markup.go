@@ -33,6 +33,11 @@ func RenderMarkup(ctx *context.Base, ctxRepo *context.Repository, mode, text, ur
 
 	ctx.SetHeaderContentSecurityPolicyGeneral()
 
+	if int64(len(text)) > setting.UI.MaxDisplayFileSize { // the same limit as for rendering files
+		renderMarkupError(ctx, markup.ErrRenderedContentTooLarge)
+		return
+	}
+
 	if mode == "" || mode == "markdown" {
 		// raw Markdown doesn't do any special handling
 		// TODO: raw markdown doesn't do any link processing, so "urlPathContext" doesn't take effect
