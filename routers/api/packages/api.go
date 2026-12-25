@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	auth_model "gitea.dev/models/auth"
-	packages_model "gitea.dev/models/packages"
 	"gitea.dev/models/perm"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
@@ -119,22 +118,6 @@ func CommonRoutes() *web.Router {
 		r.Put("/{version}", reqPackageAccess(perm.AccessModeWrite), tfmodule.UploadModule)
 		r.Delete("/{version}", reqPackageAccess(perm.AccessModeWrite), tfmodule.DeleteModule)
 	}, context.UserAssignmentWeb(), context.PackageAssignment())
-
-	// See https://docs.gitlab.com/ci/jobs/fine_grained_permissions/#terraform-state-endpoints
-	// For endpoint and permission reference
-	r.Group("/{username}/terraform/state/{name}", func() {
-		r.Get("", terraform.GetTerraformState)
-		r.Get("/versions/{serial}", terraform.GetTerraformStateBySerial)
-		r.Group("", func() {
-			r.Post("", terraform.UploadState)
-			r.Delete("", terraform.DeleteState)
-			r.Delete("/versions/{serial}", terraform.DeleteStateBySerial)
-		}, reqPackageAccess(perm.AccessModeWrite))
-		r.Group("/lock", func() {
-			r.Post("", terraform.LockState)
-			r.Delete("", terraform.UnlockState)
-		}, reqPackageAccess(perm.AccessModeWrite))
-	}, context.UserAssignmentWeb(), context.PackageAssignmentForType(packages_model.TypeTerraformState), reqPackageAccess(perm.AccessModeRead))
 
 	r.Group("/{username}", func() {
 		r.Group("/alpine", func() {
@@ -505,6 +488,21 @@ func CommonRoutes() *web.Router {
 				r.Get("/identifiers", swift.CheckAcceptMediaType(swift.AcceptJSON), swift.LookupPackageIdentifiers)
 			}, reqPackageAccess(perm.AccessModeRead))
 		})
+		// See https://docs.gitlab.com/ci/jobs/fine_grained_permissions/#terraform-state-endpoints
+		// For endpoint and permission reference
+		r.Group("/terraform/state/{name}", func() {
+			r.Get("", terraform.GetTerraformState)
+			r.Get("/versions/{serial}", terraform.GetTerraformStateBySerial)
+			r.Group("", func() {
+				r.Post("", terraform.UploadState)
+				r.Delete("", terraform.DeleteState)
+				r.Delete("/versions/{serial}", terraform.DeleteStateBySerial)
+			}, reqPackageAccess(perm.AccessModeWrite))
+			r.Group("/lock", func() {
+				r.Post("", terraform.LockState)
+				r.Delete("", terraform.UnlockState)
+			}, reqPackageAccess(perm.AccessModeWrite))
+		}, reqPackageAccess(perm.AccessModeRead))
 		r.Group("/vagrant", func() {
 			r.Group("/authenticate", func() {
 				r.Get("", vagrant.CheckAuthenticate)
