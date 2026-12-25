@@ -35,6 +35,10 @@
   opacity: 1;
 }
 
+.menu .item .ui.label {
+  line-height: var(--line-height-default);
+}
+
 a.ui.label:hover {
   background: var(--color-label-hover-bg);
   border-color: var(--color-label-hover-bg);

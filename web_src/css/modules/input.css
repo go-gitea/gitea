@@ -104,6 +104,9 @@
 .ui.action.input > .ui.dropdown.selection {
   min-width: auto;
 }
+.ui.action.input > .ui.dropdown.selection > .menu {
+  min-width: max-content;
+}
 .ui.action.input > .ui.dropdown.selection:not(:focus) {
   border-right: none;
 }

@@ -42,6 +42,9 @@
   .dashboard-navbar .dropdown > .label {
     display: none;
   }
+  .dashboard-navbar.ui.menu .item {
+    padding-inline: var(--control-padding-inline-small);
+  }
 }
 
 .dashboard-overview {

@@ -190,7 +190,11 @@ export class Dropdown {
     }
     if (this.autoLeftward) {
       this.menu.classList.remove('left');
-      if (this.menu.getBoundingClientRect().right > document.documentElement.clientWidth) this.menu.classList.add('left');
+      this.menu.style.right = '';
+      if (this.menu.getBoundingClientRect().right > document.documentElement.clientWidth) {
+        this.menu.classList.add('left');
+        this.menu.style.right = `${Math.min(0, Math.floor(this.menu.getBoundingClientRect().left))}px`;
+      }
     }
   }
 

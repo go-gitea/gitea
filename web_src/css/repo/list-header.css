@@ -18,6 +18,10 @@
   min-width: 100px;
 }
 
+.list-header-filters.ui.menu > .item {
+  padding-inline: var(--control-padding-inline-small);
+}
+
 @media (max-width: 767.98px) {
   .list-header-search {
     order: 0;
@@ -29,5 +33,8 @@
     order: 2;
     flex-wrap: wrap;
     max-width: 100%;
+  }
+  .list-header-filters.ui.menu {
+    column-gap: 2px;
   }
 }

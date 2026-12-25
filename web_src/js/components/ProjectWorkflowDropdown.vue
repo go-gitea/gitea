@@ -83,7 +83,7 @@ const clear = () => { model.value = [] };
       </button>
       <!-- not .tippy-target: its "display: unset" puts the menu in an inline box, which Chromium can hit-test instead of the items -->
       <div class="tw-hidden">
-        <div ref="elMenu">
+        <div ref="elMenu" :class="{'tw-min-w-[200px]': multiple}">
           <div v-if="multiple" class="tw-px-2 tw-pt-1 tw-pb-2">
             <div class="ui fluid icon input">
               <i class="icon"><SvgIcon name="octicon-search"/></i>

@@ -69,6 +69,7 @@
 
 .ui.dropdown .menu > .header {
   line-height: 20px;
+  font-size: 1rem;
   font-weight: var(--font-weight-medium);
 }
 
@@ -101,7 +102,8 @@
   color: var(--color-text-light-2);
 }
 
-.ui.button.dropdown .menu {
+.ui.button.dropdown .menu,
+.ui.dropdown.item > .menu {
   min-width: 100%;
 }
 

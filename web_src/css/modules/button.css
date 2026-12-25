@@ -68,15 +68,14 @@ button:disabled,
   margin-inline: -4px; /* the triangle has whitespace around it */
 }
 
-.ui.dropdown.button {
-  gap: var(--gap-block);
-}
-
 .ui.tiny.button {
   gap: var(--gap-inline);
   min-height: var(--control-height-small);
   padding: 2px var(--control-padding-inline-small);
   font-size: 12px;
+}
+.ui.tiny.button > .dropdown.icon {
+  margin-left: 0;
 }
 
 .ui.icon.button {
