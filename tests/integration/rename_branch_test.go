@@ -102,4 +102,34 @@ func testRenameBranch(t *testing.T, u *url.URL) {
 	unittest.AssertNotExistsBean(t, &git_model.Branch{RepoID: repo1.ID, Name: "branch2"})
 	branch1 = unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: repo1.ID, Name: "branch1"})
 	assert.Equal(t, "branch1", branch1.Name)
+
+	// create feature/login, then renaming branch1 to feature or feature/login/x must fail with a flash error instead of a 500
+	req = NewRequestWithValues(t, "POST", "/user2/repo1/branches/_new/branch/main", map[string]string{
+		"new_branch_name": "feature/login",
+	})
+	session.MakeRequest(t, req, http.StatusSeeOther)
+	unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: repo1.ID, Name: "feature/login"})
+
+	for _, to := range []string{"feature", "feature/login/x"} {
+		req = NewRequestWithValues(t, "POST", "/user2/repo1/branches/rename", map[string]string{
+			"from": "branch1",
+			"to":   to,
+		})
+		session.MakeRequest(t, req, http.StatusSeeOther)
+		flashMsg = session.GetCookieFlashMessage()
+		assert.NotEmpty(t, flashMsg.ErrorMsg)
+		unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: repo1.ID, Name: "branch1"})
+	}
+
+	// renaming feature/login to feature and back must succeed: the renamed branch does not conflict with itself
+	for _, rename := range [][2]string{{"feature/login", "feature"}, {"feature", "feature/login"}} {
+		req = NewRequestWithValues(t, "POST", "/user2/repo1/branches/rename", map[string]string{
+			"from": rename[0],
+			"to":   rename[1],
+		})
+		session.MakeRequest(t, req, http.StatusSeeOther)
+		flashMsg = session.GetCookieFlashMessage()
+		assert.NotEmpty(t, flashMsg.SuccessMsg)
+		unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: repo1.ID, Name: rename[1]})
+	}
 }
