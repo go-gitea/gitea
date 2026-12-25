@@ -130,7 +130,6 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 
 	loadOAuth2From(cfg)
 	loadSecurityFrom(cfg)
-	loadEgressFrom(cfg)
 	if err := loadAttachmentFrom(cfg); err != nil {
 		return err
 	}
@@ -232,6 +231,7 @@ func LoadSettings() {
 	loadProxyFrom(CfgProvider)
 	loadWebhookFrom(CfgProvider)
 	loadMigrationsFrom(CfgProvider)
+	loadEgressFrom(CfgProvider)
 	loadIndexerFrom(CfgProvider)
 	loadTaskFrom(CfgProvider)
 	LoadQueueSettings()
