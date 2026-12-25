@@ -6,6 +6,7 @@ package actions
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -137,29 +138,45 @@ func TransferLogs(ctx context.Context, filename string) (func(), error) {
 	}
 	defer f.Close()
 
-	var reader io.Reader = f
-	if strings.HasSuffix(filename, ".zst") {
-		r, w := io.Pipe()
-		reader = r
-		zstdWriter, err := zstd.NewSeekableWriter(w, logZstdBlockSize)
-		if err != nil {
-			return nil, fmt.Errorf("zstd NewSeekableWriter: %w", err)
-		}
-		go func() {
-			defer func() {
-				_ = w.CloseWithError(zstdWriter.Close())
-			}()
-			if _, err := io.Copy(zstdWriter, f); err != nil {
-				_ = w.CloseWithError(err)
-				return
-			}
-		}()
+	save := func(reader io.Reader) error {
+		_, err := storage.Actions.Save(filename, reader, -1)
+		return err
 	}
-
-	if _, err := storage.Actions.Save(filename, reader, -1); err != nil {
+	if strings.HasSuffix(filename, ".zst") {
+		err = transferCompressedLog(f, save)
+	} else {
+		err = save(f)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("storage save %q: %w", filename, err)
 	}
 	return remove, nil
+}
+
+// transferCompressedLog joins the compressor before the source file can be closed.
+// Closing the read side also unblocks a producer when storage stops consuming data.
+func transferCompressedLog(src io.Reader, save func(io.Reader) error) error {
+	r, w := io.Pipe()
+	// Each seekable frame is encoded serially; do not allocate a pool of encoders.
+	zw, err := zstd.NewSeekableWriter(w, logZstdBlockSize, zstd.WithEncoderConcurrency(1))
+	if err != nil {
+		_ = r.Close()
+		_ = w.Close()
+		return err
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, copyErr := io.Copy(zw, src)
+		if copyErr != nil {
+			_ = w.CloseWithError(copyErr)
+		}
+		producerErr := errors.Join(copyErr, zw.Close())
+		_ = w.CloseWithError(producerErr)
+		done <- producerErr
+	}()
+	saveErr := save(r)
+	_ = r.CloseWithError(saveErr)
+	return errors.Join(saveErr, <-done)
 }
 
 func RemoveLogs(ctx context.Context, inStorage bool, filename string) error {
@@ -194,7 +211,7 @@ func OpenLogs(ctx context.Context, inStorage bool, filename string) (io.ReadSeek
 	}
 
 	if strings.HasSuffix(filename, ".zst") {
-		reader, err := zstd.NewSeekableReader(f) // reads the seek table, so a lazily opened object already fails here
+		reader, err := zstd.NewSeekableReader(f, zstd.WithDecoderConcurrency(1)) // reads the seek table, so a lazily opened object already fails here
 		if err != nil {
 			f.Close()
 			return nil, fmt.Errorf("zstd NewSeekableReader %q: %w", filename, err)
