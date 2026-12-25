@@ -25,6 +25,7 @@ func newTestRedisLocker(t *testing.T) Locker {
 func TestLocker(t *testing.T) {
 	t.Run("redis", func(t *testing.T) {
 		defer test.MockVariableValue(&redisLockExpiry, 5*time.Second)() // make it shorter for testing
+		defer test.MockVariableValue(&redisLockTries, 2)()
 		locker := newTestRedisLocker(t)
 		testLocker(t, locker)
 		rl, ok := locker.(*redisLocker)

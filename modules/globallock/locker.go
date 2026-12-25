@@ -24,7 +24,7 @@ type Locker interface {
 	//
 	// Lock returns an error if failed to acquire the lock.
 	// Be aware that even the context is not canceled, it's still possible to fail to acquire the lock.
-	// For example, redis is down, or it reached the maximum number of tries.
+	// For example, redis is down.
 	Lock(ctx context.Context, key string) (ReleaseFunc, error)
 
 	// TryLock tries to acquire a lock for the given key, it returns immediately.
