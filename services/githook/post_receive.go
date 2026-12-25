@@ -129,14 +129,9 @@ func PullRequestLinks(ctx context.Context, opts *ReceiveOptions, wasEmpty bool) 
 		return &private.HookPostReceiveResult{}, nil
 	}
 	results := make([]private.HookPostReceiveBranchResult, 0, len(opts.OldCommitIDs))
-	baseRepo := repo
-	if repo.IsFork {
-		if err := repo.GetBaseRepo(ctx); err != nil {
-			return nil, fmt.Errorf("failed to load base repo: %v", err)
-		}
-		if repo.BaseRepo.AllowsPulls(ctx) {
-			baseRepo = repo.BaseRepo
-		}
+	baseRepo, err := repo.GetBasePullRequestRepoForFork(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load base repo: %v", err)
 	}
 
 	if !baseRepo.AllowsPulls(ctx) {
@@ -153,8 +148,8 @@ func PullRequestLinks(ctx context.Context, opts *ReceiveOptions, wasEmpty bool) 
 		if !git.IsEmptyObjectID(newCommitID) && refFullName.IsBranch() {
 			branch := refFullName.BranchName()
 
-			if branch == baseRepo.DefaultBranch && !repo.IsFork {
-				// If our branch is the default branch of an unforked repo - there's no PR to create or refer to
+			if branch == baseRepo.DefaultBranch && baseRepo.ID == repo.ID {
+				// If our branch is the default branch of the target repo - there's no PR to create or refer to
 				results = append(results, private.HookPostReceiveBranchResult{})
 				continue
 			}
