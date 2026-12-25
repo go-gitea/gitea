@@ -126,7 +126,8 @@ func DownloadHandler(ctx *context.Context) {
 		}
 	}
 
-	if setting.LFS.Storage.ServeDirect() {
+	// The internal API client would forward the internal token to the redirect target
+	if setting.LFS.Storage.ServeDirect() && !context.IsPrivateRequest(ctx) {
 		// If we have a signed url (S3, object storage, blob storage), redirect to this directly.
 		// The client re-sends any "Range" header to the object storage, which supports it natively.
 		u, err := storage.LFS.ServeDirectURL(meta.RelativePath(), util.IfZero(downloadFilename, meta.Oid), ctx.Req.Method, nil)

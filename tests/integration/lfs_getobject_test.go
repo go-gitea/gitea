@@ -159,6 +159,13 @@ func testGetLFSServeDirect(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "file.bin", u.Query().Get("name"))
 	})
+
+	t.Run("InternalRequest", func(t *testing.T) {
+		req := NewRequest(t, "GET", "/api/internal/repo/user2/repo1.git/info/lfs/objects/"+oid).
+			SetHeader("X-Gitea-Internal-Auth", "Bearer "+setting.InternalToken)
+		resp := MakeRequest(t, req, http.StatusOK)
+		assert.Equal(t, content, resp.Body.String())
+	})
 }
 
 func testGetLFSSmall(t *testing.T) {
