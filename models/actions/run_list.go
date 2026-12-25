@@ -223,11 +223,12 @@ func GetActors(ctx context.Context, repoID int64) ([]*user_model.User, error) {
 }
 
 // FindOldestRuns returns up to limit runs in the given statuses created before olderThan, lowest id first.
-func FindOldestRuns(ctx context.Context, statuses []Status, olderThan timeutil.TimeStamp, limit int) ([]*ActionRun, error) {
+func FindOldestRuns(ctx context.Context, statuses []Status, olderThan timeutil.TimeStamp, afterID int64, limit int) ([]*ActionRun, error) {
 	runs := make([]*ActionRun, 0, limit)
 	return runs, db.GetEngine(ctx).
 		Where(builder.In("`action_run`.status", statuses)).
 		And(builder.Lt{"`action_run`.created": olderThan}).
+		And(builder.Gt{"`action_run`.id": afterID}).
 		OrderBy("`action_run`.`id` ASC").
 		Limit(limit).
 		Find(&runs)
