@@ -519,7 +519,6 @@ func TestFollowCodeRange(t *testing.T) {
 		{7, 10, 9, 10, false},
 		{5, 6, 0, 0, false},
 		{8, 10, 0, 0, false},
-		{-5, -7, -7, -9, false},
 	} {
 		start, end, intact := followCodeRange(hunks, c.start, c.end)
 		assert.Equal(t, []any{c.newStart, c.newEnd, c.intact}, []any{start, end, intact}, "range %d to %d", c.start, c.end)

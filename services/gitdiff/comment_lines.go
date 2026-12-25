@@ -33,15 +33,12 @@ func FollowCodeLines(ctx context.Context, gitRepo *git.Repository, comment *issu
 	} else if err != nil {
 		return issues_model.CodeLines{}, false, err
 	}
-	startLine, endLine, intact := followCodeRange(hunks, lines.Start, lines.End)
-	return issues_model.CodeLines{CommitID: commitID, Start: startLine, End: endLine}, intact, nil
+	sign := util.Iif[int64](lines.End < 0, -1, 1)
+	startLine, endLine, intact := followCodeRange(hunks, sign*lines.Start, sign*lines.End)
+	return issues_model.CodeLines{CommitID: commitID, Start: sign * startLine, End: sign * endLine}, intact, nil
 }
 
 func followCodeRange(hunks []git.FileDiffHunk, oldStartLine, oldEndLine int64) (startLine, endLine int64, intact bool) {
-	if oldEndLine < 0 {
-		startLine, endLine, intact = followCodeRange(hunks, -oldStartLine, -oldEndLine)
-		return -startLine, -endLine, intact
-	}
 	startLine, endLine = oldStartLine, followCodeLine(hunks, oldEndLine)
 	if oldStartLine > 0 { // the start of a range across both sides refers to the merge base
 		startLine = followCodeLine(hunks, oldStartLine)
