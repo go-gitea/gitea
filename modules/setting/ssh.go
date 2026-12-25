@@ -4,6 +4,8 @@
 package setting
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -92,18 +94,39 @@ func parseAuthorizedPrincipalsAllow(values []string) ([]string, bool) {
 	return authorizedPrincipalsAllow, true
 }
 
-func loadSSHFrom(rootCfg ConfigProvider) {
-	homeDir, err := util.HomeDir()
-	if err != nil {
-		log.Fatal("Failed to get home directory: %v", err)
+// homeDir returns the path of '~', it returns an error when the related environment variable is not set
+func homeDir() (home string, err error) {
+	// TODO: some users run Gitea with mismatched uid  and "HOME=xxx" (they set HOME=xxx by environment manually)
+	// TODO: when running gitea as a sub command inside git, the HOME directory is not the user's home directory
+	// so at the moment we can not use `user.Current().HomeDir`
+	if consts.IsWindows {
+		home = os.Getenv("USERPROFILE")
+		if home == "" {
+			home = os.Getenv("HOMEDRIVE") + os.Getenv("HOMEPATH")
+		}
+	} else {
+		home = os.Getenv("HOME")
 	}
-	homeDir = strings.ReplaceAll(homeDir, "\\", "/")
-	SSH.RootPath = filepath.Join(homeDir, ".ssh")
-	SSH.Domain = AppDomain
+	if home == "" {
+		return "", errors.New("cannot get home directory")
+	}
+	return home, nil
+}
 
+func loadSSHFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("server")
-	if err = sec.MapTo(&SSH); err != nil {
+	SSH.RootPath = ""
+	SSH.Domain = AppDomain
+	if err := sec.MapTo(&SSH); err != nil {
 		log.Fatal("Failed to map SSH settings: %v", err)
+	}
+
+	if SSH.RootPath == "" {
+		home, err := homeDir()
+		if err != nil {
+			log.Fatal("Failed to get home directory for the default SSH_ROOT_PATH, please set SSH_ROOT_PATH explicitly: %v", err)
+		}
+		SSH.RootPath = filepath.Join(strings.ReplaceAll(home, "\\", "/"), ".ssh")
 	}
 
 	serverCiphers := sec.Key("SSH_SERVER_CIPHERS").Strings(",")
