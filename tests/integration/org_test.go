@@ -259,7 +259,7 @@ func testTeamsPage(t *testing.T) {
 		req := NewRequestf(t, "GET", "/org/%s/teams%s", org.Name, query)
 		resp := session.MakeRequest(t, req, http.StatusOK)
 		htmlDoc := NewHTMLParser(t, resp.Body)
-		sel := htmlDoc.doc.Find(".ui.top.attached.header strong")
+		sel := htmlDoc.doc.Find(".flex-divided-list .item-title a")
 		names := make([]string, 0, sel.Length())
 		sel.Each(func(_ int, s *goquery.Selection) {
 			names = append(names, s.Text())
