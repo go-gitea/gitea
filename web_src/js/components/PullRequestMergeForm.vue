@@ -119,7 +119,7 @@ async function toggleActionForm(show: boolean) {
 
       <template v-if="!queue && !mergeStyleDetail.hideMergeMessageTexts">
         <div class="field">
-          <input type="text" name="merge_title_field" :aria-label="mergeForm.textMergeTitle" :value="mergeStyleDetail.mergeTitleFieldText">
+          <input type="text" name="merge_title_field" spellcheck="true" :aria-label="mergeForm.textMergeTitle" :value="mergeStyleDetail.mergeTitleFieldText">
         </div>
         <div class="field">
           <textarea name="merge_message_field" rows="5" :placeholder="mergeForm.mergeMessageFieldPlaceHolder" :value="mergeStyleDetail.mergeMessageFieldText"/>
