@@ -32,6 +32,10 @@ func TestDumpValidationRoundTrip(t *testing.T) {
 	require.NoError(t, dumper.CreateMilestones(ctx, &base.Milestone{
 		Title: "No deadline", State: "open", Created: created,
 	}))
+	// GitLab issues and merge requests can share a source number.
+	require.NoError(t, dumper.CreatePullRequests(ctx, &base.PullRequest{Number: 8, ForeignIndex: 7, EnsuredSafe: true}))
+	require.NoError(t, dumper.CreateComments(ctx, &base.Comment{IssueIndex: 7}, &base.Comment{IssueIndex: 8}))
+	require.NoError(t, dumper.CreateReviews(ctx, &base.Review{IssueIndex: 8}))
 	dumper.Close()
 
 	for _, tc := range []struct {
@@ -46,6 +50,23 @@ func TestDumpValidationRoundTrip(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, issues, 1)
 				require.Equal(t, int64(7), issues[0].ForeignIndex)
+			})
+			t.Run("renumbered pull request", func(t *testing.T) {
+				if tc.validation {
+					require.NoError(t, restore.validateMetadata(ctx, base.MigrateOptions{Issues: true, PullRequests: true, Comments: true}))
+				}
+				pulls, _, err := restore.GetPullRequests(ctx, 1, 10)
+				require.NoError(t, err)
+				require.Len(t, pulls, 1)
+				pr := pulls[0]
+				comments, _, err := restore.GetComments(ctx, pr)
+				require.NoError(t, err)
+				require.Len(t, comments, 1)
+				require.Equal(t, pr.Number, comments[0].IssueIndex)
+				reviews, err := restore.GetReviews(ctx, pr)
+				require.NoError(t, err)
+				require.Len(t, reviews, 1)
+				require.Equal(t, pr.Number, reviews[0].IssueIndex)
 			})
 			t.Run("milestone", func(t *testing.T) {
 				milestones, err := restore.GetMilestones(ctx)
@@ -72,7 +93,21 @@ func TestDumpValidationBeforeCreatingDestination(t *testing.T) {
 	require.True(t, repo_model.IsErrRepoNotExist(err))
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "milestone.yml"), []byte("[]\n"), 0o600))
-	require.NoError(t, RestoreRepository(ctx, dir, "user2", name, []string{"milestones"}, true), "retry with corrected dump")
+	dumper, err := NewRepositoryDumper(ctx, dir, "", "", base.MigrateOptions{})
+	require.NoError(t, err)
+	require.NoError(t, dumper.CreateIssues(ctx, &base.Issue{Number: 1, Title: "Issue", State: "open"}))
+	dumper.Close()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "comments"), 0o700))
+	comments := filepath.Join(dir, "comments", "1.yml")
+	require.NoError(t, os.WriteFile(comments, []byte("- issue_index: 999\n  content: misplaced\n"), 0o600))
+	units := []string{"milestones", "issues", "comments"}
+	err = RestoreRepository(ctx, dir, "user2", name, units, true)
+	require.ErrorContains(t, err, "comments/1.yml: comment 1 has issue_index 999, expected 1")
+	_, err = repo_model.GetRepositoryByOwnerAndName(ctx, "user2", name)
+	require.True(t, repo_model.IsErrRepoNotExist(err))
+
+	require.NoError(t, os.WriteFile(comments, []byte("- issue_index: 1\n  content: corrected\n"), 0o600))
+	require.NoError(t, RestoreRepository(ctx, dir, "user2", name, units, true), "retry with corrected dump")
 }
 
 func TestValidateSelectedDumpMetadata(t *testing.T) {
@@ -85,9 +120,11 @@ func TestValidateSelectedDumpMetadata(t *testing.T) {
 		{"label.yml", "- color: red", base.MigrateOptions{Labels: true}},
 		{"release.yml", "- tag_name: v1\n  assets: [{name: pkg}]", base.MigrateOptions{Releases: true}},
 		{"pull_request.yml", "- title: missing number", base.MigrateOptions{PullRequests: true}},
-		{"comments/10.yml", "- content: missing issue_index", base.MigrateOptions{Issues: true, Comments: true}},
-		{"comments/11.yml", "- content: missing issue_index", base.MigrateOptions{PullRequests: true, Comments: true}},
-		{"reviews/11.yml", "- issue_index: 2\n  comments: [null]", base.MigrateOptions{PullRequests: true, Comments: true}},
+		{"comments/1.yml", "- content: missing issue_index", base.MigrateOptions{Issues: true, Comments: true}},
+		{"comments/2.yml", "- content: missing issue_index", base.MigrateOptions{PullRequests: true, Comments: true}},
+		{"comments/2.yml", "- issue_index: 2\n- issue_index: 1", base.MigrateOptions{Issues: true, PullRequests: true, Comments: true}},
+		{"reviews/2.yml", "- issue_index: 1", base.MigrateOptions{Issues: true, PullRequests: true, Comments: true}},
+		{"reviews/2.yml", "- issue_index: 2\n  comments: [null]", base.MigrateOptions{PullRequests: true, Comments: true}},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			dir := t.TempDir()

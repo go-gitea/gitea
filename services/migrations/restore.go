@@ -130,8 +130,9 @@ func (r *RepositoryRestorer) GetIssues(ctx context.Context, _, _ int) ([]*base.I
 	return issues, err == nil, err
 }
 
+// GetComments uses the local number because RepositoryDumper groups comments and reviews by IssueIndex.
 func (r *RepositoryRestorer) GetComments(ctx context.Context, item base.Commentable) ([]*base.Comment, bool, error) {
-	comments, err := loadOptionalDumpFile[[]*base.Comment](ctx, r, fmt.Sprintf("comments/%d.yml", item.GetForeignIndex()))
+	comments, err := loadOptionalDumpFile[[]*base.Comment](ctx, r, fmt.Sprintf("comments/%d.yml", item.GetLocalIndex()))
 	return comments, false, err
 }
 
@@ -155,7 +156,34 @@ func (r *RepositoryRestorer) GetPullRequests(ctx context.Context, _, _ int) ([]*
 }
 
 func (r *RepositoryRestorer) GetReviews(ctx context.Context, item base.Reviewable) ([]*base.Review, error) {
-	return loadOptionalDumpFile[[]*base.Review](ctx, r, fmt.Sprintf("reviews/%d.yml", item.GetForeignIndex()))
+	return loadOptionalDumpFile[[]*base.Review](ctx, r, fmt.Sprintf("reviews/%d.yml", item.GetLocalIndex()))
+}
+
+func (r *RepositoryRestorer) validateComments(ctx context.Context, item base.Commentable) error {
+	comments, _, err := r.GetComments(ctx, item)
+	if err != nil {
+		return err
+	}
+	number := item.GetLocalIndex()
+	for i, comment := range comments {
+		if comment.IssueIndex != number {
+			return fmt.Errorf("comments/%d.yml: comment %d has issue_index %d, expected %d", number, i+1, comment.IssueIndex, number)
+		}
+	}
+	return nil
+}
+
+func (r *RepositoryRestorer) validateReviews(ctx context.Context, pr *base.PullRequest) error {
+	reviews, err := r.GetReviews(ctx, pr)
+	if err != nil {
+		return err
+	}
+	for i, review := range reviews {
+		if review.IssueIndex != pr.Number {
+			return fmt.Errorf("reviews/%d.yml: review %d has issue_index %d, expected %d", pr.Number, i+1, review.IssueIndex, pr.Number)
+		}
+	}
+	return nil
 }
 
 // validateMetadata reads only the files the selected restore will consume.
@@ -185,7 +213,7 @@ func (r *RepositoryRestorer) validateMetadata(ctx context.Context, opts base.Mig
 		}
 		if opts.Comments {
 			for _, issue := range issues {
-				if _, _, err := r.GetComments(ctx, issue); err != nil {
+				if err := r.validateComments(ctx, issue); err != nil {
 					return err
 				}
 			}
@@ -198,10 +226,10 @@ func (r *RepositoryRestorer) validateMetadata(ctx context.Context, opts base.Mig
 		}
 		if opts.Comments {
 			for _, pr := range pulls {
-				if _, _, err := r.GetComments(ctx, pr); err != nil {
+				if err := r.validateComments(ctx, pr); err != nil {
 					return err
 				}
-				if _, err := r.GetReviews(ctx, pr); err != nil {
+				if err := r.validateReviews(ctx, pr); err != nil {
 					return err
 				}
 			}
