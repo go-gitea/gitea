@@ -43,6 +43,7 @@ func ActionsGeneralSettings(ctx *context.Context) {
 
 	// Follow owner config (only for repos in orgs)
 	ctx.Data["OverrideOwnerConfig"] = actionsCfg.OverrideOwnerConfig
+	ctx.Data["AllowForkPullRequestSecrets"] = actionsCfg.AllowForkPullRequestSecrets
 	if actionsCfg.OverrideOwnerConfig {
 		ctx.Data["MaxTokenPermissions"] = actionsCfg.GetMaxTokenPermissions()
 		ctx.Data["TokenPermissionMode"] = actionsCfg.TokenPermissionMode
@@ -139,6 +140,27 @@ func DeleteCollaborativeOwner(ctx *context.Context) {
 	}
 
 	ctx.JSONOK()
+}
+
+// UpdateForkPullRequestSecrets toggles whether runs triggered by a pull request from a fork may read this repository's secrets.
+func UpdateForkPullRequestSecrets(ctx *context.Context) {
+	redirectURL := ctx.Repo.RepoLink + "/settings/actions/general"
+
+	actionsUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit_model.TypeActions)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
+	actionsCfg := actionsUnit.ActionsConfig()
+	actionsCfg.AllowForkPullRequestSecrets = ctx.FormBool("allow_fork_pull_request_secrets")
+	if err := repo_model.UpdateRepoUnitConfig(ctx, actionsUnit); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
+	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
+	ctx.Redirect(redirectURL)
 }
 
 // UpdateTokenPermissions updates the token permission settings for the repository

@@ -10,6 +10,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	"gitea.dev/models/unit"
 	actions_module "gitea.dev/modules/actions"
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/json"
@@ -159,10 +160,13 @@ func GetSecretsOfTask(ctx context.Context, task *actions_model.ActionTask) (map[
 	baseSecrets["GITEA_TOKEN"] = task.Token
 
 	if task.Job.Run.IsForkPullRequest && task.Job.Run.TriggerEvent != actions_module.GithubEventPullRequestTarget {
-		// ignore secrets for fork pull request, except GITHUB_TOKEN and GITEA_TOKEN which are automatically generated.
+		// ignore secrets for fork pull request, except GITHUB_TOKEN and GITEA_TOKEN which are automatically generated,
+		// unless the repository opted into sharing its secrets with fork pull requests.
 		// for the tasks triggered by pull_request_target event, they could access the secrets because they will run in the context of the default branch
 		// see the documentation: https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_target
-		return baseSecrets, nil
+		if !task.Job.Run.Repo.MustGetUnit(ctx, unit.TypeActions).ActionsConfig().AllowForkPullRequestSecrets {
+			return baseSecrets, nil
+		}
 	}
 
 	ownerSecrets, err := db.Find[Secret](ctx, FindSecretsOptions{BelongingScope: actions_model.BelongingScopeOwner(task.Job.Run.Repo.OwnerID)})
