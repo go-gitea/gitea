@@ -322,6 +322,7 @@ type pullRequestViewInfo struct {
 	ProtectedBranchRule *git_model.ProtectedBranch
 	MergeBoxData        *pullMergeBoxData
 
+	headCommitStatuses   []*git_model.CommitStatus
 	workInProgressPrefix string
 	queueEntry           *pull_model.MergeQueueEntry
 }
@@ -348,6 +349,18 @@ func (prInfo *pullRequestViewInfo) prepareViewInfo(ctx *context.Context, issue *
 		prInfo.prepareViewMergedPullInfo(ctx)
 	} else {
 		prInfo.prepareViewOpenPullInfo(ctx)
+	}
+	if ctx.Written() || issue.IsClosed || prInfo.CompareInfo.HeadCommitID == "" {
+		return
+	}
+
+	var err error
+	prInfo.headCommitStatuses, err = pull_service.GetLatestPullCommitStatuses(ctx, ctx.Repo.Repository.ID, prInfo.CompareInfo.HeadCommitID)
+	if err != nil {
+		log.Error("GetLatestPullCommitStatuses: %v", err)
+	}
+	if status := git_model.CalcCommitStatus(prInfo.headCommitStatuses); status != nil {
+		ctx.Data["PullCommitStatusState"] = status.State
 	}
 }
 
@@ -408,10 +421,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.C
 		pbRequiredContexts = prInfo.ProtectedBranchRule.StatusCheckContexts
 	}
 
-	commitStatuses, err := pull_service.GetLatestPullCommitStatuses(ctx, ctx.Repo.Repository.ID, prInfo.CompareInfo.HeadCommitID)
-	if err != nil {
-		log.Error("GetLatestPullCommitStatuses: %v", err)
-	}
+	commitStatuses := prInfo.headCommitStatuses
 
 	// Effective required contexts = branch-protection contexts + required scoped workflow checks.
 	requiredContexts := pbRequiredContexts

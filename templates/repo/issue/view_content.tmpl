@@ -74,6 +74,7 @@
 					"HasIssuesOrPullsWritePermission" $.HasIssuesOrPullsWritePermission
 					"IsIssuePoster" $.IsIssuePoster
 					"WorkInProgressPrefix" $.WorkInProgressPrefix
+					"PullCommitStatusState" $.PullCommitStatusState
 				)}}
 				{{if $.PullMergeBoxData.ShowPullCommands}}
 					{{template "repo/issue/view_content/pull_merge_instruction" dict "PullRequest" $.Issue.PullRequest "MergeBoxData" $.PullMergeBoxData}}

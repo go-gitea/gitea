@@ -18,6 +18,7 @@ import {createApp} from 'vue';
 import RepoBranchTagSelector from '../components/RepoBranchTagSelector.vue';
 import {initRepoPullMergeBox} from './repo-issue-pull.ts';
 import {initRepoIssueSidebar} from './repo-issue-sidebar.ts';
+import {syncCommitStatusFavicon, type CombinedCommitStatusState} from '../modules/favicon-status.ts';
 
 function initRepoBranchTagSelector() {
   registerGlobalInitFunc('initRepoBranchTagSelector', (elRoot: HTMLInputElement) => {
@@ -39,6 +40,7 @@ export function initBranchSelectorTabs() {
 
 export function initRepository() {
   registerGlobalInitFunc('initRepoPullMergeBox', initRepoPullMergeBox);
+  registerGlobalInitFunc('initPullStatusFavicon', (el) => syncCommitStatusFavicon(el.getAttribute('data-pull-commit-status') as CombinedCommitStatusState));
   registerGlobalInitFunc('initRepoCitationPanel', initRepoCitationPanel);
   registerGlobalInitFunc('initRepoNew', initRepoNew);
 

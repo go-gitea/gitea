@@ -9,6 +9,7 @@
 		data-pull-link="{{$issue.Link}}"
 	{{end}}
 >
+	<div class="tw-hidden" data-global-init="initPullStatusFavicon" data-pull-commit-status="{{$.PullCommitStatusState}}"></div>
 	<div class="timeline-avatar merge-box-icon{{if $issue.PullRequest.HasMerged}} tw-bg-purple{{else if $queued}} tw-bg-yellow{{else if $mergeBoxData.IsMergeStateClean}} tw-bg-green{{end}}">{{svg (Iif $queued "octicon-git-merge-queue" "octicon-git-merge") 24}}</div>
 	<div class="content">
 		<div class="ui segment fitted tw-overflow-hidden{{if $issue.PullRequest.HasMerged}} tw-border-purple{{else if $queued}} tw-border-yellow{{else if $mergeBoxData.IsMergeStateClean}} tw-border-green{{end}}">
