@@ -80,7 +80,7 @@ func parseTagData(objectFormat ObjectFormat, data []byte) (*Tag, error) {
 	tag.Tagger = &Signature{}
 
 	pos := 0
-	for {
+	for headerIndex := 0; ; headerIndex++ {
 		eol := bytes.IndexByte(data[pos:], '\n')
 		if eol == -1 {
 			break // shouldn't happen, but could just tolerate it
@@ -91,16 +91,16 @@ func parseTagData(objectFormat ObjectFormat, data []byte) (*Tag, error) {
 		}
 		line := data[pos : pos+eol]
 		key, val, _ := bytes.Cut(line, []byte(" "))
-		switch string(key) {
-		case "object":
+		switch {
+		case headerIndex == 0 && string(key) == "object":
 			id, err := NewIDFromString(string(val))
 			if err != nil {
 				return nil, err
 			}
 			tag.Object = id
-		case "type":
-			tag.Type = string(val) // A commit can have one or more parents
-		case "tagger":
+		case headerIndex == 1 && string(key) == "type":
+			tag.Type = string(val)
+		case headerIndex == 3 && string(key) == "tagger":
 			tag.Tagger = parseSignatureFromCommitLine(util.UnsafeBytesToString(val))
 		}
 		pos += eol + 1

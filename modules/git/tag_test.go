@@ -36,6 +36,9 @@ tagger Lucas Michot <lucas@semalead.com> 1484491741 +0100
 type commit
 tag 1.22.1
 tagger Lucas Michot <lucas@semalead.com> 1484553735 +0100
+object 3b114ab800c6432ad42387ccf6bc8d4388a2885a
+type tag
+tagger Other <other@example.com> 1484491741 +0100
 
 test message
 o
