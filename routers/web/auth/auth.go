@@ -463,12 +463,31 @@ func extractUserNameFromOAuth2(gothUser *goth.User) (string, error) {
 	}
 }
 
-func oauth2IdentityMatchesUser(gothUser *goth.User, u *user_model.User) bool {
+// oauth2IdentityMatchesUser reports whether the provider identifies the external user as the given user.
+func oauth2IdentityMatchesUser(ctx *context.Context, linkAccountData *LinkAccountData, u *user_model.User) (bool, error) {
+	gothUser := &linkAccountData.GothUser
 	if gothUser.Email != "" && strings.EqualFold(gothUser.Email, u.Email) {
-		return true
+		return true, nil
 	}
-	uname, err := extractUserNameFromOAuth2(gothUser)
-	return err == nil && uname != "" && strings.EqualFold(uname, u.Name)
+
+	// Compare the claim as it was sent. NormalizeUserName maps different external users to one name:
+	// "user2@example.com" and "user2@example.org" both become "user2".
+	var name string
+	switch setting.OAuth2Client.Username {
+	case setting.OAuth2UsernamePreferredUsername:
+		name, _ = gothUser.RawData["preferred_username"].(string)
+	case setting.OAuth2UsernameNickname:
+		authSource, err := auth.GetSourceByID(ctx, linkAccountData.AuthSourceID)
+		if err != nil {
+			return false, err
+		}
+		if source, ok := authSource.Cfg.(*oauth2.Source); ok && !oauth2.IsNickNameDisplayName(source.Provider) {
+			name = gothUser.NickName
+		}
+	case setting.OAuth2UsernameUserid:
+		name = gothUser.UserID
+	}
+	return name != "" && strings.EqualFold(name, u.Name), nil
 }
 
 // HandleSignOut resets the session and sets the cookies
@@ -668,7 +687,16 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 						return false
 					}
 				}
-				if !oauth2IdentityMatchesUser(&possibleLinkAccountData.GothUser, user) {
+				matches, err := oauth2IdentityMatchesUser(ctx, possibleLinkAccountData, user)
+				if err != nil {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+				if !matches {
+					if len(tpl) == 0 { // auto registration has no form that could show the conflict
+						showLinkingLogin(ctx, possibleLinkAccountData.AuthSourceID, possibleLinkAccountData.GothUser)
+						return false
+					}
 					break // name or email came from the sign-up form, report the conflict instead of linking
 				}
 				(&pendingOAuth2{LinkAccountData: *possibleLinkAccountData, Link: true}).signIn(ctx, user, false)

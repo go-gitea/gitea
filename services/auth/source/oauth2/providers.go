@@ -244,3 +244,13 @@ func createProvider(providerName string, source *Source) (goth.Provider, error) 
 
 	return provider, err
 }
+
+// IsNickNameDisplayName reports whether goth fills NickName with a display name for this provider.
+// Users can often edit it and it isn't unique, so it doesn't identify a user.
+func IsNickNameDisplayName(providerName string) bool {
+	switch providerName {
+	case "gplus", "facebook", "azuread", "azureadv2", "microsoftonline":
+		return true
+	}
+	return false
+}

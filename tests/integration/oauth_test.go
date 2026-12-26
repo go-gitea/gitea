@@ -165,6 +165,44 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 	})
 }
 
+func TestOAuth2AutoLinkingByName(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
+	defer test.MockVariableValue(&setting.Service.RequireExternalRegistrationPassword, false)()
+
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	const otherEmail = "user2@other.example"
+	for _, tc := range []struct {
+		name, provider string
+		username       setting.OAuth2UsernameType
+		gothUser       goth.User
+		linked         bool
+	}{
+		{"login-name", "gitea", setting.OAuth2UsernameNickname, goth.User{NickName: "User2"}, true},
+		{"display-name", "gplus", setting.OAuth2UsernameNickname, goth.User{NickName: "user2"}, false},
+		{"normalized-nickname", "gitea", setting.OAuth2UsernameNickname, goth.User{NickName: "úser2"}, false},
+		{"preferred-username", "gitea", setting.OAuth2UsernamePreferredUsername, goth.User{RawData: map[string]any{"preferred_username": "user2"}}, true},
+		{"preferred-username-domain", "gitea", setting.OAuth2UsernamePreferredUsername, goth.User{RawData: map[string]any{"preferred_username": otherEmail}}, false},
+		{"email-domain", "gitea", setting.OAuth2UsernameEmail, goth.User{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer test.MockVariableValue(&setting.OAuth2Client.Username, tc.username)()
+			addOAuth2Source(t, tc.name, oauth2.Source{Provider: tc.provider})
+			authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), tc.name)
+			require.NoError(t, err)
+
+			tc.gothUser.UserID, tc.gothUser.Email = tc.name, otherEmail
+			defer web.RouteMockReset()
+			web.RouteMock(web.MockAfterMiddlewares, func(ctx *context.Context) {
+				require.NoError(t, auth.Oauth2SetLinkAccountData(ctx, auth.LinkAccountData{AuthSourceID: authSource.ID, GothUser: tc.gothUser}))
+			})
+			req := NewRequestWithValues(t, "POST", "/user/link_account_signup", map[string]string{"user_name": user2.Name, "email": otherEmail})
+			emptyTestSession(t).MakeRequest(t, req, util.Iif(tc.linked, http.StatusSeeOther, http.StatusOK))
+			unittest.AssertCount(t, &user_model.ExternalLoginUser{ExternalID: tc.name, UserID: user2.ID}, util.Iif(tc.linked, 1, 0))
+		})
+	}
+}
+
 func testOAuth2PrepareTestCode(t *testing.T) {
 	require.NoError(t, db.TruncateBeans(t.Context(), &auth_model.OAuth2AuthorizationCode{}))
 	err := db.Insert(t.Context(), &auth_model.OAuth2AuthorizationCode{
