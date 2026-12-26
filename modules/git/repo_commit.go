@@ -436,6 +436,18 @@ func IsCommitInBranch(ctx context.Context, repo gitrepo.RepositoryFacade, commit
 	return len(stdout) > 0, nil
 }
 
+// FindMergeCommit returns a merge commit that newRev adds to oldRev, or to all existing refs if oldRev is the empty commit ID
+func FindMergeCommit(ctx context.Context, repo gitrepo.RepositoryFacade, oldRev, newRev string, env []string) (string, error) {
+	cmd := gitcmd.NewCommand("rev-list", "--merges", "--max-count=1").AddDynamicArguments(newRev)
+	if IsEmptyObjectID(oldRev) {
+		cmd.AddArguments("--not", "--all")
+	} else {
+		cmd.AddDynamicArguments("^" + oldRev)
+	}
+	stdout, _, err := cmd.WithEnv(env).WithRepo(repo).RunStdString(ctx)
+	return strings.TrimSpace(stdout), err
+}
+
 // IsCommitInBranchOrTag checks if any branch or tag contains the commit.
 func IsCommitInBranchOrTag(ctx context.Context, repo gitrepo.RepositoryFacade, commitID string) (bool, error) {
 	refNames, err := getCommitRefNames(ctx, repo, commitID, 1, BranchPrefix, TagPrefix)

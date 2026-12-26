@@ -45,6 +45,7 @@ var (
 	ErrNotMergeableState         = errors.New("not in mergeable state")
 	ErrDependenciesLeft          = util.ErrorWrap(util.ErrUnprocessableContent, "is blocked by an open dependency")
 	ErrHeadCommitsNotAllVerified = errors.New("the branch requires signed commits but not all head commits are verified")
+	ErrLinearHistoryRequired     = util.ErrorWrapTranslatable(util.NewInvalidArgumentErrorf("the branch requires linear history"), "repo.pulls.required_linear_history")
 )
 
 func markPullRequestStatusAsChecking(ctx context.Context, pr *issues_model.PullRequest) bool {
@@ -236,6 +237,10 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 			return ErrInvalidMergeStyle{ID: pr.BaseRepoID, Style: mergeStyle}
 		}
 
+		if err := CheckLinearHistory(ctx, pr, pb, mergeStyle); err != nil {
+			return err
+		}
+
 		if err := checkSigningRequirements(ctx, pr, pb, doer, mergeStyle); err != nil {
 			return err
 		}
@@ -248,6 +253,26 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 
 		return nil
 	})
+}
+
+// CheckLinearHistory checks whether the merge style would add merge commits to a branch that requires linear history.
+// Squash and rebase drop the merge commits of the head branch, fast-forward-only keeps them.
+func CheckLinearHistory(ctx context.Context, pr *issues_model.PullRequest, pb *git_model.ProtectedBranch, mergeStyle repo_model.MergeStyle) error {
+	if pb == nil || !pb.RequiredLinearHistory {
+		return nil
+	}
+	if mergeStyle.CreatesMergeCommit() {
+		return ErrLinearHistoryRequired
+	}
+	if mergeStyle == repo_model.MergeStyleFastForwardOnly {
+		mergeCommitID, err := git.FindMergeCommit(ctx, pr.BaseRepo, git.BranchPrefix+pr.BaseBranch, pr.GetGitHeadRefName(), nil)
+		if err != nil {
+			return err
+		} else if mergeCommitID != "" {
+			return ErrLinearHistoryRequired
+		}
+	}
+	return nil
 }
 
 // checkSigningRequirements enforces the target branch's RequireSignedCommits rule

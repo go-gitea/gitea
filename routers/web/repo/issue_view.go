@@ -912,7 +912,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 	}
 	data.ShowPullCommands = pull.HeadRepo != nil
 	data.ShowMergeInstructions = data.ShowPullCommands && ctx.Repo.Permission.CanWrite(unit.TypeCode) &&
-		(data.MergeQueueLink == "" || data.canBypassProtection) && (rule == nil || rule.CanUserPush(ctx, ctx.Doer, ctx.Repo.Permission))
+		(data.MergeQueueLink == "" || data.canBypassProtection) && (rule == nil || !rule.RequiredLinearHistory && rule.CanUserPush(ctx, ctx.Doer, ctx.Repo.Permission)) // the instructions create a merge commit
 
 	if _, data.AutoMerge, err = pull_model.GetScheduledMergeByPullID(ctx, pull.ID); err != nil {
 		ctx.ServerErrorAuto(err)

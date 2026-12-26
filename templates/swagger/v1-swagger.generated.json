@@ -27128,6 +27128,10 @@
           "format": "int64",
           "x-go-name": "RequiredApprovals"
         },
+        "required_linear_history": {
+          "type": "boolean",
+          "x-go-name": "RequiredLinearHistory"
+        },
         "rule_name": {
           "description": "RuleName is the name of the branch protection rule",
           "type": "string",
@@ -28271,6 +28275,10 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "RequiredApprovals"
+        },
+        "required_linear_history": {
+          "type": "boolean",
+          "x-go-name": "RequiredLinearHistory"
         },
         "rule_name": {
           "type": "string",
@@ -30013,6 +30021,10 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "RequiredApprovals"
+        },
+        "required_linear_history": {
+          "type": "boolean",
+          "x-go-name": "RequiredLinearHistory"
         },
         "status_check_contexts": {
           "type": "array",

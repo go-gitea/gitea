@@ -71,6 +71,13 @@
 						<p class="help">{{ctx.Locale.Tr "repo.settings.require_signed_commits_desc"}}</p>
 					</div>
 				</div>
+				<div class="field">
+					<div class="ui checkbox">
+						<input name="required_linear_history" type="checkbox" {{if .Rule.RequiredLinearHistory}}checked{{end}}>
+						<label>{{ctx.Locale.Tr "repo.settings.required_linear_history"}}</label>
+						<p class="help">{{ctx.Locale.Tr "repo.settings.required_linear_history_desc"}}</p>
+					</div>
+				</div>
 				<h5 class="ui dividing header">{{ctx.Locale.Tr "repo.settings.event_force_push"}}</h5>
 				<div class="field">
 					<div class="ui radio checkbox">

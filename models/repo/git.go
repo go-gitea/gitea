@@ -29,6 +29,10 @@ const (
 	MergeStyleRebaseUpdate MergeStyle = "rebase-update-only"
 )
 
+func (s MergeStyle) CreatesMergeCommit() bool {
+	return s == MergeStyleMerge || s == MergeStyleRebaseMerge
+}
+
 // UpdateStyle is a pull request branch update style
 type UpdateStyle string
 
