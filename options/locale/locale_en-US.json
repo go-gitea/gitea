@@ -2242,6 +2242,7 @@
   "repo.settings.mirror_settings.push_mirror.none": "No push mirrors configured",
   "repo.settings.mirror_settings.push_mirror.remote_url": "Git Remote Repository URL",
   "repo.settings.mirror_settings.push_mirror.add": "Add Push Mirror",
+  "repo.settings.mirror_settings.push_mirror.being_migrated": "Push mirrors cannot be added while the repository is being migrated. Please wait until the migration has finished.",
   "repo.settings.mirror_settings.push_mirror.edit_sync_time": "Edit mirror sync interval",
   "repo.settings.sync_mirror": "Synchronize Now",
   "repo.settings.mirror_ssh_key_unbound": "The SSH address doesn't use the owner's managed SSH key yet, an owner has to save the mirror settings again.",
