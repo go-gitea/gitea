@@ -245,12 +245,16 @@ func createProvider(providerName string, source *Source) (goth.Provider, error) 
 	return provider, err
 }
 
-// IsNickNameDisplayName reports whether goth fills NickName with a display name for this provider.
-// Users can often edit it and it isn't unique, so it doesn't identify a user.
-func IsNickNameDisplayName(providerName string) bool {
+// LoginNameFromNickName returns the login name behind goth's NickName, or "" if the provider only has a display name there.
+// Users can often edit a display name and it isn't unique, so it doesn't identify a user.
+func LoginNameFromNickName(providerName string, gothUser *goth.User) string {
 	switch providerName {
 	case "gplus", "facebook", "azuread", "azureadv2", "microsoftonline":
-		return true
+		return ""
+	case "openidConnect", ProviderNameAwsCognito:
+		// goth prefers the "nickname" claim, a casual name that some providers derive from the email
+		loginName, _ := gothUser.RawData["preferred_username"].(string)
+		return loginName
 	}
-	return false
+	return gothUser.NickName
 }

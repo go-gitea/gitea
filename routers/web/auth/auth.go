@@ -466,7 +466,7 @@ func extractUserNameFromOAuth2(gothUser *goth.User) (string, error) {
 // oauth2IdentityMatchesUser reports whether the provider identifies the external user as the given user.
 func oauth2IdentityMatchesUser(ctx *context.Context, linkAccountData *LinkAccountData, u *user_model.User) (bool, error) {
 	gothUser := &linkAccountData.GothUser
-	if gothUser.Email != "" && strings.EqualFold(gothUser.Email, u.Email) {
+	if gothUser.Email != "" && util.AsciiEqualFold(gothUser.Email, u.Email) {
 		return true, nil
 	}
 
@@ -477,17 +477,15 @@ func oauth2IdentityMatchesUser(ctx *context.Context, linkAccountData *LinkAccoun
 	case setting.OAuth2UsernamePreferredUsername:
 		name, _ = gothUser.RawData["preferred_username"].(string)
 	case setting.OAuth2UsernameNickname:
-		authSource, err := auth.GetSourceByID(ctx, linkAccountData.AuthSourceID)
+		source, err := linkAccountData.oauth2Source(ctx)
 		if err != nil {
 			return false, err
 		}
-		if source, ok := authSource.Cfg.(*oauth2.Source); ok && !oauth2.IsNickNameDisplayName(source.Provider) {
-			name = gothUser.NickName
-		}
+		name = oauth2.LoginNameFromNickName(source.Provider, gothUser)
 	case setting.OAuth2UsernameUserid:
 		name = gothUser.UserID
 	}
-	return name != "" && strings.EqualFold(name, u.Name), nil
+	return name != "" && util.AsciiEqualFold(name, u.Name), nil
 }
 
 // HandleSignOut resets the session and sets the cookies
@@ -675,22 +673,21 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 		if possibleLinkAccountData != nil && (user_model.IsErrUserAlreadyExist(err) || user_model.IsErrEmailAlreadyUsed(err)) {
 			switch setting.OAuth2Client.AccountLinking {
 			case setting.OAuth2AccountLinkingAuto:
-				user, err := user_model.GetIndividualUserByName(ctx, u.Name)
-				if err != nil {
-					if !user_model.IsErrUserNotExist(err) {
-						ctx.ServerErrorAuto(err)
-						return false
-					}
-					user, err = user_model.GetIndividualUserByPrimaryEmail(ctx, u.Email)
+				user, err := user_model.GetIndividualUserByPrimaryEmail(ctx, u.Email) // email first, the name can belong to someone else
+				if user_model.IsErrUserNotExist(err) {
+					user, err = user_model.GetIndividualUserByName(ctx, u.Name)
+				}
+				if err != nil && !user_model.IsErrUserNotExist(err) {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+				matches := false
+				if user != nil { // nil if an organization has the name or the email is a secondary one
+					matches, err = oauth2IdentityMatchesUser(ctx, possibleLinkAccountData, user)
 					if err != nil {
 						ctx.ServerErrorAuto(err)
 						return false
 					}
-				}
-				matches, err := oauth2IdentityMatchesUser(ctx, possibleLinkAccountData, user)
-				if err != nil {
-					ctx.ServerErrorAuto(err)
-					return false
 				}
 				if !matches {
 					if len(tpl) == 0 { // auto registration has no form that could show the conflict

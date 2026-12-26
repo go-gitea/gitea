@@ -147,6 +147,7 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	for _, form := range []struct{ name, userName, email, errMsg string }{
 		{"FormNamesOtherUser", user2.Name, "new-user@example.com", "The username is already taken."},
+		{"FormNamesOrganization", "org3", "new-user@example.com", "The username is already taken."},
 		{"FormUsesOtherUsersEmail", "new-user", user2.Email, "The email address is already used."},
 	} {
 		t.Run(form.name, func(t *testing.T) {
@@ -163,12 +164,22 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user2.ID}, unittest.OrderBy("external_id"))
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 	})
+
+	t.Run("EmailTakesPrecedenceOverName", func(t *testing.T) {
+		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		gothUser := goth.User{UserID: "user4-sub", NickName: user2.Name, Email: user4.Email}
+		signUp(t, gothUser, user2.Name, user4.Email, http.StatusSeeOther)
+		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user4.ID}, unittest.OrderBy("external_id"))
+	})
 }
 
 func TestOAuth2AutoLinkingByName(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
 	defer test.MockVariableValue(&setting.Service.RequireExternalRegistrationPassword, false)()
+
+	mockServer := createOAuth2MockProvider()
+	defer mockServer.Close()
 
 	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	const otherEmail = "user2@other.example"
@@ -180,6 +191,8 @@ func TestOAuth2AutoLinkingByName(t *testing.T) {
 	}{
 		{"login-name", "gitea", setting.OAuth2UsernameNickname, goth.User{NickName: "User2"}, true},
 		{"display-name", "gplus", setting.OAuth2UsernameNickname, goth.User{NickName: "user2"}, false},
+		{"oidc-nickname", "openidConnect", setting.OAuth2UsernameNickname, goth.User{NickName: "user2"}, false},
+		{"oidc-login-name", "openidConnect", setting.OAuth2UsernameNickname, goth.User{NickName: "casual", RawData: map[string]any{"preferred_username": "user2"}}, true},
 		{"normalized-nickname", "gitea", setting.OAuth2UsernameNickname, goth.User{NickName: "úser2"}, false},
 		{"preferred-username", "gitea", setting.OAuth2UsernamePreferredUsername, goth.User{RawData: map[string]any{"preferred_username": "user2"}}, true},
 		{"preferred-username-domain", "gitea", setting.OAuth2UsernamePreferredUsername, goth.User{RawData: map[string]any{"preferred_username": otherEmail}}, false},
@@ -187,7 +200,7 @@ func TestOAuth2AutoLinkingByName(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer test.MockVariableValue(&setting.OAuth2Client.Username, tc.username)()
-			addOAuth2Source(t, tc.name, oauth2.Source{Provider: tc.provider})
+			addOAuth2Source(t, tc.name, oauth2.Source{Provider: tc.provider, OpenIDConnectAutoDiscoveryURL: mockServer.URL + "/.well-known/openid-configuration"})
 			authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), tc.name)
 			require.NoError(t, err)
 
