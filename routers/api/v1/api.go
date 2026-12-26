@@ -1397,6 +1397,7 @@ func Routes() *web.Router {
 					m.Group("/runs", func() {
 						m.Group("/{run}", func() {
 							m.Get("", repo.GetWorkflowRun)
+							m.Patch("", reqToken(), reqRepoWriter(unit.TypeActions), bind(api.EditActionWorkflowRunOption{}), repo.EditWorkflowRun)
 							m.Group("/attempts/{attempt}", func() {
 								m.Get("", repo.GetWorkflowRunAttempt)
 								m.Get("/jobs", repo.ListWorkflowRunAttemptJobs)
