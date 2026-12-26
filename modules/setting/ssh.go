@@ -4,10 +4,12 @@
 package setting
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"text/template"
 	"time"
+	"unicode"
 
 	"gitea.dev/modules/consts"
 	"gitea.dev/modules/log"
@@ -35,6 +37,7 @@ var SSH = struct {
 	AuthorizedPrincipalsBackup            bool               `ini:"SSH_AUTHORIZED_PRINCIPALS_BACKUP"`
 	AuthorizedKeysCommandTemplate         string             `ini:"SSH_AUTHORIZED_KEYS_COMMAND_TEMPLATE"`
 	AuthorizedKeysCommandTemplateTemplate *template.Template `ini:"-"`
+	AuthorizedKeysOptions                 string             `ini:"SSH_AUTHORIZED_KEYS_OPTIONS"`
 	MinimumKeySizeCheck                   bool               `ini:"-"`
 	MinimumKeySizes                       map[string]int     `ini:"-"`
 	CreateAuthorizedKeysFile              bool               `ini:"SSH_CREATE_AUTHORIZED_KEYS_FILE"`
@@ -56,6 +59,7 @@ var SSH = struct {
 	MinimumKeySizes:               map[string]int{"ed25519": consts.AsymKeyMinBitsEC, "ed25519-sk": consts.AsymKeyMinBitsEC, "ecdsa": consts.AsymKeyMinBitsEC, "ecdsa-sk": consts.AsymKeyMinBitsEC, "mldsa44-ed25519": consts.AsymKeyMinBitsMLDSA44, "rsa": consts.AsymKeyMinBitsRsa},
 	ServerHostKeys:                []string{"ssh/gitea.rsa", "ssh/gitea.ed25519", "ssh/gitea.ecdsa", "ssh/gitea.mldsa44-ed25519", "ssh/gogs.rsa"},
 	AuthorizedKeysCommandTemplate: "{{.AppPath}} --config={{.CustomConf}} serv key-{{.Key.ID}}",
+	AuthorizedKeysOptions:         defaultAuthorizedKeysOptions,
 	PerWriteTimeout:               PerWriteTimeout,
 	PerWritePerKbTimeout:          PerWritePerKbTimeout,
 }
@@ -90,6 +94,27 @@ func parseAuthorizedPrincipalsAllow(values []string) ([]string, bool) {
 	}
 
 	return authorizedPrincipalsAllow, true
+}
+
+// defaultAuthorizedKeysOptions are the options written after "command=..." for every key in the authorized_keys file.
+// Some SSH servers (e.g. Dropbear, or OpenSSH older than 7.2) don't support "no-user-rc" or "restrict" and reject the whole line.
+const defaultAuthorizedKeysOptions = "no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty,no-user-rc,restrict"
+
+// parseAuthorizedKeysOptions normalizes a comma-separated authorized_keys options list.
+// Options must not contain whitespace, otherwise they would break the authorized_keys line format.
+func parseAuthorizedKeysOptions(value string) (string, error) {
+	var options []string
+	for opt := range strings.SplitSeq(value, ",") {
+		opt = strings.TrimSpace(opt)
+		if opt == "" {
+			continue
+		}
+		if strings.ContainsFunc(opt, unicode.IsSpace) {
+			return "", fmt.Errorf("invalid option %q: options must not contain whitespace", opt)
+		}
+		options = append(options, opt)
+	}
+	return strings.Join(options, ","), nil
 }
 
 func loadSSHFrom(rootCfg ConfigProvider) {
@@ -173,6 +198,11 @@ func loadSSHFrom(rootCfg ConfigProvider) {
 	SSH.AuthorizedKeysCommandTemplate = sec.Key("SSH_AUTHORIZED_KEYS_COMMAND_TEMPLATE").MustString(SSH.AuthorizedKeysCommandTemplate)
 
 	SSH.AuthorizedKeysCommandTemplateTemplate = template.Must(template.New("").Parse(SSH.AuthorizedKeysCommandTemplate))
+
+	SSH.AuthorizedKeysOptions, err = parseAuthorizedKeysOptions(sec.Key("SSH_AUTHORIZED_KEYS_OPTIONS").MustString(defaultAuthorizedKeysOptions))
+	if err != nil {
+		log.Fatal("Invalid [server] SSH_AUTHORIZED_KEYS_OPTIONS: %v", err)
+	}
 
 	SSH.PerWriteTimeout = sec.Key("SSH_PER_WRITE_TIMEOUT").MustDuration(PerWriteTimeout)
 	SSH.PerWritePerKbTimeout = sec.Key("SSH_PER_WRITE_PER_KB_TIMEOUT").MustDuration(PerWritePerKbTimeout)

@@ -78,6 +78,29 @@ command="/tmp/gitea --config=/tmp/app.ini serv key-0",no-port-forwarding,no-X11-
 `)
 	})
 
+	t.Run("CustomOptions", func(t *testing.T) {
+		// e.g. Dropbear doesn't support "no-user-rc" and "restrict"
+		defer test.MockVariableValue(&setting.SSH.AuthorizedKeysOptions, "no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty")()
+		testValid(t, &PublicKey{
+			OwnerID: 123,
+			Content: validKeyContent,
+			Type:    KeyTypeUser,
+		}, `# gitea public key
+command="/tmp/gitea --config=/tmp/app.ini serv key-0",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICV0MGX/W9IvLA4FXpIuUcdDcbj5KX4syHgsTy7soVgf user-123
+`)
+	})
+
+	t.Run("EmptyOptions", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.SSH.AuthorizedKeysOptions, "")()
+		testValid(t, &PublicKey{
+			OwnerID: 123,
+			Content: validKeyContent,
+			Type:    KeyTypeUser,
+		}, `# gitea public key
+command="/tmp/gitea --config=/tmp/app.ini serv key-0" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICV0MGX/W9IvLA4FXpIuUcdDcbj5KX4syHgsTy7soVgf user-123
+`)
+	})
+
 	t.Run("PrincipalInvalid", func(t *testing.T) {
 		testInvalid(t, &PublicKey{
 			OwnerID: 123,
