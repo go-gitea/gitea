@@ -45,16 +45,8 @@ func TestUpdateIssueProjectColumnNeedsItemRead(t *testing.T) {
 func TestProjectsListsOwnerProjects(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	// privated_org owns repo 40, user5 is an org member and user4 only a collaborator
-	issue := &issues_model.Issue{RepoID: 40, Index: 1, PosterID: 5, Title: "issue in repo 40"}
-	require.NoError(t, db.Insert(t.Context(), issue))
-	newOrgProject := func(title string) *project_model.Project {
-		p := &project_model.Project{Title: title, OwnerID: 23, Type: project_model.TypeOrganization, TemplateType: project_model.TemplateTypeNone}
-		require.NoError(t, project_model.NewProject(t.Context(), p))
-		return p
-	}
-	withRepoIssue := newOrgProject("with repo issue")
-	newOrgProject("without repo issue")
-	require.NoError(t, db.Insert(t.Context(), &project_model.ProjectIssue{ProjectID: withRepoIssue.ID, IssueID: issue.ID}))
+	orgProject := &project_model.Project{Title: "org project", OwnerID: 23, Type: project_model.TypeOrganization, TemplateType: project_model.TemplateTypeNone}
+	require.NoError(t, project_model.NewProject(t.Context(), orgProject))
 
 	listProjects := func(userID int64) ([]*project_model.Project, any) {
 		ctx, _ := contexttest.MockContext(t, "/privated_org/public_repo_on_private_org/projects")
@@ -68,7 +60,7 @@ func TestProjectsListsOwnerProjects(t *testing.T) {
 
 	projects, openCount := listProjects(5)
 	if assert.Len(t, projects, 1) {
-		assert.Equal(t, withRepoIssue.ID, projects[0].ID)
+		assert.Equal(t, orgProject.ID, projects[0].ID)
 	}
 	assert.EqualValues(t, 1, openCount)
 

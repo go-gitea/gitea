@@ -211,7 +211,7 @@ type SearchOptions struct {
 	OrderBy  db.SearchOrderBy
 	Type     Type
 	Title    string
-	// RepoOwnerID also matches the projects of the repository's owner that contain issues of RepoID
+	// RepoOwnerID also matches the projects of the repository's owner
 	RepoOwnerID int64
 }
 
@@ -220,10 +220,7 @@ func (opts SearchOptions) ToConds() builder.Cond {
 	if opts.RepoID > 0 {
 		repoCond := builder.Cond(builder.Eq{"repo_id": opts.RepoID})
 		if opts.RepoOwnerID > 0 {
-			repoIssueProjectIDs := builder.Select("project_issue.project_id").From("project_issue").
-				InnerJoin("issue", "issue.id = project_issue.issue_id").
-				Where(builder.Eq{"issue.repo_id": opts.RepoID})
-			repoCond = repoCond.Or(builder.Eq{"owner_id": opts.RepoOwnerID, "repo_id": 0}.And(builder.In("id", repoIssueProjectIDs)))
+			repoCond = repoCond.Or(builder.Eq{"owner_id": opts.RepoOwnerID})
 		}
 		cond = cond.And(repoCond)
 	}
