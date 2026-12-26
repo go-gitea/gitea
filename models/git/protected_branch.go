@@ -47,6 +47,7 @@ type ProtectedBranchConfig struct {
 	EnableWhitelist               bool     `json:"enable_whitelist,omitzero"`
 	WhitelistUserIDs              []int64  `json:"whitelist_user_ids,omitzero"`
 	WhitelistTeamIDs              []int64  `json:"whitelist_team_ids,omitzero"`
+	CanCreateFromExisting         bool     `json:"can_create_from_existing,omitzero"`
 	EnableMergeWhitelist          bool     `json:"enable_merge_whitelist,omitzero"`
 	MergeWhitelistUserIDs         []int64  `json:"merge_whitelist_user_ids,omitzero"`
 	MergeWhitelistTeamIDs         []int64  `json:"merge_whitelist_team_ids,omitzero"`

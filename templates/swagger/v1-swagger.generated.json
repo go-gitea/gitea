@@ -27016,6 +27016,10 @@
           "type": "boolean",
           "x-go-name": "EnableBypassAllowlist"
         },
+        "enable_create_from_existing": {
+          "type": "boolean",
+          "x-go-name": "EnableCreateFromExisting"
+        },
         "enable_deletion": {
           "type": "boolean",
           "x-go-name": "EnableDeletion"
@@ -28159,6 +28163,11 @@
         "enable_bypass_allowlist": {
           "type": "boolean",
           "x-go-name": "EnableBypassAllowlist"
+        },
+        "enable_create_from_existing": {
+          "description": "EnableCreateFromExisting allows creating matching branches from commits already on a branch or tag, even without push access",
+          "type": "boolean",
+          "x-go-name": "EnableCreateFromExisting"
         },
         "enable_deletion": {
           "type": "boolean",
@@ -29902,6 +29911,10 @@
         "enable_bypass_allowlist": {
           "type": "boolean",
           "x-go-name": "EnableBypassAllowlist"
+        },
+        "enable_create_from_existing": {
+          "type": "boolean",
+          "x-go-name": "EnableCreateFromExisting"
         },
         "enable_deletion": {
           "type": "boolean",

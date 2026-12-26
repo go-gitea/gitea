@@ -102,6 +102,8 @@ func testPreReceiveActionsBranch(t *testing.T) {
 		name          string
 		protection    *git_model.ProtectedBranchConfig
 		forcePush     bool
+		createBranch  bool
+		newCommitID   string
 		deleteBranch  bool
 		targetBranch  bool
 		defaultBranch bool
@@ -115,6 +117,9 @@ func testPreReceiveActionsBranch(t *testing.T) {
 		{name: "unsigned commit", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireSignedCommits: true}, errorMessage: "Branch probe is protected from unverified commit 1032bbf17fbc0d9c95bb5418dabe8f8c99278700"},
 		{name: "force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true}, forcePush: true, allowed: true},
 		{name: "unprotected file force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true, UnprotectedFilePatterns: "test.xml"}, forcePush: true, errorMessage: "Not allowed to force-push"},
+		{name: "creation", protection: &git_model.ProtectedBranchConfig{}, createBranch: true},
+		{name: "creation from existing commits", protection: &git_model.ProtectedBranchConfig{CanCreateFromExisting: true}, createBranch: true, allowed: true},
+		{name: "creation with new commits", protection: &git_model.ProtectedBranchConfig{CanCreateFromExisting: true}, createBranch: true, newCommitID: "c10d10b7e655b3dab1f53176db57c8219a5488d6"}, // unreachable in the fixture
 		{name: "deletion disabled", protection: &git_model.ProtectedBranchConfig{CanPush: true}, deleteBranch: true},
 		{name: "deletion allowed", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, allowed: true},
 		{name: "pull request target", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, targetBranch: true},
@@ -139,6 +144,10 @@ func testPreReceiveActionsBranch(t *testing.T) {
 			oldCommitID, newCommitID := "205ac761f3326a7ebe416e8673760016450b5cec", "1032bbf17fbc0d9c95bb5418dabe8f8c99278700"
 			if tc.forcePush {
 				oldCommitID, newCommitID = newCommitID, oldCommitID
+			}
+			if tc.createBranch {
+				oldCommitID = git.ObjectFormatFromName(ctx.Repo.ObjectFormatName).EmptyObjectID().String()
+				newCommitID = util.IfZero(tc.newCommitID, newCommitID)
 			}
 			if tc.deleteBranch {
 				newCommitID = git.ObjectFormatFromName(ctx.Repo.ObjectFormatName).EmptyObjectID().String()
