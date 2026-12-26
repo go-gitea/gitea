@@ -8,11 +8,51 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGetSecretsOfTaskForkPullRequest(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	_, err := InsertEncryptedSecret(ctx, actions_model.BelongingScopeOwner(2), "FORK_OWNER_SECRET", "owner-secret", "")
+	require.NoError(t, err)
+	_, err = InsertEncryptedSecret(ctx, actions_model.BelongingScopeRepo(2), "FORK_REPO_SECRET", "repo-secret", "")
+	require.NoError(t, err)
+	for _, tt := range []struct {
+		name                       string
+		private, fork, sendSecrets bool
+		event                      string
+		wantSecrets                bool
+	}{
+		{"private default", true, true, false, "pull_request", false},
+		{"private opt-in", true, true, true, "pull_request", true},
+		{"public ignores opt-in", false, true, true, "pull_request", false},
+		{"same repository", true, false, false, "pull_request", true},
+		{"trusted target", true, true, false, "pull_request_target", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &repo_model.ActionsConfig{OverrideForkPullRequestConfig: true, ForkPullRequestConfig: repo_model.ForkPullRequestConfig{SendSecretsToForkPullRequests: tt.sendSecrets}}
+			repo := &repo_model.Repository{ID: 2, OwnerID: 2, IsPrivate: tt.private, Units: []*repo_model.RepoUnit{{Type: unit.TypeActions, Config: cfg}}}
+			run := &actions_model.ActionRun{RepoID: repo.ID, Repo: repo, IsForkPullRequest: tt.fork, TriggerEvent: tt.event}
+			task := &actions_model.ActionTask{Token: "job-token", Job: &actions_model.ActionRunJob{Run: run}}
+			secrets, err := GetSecretsOfTask(ctx, task)
+			require.NoError(t, err)
+			assert.Equal(t, "job-token", secrets["GITHUB_TOKEN"])
+			assert.Equal(t, "job-token", secrets["GITEA_TOKEN"])
+			if tt.wantSecrets {
+				assert.Equal(t, "owner-secret", secrets["FORK_OWNER_SECRET"])
+				assert.Equal(t, "repo-secret", secrets["FORK_REPO_SECRET"])
+			} else {
+				assert.Len(t, secrets, 2)
+			}
+		})
+	}
+}
 
 func TestGetScopedSecretsForJob(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())

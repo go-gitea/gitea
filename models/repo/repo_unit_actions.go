@@ -77,8 +77,17 @@ func MakeRestrictedPermissions() ActionsTokenPermissions {
 	return ret
 }
 
+type ForkPullRequestConfig struct {
+	DisableForkPullRequestWorkflows   bool
+	SendWriteTokensToForkPullRequests bool
+	SendSecretsToForkPullRequests     bool
+	SkipForkPullRequestApproval       bool
+}
+
 type ActionsConfig struct {
-	DisabledWorkflows []string
+	ForkPullRequestConfig
+	OverrideForkPullRequestConfig bool
+	DisabledWorkflows             []string
 	// DisabledScopedWorkflows maps a scoped workflow's source repository ID to the entry names opted out of in this repository.
 	DisabledScopedWorkflows map[int64][]string
 	PinnedWorkflows         map[int64][]string `json:"pinned_workflows,omitempty"` // by source repository ID, 0 for this repository's own workflows
