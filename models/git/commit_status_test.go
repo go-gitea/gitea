@@ -141,6 +141,22 @@ func Test_CalcCommitStatus(t *testing.T) {
 		}
 		assert.Equal(t, &git_model.CommitStatus{State: kase.expected}, git_model.CalcCommitStatus(statuses), "statuses: %v", statuses)
 	}
+
+	t.Run("TargetURL", func(t *testing.T) {
+		passed := &git_model.CommitStatus{State: commitstatus.CommitStatusSuccess, TargetURL: "https://example.com/passed"}
+		for _, state := range []commitstatus.CommitStatusState{
+			commitstatus.CommitStatusFailure, commitstatus.CommitStatusError, commitstatus.CommitStatusWarning,
+			commitstatus.CommitStatusPending, commitstatus.CommitStatusRunning,
+		} {
+			check := &git_model.CommitStatus{State: state, TargetURL: "https://example.com/check"}
+			combined := git_model.CalcCommitStatus([]*git_model.CommitStatus{check, passed})
+			assert.Equal(t, check.TargetURL, combined.TargetURL, "state: %s", state)
+		}
+
+		failed := &git_model.CommitStatus{State: commitstatus.CommitStatusFailure}
+		combined := git_model.CalcCommitStatus([]*git_model.CommitStatus{failed, passed})
+		assert.Empty(t, combined.TargetURL)
+	})
 }
 
 func TestFindRepoRecentCommitStatusContexts(t *testing.T) {

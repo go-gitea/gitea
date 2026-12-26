@@ -273,25 +273,30 @@ func (status *CommitStatus) AfterLoad() {
 	sanitizeTargetURL(&status.TargetURL)
 }
 
-// CalcCommitStatus returns commit status state via some status, the commit statues should order by id desc
+// CalcCommitStatus combines the statuses and links to a check with the same result.
 func CalcCommitStatus(statuses []*CommitStatus) *CommitStatus {
 	if len(statuses) == 0 {
 		return nil
 	}
 
 	states := make(commitstatus.CommitStatusStates, 0, len(statuses))
-	targetURL := ""
 	for _, status := range statuses {
 		states = append(states, status.State)
-		if status.TargetURL != "" {
+	}
+
+	state := states.Combine()
+	targetURL := ""
+	for _, status := range slices.Backward(statuses) {
+		if status.TargetURL != "" && (commitstatus.CommitStatusStates{status.State}).Combine() == state {
 			targetURL = status.TargetURL
+			break
 		}
 	}
 
 	return &CommitStatus{
 		RepoID:    statuses[0].RepoID,
 		SHA:       statuses[0].SHA,
-		State:     states.Combine(),
+		State:     state,
 		TargetURL: targetURL,
 	}
 }
