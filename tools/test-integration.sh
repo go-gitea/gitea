@@ -8,6 +8,22 @@ set -euo pipefail
 
 BINARY=${1:?usage: $0 BINARY}
 
+# TEST_PROCESSES splits the run or shard into that many shards at once, each with its own database and temp directory
+if [ -n "${TEST_PROCESSES:-}" ]; then
+  WORK_DIR=$(mktemp -d)
+  trap 'jobs -pr | xargs kill -KILL 2>/dev/null || true; rm -rf "$WORK_DIR"' EXIT # KILL because Gitea's graceful shutdown can hang
+  PREVIOUS_SHARDS=$(((${TEST_SHARD:-1} - 1) * TEST_PROCESSES))
+  export TEST_TOTAL_SHARDS=$((${TEST_TOTAL_SHARDS:-1} * TEST_PROCESSES))
+  PIDS=()
+  for ((i = 1; i <= TEST_PROCESSES; i++)); do
+    TEST_PROCESSES='' TEST_SHARD=$((PREVIOUS_SHARDS + i)) TEST_DB_SUFFIX=$i TMPDIR=$(mktemp -d "$WORK_DIR/XXX") "$0" "$BINARY" 2>&1 | sed -u "s/^/[$i] /" &
+    PIDS+=($!)
+  done
+  STATUS=0
+  for pid in "${PIDS[@]}"; do wait "$pid" || STATUS=1; done
+  exit "$STATUS"
+fi
+
 if [ -z "${TEST_SHARD:-}" ]; then
   exec "$BINARY"
 fi

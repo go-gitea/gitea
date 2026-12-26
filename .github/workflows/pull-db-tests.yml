@@ -108,6 +108,7 @@ jobs:
           # sqlite driver can contain large amount of Golang code, so don't use race detector for it, otherwise, extremely slow
           GOTEST_FLAGS: -timeout=40m
           TAGS: bindata
+          TEST_PROCESSES: 3
 
   test-unit:
     if: needs.files-changed.outputs.backend == 'true'
@@ -266,6 +267,7 @@ jobs:
         run: GITEA_TEST_DATABASE=mysql make test-integration
         env:
           TAGS: bindata
+          TEST_PROCESSES: 3
 
   test-mssql:
     if: needs.files-changed.outputs.backend == 'true'
@@ -299,3 +301,4 @@ jobs:
         timeout-minutes: 50
         env:
           TAGS: bindata
+          TEST_PROCESSES: 3

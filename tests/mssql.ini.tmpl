@@ -5,7 +5,7 @@ RUN_MODE = prod
 [database]
 DB_TYPE  = mssql
 HOST     = {{TEST_MSSQL_HOST}}
-NAME     = {{TEST_MSSQL_DBNAME}}
+NAME     = {{TEST_MSSQL_DBNAME}}{{TEST_DB_SUFFIX}}
 USER     = {{TEST_MSSQL_USERNAME}}
 PASSWD   = {{TEST_MSSQL_PASSWORD}}
 SSL_MODE = disable
@@ -40,7 +40,7 @@ HTTP_PORT        = {{TEST_HTTP_PORT}}
 ROOT_URL         = http://localhost:{{TEST_HTTP_PORT}}/
 LOCAL_ROOT_URL   = http://127.0.0.1:{{TEST_HTTP_PORT}}/
 DISABLE_SSH      = false
-SSH_LISTEN_HOST  = localhost
+SSH_LISTEN_HOST  = 127.0.0.1
 SSH_PORT         = {{TEST_SSH_PORT}}
 START_SSH_SERVER = true
 LFS_START_SERVER = true
@@ -92,7 +92,7 @@ STORAGE_TYPE = azureblob
 AZURE_BLOB_ENDPOINT = http://devstoreaccount1.azurite.local:10000
 AZURE_BLOB_ACCOUNT_NAME = devstoreaccount1
 AZURE_BLOB_ACCOUNT_KEY = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="
-AZURE_BLOB_CONTAINER = gitea
+AZURE_BLOB_CONTAINER = gitea{{TEST_DB_SUFFIX}}
 SERVE_DIRECT = false
 
 [packages]
