@@ -9,11 +9,13 @@ var Metrics = struct {
 	Token                    string
 	EnabledIssueByLabel      bool
 	EnabledIssueByRepository bool
+	EnabledActionsRunners    bool
 }{
 	Enabled:                  false,
 	Token:                    "",
 	EnabledIssueByLabel:      false,
 	EnabledIssueByRepository: false,
+	EnabledActionsRunners:    false,
 }
 
 func loadMetricsFrom(rootCfg ConfigProvider) {
