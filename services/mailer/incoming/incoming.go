@@ -9,12 +9,15 @@ import (
 	"errors"
 	"fmt"
 	net_mail "net/mail"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/process"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/typesniffer"
 	"gitea.dev/services/mailer/token"
 
 	"github.com/emersion/go-imap"
@@ -351,23 +354,182 @@ type MailContent struct {
 }
 
 type Attachment struct {
-	Name    string
-	Content []byte
+	Name      string
+	Content   []byte
+	ContentID string
 }
+
+type inlineImage struct {
+	name      string
+	uuid      string
+	contentID string
+	used      bool
+}
+
+var gmailImagePlaceholder = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`\[image:\s*([^\]]+)\]`)
+})
 
 // getContentFromMailReader grabs the plain content and the attachments from the mail.
 // A potential reply/signature gets stripped from the content.
 func getContentFromMailReader(env *enmime.Envelope) *MailContent {
-	attachments := make([]*Attachment, 0, len(env.Attachments))
-	for _, attachment := range env.Attachments {
-		attachments = append(attachments, &Attachment{
-			Name:    attachment.FileName,
-			Content: attachment.Content,
-		})
+	attachments := make([]*Attachment, 0, len(env.Attachments)+len(env.Inlines)+len(env.OtherParts))
+	for _, part := range env.Attachments {
+		attachments = append(attachments, mailAttachmentFromPart(part, false))
+	}
+	// enmime lists the text body as inline when it has Content-Disposition: inline.
+	for _, part := range env.Inlines {
+		if isInlineImagePart(part) {
+			attachments = append(attachments, mailAttachmentFromPart(part, true))
+		}
+	}
+	for _, part := range env.OtherParts {
+		if isInlineImagePart(part) {
+			attachments = append(attachments, mailAttachmentFromPart(part, true))
+		}
 	}
 
 	return &MailContent{
 		Content:     extractReply(env.Text),
 		Attachments: attachments,
 	}
+}
+
+func mailAttachmentFromPart(part *enmime.Part, fallbackName bool) *Attachment {
+	name := part.FileName
+	if fallbackName && name == "" {
+		name = inlineImageFileName(part)
+	}
+	return &Attachment{
+		Name:      name,
+		Content:   part.Content,
+		ContentID: part.ContentID,
+	}
+}
+
+func isInlineImagePart(part *enmime.Part) bool {
+	return strings.HasPrefix(part.ContentType, "image/") || typesniffer.DetectContentType(part.Content).IsImage()
+}
+
+func inlineImageFileName(part *enmime.Part) string {
+	switch typesniffer.DetectContentType(part.Content).GetMimeType() {
+	case "image/jpeg":
+		return "inline.jpg"
+	case "image/png":
+		return "inline.png"
+	case "image/gif":
+		return "inline.gif"
+	case "image/webp":
+		return "inline.webp"
+	case "image/avif":
+		return "inline.avif"
+	case typesniffer.MimeTypeImageJxl:
+		return "inline.jxl"
+	case typesniffer.MimeTypeImageSvg:
+		return "inline.svg"
+	}
+	switch part.ContentType {
+	case "image/jpeg", "image/jpg":
+		return "inline.jpg"
+	case "image/gif":
+		return "inline.gif"
+	case "image/webp":
+		return "inline.webp"
+	case "image/avif":
+		return "inline.avif"
+	case typesniffer.MimeTypeImageJxl:
+		return "inline.jxl"
+	case typesniffer.MimeTypeImageSvg:
+		return "inline.svg"
+	default:
+		return "inline.png"
+	}
+}
+
+func replaceInlineImages(content string, images []*inlineImage) string {
+	if content == "" || len(images) == 0 {
+		return content
+	}
+	content = replaceInlineCIDImages(content, images)
+	return replaceGmailImagePlaceholders(content, images)
+}
+
+func inlineImageMarkdown(img *inlineImage) string {
+	return "![" + img.name + "](attachments/" + img.uuid + ")"
+}
+
+func replaceInlineCIDImages(content string, images []*inlineImage) string {
+	for _, img := range images {
+		if img.contentID == "" {
+			continue
+		}
+		markdown := inlineImageMarkdown(img)
+		replaced := false
+		for _, placeholder := range []string{
+			"[cid:" + img.contentID + "]",
+			"[cid:<" + img.contentID + ">]",
+		} {
+			if strings.Contains(content, placeholder) {
+				content = strings.ReplaceAll(content, placeholder, markdown)
+				replaced = true
+			}
+		}
+		for _, placeholder := range []string{
+			"](cid:" + img.contentID + ")",
+			"](cid:<" + img.contentID + ">)",
+		} {
+			if strings.Contains(content, placeholder) {
+				content = strings.ReplaceAll(content, placeholder, "](attachments/"+img.uuid+")")
+				replaced = true
+			}
+		}
+		if replaced {
+			img.used = true
+		}
+	}
+	return content
+}
+
+func replaceGmailImagePlaceholders(content string, images []*inlineImage) string {
+	matches := gmailImagePlaceholder().FindAllStringSubmatch(content, -1)
+	if len(matches) == 0 {
+		return content
+	}
+
+	assigned := make([]*inlineImage, len(matches))
+	for i, match := range matches {
+		assigned[i] = takeUnusedInlineImageByName(images, strings.TrimSpace(match[1]))
+	}
+	for i := range matches {
+		if assigned[i] == nil {
+			assigned[i] = takeNextUnusedInlineImage(images)
+		}
+	}
+	for i, match := range matches {
+		if assigned[i] == nil {
+			continue
+		}
+		content = strings.Replace(content, match[0], inlineImageMarkdown(assigned[i]), 1)
+	}
+	return content
+}
+
+func takeUnusedInlineImageByName(images []*inlineImage, name string) *inlineImage {
+	for _, img := range images {
+		if !img.used && img.name == name {
+			img.used = true
+			return img
+		}
+	}
+	return nil
+}
+
+func takeNextUnusedInlineImage(images []*inlineImage) *inlineImage {
+	for _, img := range images {
+		if !img.used && img.contentID != "" {
+			img.used = true
+			return img
+		}
+	}
+	return nil
 }
