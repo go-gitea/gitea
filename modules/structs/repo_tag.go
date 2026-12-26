@@ -66,10 +66,18 @@ type TagProtection struct {
 	ID int64 `json:"id"`
 	// The pattern to match tag names for protection
 	NamePattern string `json:"name_pattern"`
-	// List of usernames allowed to create/delete protected tags
+	// List of usernames allowed to create protected tags
 	WhitelistUsernames []string `json:"whitelist_usernames"`
-	// List of team names allowed to create/delete protected tags
+	// List of team names allowed to create protected tags
 	WhitelistTeams []string `json:"whitelist_teams"`
+	// Whether all users with write access are allowed to create protected tags
+	AllowCreateWriteAccess bool `json:"allow_create_write_access"`
+	// List of usernames allowed to delete protected tags
+	DeleteWhitelistUsernames []string `json:"delete_whitelist_usernames"`
+	// List of team names allowed to delete protected tags
+	DeleteWhitelistTeams []string `json:"delete_whitelist_teams"`
+	// Whether all users with write access are allowed to delete protected tags
+	AllowDeleteWriteAccess bool `json:"allow_delete_write_access"`
 	// swagger:strfmt date-time
 	// The date and time when the tag protection was created
 	Created time.Time `json:"created_at"`
@@ -82,18 +90,35 @@ type TagProtection struct {
 type CreateTagProtectionOption struct {
 	// The pattern to match tag names for protection
 	NamePattern string `json:"name_pattern"`
-	// List of usernames allowed to create/delete protected tags
+	// List of usernames allowed to create protected tags
 	WhitelistUsernames []string `json:"whitelist_usernames"`
-	// List of team names allowed to create/delete protected tags
+	// List of team names allowed to create protected tags
 	WhitelistTeams []string `json:"whitelist_teams"`
+	// Whether all users with write access are allowed to create protected tags
+	AllowCreateWriteAccess *bool `json:"allow_create_write_access"`
+	// List of usernames allowed to delete protected tags.
+	// If none of the delete options is set, the create allowlist also applies to deleting.
+	DeleteWhitelistUsernames []string `json:"delete_whitelist_usernames"`
+	// List of team names allowed to delete protected tags
+	DeleteWhitelistTeams []string `json:"delete_whitelist_teams"`
+	// Whether all users with write access are allowed to delete protected tags
+	AllowDeleteWriteAccess *bool `json:"allow_delete_write_access"`
 }
 
 // EditTagProtectionOption options for editing a tag protection
 type EditTagProtectionOption struct {
 	// The pattern to match tag names for protection
 	NamePattern *string `json:"name_pattern"`
-	// List of usernames allowed to create/delete protected tags
+	// List of usernames allowed to create protected tags
 	WhitelistUsernames []string `json:"whitelist_usernames"`
-	// List of team names allowed to create/delete protected tags
+	// List of team names allowed to create protected tags
 	WhitelistTeams []string `json:"whitelist_teams"`
+	// Whether all users with write access are allowed to create protected tags
+	AllowCreateWriteAccess *bool `json:"allow_create_write_access"`
+	// List of usernames allowed to delete protected tags
+	DeleteWhitelistUsernames []string `json:"delete_whitelist_usernames"`
+	// List of team names allowed to delete protected tags
+	DeleteWhitelistTeams []string `json:"delete_whitelist_teams"`
+	// Whether all users with write access are allowed to delete protected tags
+	AllowDeleteWriteAccess *bool `json:"allow_delete_write_access"`
 }

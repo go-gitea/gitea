@@ -239,3 +239,99 @@ func TestProtectedTagSystemUsers(t *testing.T) {
 		assert.Zero(t, htmlDoc.Find(`table a[href$="/gitea-actions"]`).Length())
 	})
 }
+
+func TestProtectedTagCreateDeletePermissions(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, u *url.URL) {
+		token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
+		path := "/api/v1/repos/user2/repo1/tag_protections"
+		boolPtr := func(b bool) *bool { return &b }
+
+		t.Run("API", func(t *testing.T) {
+			// nothing is allowed to anyone
+			MakeRequest(t, NewRequestWithJSON(t, "POST", path, &api.CreateTagProtectionOption{NamePattern: "empty-*"}).
+				AddTokenAuth(token), http.StatusBadRequest)
+
+			// clients which only know the combined allowlist keep the same permission for creating and deleting
+			resp := MakeRequest(t, NewRequestWithJSON(t, "POST", path, &api.CreateTagProtectionOption{
+				NamePattern: "legacy-*", WhitelistUsernames: []string{"user2"},
+			}).AddTokenAuth(token), http.StatusCreated)
+			pt := DecodeJSON(t, resp, &api.TagProtection{})
+			assert.Equal(t, []string{"user2"}, pt.WhitelistUsernames)
+			assert.Equal(t, []string{"user2"}, pt.DeleteWhitelistUsernames)
+
+			resp = MakeRequest(t, NewRequestWithJSON(t, "POST", path, &api.CreateTagProtectionOption{
+				NamePattern: "split-*", WhitelistUsernames: []string{"user2"},
+				AllowDeleteWriteAccess: boolPtr(false),
+			}).AddTokenAuth(token), http.StatusCreated)
+			pt = DecodeJSON(t, resp, &api.TagProtection{})
+			assert.Equal(t, []string{"user2"}, pt.WhitelistUsernames)
+			assert.Empty(t, pt.DeleteWhitelistUsernames)
+			assert.False(t, pt.AllowDeleteWriteAccess)
+
+			resp = MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("%s/%d", path, pt.ID), &api.EditTagProtectionOption{
+				AllowCreateWriteAccess: boolPtr(true), DeleteWhitelistUsernames: []string{"user2"},
+			}).AddTokenAuth(token), http.StatusOK)
+			pt = DecodeJSON(t, resp, &api.TagProtection{})
+			assert.True(t, pt.AllowCreateWriteAccess)
+			assert.Equal(t, []string{"user2"}, pt.WhitelistUsernames)
+			assert.Equal(t, []string{"user2"}, pt.DeleteWhitelistUsernames)
+		})
+
+		t.Run("Web", func(t *testing.T) {
+			session := loginUser(t, "user2")
+			req := NewRequestWithValues(t, "POST", "/user2/repo1/settings/tags", map[string]string{
+				"name_pattern":           "web-*",
+				"allow_create_writers":   "true",
+				"delete_allowlist_users": "2",
+			})
+			session.MakeRequest(t, req, http.StatusSeeOther)
+
+			protectedTag, err := git_model.GetProtectedTagByNamePattern(t.Context(), 1, "web-*")
+			require.NoError(t, err)
+			require.NotNil(t, protectedTag)
+			assert.True(t, protectedTag.AllowCreateWriters)
+			assert.Empty(t, protectedTag.AllowlistUserIDs)
+			assert.False(t, protectedTag.EffectiveDelete().AllowWriters)
+			assert.Equal(t, []int64{2}, protectedTag.EffectiveDelete().AllowlistUserIDs)
+
+			resp := session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/settings/tags/%d", protectedTag.ID)), http.StatusOK)
+			htmlDoc := NewHTMLParser(t, resp.Body)
+			_, checked := htmlDoc.Find(`input[name="allow_create_writers"]`).Attr("checked")
+			assert.True(t, checked)
+			_, checked = htmlDoc.Find(`input[name="allow_delete_writers"]`).Attr("checked")
+			assert.False(t, checked)
+			assert.Equal(t, "2", htmlDoc.Find(`input[name="delete_allowlist_users"]`).AttrOr("value", ""))
+
+			resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/settings/tags"), http.StatusOK)
+			assert.Contains(t, NewHTMLParser(t, resp.Body).Find("table").Text(), "Write access")
+		})
+
+		t.Run("Git", func(t *testing.T) {
+			// everyone with write access may create, but nobody may delete
+			resp := MakeRequest(t, NewRequestWithJSON(t, "POST", path, &api.CreateTagProtectionOption{
+				NamePattern: "git-*", AllowCreateWriteAccess: boolPtr(true), WhitelistUsernames: []string{}, DeleteWhitelistUsernames: []string{},
+			}).AddTokenAuth(token), http.StatusCreated)
+			pt := DecodeJSON(t, resp, &api.TagProtection{})
+
+			dstPath := t.TempDir()
+			u.Path = "/user2/repo1.git"
+			u.User = url.UserPassword("user2", userPassword)
+			doGitClone(dstPath, u)(t)
+
+			_, _, err := gitcmd.NewCommand("tag", "git-1").WithDir(dstPath).RunStdString(t.Context())
+			require.NoError(t, err)
+			_, _, err = gitcmd.NewCommand("push", "origin", "git-1").WithDir(dstPath).RunStdString(t.Context())
+			require.NoError(t, err)
+
+			_, _, err = gitcmd.NewCommand("push", "origin", "--delete", "git-1").WithDir(dstPath).RunStdString(t.Context())
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "Tag git-1 is protected")
+
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("%s/%d", path, pt.ID), &api.EditTagProtectionOption{
+				AllowDeleteWriteAccess: boolPtr(true),
+			}).AddTokenAuth(token), http.StatusOK)
+			_, _, err = gitcmd.NewCommand("push", "origin", "--delete", "git-1").WithDir(dstPath).RunStdString(t.Context())
+			require.NoError(t, err)
+		})
+	})
+}

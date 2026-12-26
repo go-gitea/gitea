@@ -130,7 +130,7 @@ func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
 		case refFullName.IsBranch():
 			err = preReceiveBranch(ourCtx, oldCommitID, newCommitID, refFullName)
 		case refFullName.IsTag():
-			err = preReceiveTag(ourCtx, refFullName, git.IsEmptyObjectID(newCommitID))
+			err = preReceiveTag(ourCtx, oldCommitID, newCommitID, refFullName)
 		case refFullName.IsFor():
 			err = preReceiveFor(ourCtx, refFullName)
 		default:
@@ -389,12 +389,13 @@ func checkSignedCommits(ctx *preReceiveContext, protectBranch *git_model.Protect
 	return nil
 }
 
-func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName, isDelete bool) error {
+func preReceiveTag(ctx *preReceiveContext, oldCommitID, newCommitID string, refFullName git.RefName) error {
 	if err := ctx.checkCanWriteRef(refFullName); err != nil {
 		return err
 	}
 
 	tagName := refFullName.TagName()
+	isDelete := git.IsEmptyObjectID(newCommitID)
 
 	// reserved names cannot be created or moved, deleting is allowed once the release is gone
 	immutable, err := ctx.isImmutableTagName(tagName)
@@ -418,12 +419,25 @@ func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName, isDelete boo
 		ctx.protectedTags = util.SliceNilAsEmpty(ctx.protectedTags)
 	}
 
-	isAllowed, err := git_model.IsUserAllowedToControlTag(ctx, ctx.protectedTags, tagName, ctx.Doer.ID)
-	if err != nil {
-		return fmt.Errorf("unable to check allowed tags: %v", err)
+	// creating needs the create permission, deleting the delete permission, moving an existing tag needs both
+	canWrite := ctx.canWriteCodeUnit()
+	if !isDelete {
+		isAllowed, err := git_model.IsUserAllowedToCreateTag(ctx, ctx.protectedTags, tagName, ctx.Doer.ID, canWrite)
+		if err != nil {
+			return fmt.Errorf("unable to check allowed tags: %v", err)
+		}
+		if !isAllowed {
+			return util.NewPermissionDeniedErrorf("Tag %s is protected", tagName)
+		}
 	}
-	if !isAllowed {
-		return util.NewPermissionDeniedErrorf("Tag %s is protected", tagName)
+	if !git.IsEmptyObjectID(oldCommitID) {
+		isAllowed, err := git_model.IsUserAllowedToDeleteTag(ctx, ctx.protectedTags, tagName, ctx.Doer.ID, canWrite)
+		if err != nil {
+			return fmt.Errorf("unable to check allowed tags: %v", err)
+		}
+		if !isAllowed {
+			return util.NewPermissionDeniedErrorf("Tag %s is protected", tagName)
+		}
 	}
 	return nil
 }

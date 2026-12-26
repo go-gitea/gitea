@@ -23,16 +23,15 @@
 										<div class="help">{{ctx.Locale.Tr "repo.settings.tags.protection.pattern.help" (HTMLFormat `<a target="_blank" rel="noopener" href="%s">%s</a>` "https://docs.gitea.com/usage/protected-tags" (ctx.Locale.Tr "repo.settings.tags.protection.guide"))}}</div>
 									</div>
 								</div>
-								<div class="whitelist field">
-									<label>{{ctx.Locale.Tr "repo.settings.tags.protection.allowed.users"}}</label>
-									{{template "repo/settings/user_dropdown" (dict "Name" "allowlist_users" "Value" .allowlist_users "Users" .PushUsers)}}
+								<div class="ui segment">
+									<h5 class="ui header">{{ctx.Locale.Tr "repo.settings.tags.protection.allow_create"}}</h5>
+									{{template "repo/settings/tag_allowlist_form" (dict "Ctx" $ "WritersName" "allow_create_writers" "UsersName" "allowlist_users" "TeamsName" "allowlist_teams" "Writers" .allow_create_writers "Users" .allowlist_users "Teams" .allowlist_teams)}}
 								</div>
-								{{if .Owner.IsOrganization}}
-									<div class="whitelist field">
-										<label>{{ctx.Locale.Tr "repo.settings.tags.protection.allowed.teams"}}</label>
-										{{template "repo/settings/team_dropdown" (dict "Name" "allowlist_teams" "Value" .allowlist_teams "Teams" .PushTeams)}}
-									</div>
-								{{end}}
+								<div class="ui segment">
+									<h5 class="ui header">{{ctx.Locale.Tr "repo.settings.tags.protection.allow_delete"}}</h5>
+									{{template "repo/settings/tag_allowlist_form" (dict "Ctx" $ "WritersName" "allow_delete_writers" "UsersName" "delete_allowlist_users" "TeamsName" "delete_allowlist_teams" "Writers" .allow_delete_writers "Users" .delete_allowlist_users "Teams" .delete_allowlist_teams)}}
+									<div class="help">{{ctx.Locale.Tr "repo.settings.tags.protection.allow_delete.help"}}</div>
+								</div>
 								<div class="field">
 									{{if .PageIsEditProtectedTag}}
 									<button type="submit" class="ui primary button">
@@ -55,33 +54,16 @@
 						<table class="ui single line table">
 							<thead>
 								<th>{{ctx.Locale.Tr "repo.settings.tags.protection.pattern"}}</th>
-								<th>{{ctx.Locale.Tr "repo.settings.tags.protection.allowed"}}</th>
+								<th>{{ctx.Locale.Tr "repo.settings.tags.protection.allowed.create"}}</th>
+								<th>{{ctx.Locale.Tr "repo.settings.tags.protection.allowed.delete"}}</th>
 								<th></th>
 							</thead>
 							<tbody>
 								{{range .ProtectedTags}}
 									<tr>
 										<td><pre>{{.NamePattern}}</pre></td>
-										<td>
-											{{if or .AllowlistUserIDs (and $.Owner.IsOrganization .AllowlistTeamIDs)}}
-												{{$userIDs := .AllowlistUserIDs}}
-												{{range $user := $.PushUsers}}
-													{{if SliceUtils.Contains $userIDs $user.ID}}
-														<a class="ui basic label" {{if gt $user.ID 0}}href="{{$user.HomeLink}}"{{end}}>{{ctx.AvatarUtils.Avatar $user 20}} {{$user.GetDisplayName}}</a>
-													{{end}}
-												{{end}}
-												{{if $.Owner.IsOrganization}}
-													{{$teamIDs := .AllowlistTeamIDs}}
-													{{range $team := $.PushTeams}}
-														{{if SliceUtils.Contains $teamIDs $team.ID}}
-															<a class="ui basic label" href="{{$.Owner.OrganisationLink}}/teams/{{PathEscape $team.LowerName}}">{{$team.Name}}</a>
-														{{end}}
-													{{end}}
-												{{end}}
-											{{else}}
-												{{ctx.Locale.Tr "repo.settings.tags.protection.allowed.noone"}}
-											{{end}}
-										</td>
+										<td>{{template "repo/settings/tag_allowlist_cell" (dict "Ctx" $ "Writers" .AllowCreateWriters "UserIDs" .AllowlistUserIDs "TeamIDs" .AllowlistTeamIDs)}}</td>
+										<td>{{template "repo/settings/tag_allowlist_cell" (dict "Ctx" $ "Writers" .EffectiveDelete.AllowWriters "UserIDs" .EffectiveDelete.AllowlistUserIDs "TeamIDs" .EffectiveDelete.AllowlistTeamIDs)}}</td>
 										<td class="tw-text-right">
 											<a class="ui tiny primary button" href="{{$.RepoLink}}/settings/tags/{{.ID}}">{{ctx.Locale.Tr "edit"}}</a>
 											<form class="tw-inline-block" action="{{$.RepoLink}}/settings/tags/delete" method="post">
@@ -91,7 +73,7 @@
 										</td>
 									</tr>
 								{{else}}
-									<tr class="tw-text-center"><td colspan="3">{{ctx.Locale.Tr "repo.settings.tags.protection.none"}}</td></tr>
+									<tr class="tw-text-center"><td colspan="4">{{ctx.Locale.Tr "repo.settings.tags.protection.none"}}</td></tr>
 								{{end}}
 							</tbody>
 						</table>

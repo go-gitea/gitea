@@ -11,4 +11,10 @@ type ProtectTagForm struct {
 	NamePattern    string `binding:"Required;GlobOrRegexPattern"`
 	AllowlistUsers string
 	AllowlistTeams string
+	// AllowCreateWriters lets every user with write access create matching tags
+	AllowCreateWriters bool
+
+	DeleteAllowlistUsers string
+	DeleteAllowlistTeams string
+	AllowDeleteWriters   bool
 }

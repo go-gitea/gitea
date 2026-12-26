@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
@@ -399,8 +400,10 @@ func CreateTagProtection(ctx *context.APIContext) {
 		return
 	}
 
-	if len(form.WhitelistUsernames) == 0 && len(form.WhitelistTeams) == 0 {
-		ctx.APIError(http.StatusBadRequest, "both whitelist_usernames and whitelist_teams are empty")
+	if len(form.WhitelistUsernames) == 0 && len(form.WhitelistTeams) == 0 &&
+		len(form.DeleteWhitelistUsernames) == 0 && len(form.DeleteWhitelistTeams) == 0 &&
+		!optional.FromPtr(form.AllowCreateWriteAccess).Value() && !optional.FromPtr(form.AllowDeleteWriteAccess).Value() {
+		ctx.APIError(http.StatusBadRequest, "no whitelist_usernames, whitelist_teams or write access option is set")
 		return
 	}
 
@@ -413,36 +416,21 @@ func CreateTagProtection(ctx *context.APIContext) {
 		return
 	}
 
-	var whitelistUsers, whitelistTeams []int64
-	whitelistUsers, err = user_model.GetDoerUserIDsByNamesWithSystem(ctx, form.WhitelistUsernames)
-	if err != nil {
-		if errors.Is(err, util.ErrNotExist) {
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return
-	}
-
-	if repo.Owner.IsOrganization() {
-		whitelistTeams, err = organization.GetTeamIDsByNames(ctx, repo.OwnerID, form.WhitelistTeams, false)
-		if err != nil {
-			if organization.IsErrTeamNotExist(err) {
-				ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-				return
-			}
-			ctx.APIErrorInternal(err)
-			return
-		}
-	}
-
 	protectTag := &git_model.ProtectedTag{
 		RepoID:      repo.ID,
-		NamePattern: strings.TrimSpace(namePattern),
-		ProtectedTagConfig: git_model.ProtectedTagConfig{
-			AllowlistUserIDs: whitelistUsers,
-			AllowlistTeamIDs: whitelistTeams,
-		},
+		NamePattern: namePattern,
+	}
+	if !resolveTagProtectionAllowlist(ctx, repo, form.WhitelistUsernames, form.WhitelistTeams, &protectTag.AllowlistUserIDs, &protectTag.AllowlistTeamIDs) {
+		return
+	}
+	protectTag.AllowCreateWriters = optional.FromPtr(form.AllowCreateWriteAccess).Value()
+	// without any delete option, deleting keeps following the create permission like it did before
+	if form.DeleteWhitelistUsernames != nil || form.DeleteWhitelistTeams != nil || form.AllowDeleteWriteAccess != nil {
+		del := &git_model.ProtectedTagDeleteConfig{AllowWriters: optional.FromPtr(form.AllowDeleteWriteAccess).Value()}
+		if !resolveTagProtectionAllowlist(ctx, repo, form.DeleteWhitelistUsernames, form.DeleteWhitelistTeams, &del.AllowlistUserIDs, &del.AllowlistTeamIDs) {
+			return
+		}
+		protectTag.Delete = del
 	}
 	if err := git_model.InsertProtectedTag(ctx, protectTag); err != nil {
 		ctx.APIErrorInternal(err)
@@ -518,33 +506,37 @@ func EditTagProtection(ctx *context.APIContext) {
 		pt.NamePattern = *form.NamePattern
 	}
 
-	var whitelistUsers, whitelistTeams []int64
-	if form.WhitelistTeams != nil {
-		if repo.Owner.IsOrganization() {
-			whitelistTeams, err = organization.GetTeamIDsByNames(ctx, repo.OwnerID, form.WhitelistTeams, false)
-			if err != nil {
-				if organization.IsErrTeamNotExist(err) {
-					ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-					return
-				}
-				ctx.APIErrorInternal(err)
-				return
-			}
+	del := pt.EffectiveDelete() // taken before the create permission changes, rules without a delete permission follow it
+	if form.WhitelistUsernames != nil || form.WhitelistTeams != nil {
+		users, teams := pt.AllowlistUserIDs, pt.AllowlistTeamIDs
+		if form.WhitelistUsernames != nil {
+			users = nil
 		}
-		pt.AllowlistTeamIDs = whitelistTeams
-	}
-
-	if form.WhitelistUsernames != nil {
-		whitelistUsers, err = user_model.GetDoerUserIDsByNamesWithSystem(ctx, form.WhitelistUsernames)
-		if err != nil {
-			if errors.Is(err, util.ErrNotExist) {
-				ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-			} else {
-				ctx.APIErrorInternal(err)
-			}
+		if form.WhitelistTeams != nil {
+			teams = nil
+		}
+		if !resolveTagProtectionAllowlist(ctx, repo, form.WhitelistUsernames, form.WhitelistTeams, &users, &teams) {
 			return
 		}
-		pt.AllowlistUserIDs = whitelistUsers
+		pt.AllowlistUserIDs, pt.AllowlistTeamIDs = users, teams
+	}
+	if form.AllowCreateWriteAccess != nil {
+		pt.AllowCreateWriters = *form.AllowCreateWriteAccess
+	}
+	if form.DeleteWhitelistUsernames != nil || form.DeleteWhitelistTeams != nil || form.AllowDeleteWriteAccess != nil {
+		if form.DeleteWhitelistUsernames != nil {
+			del.AllowlistUserIDs = nil
+		}
+		if form.DeleteWhitelistTeams != nil {
+			del.AllowlistTeamIDs = nil
+		}
+		if !resolveTagProtectionAllowlist(ctx, repo, form.DeleteWhitelistUsernames, form.DeleteWhitelistTeams, &del.AllowlistUserIDs, &del.AllowlistTeamIDs) {
+			return
+		}
+		if form.AllowDeleteWriteAccess != nil {
+			del.AllowWriters = *form.AllowDeleteWriteAccess
+		}
+		pt.Delete = &del
 	}
 
 	err = git_model.UpdateProtectedTag(ctx, pt)
@@ -566,6 +558,36 @@ func EditTagProtection(ctx *context.APIContext) {
 	}
 
 	ctx.JSON(http.StatusOK, convert.ToTagProtection(ctx, pt, repo))
+}
+
+// resolveTagProtectionAllowlist converts names to IDs into userIDs/teamIDs (a nil name list leaves the target untouched).
+// It writes the API error and returns false on failure.
+func resolveTagProtectionAllowlist(ctx *context.APIContext, repo *repo_model.Repository, usernames, teamNames []string, userIDs, teamIDs *[]int64) bool {
+	if usernames != nil {
+		ids, err := user_model.GetDoerUserIDsByNamesWithSystem(ctx, usernames)
+		if err != nil {
+			if errors.Is(err, util.ErrNotExist) {
+				ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+			} else {
+				ctx.APIErrorInternal(err)
+			}
+			return false
+		}
+		*userIDs = ids
+	}
+	if teamNames != nil && repo.Owner.IsOrganization() {
+		ids, err := organization.GetTeamIDsByNames(ctx, repo.OwnerID, teamNames, false)
+		if err != nil {
+			if organization.IsErrTeamNotExist(err) {
+				ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+			} else {
+				ctx.APIErrorInternal(err)
+			}
+			return false
+		}
+		*teamIDs = ids
+	}
+	return true
 }
 
 // DeleteTagProtection

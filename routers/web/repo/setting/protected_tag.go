@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
@@ -55,12 +56,7 @@ func NewProtectedTagPost(ctx *context.Context) {
 		NamePattern: strings.TrimSpace(form.NamePattern),
 	}
 
-	if strings.TrimSpace(form.AllowlistUsers) != "" {
-		pt.AllowlistUserIDs, _ = base.StringsToInt64s(strings.Split(form.AllowlistUsers, ","))
-	}
-	if strings.TrimSpace(form.AllowlistTeams) != "" {
-		pt.AllowlistTeamIDs, _ = base.StringsToInt64s(strings.Split(form.AllowlistTeams, ","))
-	}
+	applyProtectTagForm(pt, form)
 
 	if err := git_model.InsertProtectedTag(ctx, pt); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -89,6 +85,11 @@ func EditProtectedTag(ctx *context.Context) {
 	ctx.Data["name_pattern"] = pt.NamePattern
 	ctx.Data["allowlist_users"] = strings.Join(base.Int64sToStrings(pt.AllowlistUserIDs), ",")
 	ctx.Data["allowlist_teams"] = strings.Join(base.Int64sToStrings(pt.AllowlistTeamIDs), ",")
+	ctx.Data["allow_create_writers"] = pt.AllowCreateWriters
+	del := pt.EffectiveDelete()
+	ctx.Data["delete_allowlist_users"] = strings.Join(base.Int64sToStrings(del.AllowlistUserIDs), ",")
+	ctx.Data["delete_allowlist_teams"] = strings.Join(base.Int64sToStrings(del.AllowlistTeamIDs), ",")
+	ctx.Data["allow_delete_writers"] = del.AllowWriters
 
 	ctx.HTML(http.StatusOK, tplTags)
 }
@@ -113,9 +114,7 @@ func EditProtectedTagPost(ctx *context.Context) {
 
 	form := web.GetForm[*forms.ProtectTagForm](ctx)
 
-	pt.NamePattern = strings.TrimSpace(form.NamePattern)
-	pt.AllowlistUserIDs, _ = base.StringsToInt64s(strings.Split(form.AllowlistUsers, ","))
-	pt.AllowlistTeamIDs, _ = base.StringsToInt64s(strings.Split(form.AllowlistTeams, ","))
+	applyProtectTagForm(pt, form)
 
 	if err := git_model.UpdateProtectedTag(ctx, pt); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -144,6 +143,22 @@ func DeleteProtectedTagPost(ctx *context.Context) {
 
 	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
 	ctx.Redirect(ctx.Repo.Repository.Link() + "/settings/tags")
+}
+
+func applyProtectTagForm(pt *git_model.ProtectedTag, form *forms.ProtectTagForm) {
+	parseIDs := func(s string) []int64 {
+		ids, _ := base.StringsToInt64s(strings.Split(s, ","))
+		return util.Iif(len(ids) == 0, nil, ids)
+	}
+	pt.NamePattern = strings.TrimSpace(form.NamePattern)
+	pt.AllowlistUserIDs = parseIDs(form.AllowlistUsers)
+	pt.AllowlistTeamIDs = parseIDs(form.AllowlistTeams)
+	pt.AllowCreateWriters = form.AllowCreateWriters
+	pt.Delete = &git_model.ProtectedTagDeleteConfig{
+		AllowlistUserIDs: parseIDs(form.DeleteAllowlistUsers),
+		AllowlistTeamIDs: parseIDs(form.DeleteAllowlistTeams),
+		AllowWriters:     form.AllowDeleteWriters,
+	}
 }
 
 func setTagsContext(ctx *context.Context) error {

@@ -13,7 +13,9 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
@@ -70,6 +72,18 @@ func (err ErrProtectedTagName) Unwrap() error {
 	return util.ErrPermissionDenied
 }
 
+// canWriteCode reports whether the doer can write code, it is only looked up when there are protected tags to check
+func canWriteCode(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, protectedTags []*git_model.ProtectedTag) (bool, error) {
+	if len(protectedTags) == 0 {
+		return false, nil
+	}
+	perm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
+	if err != nil {
+		return false, err
+	}
+	return perm.CanWrite(unit.TypeCode), nil
+}
+
 var ErrImmutableRelease = util.ErrorWrap(util.ErrUnprocessableContent, "release is immutable")
 
 func assertReleaseMutable(old, rel *repo_model.Release, assetsChanged bool) error {
@@ -123,7 +137,11 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 				return fmt.Errorf("GetProtectedTags: %w", err)
 			}
 
-			isAllowed, err := git_model.IsUserAllowedToControlTag(ctx, protectedTags, rel.TagName, doer.ID)
+			canWrite, err := canWriteCode(ctx, rel.Repo, doer, protectedTags)
+			if err != nil {
+				return err
+			}
+			isAllowed, err := git_model.IsUserAllowedToCreateTag(ctx, protectedTags, rel.TagName, doer.ID, canWrite)
 			if err != nil {
 				return err
 			}
@@ -448,7 +466,11 @@ func DeleteReleaseByID(ctx context.Context, repo *repo_model.Repository, rel *re
 		if err != nil {
 			return fmt.Errorf("GetProtectedTags: %w", err)
 		}
-		isAllowed, err := git_model.IsUserAllowedToControlTag(ctx, protectedTags, rel.TagName, doer.ID)
+		canWrite, err := canWriteCode(ctx, repo, doer, protectedTags)
+		if err != nil {
+			return err
+		}
+		isAllowed, err := git_model.IsUserAllowedToDeleteTag(ctx, protectedTags, rel.TagName, doer.ID, canWrite)
 		if err != nil {
 			return err
 		}
