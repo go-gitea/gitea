@@ -437,7 +437,7 @@ func UnlinkPackage(ctx *context.APIContext) {
 	//   type: string
 	//   required: true
 	// responses:
-	//   "201":
+	//   "204":
 	//     "$ref": "#/responses/empty"
 	//   default:
 	//     "$ref": "#/responses/error"

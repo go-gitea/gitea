@@ -188,7 +188,7 @@ func VerifyUserGPGKey(ctx *context.APIContext) {
 	// produces:
 	// - application/json
 	// responses:
-	//   "201":
+	//   "200":
 	//     "$ref": "#/responses/GPGKey"
 	//   default:
 	//     "$ref": "#/responses/error"

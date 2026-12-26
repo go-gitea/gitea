@@ -38,7 +38,7 @@ func ApplyDiffPatch(ctx *context.APIContext) {
 	//   schema:
 	//     "$ref": "#/definitions/ApplyDiffPatchFileOptions"
 	// responses:
-	//   "200":
+	//   "201":
 	//     "$ref": "#/responses/FileResponse"
 	//   default:
 	//     "$ref": "#/responses/error"
