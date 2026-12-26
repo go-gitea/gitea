@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -25,6 +26,7 @@ import (
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/services/auth/source/sspi"
 	"gitea.dev/services/context"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/markbates/goth"
@@ -254,4 +256,47 @@ func TestSignOut(t *testing.T) {
 		req = NewRequest(t, "GET", "/user2/repo2")
 		session.MakeRequest(t, req, http.StatusNotFound)
 	})
+}
+
+func TestMustChangePasswordNeedsCurrentPassword(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	oldSession := loginUser(t, "user2")
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	require.NoError(t, user_service.UpdateAuth(t.Context(), user2, &user_service.UpdateAuthOptions{
+		Password:           optional.Some("temporary-password"),
+		MustChangePassword: optional.Some(true),
+	}))
+
+	changePassword := func(t *testing.T, session *TestSession, current string, status int) {
+		t.Helper()
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/change_password", map[string]string{
+			"old_password": current,
+			"password":     "chosen-password",
+			"retype":       "chosen-password",
+		}), status)
+	}
+
+	resp := oldSession.MakeRequest(t, NewRequest(t, "GET", "/user/settings/change_password"), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `input[name="old_password"]`, true)
+
+	// a session from before the reset doesn't know the temporary password
+	changePassword(t, oldSession, "", http.StatusBadRequest)
+	changePassword(t, oldSession, userPassword, http.StatusBadRequest)
+	user2 = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	assert.True(t, user2.MustChangePassword)
+	assert.True(t, user2.ValidatePassword("temporary-password"))
+
+	changePassword(t, loginUserWithPassword(t, "user2", "temporary-password"), "temporary-password", http.StatusSeeOther)
+	user2 = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	assert.False(t, user2.MustChangePassword)
+	assert.True(t, user2.ValidatePassword("chosen-password"))
+
+	// the password in the database is unused for an external source, so the user may not know it
+	user2.LoginType, user2.MustChangePassword = auth_model.SMTP, true
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), user2, "login_type", "must_change_password"))
+	resp = oldSession.MakeRequest(t, NewRequest(t, "GET", "/user/settings/change_password"), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `input[name="old_password"]`, false)
+	changePassword(t, oldSession, "", http.StatusSeeOther)
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}).MustChangePassword)
 }

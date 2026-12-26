@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	audit_model "gitea.dev/models/audit"
@@ -298,6 +299,16 @@ func SignIn(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplSignIn)
 }
 
+// logFailedSignIn escapes line breaks from the request, because Fail2ban and CrowdSec read the log line by line.
+func logFailedSignIn(ctx *context.Context, userName string, err error) {
+	escape := func(s string) string {
+		quoted := strconv.Quote(s)
+		return quoted[1 : len(quoted)-1] // the CrowdSec parser doesn't accept quotes around the values
+	}
+	// UserSignIn trims the name too
+	log.Warn("Failed authentication attempt for %s from %s: %s", escape(strings.TrimSpace(userName)), ctx.RemoteAddr(), escape(err.Error()))
+}
+
 // SignInPost response for sign in request
 func SignInPost(ctx *context.Context) {
 	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs CAPTCHA refresh support and navigation for the prohibited-login page.
@@ -324,12 +335,12 @@ func SignInPost(ctx *context.Context) {
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrInvalidArgument) {
 			ctx.RenderWithErrDeprecated(ctx.Tr("form.username_password_incorrect"), tplSignIn, &form)
-			log.Warn("Failed authentication attempt for %s from %s: %v", form.UserName, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, form.UserName, err)
 		} else if user_model.IsErrEmailAlreadyUsed(err) {
 			ctx.RenderWithErrDeprecated(ctx.Tr("form.email_been_used"), tplSignIn, &form)
-			log.Warn("Failed authentication attempt for %s from %s: %v", form.UserName, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, form.UserName, err)
 		} else if user_model.IsErrUserProhibitLogin(err) {
-			log.Warn("Failed authentication attempt for %s from %s: %v", form.UserName, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, form.UserName, err)
 			ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 			ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
 		} else {

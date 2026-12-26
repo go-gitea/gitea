@@ -6,12 +6,18 @@
 		</h4>
 		<div class="ui attached segment">
 			<form class="ui form tw-max-w-2xl tw-m-auto form-fetch-action" action="{{.ChangePasscodeLink}}" method="post">
+			{{if .NeedCurrentPassword}}
 			<div class="required field">
-				<label for="password">{{ctx.Locale.Tr "password"}}</label>
+				<label for="old_password">{{ctx.Locale.Tr "settings.old_password"}}</label>
+				<input id="old_password" name="old_password" type="password" autocomplete="current-password" autofocus required>
+			</div>
+			{{end}}
+			<div class="required field">
+				<label for="password">{{ctx.Locale.Tr "settings.new_password"}}</label>
 				<input id="password" name="password" type="password" autocomplete="new-password" required>
 			</div>
 			<div class="required field">
-				<label for="retype">{{ctx.Locale.Tr "re_type"}}</label>
+				<label for="retype">{{ctx.Locale.Tr "settings.retype_new_password"}}</label>
 				<input id="retype" name="retype" type="password" autocomplete="new-password" required>
 			</div>
 			<div class="inline field">

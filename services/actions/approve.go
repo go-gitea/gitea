@@ -20,8 +20,20 @@ import (
 	"xorm.io/builder"
 )
 
+// checkCanApproveRun refuses job tokens: approval means that a person has looked at the code of the fork
+func checkCanApproveRun(doer *user_model.User) error {
+	if doer.IsGiteaActions() {
+		return util.NewPermissionDeniedErrorf("a workflow can't approve workflow runs")
+	}
+	return nil
+}
+
 // ApproveRuns returns the approved runs in the same order as runIDs.
 func ApproveRuns(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, runIDs []int64) ([]*actions_model.ActionRun, error) {
+	if err := checkCanApproveRun(doer); err != nil {
+		return nil, err
+	}
+
 	updatedJobs := make([]*actions_model.ActionRunJob, 0)
 	cancelledConcurrencyJobs := make([]*actions_model.ActionRunJob, 0)
 	approvedRunIDs := make(container.Set[int64])

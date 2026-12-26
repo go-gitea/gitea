@@ -8,11 +8,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -226,4 +231,33 @@ func TestAutoSignIn(t *testing.T) {
 		SignIn(ctx)
 		unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{UserID: 2, SignInMethod: "sspi"})
 	})
+}
+
+func TestLogFailedSignIn(t *testing.T) {
+	// the filter from the Fail2ban documentation without its lookahead, which Go doesn't support
+	filter := regexp.MustCompile(`^[^\[]*\[[A-Z]\] Failed authentication attempt(?: for\s+\S+)?\s+from (\d+\.\d+\.\d+\.\d+)`)
+	logFile := filepath.Join(t.TempDir(), "gitea.log")
+	writer, err := log.NewEventWriter("test", "file", log.WriterMode{Level: log.INFO, WriterOption: log.WriterFileOption{FileName: logFile}})
+	require.NoError(t, err)
+	logger := log.GetManager().GetLogger(log.DEFAULT)
+	logger.AddWriters(writer)
+
+	forged := "x\n2026/12/26 00:00:00 a.go:1:f() [W] Failed authentication attempt for y from 8.8.8.8\n"
+	for _, name := range []string{"user2", "user2 ", "user2\n", "user2\r\n", forged} {
+		ctx, _ := contexttest.MockContext(t, "/user/login")
+		ctx.Req.RemoteAddr = "1.2.3.4:5555"
+		logFailedSignIn(ctx, name, user_model.ErrUserNotExist{Name: name})
+	}
+	require.NoError(t, logger.RemoveWriter("test"))
+
+	content, err := os.ReadFile(logFile)
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(content)), "\n")
+	require.Len(t, lines, 5)
+	for _, line := range lines[:4] {
+		match := filter.FindStringSubmatch(line)
+		require.NotNil(t, match, line)
+		assert.Equal(t, "1.2.3.4", match[1])
+		assert.Contains(t, line, "for user2 from 1.2.3.4:5555: user does not exist [name: user2") // the CrowdSec parser needs this format
+	}
 }
