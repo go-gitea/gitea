@@ -250,6 +250,13 @@ type swaggerParameterBodies struct {
 	EditActionRunnerOption api.EditActionRunnerOption
 
 	// in:body
+	CreateActionRunnerGroupOption api.CreateActionRunnerGroupOption
+	// in:body
+	EditActionRunnerGroupOption api.EditActionRunnerGroupOption
+	// in:body
+	SetActionRunnerGroupRepositoriesOption api.SetActionRunnerGroupRepositoriesOption
+
+	// in:body
 	LockIssueOption api.LockIssueOption
 
 	// in:body
