@@ -23,6 +23,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/tests"
 
@@ -190,6 +191,8 @@ func TestActionsJobSummaryUpload(t *testing.T) {
 }
 
 func TestActionsArtifactUpload(t *testing.T) {
+	const runnerToken = "8061e833a55f6fc0157c98b883e91fcfeeb1a71a"
+
 	type uploadingFile struct {
 		Path    string
 		Content string
@@ -201,6 +204,7 @@ func TestActionsArtifactUpload(t *testing.T) {
 		artifactName  string
 		confirmName   string
 		retentionDays int64
+		contentType   string
 		files         []uploadingFile
 	}{
 		{
@@ -223,7 +227,8 @@ func TestActionsArtifactUpload(t *testing.T) {
 			artifactName:  "artifact-retention-days",
 			confirmName:   "artifact-retention-days",
 			retentionDays: 9,
-			files:         []uploadingFile{{"abc.txt", strings.Repeat("A", 1024), "1HsSe8LeLWh93ILaw1TEFQ=="}},
+			contentType:   "application/x-www-form-urlencoded",
+			files:         []uploadingFile{{"abc.txt", strings.Repeat("retentionDays=1&", 64), "yIrXtw4bEkEt8wTJkZjyrw=="}},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -234,7 +239,7 @@ func TestActionsArtifactUpload(t *testing.T) {
 				Type:          "actions_storage",
 				Name:          test.artifactName,
 				RetentionDays: test.retentionDays,
-			}).AddTokenAuth("8061e833a55f6fc0157c98b883e91fcfeeb1a71a")
+			}).AddTokenAuth(runnerToken)
 			resp := MakeRequest(t, req, http.StatusOK)
 			uploadResp := DecodeJSON(t, resp, &uploadArtifactResponse{})
 			assert.Contains(t, uploadResp.FileContainerResourceURL, "/api/actions_pipeline/_apis/pipelines/workflows/791/artifacts")
@@ -251,21 +256,37 @@ func TestActionsArtifactUpload(t *testing.T) {
 
 				// upload artifact chunk
 				req = NewRequestWithBody(t, "PUT", url, strings.NewReader(file.Content)).
-					AddTokenAuth("8061e833a55f6fc0157c98b883e91fcfeeb1a71a").
+					AddTokenAuth(runnerToken).
 					SetHeader("Content-Range", "bytes 0-1023/1024").
 					SetHeader("Content-Encoding", "video/mp4,text/html").
 					SetHeader("x-tfs-filelength", "1024").
 					SetHeader("x-actions-results-md5", file.MD5) // base64(md5(body))
+				if test.contentType != "" {
+					req.SetHeader("Content-Type", test.contentType)
+				}
+				before := timeutil.TimeStampNow()
 				MakeRequest(t, req, http.StatusOK)
-				assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{RunID: 791, ArtifactName: test.artifactName, ArtifactPath: file.Path}).ContentEncodingOrType)
+				artifact := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{RunID: 791, ArtifactName: test.artifactName, ArtifactPath: file.Path})
+				assert.Empty(t, artifact.ContentEncodingOrType)
+				require.EqualValues(t, len(file.Content), artifact.FileSize)
+				if test.retentionDays != 0 {
+					assert.GreaterOrEqual(t, artifact.ExpiredUnix, before.Add(test.retentionDays*timeutil.Day))
+					assert.LessOrEqual(t, artifact.ExpiredUnix, timeutil.TimeStampNow().Add(test.retentionDays*timeutil.Day))
+				}
 			}
 
 			t.Logf("Create artifact confirm")
 
 			// confirm artifact upload
 			req = NewRequest(t, "PATCH", "/api/actions_pipeline/_apis/pipelines/workflows/791/artifacts?artifactName="+test.confirmName).
-				AddTokenAuth("8061e833a55f6fc0157c98b883e91fcfeeb1a71a")
+				AddTokenAuth(runnerToken)
 			MakeRequest(t, req, http.StatusOK)
+
+			if test.retentionDays != 0 {
+				items := getArtifactDownloadItemsForRun(t, 791, runnerToken, test.artifactName)
+				require.Len(t, items, 1)
+				assert.Equal(t, test.files[0].Content, downloadArtifactItemContent(t, runnerToken, items[0]))
+			}
 		})
 	}
 }
