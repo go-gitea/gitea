@@ -126,6 +126,18 @@ func (m *mailNotifier) IssueChangeAssignee(ctx context.Context, doer *user_model
 	}
 }
 
+func (m *mailNotifier) IssueDueReminder(ctx context.Context, issue *issues_model.Issue) {
+	if err := mailIssueDueReminder(ctx, issue); err != nil {
+		log.Error("mailIssueDueReminder for issue[%d]: %v", issue.ID, err)
+	}
+}
+
+func (m *mailNotifier) IssuesOverdueReminder(ctx context.Context, assignee *user_model.User, issues issues_model.IssueList, total int64) {
+	if err := mailIssuesOverdueReminder(ctx, assignee, issues, total); err != nil {
+		log.Error("mailIssuesOverdueReminder for user[%d]: %v", assignee.ID, err)
+	}
+}
+
 func (m *mailNotifier) PullRequestReviewRequest(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, reviewer *user_model.User, isRequest bool, comment *issues_model.Comment) {
 	if isRequest && doer.ID != reviewer.ID && reviewer.EmailNotificationsPreference != user_model.EmailNotificationsDisabled {
 		ct := fmt.Sprintf("Requested to review %s.", issue.HTMLURL(ctx))

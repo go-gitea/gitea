@@ -580,6 +580,50 @@ func FindIssuesSuggestionByKeyword(ctx context.Context, repoID int64, keyword st
 	return issues, err
 }
 
+// FindOpenIssuesByDeadline returns the open issues and pull requests of non-archived repositories with a deadline in [start, end)
+func FindOpenIssuesByDeadline(ctx context.Context, start, end timeutil.TimeStamp) (IssueList, error) {
+	var issues IssueList
+	err := db.GetEngine(ctx).
+		Where("is_closed = ? AND deadline_unix >= ? AND deadline_unix < ?", false, start, end).
+		In("repo_id", builder.Select("id").From("repository").Where(builder.Eq{"is_archived": false})).
+		OrderBy("id").
+		Find(&issues)
+	return issues, err
+}
+
+func overdueCond(now timeutil.TimeStamp) builder.Cond {
+	return builder.Eq{"issue.is_closed": false}.And(builder.Gt{"issue.deadline_unix": 0}, builder.Lte{"issue.deadline_unix": now})
+}
+
+// OverdueAssigneesCond selects the users who are assigned to an overdue open issue or pull request
+func OverdueAssigneesCond(now timeutil.TimeStamp) builder.Cond {
+	return builder.In("id", builder.Select("issue_assignees.assignee_id").From("issue_assignees").
+		InnerJoin("issue", "issue.id = issue_assignees.issue_id").
+		Where(overdueCond(now)))
+}
+
+// FindOverdueIssuesByAssignee returns the longest overdue open issues and pull requests of non-archived repositories
+// that the assignee can read and has not muted, and their total count
+func FindOverdueIssuesByAssignee(ctx context.Context, assignee *user_model.User, now timeutil.TimeStamp, limit int) (IssueList, int64, error) {
+	issues := make(IssueList, 0, limit)
+	total, err := db.GetEngine(ctx).
+		Join("INNER", "repository", "`issue`.repo_id = `repository`.id").
+		Join("INNER", "issue_assignees", "`issue`.id = `issue_assignees`.issue_id").
+		Where(overdueCond(now)).
+		And("issue_assignees.assignee_id = ? AND repository.is_archived = ?", assignee.ID, false).
+		And(builder.NotIn("issue.id", builder.Select("issue_id").From("issue_watch").Where(builder.Eq{"user_id": assignee.ID, "is_watching": false}))).
+		And(builder.NotIn("issue.repo_id", builder.Select("repo_id").From("watch").Where(builder.Eq{"user_id": assignee.ID, "mode": repo_model.WatchModeDont}))).
+		And(builder.And(ReadableRepoCond(assignee))).
+		Asc("issue.deadline_unix", "issue.id").
+		Limit(limit).
+		FindAndCount(&issues)
+	if err != nil {
+		return nil, 0, err
+	}
+	_, err = issues.LoadRepositories(ctx)
+	return issues, total, err
+}
+
 // GetIssueWithAttrsByIndex returns issue by index in a repository.
 func GetIssueWithAttrsByIndex(ctx context.Context, repoID, index int64) (*Issue, error) {
 	issue, err := GetIssueByIndex(ctx, repoID, index)

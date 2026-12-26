@@ -17,9 +17,11 @@ import (
 	"strings"
 	"testing"
 	texttmpl "text/template"
+	"time"
 
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/asymkey"
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/gituser"
 	issues_model "gitea.dev/models/issues"
@@ -30,10 +32,14 @@ import (
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
+	"gitea.dev/modules/system"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/attachment"
+	issue_service "gitea.dev/services/issue"
 	sender_service "gitea.dev/services/mailer/sender"
+	notify_service "gitea.dev/services/notify"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -623,4 +629,70 @@ func TestMailPullRequestPush(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, msgs[0].Body, `<a href="https://try.gitea.io/user2/repo1/commit/0000000000000000000000000000000000000000">0000000000</a> - test commit msg`)
 	assert.Contains(t, msgs[0].Body, `</html>`)
+}
+
+func TestMailIssueDueReminder(t *testing.T) {
+	prepareMailerTest(t)
+	defer test.MockVariableValue(&system.AppState, system.StateStore(&system.DBStore{}))()
+	defer test.MockVariableValue(&setting.DefaultUILocation, time.FixedZone("", -8*60*60))() // differs from the server's time zone
+	defer timeutil.MockSet(time.Date(2026, 5, 10, 12, 0, 0, 0, setting.DefaultUILocation))()
+	notify_service.RegisterNotifier(NewNotifier())
+
+	var mails, bodies []string
+	defer test.MockVariableValue(&SendAsync, func(msgs ...*sender_service.Message) {
+		for _, msg := range msgs {
+			mails = append(mails, msg.To+" "+msg.Subject)
+			bodies = append(bodies, msg.Body)
+		}
+	})()
+
+	for _, tc := range []struct {
+		issueID, assigneeID int64
+		day                 int
+	}{
+		{1, 5, 11},
+		{1, 4, 11}, // only wants mail on mention
+		{2, 10, 11},
+		{2, 2, 11},  // has unsubscribed from the pull request
+		{2, 8, 11},  // ignores the repository
+		{3, 5, 12},  // due later
+		{11, 5, 10}, // due today
+		{5, 5, 11},  // closed
+		{7, 5, 11},  // no access to the private repository
+		{14, 5, 11}, // archived repository
+	} {
+		deadline := time.Date(2026, 5, tc.day, 23, 59, 59, 0, setting.DefaultUILocation)
+		require.NoError(t, issues_model.UpdateIssueCols(t.Context(), &issues_model.Issue{ID: tc.issueID, DeadlineUnix: timeutil.TimeStamp(deadline.Unix())}, "deadline_unix"))
+		require.NoError(t, db.Insert(t.Context(), &issues_model.IssueAssignees{IssueID: tc.issueID, AssigneeID: tc.assigneeID}))
+	}
+
+	for range 2 { // the second run on the same day must not send anything
+		require.NoError(t, issue_service.SendDueReminders(t.Context(), 1))
+	}
+	assert.ElementsMatch(t, []string{
+		"user1@example.com Re: [user2/repo1] issue1 (#1)", // assigned in the fixtures
+		"user5@example.com Re: [user2/repo1] issue1 (#1)",
+		"user10@example.com Re: [user2/repo1] issue2 (#2)",
+	}, mails)
+	for _, body := range bodies {
+		assert.Contains(t, body, "2026-05-11")
+	}
+
+	mails = nil
+	require.NoError(t, issue_service.SendDueReminders(t.Context(), 2))
+	assert.Equal(t, []string{"user5@example.com Re: [user2/repo1] issue3 (#3)"}, mails)
+
+	defer timeutil.MockSet(time.Date(2026, 5, 12, 12, 0, 0, 0, setting.DefaultUILocation))()
+	// removing a due date stores 0, issue 6 is assigned to user1 in the fixtures
+	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), &issues_model.Issue{ID: 6}, "deadline_unix"))
+	mails, bodies = nil, nil
+	for range 2 {
+		require.NoError(t, issue_service.SendOverdueReminders(t.Context()))
+	}
+	assert.Equal(t, []string{
+		"User One <user1@example.com> mail.issue.overdue.subject_1%!(EXTRA int64=1)",
+		"User Five <user5@example.com> mail.issue.overdue.subject_n%!(EXTRA int64=2)",
+		"User Ten <user10@example.com> mail.issue.overdue.subject_1%!(EXTRA int64=1)",
+	}, mails)
+	assert.Regexp(t, `(?s)pulls/5">user2/repo1#5</a> pull5 .*2026-05-10.*issues/1">user2/repo1#1</a> issue1 .*2026-05-11`, bodies[1]) // oldest first
 }

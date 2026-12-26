@@ -1,0 +1,12 @@
+Subject: "2 overdue issues and pull requests are assigned to you"
+IsTruncated: true
+
+Issues:
+  - HTMLURL: http://localhost/user/repo/issues/1
+    Ref: user/repo#1
+    Title: Prepare release notes
+    DueDate: "2026-05-01"
+  - HTMLURL: http://localhost/user/repo/pulls/2
+    Ref: user/repo#2
+    Title: Update changelog
+    DueDate: "2026-05-04"
