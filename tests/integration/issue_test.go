@@ -127,6 +127,14 @@ func TestIssueViews(t *testing.T) {
 
 	t.Run("ViewIssueListContexts", func(t *testing.T) {
 		session := loginUser(t, "user2")
+		t.Run("sidebar", func(t *testing.T) {
+			for link, views := range map[string]int{"/user2/repo1/issues": 4, "/user2/repo1/pulls": 6} {
+				htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", link+"?type=assigned&state=closed"), http.StatusOK).Body)
+				assert.Equal(t, views, htmlDoc.Find(`.issue-list-nav a[href*="type="][href*="state=closed"]`).Length())
+				assert.Equal(t, "Assigned to you", strings.TrimSpace(htmlDoc.Find(`.issue-list-nav a.active`).Text()))
+				AssertHTMLElement(t, htmlDoc, ".issue-list-nav .octicon-git-merge-queue", false)
+			}
+		})
 		t.Run("dashboard", func(t *testing.T) {
 			req := NewRequest(t, "GET", "/issues")
 			resp := session.MakeRequest(t, req, http.StatusOK)

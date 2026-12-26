@@ -2001,6 +2001,7 @@
   "repo.pulls.merge_queue.removed_comment.base_deleted": "Removed from the %[1]s because the target branch was deleted %[2]s",
   "repo.pulls.merge_queue.title": "Merge queue",
   "repo.pulls.merge_queue.link_text": "merge queue",
+  "repo.pulls.merge_queue.switch_branch": "Switch branch",
   "repo.pulls.merge_queue.help": "This repository uses the %[1]s for all merges into the %[2]s branch.",
   "repo.pulls.merge_queue.merge_when_ready": "Merge when ready",
   "repo.pulls.merge_queue.confirm_merge_when_ready": "Confirm merge when ready",

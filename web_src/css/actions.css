@@ -71,28 +71,6 @@
   }
 }
 
-.repository.actions .ui.vertical.menu details.scoped-workflow-group > .item {
-  display: flex;
-  padding-left: 2.5em;
-}
-.scoped-workflow-group > .item > .gt-ellipsis {
-  flex: 1;
-  font-size: 0.85714286em;
-}
-
-.repository.actions .ui.vertical.menu details.scoped-workflow-group > summary {
-  justify-content: flex-start;
-  gap: var(--gap-block);
-  padding: 0.92857143em 1.14285714em;
-}
-.repository.actions .ui.vertical.menu details.scoped-workflow-group > summary::after {
-  order: 1;
-}
-.repository.actions .ui.vertical.menu details.scoped-workflow-group > summary > .label {
-  order: 2;
-  margin-left: auto;
-}
-
 .item > .workflow-pin-button {
   margin: -8px -8px -8px auto;
   padding: 8px;

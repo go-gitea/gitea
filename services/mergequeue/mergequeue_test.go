@@ -347,3 +347,35 @@ func TestDequeueByActionsUser(t *testing.T) {
 	require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID, EnqueuerID: 2}))
 	require.ErrorIs(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, pr), util.ErrPermissionDenied)
 }
+
+func TestFindEnabledBranches(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	addRule := func(name string, requireQueue bool) {
+		require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{
+			RepoID: repo.ID, RuleName: name, ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: requireQueue},
+		}))
+	}
+	assertBranches := func(want ...string) {
+		t.Helper()
+		branches, err := FindEnabledBranches(ctx, repo)
+		require.NoError(t, err)
+		assert.Equal(t, want, branches)
+		primary, err := GetPrimaryBranch(ctx, repo)
+		require.NoError(t, err)
+		assert.Equal(t, append(want, "")[0], primary)
+	}
+	require.NoError(t, db.Insert(ctx,
+		&git_model.Branch{RepoID: repo.ID, Name: "a-queued"},
+		&git_model.Branch{RepoID: repo.ID, Name: "a-excluded"},
+		&git_model.Branch{RepoID: repo.ID, Name: "a-deleted", IsDeleted: true},
+	))
+
+	addRule("a-excluded", false)
+	assertBranches()
+	addRule("a-*", true)
+	assertBranches("a-queued")
+	addRule(repo.DefaultBranch, true)
+	assertBranches(repo.DefaultBranch, "a-queued")
+}

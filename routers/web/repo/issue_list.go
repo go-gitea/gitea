@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	issue_indexer "gitea.dev/modules/indexer/issues"
@@ -27,6 +28,7 @@ import (
 	shared_user "gitea.dev/routers/web/shared/user"
 	"gitea.dev/services/context"
 	issue_service "gitea.dev/services/issue"
+	"gitea.dev/services/mergequeue"
 	pull_service "gitea.dev/services/pull"
 )
 
@@ -384,6 +386,20 @@ func Issues(ctx *context.Context) {
 		canCreatePull := ctx.Repo.PullRequestCtx.CanCreateNewPull()
 		ctx.Data["ShowNewPullButton"] = canCreatePull
 		ctx.Data["ShowCompareBranchButton"] = !canCreatePull
+		queueBranch, err := mergequeue.GetPrimaryBranch(ctx, ctx.Repo.Repository)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		if queueBranch != "" {
+			queueSizes, err := pull_model.CountMergeQueueEntries(ctx, ctx.Repo.Repository.ID)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+			ctx.Data["MergeQueueBranch"] = queueBranch
+			ctx.Data["MergeQueueSize"] = queueSizes[queueBranch]
+		}
 		prepareRecentlyPushedNewBranches(ctx)
 		if ctx.Written() {
 			return

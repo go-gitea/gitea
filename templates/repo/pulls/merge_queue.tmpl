@@ -9,6 +9,23 @@
 				{{.Title}}
 				<a class="ui basic label tw-font-mono" href="{{.RepoLink}}/src/branch/{{$branchPath}}">{{.MergeQueueBranch}}</a>
 			</h2>
+			{{if gt (len .MergeQueueBranches) 1}}
+				<div class="ui dropdown tiny basic button ellipsis-text-items">
+					{{ctx.Locale.Tr "repo.pulls.merge_queue.switch_branch"}}
+					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+					<div class="menu">
+						<div class="ui icon search input">
+							<i class="icon">{{svg "octicon-search"}}</i>
+							<input type="text" placeholder="{{ctx.Locale.Tr "search.branch_kind"}}">
+						</div>
+						<div class="scrolling menu">
+							{{range $branch := .MergeQueueBranches}}
+								<a class="item {{if eq $branch $.MergeQueueBranch}}selected{{end}}" href="{{$.RepoLink}}/queue/{{PathEscapeSegments $branch}}">{{$branch}}</a>
+							{{end}}
+						</div>
+					</div>
+				</div>
+			{{end}}
 			{{if and .Permission.IsAdmin .MergeQueueEntries}}
 				<button type="button" class="ui basic red small button link-action tw-ml-auto"
 					{{template "repo/pulls/merge_queue_action_attrs" dict "url" (print .RepoLink "/queue/clear/" $branchPath) "action" "clear"}}
