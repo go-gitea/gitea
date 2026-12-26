@@ -115,6 +115,9 @@ DISABLE_REGISTRATION = false
 [ui.notification]
 EVENT_SOURCE_UPDATE_TIME = 500ms
 
+[migrations]
+ALLOWED_HOST_LIST = loopback:*
+
 [log]
 MODE = console
 LEVEL = Warn

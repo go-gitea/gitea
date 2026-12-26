@@ -820,6 +820,10 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 		}
 	}
 
+	if pr.FlowType == base.PRFlowAGit {
+		pullRequest.Flow = issues_model.PullRequestFlowAGit
+	}
+
 	// TODO: assignees
 
 	return &pullRequest, nil
