@@ -478,6 +478,26 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddBasicAuth(u.Name).SetHeader("X-Gitea-OTP", passcode), http.StatusOK)
 	})
 
+	t.Run("AutoRegistrationNameConflictAsksForLogin", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
+		defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
+		defer test.MockVariableValue(&setting.OAuth2Client.Username, setting.OAuth2UsernameEmail)()
+
+		const sourceName, sub = "oauth-name-conflict", "name-conflict-sub"
+		srv := newFakeOIDCServer(t, FakeOIDCConfig{Sub: sub, Email: "user2@other.example"})
+		addOAuth2Source(t, sourceName, newOIDCSource(srv, false, false))
+
+		session := emptyTestSession(t)
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+		u, err := url.Parse(resp.Header().Get("Location"))
+		require.NoError(t, err)
+		callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(u.Query().Get("state")))
+		resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+		assert.Equal(t, "/user/link_account", resp.Header().Get("Location"))
+		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
+		unittest.AssertNotExistsBean(t, &user_model.ExternalLoginUser{ExternalID: sub}, unittest.OrderBy("external_id"))
+	})
+
 	// a security key must be challenged on every path that issues a session, not just the password login
 	t.Run("WebAuthnSecondFactorRequired", func(t *testing.T) {
 		newWebAuthnUser := func(t *testing.T, name string) *user_model.User {
