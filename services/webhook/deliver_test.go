@@ -4,6 +4,7 @@
 package webhook
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -328,4 +329,30 @@ func TestWebhookDeliverSpecificTypes(t *testing.T) {
 			assert.True(t, hookTask.IsSucceed)
 		})
 	}
+}
+
+func TestNewRequestPropagatesContext(t *testing.T) {
+	type ctxKey struct{}
+	ctx := context.WithValue(t.Context(), ctxKey{}, "ok")
+
+	hook := &webhook_model.Webhook{
+		RepoID:      1,
+		URL:         "https://example.com/hook",
+		ContentType: webhook_model.ContentTypeJSON,
+		HTTPMethod:  http.MethodPost,
+		Meta:        `{"message_type":1}`,
+	}
+	task := &webhook_model.HookTask{
+		UUID:           "test-uuid",
+		EventType:      webhook_module.HookEventPush,
+		PayloadContent: `{"ref":"refs/heads/main","commits":[],"repository":{"full_name":"a/b","html_url":"https://example.com/a/b"},"pusher":{"login":"u"}}`,
+	}
+
+	req, _, err := newDefaultRequest(ctx, hook, task)
+	require.NoError(t, err)
+	assert.Equal(t, "ok", req.Context().Value(ctxKey{}))
+
+	matrixReq, _, err := newMatrixRequest(ctx, hook, task)
+	require.NoError(t, err)
+	assert.Equal(t, "ok", matrixReq.Context().Value(ctxKey{}))
 }

@@ -410,9 +410,9 @@ func createMSTeamsPayload(r *api.Repository, s *api.User, title, text, actionTar
 	}
 }
 
-func newMSTeamsRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
+func newMSTeamsRequest(ctx context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
 	var pc payloadConvertor[MSTeamsPayload] = msteamsConvertor{}
-	return newJSONRequest(pc, w, t, true)
+	return newJSONRequest(ctx, pc, w, t, true)
 }
 
 func init() {

@@ -331,7 +331,7 @@ type slackConvertor struct {
 	Color    string
 }
 
-func newSlackRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
+func newSlackRequest(ctx context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
 	meta := &SlackMeta{}
 	if err := json.Unmarshal([]byte(w.Meta), meta); err != nil {
 		return nil, nil, fmt.Errorf("newSlackRequest meta json: %w", err)
@@ -342,7 +342,7 @@ func newSlackRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_mod
 		IconURL:  meta.IconURL,
 		Color:    meta.Color,
 	}
-	return newJSONRequest(pc, w, t, true)
+	return newJSONRequest(ctx, pc, w, t, true)
 }
 
 func init() {

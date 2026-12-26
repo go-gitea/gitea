@@ -208,7 +208,7 @@ func feishuGenSign(secret string, timestamp int64) string {
 	return base64.StdEncoding.EncodeToString(h.Sum(nil))
 }
 
-func newFeishuRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
+func newFeishuRequest(ctx context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
 	payload, err := newPayload(feishuConvertor{}, []byte(t.PayloadContent), t.EventType)
 	if err != nil {
 		return nil, nil, err
@@ -221,7 +221,7 @@ func newFeishuRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_mo
 		payload.Sign = feishuGenSign(w.Secret, timestamp)
 	}
 
-	return prepareJSONRequest(payload, w, t, false /* no default headers */)
+	return prepareJSONRequest(ctx, payload, w, t, false /* no default headers */)
 }
 
 func init() {
