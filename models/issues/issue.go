@@ -580,6 +580,17 @@ func FindIssuesSuggestionByKeyword(ctx context.Context, repoID int64, keyword st
 	return issues, err
 }
 
+// FindOpenIssuesByDeadline returns the open issues and pull requests of non-archived repositories with a deadline in [start, end)
+func FindOpenIssuesByDeadline(ctx context.Context, start, end timeutil.TimeStamp) (IssueList, error) {
+	var issues IssueList
+	err := db.GetEngine(ctx).
+		Where("is_closed = ? AND deadline_unix >= ? AND deadline_unix < ?", false, start, end).
+		In("repo_id", builder.Select("id").From("repository").Where(builder.Eq{"is_archived": false})).
+		OrderBy("id").
+		Find(&issues)
+	return issues, err
+}
+
 // GetIssueWithAttrsByIndex returns issue by index in a repository.
 func GetIssueWithAttrsByIndex(ctx context.Context, repoID, index int64) (*Issue, error) {
 	issue, err := GetIssueByIndex(ctx, repoID, index)

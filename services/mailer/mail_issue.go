@@ -233,3 +233,42 @@ func SendIssueAssignedMail(ctx context.Context, issue *issues_model.Issue, doer 
 	}
 	return nil
 }
+
+// mailIssueDueReminder reminds the assignees that the issue or pull request is due tomorrow
+func mailIssueDueReminder(ctx context.Context, issue *issues_model.Issue) error {
+	assigneeIDs, err := issues_model.GetAssigneeIDsByIssue(ctx, issue.ID)
+	if err != nil {
+		return err
+	}
+	assignees, err := user_model.GetMailableUsersByIDs(ctx, assigneeIDs, false)
+	if err != nil {
+		return err
+	}
+	if len(assignees) == 0 {
+		return nil
+	}
+
+	if err := issue.LoadRepo(ctx); err != nil {
+		return err
+	}
+	if err := issue.LoadPoster(ctx); err != nil {
+		return err
+	}
+
+	ignorers, err := repo_model.GetRepoIgnorersIDs(ctx, issue.RepoID)
+	if err != nil {
+		return err
+	}
+	unwatchers, err := issues_model.GetIssueWatchersIDs(ctx, issue.ID, false)
+	if err != nil {
+		return err
+	}
+	excluded := container.SetOf(ignorers...)
+	excluded.AddMultiple(unwatchers...)
+
+	return mailIssueCommentBatch(ctx, &mailComment{
+		Issue:      issue,
+		Doer:       issue.Poster, // nobody triggers the reminder, but the mail needs a sender
+		ActionType: activities_model.ActionIssueDueReminder,
+	}, assignees, excluded, false, nil)
+}

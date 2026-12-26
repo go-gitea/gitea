@@ -237,6 +237,8 @@ func actionToTemplate(issue *issues_model.Issue, actionType activities_model.Act
 		name = "review_dismissed"
 	case activities_model.ActionPullRequestReadyForReview:
 		name = "ready_for_review"
+	case activities_model.ActionIssueDueReminder:
+		name = "due_reminder"
 	default:
 		switch commentType {
 		case issues_model.CommentTypeReview:
@@ -296,6 +298,8 @@ func generateMessageIDForIssue(issue *issues_model.Issue, comment *issues_model.
 			extra = fmt.Sprintf("/merge/%d", time.Now().UnixNano()/1e6)
 		case activities_model.ActionPullRequestReadyForReview:
 			extra = fmt.Sprintf("/ready/%d", time.Now().UnixNano()/1e6)
+		case activities_model.ActionIssueDueReminder:
+			extra = fmt.Sprintf("/due/%d", issue.DeadlineUnix)
 		}
 	}
 

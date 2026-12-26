@@ -291,6 +291,15 @@ func IssueChangeMilestone(ctx context.Context, doer *user_model.User, issue *iss
 	}
 }
 
+// IssueDueReminder notifies that an issue or pull request is due tomorrow to notifiers
+func IssueDueReminder(ctx context.Context, issue *issues_model.Issue) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.IssueDueReminder(ctx, issue)
+	}
+}
+
 // IssueChangeContent notifies change content to notifiers
 func IssueChangeContent(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, oldContent string) {
 	defer recoverPanic()

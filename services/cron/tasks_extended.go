@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/updatechecker"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
+	issue_service "gitea.dev/services/issue"
 	repo_service "gitea.dev/services/repository"
 	user_service "gitea.dev/services/user"
 )
@@ -205,6 +206,16 @@ func registerRebuildIssueIndexer() {
 	})
 }
 
+func registerSendDueReminders() {
+	RegisterTaskFatal("send_due_reminders", &BaseConfig{
+		Enabled:    false,
+		RunAtStart: false,
+		Schedule:   "50 0 * * *",
+	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+		return issue_service.SendDueReminders(ctx)
+	})
+}
+
 func initExtendedTasks() {
 	registerDeleteInactiveUsers()
 	registerRewriteAllPublicKeys()
@@ -219,4 +230,5 @@ func initExtendedTasks() {
 	registerDeleteOldSystemNotices()
 	registerGCLFS()
 	registerRebuildIssueIndexer()
+	registerSendDueReminders()
 }
