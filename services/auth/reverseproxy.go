@@ -163,8 +163,10 @@ func (r *ReverseProxy) newUser(req *http.Request) *user_model.User {
 		FullName: fullname,
 	}
 
+	// The reverse proxy vouches for the identity, so email confirmation does not apply,
+	// but an account still needs an administrator's approval when that is configured.
 	overwriteDefault := user_model.CreateUserOverwriteOptions{
-		IsActive: optional.Some(true),
+		IsActive: optional.Some(!setting.Service.RegisterManualConfirm),
 	}
 
 	if err := user_model.CreateUser(req.Context(), user, &user_model.Meta{}, &overwriteDefault); err != nil {
