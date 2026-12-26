@@ -113,6 +113,23 @@ func TestRepoCommits(t *testing.T) {
 		assert.Equal(t, "6543", strings.TrimSpace(authorElem.Text()))
 	})
 
+	t.Run("CommitListFixup", func(t *testing.T) {
+		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		require.NoError(t, git.ForceFastImport(t.Context(), repo1, []git.FastImportCommit{
+			{Ref: "refs/heads/test-branch-fixup", Message: "target title"},
+			{Ref: "refs/heads/test-branch-fixup", Message: "fixup! target title\n\nreason", Parent: ":1"},
+		}))
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/commits/branch/test-branch-fixup"), http.StatusOK)
+		doc := NewHTMLParser(t, resp.Body)
+		targetID := path.Base(doc.Find("#commits-table .commit-id-short").Eq(1).AttrOr("href", ""))
+		summary := doc.Find("#commits-table .commit-summary").Eq(0)
+		assert.Equal(t, "fixup! target title", summary.AttrOr("title", ""))
+		titles := summary.Find(".commit-title-toggle")
+		assert.Equal(t, "fixup! "+targetID[:10]+" reason", titles.Eq(0).Text())
+		assert.Equal(t, "fixup! target title", titles.Eq(1).Text())
+		assert.Equal(t, "/user2/repo1/commit/"+targetID[:10], summary.Find("a.commit").AttrOr("href", ""))
+	})
+
 	t.Run("CommitPage", func(t *testing.T) {
 		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 		err := git.ForceFastImport(t.Context(), repo1, []git.FastImportCommand{

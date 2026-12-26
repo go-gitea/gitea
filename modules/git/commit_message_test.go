@@ -49,6 +49,30 @@ func TestCommitMessageTrailer(t *testing.T) {
 	}
 }
 
+func TestCommitMessageAutosquashParts(t *testing.T) {
+	cases := []struct {
+		msg, action, targetTitle, description string
+	}{
+		{"fixup! title\n\nreason\nmore", "fixup!", "title", "reason"},
+		{"squash! title\n\nreason", "squash!", "title", "reason"},
+		{"amend! title\n\nnew title\n\nbody", "amend!", "title", "new title"},
+		{"fixup! squash! title\n\nreason", "fixup!", "title", "reason"},
+		{"fixup! title\n\nUI: reason\n\nSigned-off-by: a <a@example.com>", "fixup!", "title", "UI: reason"},
+		{"fixup! title\n\nUI: reason", "fixup!", "title", "UI: reason"},
+		{"fixup! title\n\nCo-Authored-By: a <a@example.com>", "", "", ""},
+		{"fixup! title", "", "", ""},
+		{"title\n\nbody", "", "", ""},
+		{"fixup!title\n\nbody", "", "", ""},
+	}
+	for _, c := range cases {
+		action, targetTitle, description, ok := (&CommitMessage{MessageRaw: c.msg}).AutosquashParts()
+		assert.Equal(t, c.action != "", ok, "input=%q", c.msg)
+		assert.Equal(t, c.action, action, "input=%q", c.msg)
+		assert.Equal(t, c.targetTitle, targetTitle, "input=%q", c.msg)
+		assert.Equal(t, c.description, description, "input=%q", c.msg)
+	}
+}
+
 func TestCommitMessageParticipants(t *testing.T) {
 	sig := func(n, e string) *Signature { return &Signature{Name: n, Email: e} }
 	idt := func(n, e string, r int) *CommitIdentity { return &CommitIdentity{n, e, r} }
