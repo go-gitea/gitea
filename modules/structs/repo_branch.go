@@ -69,7 +69,10 @@ type BranchProtection struct {
 	BlockOnOutdatedBranch         bool     `json:"block_on_outdated_branch"`
 	DismissStaleApprovals         bool     `json:"dismiss_stale_approvals"`
 	IgnoreStaleApprovals          bool     `json:"ignore_stale_approvals"`
+	RequireLastPushApproval       bool     `json:"require_last_push_approval"`
+	IgnoreCommitterApprovals      bool     `json:"ignore_committer_approvals"`
 	RequireSignedCommits          bool     `json:"require_signed_commits"`
+	RequiredLinearHistory         bool     `json:"required_linear_history"`
 	ProtectedFilePatterns         string   `json:"protected_file_patterns"`
 	UnprotectedFilePatterns       string   `json:"unprotected_file_patterns"`
 	BlockAdminMergeOverride       bool     `json:"block_admin_merge_override"`
@@ -121,7 +124,10 @@ type CreateBranchProtectionOption struct {
 	BlockOnOutdatedBranch         bool     `json:"block_on_outdated_branch"`
 	DismissStaleApprovals         bool     `json:"dismiss_stale_approvals"`
 	IgnoreStaleApprovals          bool     `json:"ignore_stale_approvals"`
+	RequireLastPushApproval       bool     `json:"require_last_push_approval"`
+	IgnoreCommitterApprovals      bool     `json:"ignore_committer_approvals"`
 	RequireSignedCommits          bool     `json:"require_signed_commits"`
+	RequiredLinearHistory         bool     `json:"required_linear_history"`
 	ProtectedFilePatterns         string   `json:"protected_file_patterns"`
 	UnprotectedFilePatterns       string   `json:"unprotected_file_patterns"`
 	BlockAdminMergeOverride       bool     `json:"block_admin_merge_override"`
@@ -165,7 +171,10 @@ type EditBranchProtectionOption struct {
 	BlockOnOutdatedBranch         *bool    `json:"block_on_outdated_branch"`
 	DismissStaleApprovals         *bool    `json:"dismiss_stale_approvals"`
 	IgnoreStaleApprovals          *bool    `json:"ignore_stale_approvals"`
+	RequireLastPushApproval       *bool    `json:"require_last_push_approval"`
+	IgnoreCommitterApprovals      *bool    `json:"ignore_committer_approvals"`
 	RequireSignedCommits          *bool    `json:"require_signed_commits"`
+	RequiredLinearHistory         *bool    `json:"required_linear_history"`
 	ProtectedFilePatterns         *string  `json:"protected_file_patterns"`
 	UnprotectedFilePatterns       *string  `json:"unprotected_file_patterns"`
 	BlockAdminMergeOverride       *bool    `json:"block_admin_merge_override"`

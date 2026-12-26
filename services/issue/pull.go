@@ -251,6 +251,18 @@ func HasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 		approvingReviews = validApprovingReviews
 	}
 
+	if pb.IgnoreCommitterApprovals {
+		commitUserIDs, err := pr.GetCommitUserIDs(ctx)
+		if err != nil {
+			log.Error("HasAllRequiredCodeownerReviews: failed to load commit users for PR %d: %v", pr.ID, err)
+			return false
+		}
+		// not waived like the author below, anyone can write a commit with a code owner's email
+		approvingReviews = slices.DeleteFunc(approvingReviews, func(review *issues_model.Review) bool {
+			return commitUserIDs.Contains(review.ReviewerID)
+		})
+	}
+
 	reviewerTeams, err := GetReviewerTeams(ctx, pr.BaseRepo)
 	if err != nil {
 		log.Error("HasAllRequiredCodeownerReviews: failed to load reviewer teams for PR %d: %v", pr.ID, err)

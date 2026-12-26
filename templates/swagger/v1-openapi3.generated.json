@@ -3122,6 +3122,10 @@
             "type": "array",
             "x-go-name": "ForcePushAllowlistUsernames"
           },
+          "ignore_committer_approvals": {
+            "type": "boolean",
+            "x-go-name": "IgnoreCommitterApprovals"
+          },
           "ignore_stale_approvals": {
             "type": "boolean",
             "x-go-name": "IgnoreStaleApprovals"
@@ -3171,6 +3175,10 @@
             "type": "array",
             "x-go-name": "PushWhitelistUsernames"
           },
+          "require_last_push_approval": {
+            "type": "boolean",
+            "x-go-name": "RequireLastPushApproval"
+          },
           "require_merge_queue": {
             "type": "boolean",
             "x-go-name": "RequireMergeQueue"
@@ -3183,6 +3191,10 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "RequiredApprovals"
+          },
+          "required_linear_history": {
+            "type": "boolean",
+            "x-go-name": "RequiredLinearHistory"
           },
           "rule_name": {
             "description": "RuleName is the name of the branch protection rule",
@@ -4274,6 +4286,10 @@
             "type": "array",
             "x-go-name": "ForcePushAllowlistUsernames"
           },
+          "ignore_committer_approvals": {
+            "type": "boolean",
+            "x-go-name": "IgnoreCommitterApprovals"
+          },
           "ignore_stale_approvals": {
             "type": "boolean",
             "x-go-name": "IgnoreStaleApprovals"
@@ -4322,6 +4338,10 @@
             "type": "array",
             "x-go-name": "PushWhitelistUsernames"
           },
+          "require_last_push_approval": {
+            "type": "boolean",
+            "x-go-name": "RequireLastPushApproval"
+          },
           "require_merge_queue": {
             "type": "boolean",
             "x-go-name": "RequireMergeQueue"
@@ -4334,6 +4354,10 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "RequiredApprovals"
+          },
+          "required_linear_history": {
+            "type": "boolean",
+            "x-go-name": "RequiredLinearHistory"
           },
           "rule_name": {
             "type": "string",
@@ -5989,6 +6013,10 @@
             "type": "array",
             "x-go-name": "ForcePushAllowlistUsernames"
           },
+          "ignore_committer_approvals": {
+            "type": "boolean",
+            "x-go-name": "IgnoreCommitterApprovals"
+          },
           "ignore_stale_approvals": {
             "type": "boolean",
             "x-go-name": "IgnoreStaleApprovals"
@@ -6037,6 +6065,10 @@
             "type": "array",
             "x-go-name": "PushWhitelistUsernames"
           },
+          "require_last_push_approval": {
+            "type": "boolean",
+            "x-go-name": "RequireLastPushApproval"
+          },
           "require_merge_queue": {
             "type": "boolean",
             "x-go-name": "RequireMergeQueue"
@@ -6049,6 +6081,10 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "RequiredApprovals"
+          },
+          "required_linear_history": {
+            "type": "boolean",
+            "x-go-name": "RequiredLinearHistory"
           },
           "status_check_contexts": {
             "items": {

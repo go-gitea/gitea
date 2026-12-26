@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git/gitcmd"
 )
 
@@ -41,6 +42,17 @@ func GetDivergingCommits(ctx context.Context, repo RepositoryFacade, baseBranch,
 		return nil, err
 	}
 	return &DivergeObject{Ahead: ahead, Behind: behind}, nil
+}
+
+// GetCommitEmailsBetween returns the distinct author and committer emails of the commits in endRef that are not in startRef
+func GetCommitEmailsBetween(ctx context.Context, repo RepositoryFacade, startRef, endRef string) ([]string, error) {
+	stdout, _, err := gitcmd.NewCommand("log", "--format=%ae%n%ce").
+		AddDynamicArguments(startRef + ".." + endRef).AddArguments("--").
+		WithRepo(repo).RunStdString(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return container.SetOf(strings.Split(strings.TrimSpace(stdout), "\n")...).Values(), nil
 }
 
 // GetCommitIDsBetweenReverse returns the last commit IDs between two commits in reverse order (from old to new) with limit.

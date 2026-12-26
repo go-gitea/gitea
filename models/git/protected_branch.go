@@ -73,7 +73,10 @@ type ProtectedBranchConfig struct {
 	BlockOnOutdatedBranch         bool     `json:"block_on_outdated_branch,omitzero"`
 	DismissStaleApprovals         bool     `json:"dismiss_stale_approvals,omitzero"`
 	IgnoreStaleApprovals          bool     `json:"ignore_stale_approvals,omitzero"`
+	RequireLastPushApproval       bool     `json:"require_last_push_approval,omitzero"`
+	IgnoreCommitterApprovals      bool     `json:"ignore_committer_approvals,omitzero"`
 	RequireSignedCommits          bool     `json:"require_signed_commits,omitzero"`
+	RequiredLinearHistory         bool     `json:"required_linear_history,omitzero"`
 	ProtectedFilePatterns         string   `json:"protected_file_patterns,omitzero"`
 	UnprotectedFilePatterns       string   `json:"unprotected_file_patterns,omitzero"`
 	BlockAdminMergeOverride       bool     `json:"block_admin_merge_override,omitzero"`
@@ -150,6 +153,22 @@ func (protectBranch *ProtectedBranch) SetMergeQueue(require bool, cfg MergeQueue
 		return util.NewInvalidArgumentErrorf("merge queue grouping strategy %q is not supported", cfg.GroupingStrategy)
 	}
 	protectBranch.RequireMergeQueue, protectBranch.MergeQueue = require, cfg
+	return nil
+}
+
+var errNoLinearMergeMethod = util.ErrorWrapTranslatable(
+	util.ErrorWrap(util.ErrUnprocessableContent, "linear history requires a merge method without merge commits"),
+	"repo.settings.required_linear_history_merge_method",
+)
+
+func (protectBranch *ProtectedBranch) checkLinearMergeMethod(prConfig *repo_model.PullRequestsConfig) error {
+	onlyMergeCommits := (prConfig.AllowMerge || prConfig.AllowRebaseMerge) && !prConfig.AllowSquash && !prConfig.AllowRebase && !prConfig.AllowFastForwardOnly
+	if protectBranch.RequireMergeQueue {
+		onlyMergeCommits = protectBranch.MergeQueue.MergeMethod.CreatesMergeCommit()
+	}
+	if protectBranch.RequiredLinearHistory && onlyMergeCommits {
+		return errNoLinearMergeMethod
+	}
 	return nil
 }
 
@@ -502,6 +521,10 @@ func UpdateProtectBranch(ctx context.Context, repo *repo_model.Repository, prote
 
 	if err = repo.LoadOwner(ctx); err != nil {
 		return fmt.Errorf("LoadOwner: %v", err)
+	}
+
+	if err = protectBranch.checkLinearMergeMethod(repo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()); err != nil {
+		return err
 	}
 
 	whitelist, err := updateUserWhitelist(ctx, repo, protectBranch.WhitelistUserIDs, opts.UserIDs)

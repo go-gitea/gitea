@@ -192,6 +192,10 @@ func CheckUserAllowedToUpdate(ctx context.Context, pull *issues_model.PullReques
 		}
 	}
 
+	if headBranchRule != nil && headBranchRule.RequiredLinearHistory {
+		ret.MergeAllowed = false // the update would push a merge commit to the head branch
+	}
+
 	// 5. apply base repository's update configuration; it is a config on the base repo,
 	// but it controls the head (fork) repo's "Update" behavior.
 	prConfig := prBaseUnit.PullRequestsConfig()

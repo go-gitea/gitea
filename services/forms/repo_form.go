@@ -185,7 +185,10 @@ type ProtectBranchForm struct {
 	BlockOnOutdatedBranch         bool
 	DismissStaleApprovals         bool
 	IgnoreStaleApprovals          bool
+	RequireLastPushApproval       bool
+	IgnoreCommitterApprovals      bool
 	RequireSignedCommits          bool
+	RequiredLinearHistory         bool
 	ProtectedFilePatterns         string
 	UnprotectedFilePatterns       string
 	BlockAdminMergeOverride       bool

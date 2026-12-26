@@ -71,6 +71,13 @@
 						<p class="help">{{ctx.Locale.Tr "repo.settings.require_signed_commits_desc"}}</p>
 					</div>
 				</div>
+				<div class="field">
+					<div class="ui checkbox">
+						<input name="required_linear_history" type="checkbox" {{if .Rule.RequiredLinearHistory}}checked{{end}}>
+						<label>{{ctx.Locale.Tr "repo.settings.required_linear_history"}}</label>
+						<p class="help">{{ctx.Locale.Tr "repo.settings.required_linear_history_desc"}}</p>
+					</div>
+				</div>
 				<h5 class="ui dividing header">{{ctx.Locale.Tr "repo.settings.event_force_push"}}</h5>
 				<div class="field">
 					<div class="ui radio checkbox">
@@ -182,6 +189,20 @@
 						<input id="ignore_stale_approvals" name="ignore_stale_approvals" type="checkbox" {{if .Rule.IgnoreStaleApprovals}}checked{{end}}>
 						<label>{{ctx.Locale.Tr "repo.settings.ignore_stale_approvals"}}</label>
 						<p class="help">{{ctx.Locale.Tr "repo.settings.ignore_stale_approvals_desc"}}</p>
+					</div>
+				</div>
+				<div class="field">
+					<div class="ui checkbox">
+						<input name="require_last_push_approval" type="checkbox" {{if .Rule.RequireLastPushApproval}}checked{{end}}>
+						<label>{{ctx.Locale.Tr "repo.settings.require_last_push_approval"}}</label>
+						<p class="help">{{ctx.Locale.Tr "repo.settings.require_last_push_approval_desc"}}</p>
+					</div>
+				</div>
+				<div class="field">
+					<div class="ui checkbox">
+						<input name="ignore_committer_approvals" type="checkbox" {{if .Rule.IgnoreCommitterApprovals}}checked{{end}}>
+						<label>{{ctx.Locale.Tr "repo.settings.ignore_committer_approvals"}}</label>
+						<p class="help">{{ctx.Locale.Tr "repo.settings.ignore_committer_approvals_desc"}}</p>
 					</div>
 				</div>
 				<div class="grouped fields">

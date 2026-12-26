@@ -316,7 +316,10 @@ func SettingsProtectedBranchPost(ctx *context.Context) {
 	protectBranch.BlockOnCodeownerReviews = f.BlockOnCodeownerReviews
 	protectBranch.DismissStaleApprovals = f.DismissStaleApprovals
 	protectBranch.IgnoreStaleApprovals = f.IgnoreStaleApprovals
+	protectBranch.RequireLastPushApproval = f.RequireLastPushApproval
+	protectBranch.IgnoreCommitterApprovals = f.IgnoreCommitterApprovals
 	protectBranch.RequireSignedCommits = f.RequireSignedCommits
+	protectBranch.RequiredLinearHistory = f.RequiredLinearHistory
 	protectBranch.ProtectedFilePatterns = f.ProtectedFilePatterns
 	protectBranch.UnprotectedFilePatterns = f.UnprotectedFilePatterns
 	protectBranch.BlockOnOutdatedBranch = f.BlockOnOutdatedBranch
@@ -351,7 +354,7 @@ func SettingsProtectedBranchPost(ctx *context.Context) {
 		BypassUserIDs:    bypassAllowlistUsers,
 		BypassTeamIDs:    bypassAllowlistTeams,
 	}); err != nil {
-		ctx.ServerErrorAuto(err)
+		ctx.JSONErrorAuto(err)
 		return
 	}
 

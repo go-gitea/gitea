@@ -225,8 +225,11 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 		return err
 	}
 
-	// 3. Enforce require signed commits
+	// 3. Enforce require signed commits and linear history
 	if err := checkSignedCommits(ctx, protectBranch, branchName, oldCommitID, newCommitID); err != nil {
+		return err
+	}
+	if err := checkLinearHistory(ctx, protectBranch, branchName, oldCommitID, newCommitID); err != nil {
 		return err
 	}
 
@@ -385,6 +388,22 @@ func checkSignedCommits(ctx *preReceiveContext, protectBranch *git_model.Protect
 			return fmt.Errorf("Unable to check commits from %s to %s: %v", oldCommitID, newCommitID, err)
 		}
 		return util.NewPermissionDeniedErrorf("Branch %s is protected from unverified commit %s", branchName, errUnverified.sha)
+	}
+	return nil
+}
+
+// checkLinearHistory rejects the push when the branch requires linear history
+// and a new commit is a merge commit.
+func checkLinearHistory(ctx *preReceiveContext, protectBranch *git_model.ProtectedBranch, branchName, oldCommitID, newCommitID string) error {
+	if !protectBranch.RequiredLinearHistory {
+		return nil
+	}
+	mergeCommitID, err := git.FindMergeCommit(ctx, ctx.Repo, oldCommitID, newCommitID, ctx.env)
+	if err != nil {
+		return fmt.Errorf("Unable to check for merge commits from %s to %s: %v", oldCommitID, newCommitID, err)
+	}
+	if mergeCommitID != "" {
+		return util.NewPermissionDeniedErrorf("Branch %s requires linear history and cannot contain merge commit %s", branchName, mergeCommitID)
 	}
 	return nil
 }

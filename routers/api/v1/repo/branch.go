@@ -781,7 +781,10 @@ func CreateBranchProtection(ctx *context.APIContext) {
 			BlockOnCodeownerReviews:       form.BlockOnCodeownerReviews,
 			DismissStaleApprovals:         form.DismissStaleApprovals,
 			IgnoreStaleApprovals:          form.IgnoreStaleApprovals,
+			RequireLastPushApproval:       form.RequireLastPushApproval,
+			IgnoreCommitterApprovals:      form.IgnoreCommitterApprovals,
 			RequireSignedCommits:          form.RequireSignedCommits,
+			RequiredLinearHistory:         form.RequiredLinearHistory,
 			ProtectedFilePatterns:         form.ProtectedFilePatterns,
 			UnprotectedFilePatterns:       form.UnprotectedFilePatterns,
 			BlockOnOutdatedBranch:         form.BlockOnOutdatedBranch,
@@ -958,8 +961,20 @@ func EditBranchProtection(ctx *context.APIContext) {
 		protectBranch.IgnoreStaleApprovals = *form.IgnoreStaleApprovals
 	}
 
+	if form.RequireLastPushApproval != nil {
+		protectBranch.RequireLastPushApproval = *form.RequireLastPushApproval
+	}
+
+	if form.IgnoreCommitterApprovals != nil {
+		protectBranch.IgnoreCommitterApprovals = *form.IgnoreCommitterApprovals
+	}
+
 	if form.RequireSignedCommits != nil {
 		protectBranch.RequireSignedCommits = *form.RequireSignedCommits
+	}
+
+	if form.RequiredLinearHistory != nil {
+		protectBranch.RequiredLinearHistory = *form.RequiredLinearHistory
 	}
 
 	if form.ProtectedFilePatterns != nil {

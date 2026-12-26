@@ -912,7 +912,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 	}
 	data.ShowPullCommands = pull.HeadRepo != nil
 	data.ShowMergeInstructions = data.ShowPullCommands && ctx.Repo.Permission.CanWrite(unit.TypeCode) &&
-		(data.MergeQueueLink == "" || data.canBypassProtection) && (rule == nil || rule.CanUserPush(ctx, ctx.Doer, ctx.Repo.Permission))
+		(data.MergeQueueLink == "" || data.canBypassProtection) && (rule == nil || !rule.RequiredLinearHistory && rule.CanUserPush(ctx, ctx.Doer, ctx.Repo.Permission)) // the instructions create a merge commit
 
 	if _, data.AutoMerge, err = pull_model.GetScheduledMergeByPullID(ctx, pull.ID); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -993,6 +993,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 	if issues_model.MergeBlockedByOfficialReviewRequests(ctx, pb, pull) {
 		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_official_review_requests"))
 	}
+	if issues_model.MergeBlockedByLastPushApproval(ctx, pb, pull) {
+		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_last_push_approval"))
+	}
 	if !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pull) {
 		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_codeowners"))
 	}
@@ -1015,6 +1018,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 	}
 	if approvals < pb.RequiredApprovals {
 		reviewBlockers = append([]template.HTML{ctx.Locale.TrN(pb.RequiredApprovals, requiredKey1, requiredKeyN, pb.RequiredApprovals)}, reviewBlockers...)
+	}
+	if pb.IgnoreCommitterApprovals && len(reviewBlockers) > 0 {
+		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.committer_approvals_ignored"))
 	}
 	review := &pullMergeBoxSection{StatusIcon: "octicon-check", StatusIconClass: "tw-bg-green", SectionTitle: ctx.Locale.Tr("repo.pulls.changes_approved"), SectionDetails: reviewBlockers}
 	if approvals > 0 {

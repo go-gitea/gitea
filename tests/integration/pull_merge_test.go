@@ -663,6 +663,57 @@ func TestFastForwardOnlyMergeWithRequiredSignedCommits(t *testing.T) {
 	})
 }
 
+func TestPullMergeRequiredLinearHistory(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
+		session := loginUser(t, "user2")
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "repo1"})
+		prUnit := repo.MustGetUnit(t.Context(), unit_model.TypePullRequests)
+		prUnit.PullRequestsConfig().AllowFastForwardOnly = true
+		require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), prUnit))
+
+		rule := &api.CreateBranchProtectionOption{RuleName: "master", EnablePush: true, RequiredLinearHistory: true, RequireMergeQueue: true}
+		createRule := func(expectedStatus int) *httptest.ResponseRecorder {
+			return MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/branch_protections", rule).AddTokenAuth(token), expectedStatus)
+		}
+		createRule(http.StatusUnprocessableEntity) // the merge queue would create merge commits
+		rule.RequireMergeQueue = false
+		assert.True(t, DecodeJSON(t, createRule(http.StatusCreated), &api.BranchProtection{}).RequiredLinearHistory)
+
+		dstPath := t.TempDir()
+		u := *giteaURL
+		u.Path, u.User = "/user2/repo1.git", url.UserPassword("user2", userPassword)
+		doGitClone(dstPath, &u)(t)
+		doGitCreateBranch(dstPath, "side")(t)
+		doGitCheckoutWriteFileCommit(localGitAddCommitOptions{LocalRepoPath: dstPath, CheckoutBranch: "side", TreeFilePath: "side.txt", TreeFileContent: "side"})(t)
+		doGitCheckoutWriteFileCommit(localGitAddCommitOptions{LocalRepoPath: dstPath, CheckoutBranch: "master", TreeFilePath: "main.txt", TreeFileContent: "main"})(t)
+		doGitMerge(dstPath, "--no-ff", "-m", "merge side", "side")(t)
+
+		_, stderr, err := gitcmd.NewCommand("push", "origin").AddDynamicArguments("master").WithDir(dstPath).RunStdString(t.Context())
+		require.Error(t, err)
+		assert.Contains(t, stderr, "Branch master requires linear history and cannot contain merge commit")
+		doGitPushTestRepository(dstPath, "origin", "master^1:master")(t)
+		doGitPushTestRepository(dstPath, "origin", "master:refs/heads/with-merge")(t)
+
+		pr := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls", &api.CreatePullRequestOption{
+			Head: "with-merge", Base: "master", Title: "head with a merge commit",
+		}).AddTokenAuth(token), http.StatusCreated), &api.PullRequest{})
+		resp := session.MakeRequest(t, NewRequestf(t, "GET", "/user2/repo1/pulls/%d", pr.Index), http.StatusOK)
+		var styles []string
+		for _, style := range parsePullMergeFormProps(t, NewHTMLParser(t, resp.Body)).MergeStyles {
+			styles = append(styles, style.Name)
+		}
+		assert.Equal(t, []string{"rebase", "squash"}, styles)
+
+		mergeURL := fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d/merge", pr.Index)
+		for _, style := range []repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleRebaseMerge, repo_model.MergeStyleFastForwardOnly} {
+			resp := MakeRequest(t, NewRequestWithJSON(t, "POST", mergeURL, &forms.MergePullRequestForm{Do: string(style), ForceMerge: true}).AddTokenAuth(token), http.StatusBadRequest)
+			assert.Contains(t, resp.Body.String(), "requires linear history", style)
+		}
+		MakeRequest(t, NewRequestWithJSON(t, "POST", mergeURL, &forms.MergePullRequestForm{Do: string(repo_model.MergeStyleRebase)}).AddTokenAuth(token), http.StatusOK)
+	})
+}
+
 func TestCantFastForwardOnlyMergeDiverging(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
 		session := loginUser(t, "user1") // FIXME: don't use admin user for testing

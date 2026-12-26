@@ -72,10 +72,17 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context
 		}
 		mergeStyles = append(mergeStyles, props)
 	}
-	hasEnabledStyle, hasUnsignableStyle := prConfig.AllowManualMerge, false
+	hasEnabledStyle, hasUnsignableStyle, hasNonLinearStyle := prConfig.AllowManualMerge, false, false
 	addRegularMergeStyle := func(style repo_model.MergeStyle, allowed bool, textKey string) {
 		hasEnabledStyle = hasEnabledStyle || allowed
 		if !allowed || pull.IsAncestor() || style == repo_model.MergeStyleFastForwardOnly && pull.CommitsBehind > 0 {
+			return
+		}
+		if err := pull_service.CheckLinearHistory(ctx, pull, prInfo.ProtectedBranchRule, style); err != nil {
+			if !errors.Is(err, pull_service.ErrLinearHistoryRequired) {
+				log.Error("CheckLinearHistory of %-v: %v", pull, err)
+			}
+			hasNonLinearStyle = true
 			return
 		}
 		if data.mergeSigningError != nil && style != repo_model.MergeStyleFastForwardOnly { // fast-forward-only creates no commit to sign
@@ -106,6 +113,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context
 	canMergeNow := canAttemptMerge && mergeable && (!data.hasOverridableBlockers || data.canBypassProtection)
 	canAutoMerge := canAttemptMerge && (mergeable || pull.IsFilesConflicted() || pull.IsChecking())
 	data.IsMergeStateClean = canMergeNow && !data.hasOverridableBlockers && !pull.IsEmpty() && (data.StatusCheckData == nil || data.StatusCheckData.AllPassed())
+	if len(mergeStyles) == 0 && hasNonLinearStyle {
+		data.mergeBlockers = append(data.mergeBlockers, ctx.Locale.Tr("repo.pulls.required_linear_history"))
+	}
 	if len(mergeStyles) == 0 && hasUnsignableStyle {
 		data.mergeBlockers = append(data.mergeBlockers, ctx.Locale.Tr("repo.pulls.require_signed_wont_sign"))
 		if errWontSign, ok := data.mergeSigningError.(*asymkey_service.ErrWontSign); ok {
