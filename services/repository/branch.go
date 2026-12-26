@@ -278,11 +278,14 @@ func loadOneBranch(ctx context.Context, repo *repo_model.Repository, dbBranch *g
 	}, nil
 }
 
-// checkBranchName validates branch name with existing repository branches
-func checkBranchName(ctx context.Context, gitRepo *git.Repository, name string) error {
+// checkBranchName validates branch name with existing repository branches.
+// excludeBranchName is the branch being renamed, which is removed by the rename and must not conflict with itself.
+func checkBranchName(ctx context.Context, gitRepo *git.Repository, name, excludeBranchName string) error {
 	_, err := gitRepo.WalkReferences(ctx, "", 0, 0, func(_, refName string) error {
 		branchRefName := strings.TrimPrefix(refName, git.BranchPrefix)
 		switch {
+		case branchRefName == excludeBranchName:
+			return nil
 		case branchRefName == name:
 			return git_model.ErrBranchAlreadyExists{
 				BranchName: name,
@@ -297,7 +300,7 @@ func checkBranchName(ctx context.Context, gitRepo *git.Repository, name string) 
 			return git_model.ErrBranchNameConflict{
 				BranchName: branchRefName,
 			}
-		case refName == git.TagPrefix+name:
+		case excludeBranchName == "" && refName == git.TagPrefix+name:
 			return release_service.ErrTagAlreadyExists{
 				TagName: name,
 			}
@@ -460,7 +463,7 @@ func CreateNewBranchFromCommit(ctx context.Context, doer *user_model.User, repo 
 	}
 
 	// Check if branch name can be used
-	if err := checkBranchName(ctx, gitRepo, branchName); err != nil {
+	if err := checkBranchName(ctx, gitRepo, branchName, ""); err != nil {
 		return err
 	}
 
@@ -542,6 +545,15 @@ func RenameBranch(ctx context.Context, repo *repo_model.Repository, doer *user_m
 	}
 	if rule != nil && !rule.CanUserPush(ctx, doer, perm) {
 		return "", git_model.ErrBranchIsProtected
+	}
+
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	defer gitRepo.Close()
+	if err := checkBranchName(ctx, gitRepo, to, from); err != nil {
+		return "", err
 	}
 
 	release, err := globallock.Lock(ctx, pull_model.MergeQueueLockKey(repo.ID, from)) // a running queue pass of the old branch must not see it half renamed
