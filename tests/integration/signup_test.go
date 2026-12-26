@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/translation"
 	"gitea.dev/routers"
 	"gitea.dev/services/mailer"
+	sender_service "gitea.dev/services/mailer/sender"
 	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
@@ -31,6 +32,10 @@ func TestSignup(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	defer test.MockVariableValue(&setting.Service.EnableCaptcha, false)()
 	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
+	var mails []*sender_service.Message
+	defer test.MockVariableValue(&mailer.SendAsync, func(msgs ...*sender_service.Message) {
+		mails = append(mails, msgs...)
+	})()
 
 	req := NewRequestWithValues(t, "POST", "/user/sign_up", map[string]string{
 		"user_name": "exampleUser",
@@ -44,6 +49,35 @@ func TestSignup(t *testing.T) {
 	// should be able to view new user's page
 	req = NewRequest(t, "GET", "/exampleUser")
 	MakeRequest(t, req, http.StatusOK)
+	assert.Empty(t, mails)
+
+	t.Run("NotifyAdmins", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Admin.SendNotificationEmailOnNewUser, true)()
+		defer test.MockVariableValue(&setting.Service.RegisterManualConfirm, true)()
+		require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 2, IsAdmin: true, EmailNotificationsPreference: user_model.EmailNotificationsDisabled}, "is_admin", "email_notifications_preference"))
+
+		MakeRequest(t, NewRequestWithValues(t, "POST", "/user/sign_up", map[string]string{
+			"user_name": "pendingUser",
+			"email":     "pendingUser@example.com",
+			"password":  "examplePassword!1",
+			"retype":    "examplePassword!1",
+		}), http.StatusOK)
+		pendingUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "pendingUser"})
+
+		loginUser(t, "user1").MakeRequest(t, NewRequestWithValues(t, "POST", "/-/admin/users/new", map[string]string{
+			"user_name":  "createdByAdmin",
+			"email":      "createdByAdmin@example.com",
+			"password":   "examplePassword!1",
+			"login_type": "0-0",
+			"visibility": "0",
+		}), http.StatusOK)
+		unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "createdByAdmin"})
+
+		require.Len(t, mails, 1)
+		assert.Contains(t, mails[0].To, "user1@example.com")
+		assert.Contains(t, mails[0].Body, fmt.Sprintf("/-/admin/users/%d", pendingUser.ID))
+		assert.Contains(t, mails[0].Body, "until an administrator activates it")
+	})
 
 	t.Run("ImageCaptcha", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Service.EnableCaptcha, true)()
