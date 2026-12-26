@@ -5,7 +5,6 @@ package issues
 
 import (
 	"context"
-	"errors"
 	"sort"
 
 	"gitea.dev/models/db"
@@ -133,7 +132,7 @@ func getPinnedIssuesMaxPinOrder(ctx context.Context, repoID int64, isPull bool) 
 // MovePin moves a Pinned Issue to a new Position
 func MovePin(ctx context.Context, issue *Issue, newPosition int) error {
 	if newPosition < 1 {
-		return errors.New("The Position can't be lower than 1")
+		return util.NewInvalidArgumentErrorf("position must be at least 1")
 	}
 
 	issuePin, err := GetIssuePin(ctx, issue)

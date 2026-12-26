@@ -73,7 +73,7 @@ type ChangeFileOperation struct {
 	// "upload" for creating or updating a file, "rename" for renaming a file, and "delete" for deleting an existing file.
 	// required: true
 	// enum: ["create","update","upload","rename","delete"]
-	Operation string `json:"operation" binding:"Required"`
+	Operation string `json:"operation" binding:"Required;In(create,update,upload,rename,delete)"`
 	// path to the existing or new file
 	// required: true
 	Path string `json:"path" binding:"Required;MaxSize(500)"`

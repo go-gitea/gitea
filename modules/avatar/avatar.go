@@ -5,14 +5,13 @@ package avatar
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 
 	"gitea.dev/modules/avatar/identicon"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 
 	_ "golang.org/x/image/webp" // for processing webp images
 	_ "image/gif"               // for processing gif images
@@ -46,20 +45,20 @@ func RandomImageDefaultSize(data []byte) image.Image {
 func processAvatarImage(data []byte, maxOriginSize int64) ([]byte, error) {
 	imgCfg, imgType, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("image.DecodeConfig: %w", err)
+		return nil, util.NewInvalidArgumentErrorf("image.DecodeConfig: %v", err)
 	}
 
 	// for safety, only accept known types explicitly
 	if imgType != "png" && imgType != "jpeg" && imgType != "gif" && imgType != "webp" {
-		return nil, errors.New("unsupported avatar image type")
+		return nil, util.NewInvalidArgumentErrorf("unsupported avatar image type")
 	}
 
 	// do not process image which is too large, it would consume too much memory
 	if imgCfg.Width > setting.Avatar.MaxWidth {
-		return nil, fmt.Errorf("image width is too large: %d > %d", imgCfg.Width, setting.Avatar.MaxWidth)
+		return nil, util.NewInvalidArgumentErrorf("image width is too large: %d > %d", imgCfg.Width, setting.Avatar.MaxWidth)
 	}
 	if imgCfg.Height > setting.Avatar.MaxHeight {
-		return nil, fmt.Errorf("image height is too large: %d > %d", imgCfg.Height, setting.Avatar.MaxHeight)
+		return nil, util.NewInvalidArgumentErrorf("image height is too large: %d > %d", imgCfg.Height, setting.Avatar.MaxHeight)
 	}
 
 	// If the origin is small enough, just use it, then APNG could be supported,
@@ -72,7 +71,7 @@ func processAvatarImage(data []byte, maxOriginSize int64) ([]byte, error) {
 
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("image.Decode: %w", err)
+		return nil, util.NewInvalidArgumentErrorf("image.Decode: %v", err)
 	}
 
 	// try to crop and resize the origin image if necessary

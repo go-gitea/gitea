@@ -52,7 +52,7 @@ func TestAPIUpdateOrgAvatar(t *testing.T) {
 		// Test what happens if you don't have a valid Base64 string
 		{"Invalid", http.StatusBadRequest},
 		// Test what happens if you use a file that is not an image
-		{base64.StdEncoding.EncodeToString([]byte("This is not an image")), http.StatusInternalServerError},
+		{base64.StdEncoding.EncodeToString([]byte("This is not an image")), http.StatusBadRequest},
 	} {
 		req := NewRequestWithJSON(t, "POST", "/api/v1/orgs/org3/avatar", &api.UpdateUserAvatarOption{
 			Image: testCase.image,
