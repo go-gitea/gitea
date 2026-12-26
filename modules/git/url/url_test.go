@@ -137,6 +137,8 @@ func TestMakeRepositoryBaseLink(t *testing.T) {
 	}{
 		{"https://localhost:3000/subpath/user/repo.git", "/subpath/user/repo"},
 		{"https://github.com/owner/repo.git", "https://github.com/owner/repo"},
+		{"https://user@bitbucket.org/owner/repo.git", "https://bitbucket.org/owner/repo"},
+		{"https://oauth2:token@gitlab.com/owner/repo.git", "https://gitlab.com/owner/repo"},
 		{"git@github.com:owner/repo.git", "https://github.com/owner/repo"},
 		{"git+ssh://other:123/owner/repo.git", "https://other/owner/repo"},
 		{"git+ssh://[::1]/owner/repo.git", "https://[::1]/owner/repo"},
