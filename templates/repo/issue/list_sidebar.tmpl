@@ -1,4 +1,4 @@
-{{$viewLink := QueryBuild "?" "q" $.Keyword "sort" $.SortType "state" $.State "labels" $.SelectLabels "milestone" $.MilestoneID "project" (SliceUtils.JoinInt64 $.ProjectIDs) "assignee" $.AssigneeID "poster" $.PosterUsername "archived_labels" (Iif $.ShowArchivedLabels "true")}}
+{{$viewLink := QueryBuild "?" "q" $.Keyword "sort" $.SortType "state" $.State "labels" $.SelectLabels "milestone" $.MilestoneID "project" (SliceUtils.JoinInt64 $.ProjectIDs) "assignee" (Iif (ne $.ViewType "assigned") $.AssigneeID) "poster" $.PosterUsername "archived_labels" (Iif $.ShowArchivedLabels "true")}}{{/* the "assigned" view overrides the assignee, the other views must not keep it */}}
 <nav class="flex-container-nav sidebar-nav issue-list-sidebar" aria-label="{{.Title}}">
 	{{template "repo/issue/list_sidebar_view" dict "ViewType" .ViewType "ViewLink" $viewLink "Type" "all" "Icon" (Iif .PageIsPullList "octicon-git-pull-request" "octicon-issue-opened") "Label" (Iif .PageIsPullList "all_pull_requests" "all_issues")}}
 	{{if .IsSigned}}

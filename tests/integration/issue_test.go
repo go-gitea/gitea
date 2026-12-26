@@ -132,6 +132,7 @@ func TestIssueViews(t *testing.T) {
 				htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", link+"?type=assigned&state=closed"), http.StatusOK).Body)
 				AssertHTMLElement(t, htmlDoc, `.issue-list-sidebar a[href*="type="][href*="state=closed"]`, views)
 				assert.Equal(t, "Assigned to you", strings.TrimSpace(htmlDoc.Find(`.issue-list-sidebar a.active`).Text()))
+				AssertHTMLElement(t, htmlDoc, `.issue-list-sidebar a[href*="assignee="]`, false)
 				AssertHTMLElement(t, htmlDoc, ".issue-list-sidebar .octicon-git-merge-queue", false)
 			}
 		})
