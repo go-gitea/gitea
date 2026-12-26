@@ -37,6 +37,7 @@ const (
 	graphQLLabelPageSize         = 30
 	graphQLAssigneePageSize      = 30
 	graphQLReviewRequestPageSize = 50
+	graphQLReviewThreadPageSize  = 10 // GitHub charges a point per 100 requested threads, more are rare
 )
 
 const (
@@ -46,6 +47,8 @@ const (
 	// teams in the RequestedReviewer union have no login
 	gqlReviewerFields = "__typename ... on User{login databaseId} ... on Bot{login databaseId} ... on Mannequin{login databaseId}"
 	gqlReactionFields = "content user{login databaseId}"
+	// GitHub resolves whole threads, the first comment identifies one
+	gqlReviewThreadFields = "isResolved comments(first:1){nodes{databaseId}}"
 )
 
 var graphQLTransientRetryBase = 2 * time.Second

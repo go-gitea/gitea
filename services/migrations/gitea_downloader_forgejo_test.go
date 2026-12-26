@@ -24,7 +24,13 @@ func TestForgejoDownloadRepo(t *testing.T) {
 	token := os.Getenv("FORGEJO_TEST_TOKEN")
 
 	_, callerFile, _, _ := runtime.Caller(0)
-	mockServer := unittest.NewMockWebServer(t, "http://localhost:3000", filepath.Join(filepath.Dir(callerFile), "_mock_data/TestForgejoDownloadRepo"), token != "")
+	mockServer := unittest.NewMockWebServer(t, "http://localhost:3000", filepath.Join(filepath.Dir(callerFile), "_mock_data/TestForgejoDownloadRepo"), token != "", unittest.MockServerOptions{
+		Routes: func(mux *http.ServeMux) {
+			mux.HandleFunc("/api/v1/repos/alice/test_repo/issues/{index}/timeline", func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte("[]"))
+			})
+		},
+	})
 
 	ctx := t.Context()
 	downloader, err := NewGiteaDownloader(ctx, mockServer.URL, "alice/test_repo", "", "", token)

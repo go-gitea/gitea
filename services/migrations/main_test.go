@@ -258,6 +258,7 @@ func assertReviewCommentEqual(t *testing.T, expected, actual *base.ReviewComment
 	assert.Equal(t, expected.Line, actual.Line)
 	assert.Equal(t, expected.CommitID, actual.CommitID)
 	assert.Equal(t, expected.PosterID, actual.PosterID)
+	assert.Equal(t, expected.Resolved, actual.Resolved)
 	assertReactionsEqual(t, expected.Reactions, actual.Reactions)
 	assertTimeEqual(t, expected.CreatedAt, actual.CreatedAt)
 	assertTimeEqual(t, expected.UpdatedAt, actual.UpdatedAt)

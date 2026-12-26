@@ -152,6 +152,7 @@ func TestGiteaDownloadRepo(t *testing.T) {
 			Number:      4,
 			Title:       "what is this repo about?",
 			Content:     "",
+			Ref:         "refs/heads/master",
 			Milestone:   "V1",
 			PosterID:    -1,
 			PosterName:  "Ghost",
@@ -221,6 +222,10 @@ func TestGiteaDownloadRepo(t *testing.T) {
 			Updated:     time.Unix(1598975393, 0),
 			Content:     "Oh!",
 		},
+		{IssueIndex: 4, PosterID: 689, PosterName: "6543", PosterEmail: "689+6543@noreply.gitea.com", Created: time.Unix(1598975362, 0), Updated: time.Unix(1598975362, 0)},
+		{IssueIndex: 4, PosterID: 689, PosterName: "6543", PosterEmail: "689+6543@noreply.gitea.com", Created: time.Unix(1598975368, 0), Updated: time.Unix(1598975368, 0), Content: "1"},
+		{IssueIndex: 4, PosterID: 689, PosterName: "6543", PosterEmail: "689+6543@noreply.gitea.com", Created: time.Unix(1598975374, 0), Updated: time.Unix(1598975374, 0)},
+		{IssueIndex: 4, PosterID: 689, PosterName: "6543", PosterEmail: "689+6543@noreply.gitea.com", Created: time.Unix(1598975400, 0), Updated: time.Unix(1598975400, 0), Content: "Resolved"},
 	}, comments)
 
 	prs, isEnd, err := downloader.GetPullRequests(ctx, 1, 50)
@@ -287,6 +292,7 @@ func TestGiteaDownloadRepo(t *testing.T) {
 					Line:      4,
 					CommitID:  "187ece0cb6631e2858a6872e5733433bb3ca3b03",
 					PosterID:  689,
+					Resolved:  true,
 					Reactions: nil,
 					CreatedAt: time.Date(2020, 9, 1, 16, 12, 58, 0, time.UTC),
 					UpdatedAt: time.Date(2024, 6, 3, 1, 18, 36, 0, time.UTC),
@@ -363,6 +369,61 @@ func TestGiteaDownloadCommentsPaging(t *testing.T) {
 			require.NoError(t, err)
 			assert.Len(t, comments, tc.commentCount)
 			assert.Equal(t, tc.requests, commentRequests)
+		})
+	}
+}
+
+func TestGiteaDownloadTimelineEvents(t *testing.T) {
+	pages := []string{
+		`[{"type":"comment","user":{},"body":"text"},null,
+			{"type":"label","user":{"id":2,"login":"bob"},"body":"1","label":{"name":"bug"}},
+			{"type":"label","user":{},"label":null},
+			{"type":"review","user":{}},
+			{"type":"assignees","user":{}}]`,
+		`[{"type":"milestone","user":{},"milestone":{"title":"v2"},"old_milestone":{"title":"v1"}},
+			{"type":"change_title","user":{},"old_title":"a","new_title":"b"}]`,
+		`[{"type":"close","user":{}},{"type":"merge_pull","user":{}}]`,
+		`null`,
+	}
+	for _, tc := range []struct {
+		version  string
+		requests int
+		events   []*base.Comment
+	}{
+		{version: "1.15.0"},
+		{version: "1.16.0", requests: 4, events: []*base.Comment{
+			{IssueIndex: 1, CommentType: "label", PosterID: 2, PosterName: "bob", Content: "1", Meta: map[string]any{"LabelName": "bug"}},
+			{IssueIndex: 1, CommentType: "milestone", Meta: map[string]any{"MilestoneTitle": "v2", "OldMilestoneTitle": "v1"}},
+			{IssueIndex: 1, CommentType: "change_title", Meta: map[string]any{"OldTitle": "a", "NewTitle": "b"}},
+			{IssueIndex: 1, CommentType: "close"},
+			{IssueIndex: 1, CommentType: "merge_pull"},
+		}},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/version":
+					_, _ = fmt.Fprintf(w, `{"version":%q}`, tc.version)
+				case "/api/v1/settings/api":
+					_, _ = w.Write([]byte(`{"max_response_items":50}`))
+				case "/api/v1/repos/o/r/issues/1/timeline":
+					page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+					requests++
+					_, _ = w.Write([]byte(pages[page-1]))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+
+			downloader, err := NewGiteaDownloader(t.Context(), server.URL, "o/r", "", "", "")
+			require.NoError(t, err)
+
+			events, _, err := downloader.GetComments(t.Context(), &base.Issue{Number: 1, ForeignIndex: 1, Context: 0})
+			require.NoError(t, err)
+			assert.Equal(t, tc.events, events)
+			assert.Equal(t, tc.requests, requests)
 		})
 	}
 }
