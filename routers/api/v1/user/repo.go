@@ -10,6 +10,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -164,4 +165,91 @@ func ListOrgRepos(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	listUserRepos(ctx, ctx.Org.Organization.AsUser(), ctx.IsSigned)
+}
+
+// listPinnedRepos lists the repositories pinned to the profile which the doer can see, in pin order
+func listPinnedRepos(ctx *context.APIContext, owner *user_model.User) {
+	repos, err := repo_model.GetPinnedRepos(ctx, owner.ID, ctx.Doer)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
+	apiRepos := make([]*api.Repository, 0, len(repos))
+	for _, repo := range repos {
+		permission, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		if permission.HasAnyUnitAccessOrPublicAccess() {
+			apiRepos = append(apiRepos, convert.ToRepo(ctx, repo, permission))
+		}
+	}
+
+	opts := utils.GetListOptions(ctx)
+	count := int64(len(apiRepos))
+	ctx.SetLinkHeader(count, opts.PageSize)
+	ctx.SetTotalCountHeader(count)
+	ctx.JSON(http.StatusOK, util.PaginateSlice(apiRepos, opts.Page, opts.PageSize))
+}
+
+// ListUserPinnedRepos lists the repositories pinned to the profile of the given user
+func ListUserPinnedRepos(ctx *context.APIContext) {
+	// swagger:operation GET /users/{username}/pinned user userListPinnedRepos
+	// ---
+	// summary: List the repos pinned to the given user's profile
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: username
+	//   in: path
+	//   description: username of the user whose pinned repos are to be listed
+	//   type: string
+	//   required: true
+	// - name: page
+	//   in: query
+	//   description: page number of results to return (1-based)
+	//   type: integer
+	// - name: limit
+	//   in: query
+	//   description: page size of results
+	//   type: integer
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/RepositoryList"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	listPinnedRepos(ctx, ctx.ContextUser)
+}
+
+// ListOrgPinnedRepos lists the repositories pinned to the profile of an organization
+func ListOrgPinnedRepos(ctx *context.APIContext) {
+	// swagger:operation GET /orgs/{org}/pinned organization orgListPinnedRepos
+	// ---
+	// summary: List the repos pinned to an organization's profile
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: org
+	//   in: path
+	//   description: name of the organization
+	//   type: string
+	//   required: true
+	// - name: page
+	//   in: query
+	//   description: page number of results to return (1-based)
+	//   type: integer
+	// - name: limit
+	//   in: query
+	//   description: page size of results
+	//   type: integer
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/RepositoryList"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	listPinnedRepos(ctx, ctx.Org.Organization.AsUser())
 }
