@@ -55,11 +55,19 @@ func (g *Manager) RunWithCancel(rc RunCanceler) {
 
 // RunWithShutdownContext takes a function that has a context to watch for shutdown.
 // After the provided context is Done(), the main function must return once shutdown is complete.
-// (Optionally the HammerContext may be obtained and waited for however, this should be avoided if possible.)
+// Use RunWithHammerContext if the function must finish its work instead.
 func (g *Manager) RunWithShutdownContext(run func(context.Context)) {
+	g.runRegistered(g.ShutdownContext(), run)
+}
+
+// RunWithHammerContext takes a function that shutdown waits for, its context is only canceled at hammer time.
+func (g *Manager) RunWithHammerContext(run func(context.Context)) {
+	g.runRegistered(g.HammerContext(), run)
+}
+
+func (g *Manager) runRegistered(ctx context.Context, run func(context.Context)) {
 	g.runningServerWaitGroup.Add(1)
 	defer g.runningServerWaitGroup.Done()
-	ctx := g.ShutdownContext()
 	pprof.SetGoroutineLabels(ctx) // We don't have a label to restore back to but I think this is fine
 	run(ctx)
 }
@@ -185,7 +193,7 @@ func (g *Manager) IsHammer() <-chan struct{} {
 
 // ServerDone declares a running server done and subtracts one from the
 // running server wait group. Users probably do not want to call this
-// and should use one of the RunWithShutdown* functions
+// and should use one of the RunWith* functions
 func (g *Manager) ServerDone() {
 	g.runningServerWaitGroup.Done()
 }
