@@ -108,7 +108,7 @@ func TestRepository_DeleteCollaborationRemovesSubscriptionsAndStopwatches(t *tes
 	assert.False(t, hasStopwatch)
 }
 
-func TestRepository_DeleteCollaborationPreservesWatchWithPublicAccess(t *testing.T) {
+func TestRepository_DeleteCollaborationWithPublicAccess(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
 	ctx := t.Context()
@@ -120,9 +120,16 @@ func TestRepository_DeleteCollaborationPreservesWatchWithPublicAccess(t *testing
 	assert.NoError(t, repo.LoadOwner(ctx))
 	assert.NoError(t, AddOrUpdateCollaborator(ctx, repo, user, perm.AccessModeRead))
 	assert.NoError(t, repo_model.WatchRepoAuto(ctx, user, repo, true))
+	pullIssue := &issues_model.Issue{RepoID: repo.ID, Index: 100, PosterID: repo.OwnerID, IsPull: true}
+	assert.NoError(t, db.Insert(ctx, pullIssue))
+	issueAssignee := &issues_model.IssueAssignees{AssigneeID: user.ID, IssueID: 4}
+	pullAssignee := &issues_model.IssueAssignees{AssigneeID: user.ID, IssueID: pullIssue.ID}
+	assert.NoError(t, db.Insert(ctx, issueAssignee, pullAssignee))
 
 	assert.NoError(t, DeleteCollaboration(ctx, repo, user))
 	watch, err := repo_model.GetWatch(ctx, user.ID, repo.ID)
 	assert.NoError(t, err)
 	assert.True(t, repo_model.IsWatchModeWatching(watch.Mode))
+	unittest.AssertExistsAndLoadBean(t, issueAssignee)
+	unittest.AssertNotExistsBean(t, pullAssignee)
 }

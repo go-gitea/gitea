@@ -14,8 +14,10 @@ import (
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/mailer"
 
@@ -164,14 +166,16 @@ func deleteCollaboration(ctx context.Context, repo *repo_model.Repository, colla
 }
 
 func ReconsiderRepoIssuesAssignee(ctx context.Context, repo *repo_model.Repository, user *user_model.User) error {
-	if canAssigned, err := access_model.CanBeAssigned(ctx, user, repo); err != nil || canAssigned {
-		return err
-	}
+	for _, isPull := range []bool{true, false} { // whoever can be assigned to pull requests can be assigned to issues too
+		if canAssigned, err := access_model.CanBeAssigned(ctx, user, repo, util.Iif(isPull, unit.TypePullRequests, unit.TypeIssues)); err != nil || canAssigned {
+			return err
+		}
 
-	if _, err := db.GetEngine(ctx).Where(builder.Eq{"assignee_id": user.ID}).
-		In("issue_id", builder.Select("id").From("issue").Where(builder.Eq{"repo_id": repo.ID})).
-		Delete(&issues_model.IssueAssignees{}); err != nil {
-		return fmt.Errorf("Could not delete assignee[%d] %w", user.ID, err)
+		if _, err := db.GetEngine(ctx).Where(builder.Eq{"assignee_id": user.ID}).
+			In("issue_id", builder.Select("id").From("issue").Where(builder.Eq{"repo_id": repo.ID, "is_pull": isPull})).
+			Delete(&issues_model.IssueAssignees{}); err != nil {
+			return fmt.Errorf("Could not delete assignee[%d] %w", user.ID, err)
+		}
 	}
 	return nil
 }

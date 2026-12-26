@@ -8506,7 +8506,7 @@
         "tags": [
           "repository"
         ],
-        "summary": "Return all users that have write access and can be assigned to issues",
+        "summary": "Return all users that can be assigned to issues or pull requests",
         "operationId": "repoGetAssignees",
         "parameters": [
           {

@@ -541,7 +541,7 @@ func GetIssue(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, convert.ToAPIIssue(ctx, ctx.Doer, issue))
 }
 
-func loadAssigneeUserIDs(ctx *context.APIContext, oneAssignee string, multipleAssignees []string) []int64 {
+func loadAssigneeUserIDs(ctx *context.APIContext, unitType unit.Type, oneAssignee string, multipleAssignees []string) []int64 {
 	assigneeNames := container.Set[string]{}
 	assigneeNames.Add(strings.ToLower(oneAssignee))
 	for _, assignee := range multipleAssignees {
@@ -561,7 +561,7 @@ func loadAssigneeUserIDs(ctx *context.APIContext, oneAssignee string, multipleAs
 	// Check if the passed assignees is assignable
 	assigneeIDs := make([]int64, 0, len(assignees))
 	for _, assignee := range assignees {
-		valid, err := access_model.CanBeAssigned(ctx, assignee, ctx.Repo.Repository)
+		valid, err := access_model.CanBeAssigned(ctx, assignee, ctx.Repo.Repository, unitType)
 		if err != nil {
 			ctx.APIErrorAuto(err)
 			return nil
@@ -623,7 +623,7 @@ func CreateIssue(ctx *context.APIContext) {
 			return
 		}
 		issue.MilestoneID = form.Milestone
-		assigneeIDs = loadAssigneeUserIDs(ctx, form.Assignee, form.Assignees)
+		assigneeIDs = loadAssigneeUserIDs(ctx, unit.TypeIssues, form.Assignee, form.Assignees)
 		if ctx.Written() {
 			return
 		}

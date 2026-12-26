@@ -113,8 +113,8 @@ func GetWatchedRepos(ctx context.Context, opts *WatchedReposOptions) ([]*Reposit
 	return db.FindAndCount[Repository](ctx, opts)
 }
 
-// GetRepoAssignees returns all users that have write access and can be assigned to issues or pull-requests of the repository,
-func GetRepoAssignees(ctx context.Context, repo *Repository) (_ []*user_model.User, err error) {
+// GetRepoAssignees returns all users with write access, collaborators, and team members who can read pull requests or unitType
+func GetRepoAssignees(ctx context.Context, repo *Repository, unitType unit.Type) (_ []*user_model.User, err error) {
 	if err = repo.LoadOwner(ctx); err != nil {
 		return nil, err
 	}
@@ -131,9 +131,14 @@ func GetRepoAssignees(ctx context.Context, repo *Repository) (_ []*user_model.Us
 	uniqueUserIDs := make(container.Set[int64])
 	uniqueUserIDs.AddMultiple(userIDs...)
 
+	collaboratorIDs, err := db.FindIDs(ctx, "collaboration", "user_id", builder.Expr("repo_id = ? AND mode >= ?", repo.ID, perm.AccessModeRead))
+	if err != nil {
+		return nil, err
+	}
+	uniqueUserIDs.AddMultiple(collaboratorIDs...)
+
 	if repo.Owner.IsOrganization() {
-		// issues and pull requests both need "assignee list"
-		additionalUserIDs, err := organization.GetTeamUserIDsWithAccessToAnyRepoUnit(ctx, repo.OwnerID, repo.ID, perm.AccessModeRead, unit.TypeIssues, unit.TypePullRequests)
+		additionalUserIDs, err := organization.GetTeamUserIDsWithAccessToAnyRepoUnit(ctx, repo.OwnerID, repo.ID, perm.AccessModeRead, unit.TypePullRequests, unitType)
 		if err != nil {
 			return nil, err
 		}

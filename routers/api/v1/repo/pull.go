@@ -571,7 +571,7 @@ func CreatePullRequest(ctx *context.APIContext) {
 	pr.AllowMaintainerEdit = optional.FromPtr(form.AllowMaintainerEdit).ValueOrDefault(unitPullRequest.PullRequestsConfig().DefaultAllowMaintainerEdit)
 
 	// Get all assignee IDs
-	assigneeIDs := loadAssigneeUserIDs(ctx, form.Assignee, form.Assignees)
+	assigneeIDs := loadAssigneeUserIDs(ctx, unit.TypePullRequests, form.Assignee, form.Assignees)
 	if ctx.Written() {
 		return
 	}
