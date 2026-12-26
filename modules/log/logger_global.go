@@ -78,11 +78,8 @@ func SetupStderrLogger(loggerName, writerName string, level Level) {
 		// If Stdout, early log output (e.g.: warning during config loading) goes to stdout
 		// and corrupts any command that writes data to stdout (e.g. "gitea dump --file -").
 		//
-		// It is inconsistent with the web server's default console logger from config
-		// (which will be initialized later and use Stdout by default), but there is no other way at the moment:
+		// The web server replaces it with the loggers from config, which use Stdout by default:
 		// many existing users depend on such behavior to collect web logs (e.g. fail2ban).
-		//
-		// Maybe need to refactor the logger system again in the future.
 		WriterOption: WriterConsoleOption{Stderr: true},
 	})
 	GetManager().GetLogger(loggerName).ReplaceAllWriters(writer)

@@ -129,7 +129,6 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 
 	setupConsoleLogger(util.Iif(quite, log.WARN, log.INFO), log.CanColorStderr, os.Stderr)
 
-	setting.DisableLoggerInit()
 	setting.LoadSettings() // cannot access session settings otherwise
 
 	err := db.InitEngine(ctx)

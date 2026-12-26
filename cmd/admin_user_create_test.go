@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
@@ -174,6 +175,15 @@ func TestAdminUserCreate(t *testing.T) {
 		assert.NoError(t, createUser("u-FullNameEmpty", "--random-password", "--fullname", ""))
 		u := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "u-fullnameempty"})
 		assert.Empty(t, u.FullName)
+	})
+
+	t.Run("ConsoleLogger", func(t *testing.T) {
+		reset()
+		log.SetupStderrLogger(log.DEFAULT, "console-stderr", log.INFO) // as app.Before does
+		require.NoError(t, createUser("u", "--random-password"))
+		writers := log.GetManager().GetLogger(log.DEFAULT).DumpWriters()
+		assert.Len(t, writers, 1)
+		assert.Contains(t, writers, "console-stderr", "a CLI command should not log to the web server's loggers")
 	})
 
 	t.Run("AuditEvents", func(t *testing.T) {

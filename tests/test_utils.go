@@ -50,6 +50,7 @@ func InitIntegrationTest() (workPath string, err error) {
 	}
 
 	setting.CfgProvider.Section("cron").Key("ENABLED").SetValue("false") // automatic runs would modify fixtures while tests use them
+	setting.InitAllLoggers()
 	routers.InitWebInstalled(graceful.GetManager().HammerContext())
 	indexer_service.WaitForStartup()
 	return workPath, nil
