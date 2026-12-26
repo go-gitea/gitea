@@ -384,10 +384,10 @@ jobs:
 
 				doc := NewHTMLParser(t, user2Session.MakeRequest(t, NewRequest(t, "GET", repo.Link()+"/actions?workflow=reusable1.yaml"), http.StatusOK).Body)
 				listed := func(name string) int {
-					return doc.Find(fmt.Sprintf(`.flex-container-nav > .menu > a.item[href*="workflow=%s&"]`, name)).Length()
+					return doc.Find(fmt.Sprintf(`.flex-container-nav > a.item[href*="workflow=%s&"]`, name)).Length()
 				}
 				grouped := func(name string) int {
-					return doc.Find(fmt.Sprintf(`.flex-container-nav details .menu a.item[href*="workflow=%s&"]`, name)).Length()
+					return doc.Find(fmt.Sprintf(`.flex-container-nav details a.item[href*="workflow=%s&"]`, name)).Length()
 				}
 				assert.Equal(t, "2", doc.Find(".flex-container-nav details summary .ui.label").Text())
 				assert.Equal(t, 1, grouped("reusable1.yaml"))
@@ -416,7 +416,7 @@ jobs:
 				assertSidebar := func(workflow, menuAction, rows string) {
 					t.Helper()
 					doc := NewHTMLParser(t, user4Session.MakeRequest(t, NewRequest(t, "GET", repo.Link()+"/actions?workflow="+workflow), http.StatusOK).Body)
-					assert.Equal(t, rows, strings.Join(doc.Find(".flex-container-nav > .menu:first-child > a.item > .gt-ellipsis").Map(func(_ int, name *goquery.Selection) string {
+					assert.Equal(t, rows, strings.Join(doc.Find(`.flex-container-nav > a.item[href*="workflow="] > .gt-ellipsis`).Map(func(_ int, name *goquery.Selection) string {
 						return name.Text() + strings.Repeat("*", name.Parent().Find(".pinned > .octicon-pin-slash").Length())
 					}), " "))
 					assert.Equal(t, menuAction, strings.TrimSpace(doc.Find(`.flex-container-main .link-action[data-url*="pin?workflow="]`).Text()))

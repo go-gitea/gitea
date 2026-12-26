@@ -1,0 +1,64 @@
+/* flat navigation list on the left of a page, collapsible groups are made with "details" */
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-nav a.item,
+.sidebar-nav summary {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-block);
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: var(--border-radius);
+  color: var(--color-text);
+}
+
+.sidebar-nav a.item > .svg {
+  color: var(--color-text-light);
+}
+
+.sidebar-nav a.item:hover,
+.sidebar-nav summary:hover {
+  background: var(--color-hover);
+  text-decoration: none;
+}
+
+.sidebar-nav a.item.active {
+  background: var(--color-active);
+  font-weight: var(--font-weight-semibold);
+}
+
+.sidebar-nav details > a.item {
+  margin-top: 2px;
+  padding-left: 24px;
+}
+
+.sidebar-nav summary {
+  user-select: none;
+}
+
+.sidebar-nav summary::after {
+  margin-left: auto;
+}
+
+.sidebar-nav-header {
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-light);
+}
+
+@media (min-width: 768px) {
+  .sidebar-nav a.item.active::before {
+    content: "";
+    position: absolute;
+    inset: 4px auto 4px -8px;
+    width: 4px;
+    border-radius: var(--border-radius);
+    background: var(--color-accent);
+  }
+}

@@ -478,7 +478,7 @@ jobs:
 			query := fmt.Sprintf("?workflow=ci.yaml&scoped_workflow_source_repo_id=%d", s2.ID)
 			user2Session.MakeRequest(t, NewRequest(t, "POST", consumer.Link()+"/actions/pin"+query), http.StatusOK)
 			doc := NewHTMLParser(t, user2Session.MakeRequest(t, NewRequest(t, "GET", consumer.Link()+"/actions"+query), http.StatusOK).Body)
-			pinned := doc.Find(".flex-container-nav > .menu > a.item.active:has(.octicon-pin-slash)")
+			pinned := doc.Find(".flex-container-nav > a.item.active:has(.octicon-pin-slash)")
 			assert.Equal(t, s2.FullName()+": ci.yaml", pinned.Find(".gt-ellipsis").AttrOr("data-tooltip-content", ""))
 			assert.Equal(t, "Owner", pinned.Find(".ui.label").Text())
 			assert.Equal(t, s1.Name, doc.Find(".scoped-workflow-group:not([open]) > summary > .gt-ellipsis").Text())

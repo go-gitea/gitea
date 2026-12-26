@@ -17,6 +17,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/globallock"
+	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	notify_service "gitea.dev/services/notify"
@@ -106,6 +107,52 @@ func GetEnabledRule(ctx context.Context, repo *repo_model.Repository, branch str
 		return nil, err
 	}
 	return pb, err
+}
+
+// FindEnabledBranches returns the names of all branches which require a merge queue, the default branch comes first
+func FindEnabledBranches(ctx context.Context, repo *repo_model.Repository) ([]string, error) {
+	rules, err := git_model.FindRepoProtectedBranchRules(ctx, repo.ID)
+	if err != nil {
+		return nil, err
+	}
+	return findEnabledBranches(ctx, repo, rules)
+}
+
+// FindFirstEnabledBranch returns the first of FindEnabledBranches, without loading all branches if it is the default branch
+func FindFirstEnabledBranch(ctx context.Context, repo *repo_model.Repository) (string, error) {
+	rules, err := git_model.FindRepoProtectedBranchRules(ctx, repo.ID)
+	if err != nil {
+		return "", err
+	}
+	if rules.RequiresMergeQueue(repo.DefaultBranch) {
+		if exist, err := git_model.IsBranchExist(ctx, repo.ID, repo.DefaultBranch); err != nil || exist {
+			return repo.DefaultBranch, err
+		}
+	}
+	branches, err := findEnabledBranches(ctx, repo, rules)
+	if err != nil || len(branches) == 0 {
+		return "", err
+	}
+	return branches[0], nil
+}
+
+func findEnabledBranches(ctx context.Context, repo *repo_model.Repository, rules git_model.ProtectedBranchRules) ([]string, error) {
+	if !slices.ContainsFunc(rules, func(rule *git_model.ProtectedBranch) bool { return rule.RequireMergeQueue }) {
+		return nil, nil
+	}
+	branches, err := git_model.FindBranchNames(ctx, git_model.FindBranchOptions{
+		ListOptions: db.ListOptionsAll, RepoID: repo.ID, IsDeletedBranch: optional.Some(false), OrderBy: "name ASC",
+	})
+	if err != nil {
+		return nil, err
+	}
+	branches = slices.DeleteFunc(branches, func(branch string) bool {
+		return !rules.RequiresMergeQueue(branch)
+	})
+	if i := slices.Index(branches, repo.DefaultBranch); i > 0 {
+		branches = slices.Insert(slices.Delete(branches, i, i+1), 0, repo.DefaultBranch)
+	}
+	return branches, nil
 }
 
 func EnqueueIfRequired(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, expectedHeadSHA string, force, deleteBranchAfterMerge bool) (bool, error) {

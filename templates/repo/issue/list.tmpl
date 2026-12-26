@@ -1,55 +1,56 @@
 {{template "base/head" .}}
 <div role="main" aria-label="{{.Title}}" class="page-content repository issue-list">
 	{{template "repo/header" .}}
-	<div class="ui container">
-	{{template "base/alert" .}}
+	<div class="ui container flex-container">
+		{{template "repo/issue/list_sidebar" .}}
+		<div class="flex-container-main">
+			{{template "base/alert" .}}
 
-	{{template "repo/code/recently_pushed_new_branches" dict "RecentBranchesPromptData" .RecentBranchesPromptData}}
+			{{template "repo/code/recently_pushed_new_branches" dict "RecentBranchesPromptData" .RecentBranchesPromptData}}
 
-	{{if .PinnedIssues}}
-		<div id="issue-pins" {{if .IsRepoAdmin}}data-global-init="initIssuePinSort"{{end}}>
-			{{range .PinnedIssues}}
-				<div class="issue-card tw-break-anywhere {{if $.IsRepoAdmin}}tw-cursor-grab{{end}}" data-move-url="{{$.Link}}/move_pin" data-issue-id="{{.ID}}">
-					{{template "repo/issue/card" (dict "Issue" . "Page" $ "isPinnedIssueCard" true)}}
+			{{if .PinnedIssues}}
+				<div id="issue-pins" {{if .IsRepoAdmin}}data-global-init="initIssuePinSort"{{end}}>
+					{{range .PinnedIssues}}
+						<div class="issue-card tw-break-anywhere {{if $.IsRepoAdmin}}tw-cursor-grab{{end}}" data-move-url="{{$.Link}}/move_pin" data-issue-id="{{.ID}}">
+							{{template "repo/issue/card" (dict "Issue" . "Page" $ "isPinnedIssueCard" true)}}
+						</div>
+					{{end}}
 				</div>
 			{{end}}
-		</div>
-	{{end}}
 
-		<div class="list-header flex-text-block">
-			{{template "repo/issue/search" .}}
-			<a class="ui small button" href="{{.RepoLink}}/labels">{{ctx.Locale.Tr "repo.labels"}}</a>
-			<a class="ui small button" href="{{.RepoLink}}/milestones">{{ctx.Locale.Tr "repo.milestones"}}</a>
+			<div class="list-header flex-text-block">
+				{{template "repo/issue/search" .}}
 
-			{{if $.ShowNewIssueButton}}
-				<a class="ui small primary button issue-list-new" href="{{.RepoLink}}/issues/new{{if .NewIssueChooseTemplate}}/choose{{end}}">{{ctx.Locale.Tr "repo.issues.new"}}</a>
-			{{else if $.ShowNewPullButton}}
-				<a class="ui small primary button new-pr-button issue-list-new" href="{{.PullRequestCtx.MakeDefaultCompareLink .Repository.DefaultBranch}}">{{ctx.Locale.Tr "repo.pulls.new"}}</a>
-			{{else if $.ShowCompareBranchButton}}
-				<a class="ui small primary button issue-list-new" href="{{.PullRequestCtx.MakeDefaultCompareLink .Repository.DefaultBranch}}">{{ctx.Locale.Tr "action.compare_commits_general"}}</a>
-			{{end}}
-		</div>
-
-		{{template "repo/issue/filters" .}}
-
-		<div id="issue-actions" class="issue-list-toolbar tw-hidden">
-			<div class="issue-list-toolbar-left">
-				{{template "repo/issue/openclose" .}}
-				<!-- Total Tracked Time -->
-				{{if .TotalTrackedTime}}
-					<div class="ui compact tiny secondary menu">
-						<span class="item" data-tooltip-content='{{ctx.Locale.Tr "tracked_time_summary"}}'>
-							{{svg "octicon-clock"}}
-							{{.TotalTrackedTime | Sec2Hour}}
-						</span>
-					</div>
+				{{if $.ShowNewIssueButton}}
+					<a class="ui small primary button issue-list-new" href="{{.RepoLink}}/issues/new{{if .NewIssueChooseTemplate}}/choose{{end}}">{{ctx.Locale.Tr "repo.issues.new"}}</a>
+				{{else if $.ShowNewPullButton}}
+					<a class="ui small primary button new-pr-button issue-list-new" href="{{.PullRequestCtx.MakeDefaultCompareLink .Repository.DefaultBranch}}">{{ctx.Locale.Tr "repo.pulls.new"}}</a>
+				{{else if $.ShowCompareBranchButton}}
+					<a class="ui small primary button issue-list-new" href="{{.PullRequestCtx.MakeDefaultCompareLink .Repository.DefaultBranch}}">{{ctx.Locale.Tr "action.compare_commits_general"}}</a>
 				{{end}}
 			</div>
-			<div class="issue-list-toolbar-right">
-				{{template "repo/issue/filter_actions" .}}
+
+			{{template "repo/issue/filters" .}}
+
+			<div id="issue-actions" class="issue-list-toolbar tw-hidden">
+				<div class="issue-list-toolbar-left">
+					{{template "repo/issue/openclose" .}}
+					<!-- Total Tracked Time -->
+					{{if .TotalTrackedTime}}
+						<div class="ui compact tiny secondary menu">
+							<span class="item" data-tooltip-content='{{ctx.Locale.Tr "tracked_time_summary"}}'>
+								{{svg "octicon-clock"}}
+								{{.TotalTrackedTime | Sec2Hour}}
+							</span>
+						</div>
+					{{end}}
+				</div>
+				<div class="issue-list-toolbar-right">
+					{{template "repo/issue/filter_actions" .}}
+				</div>
 			</div>
+			{{template "shared/issuelist" dict "listType" "repo"}}
 		</div>
-		{{template "shared/issuelist" dict "listType" "repo"}}
 	</div>
 </div>
 {{template "base/footer" .}}

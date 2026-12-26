@@ -90,6 +90,11 @@ func MergeQueue(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	branches, err := mergequeue.FindEnabledBranches(ctx, repo)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	entries := make([]struct {
 		*mergequeue.QueueEntry
 		CanRemove  bool
@@ -154,6 +159,7 @@ func MergeQueue(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("repo.pulls.merge_queue.title")
 	ctx.Data["PageIsPullList"] = true
 	ctx.Data["MergeQueueBranch"] = branch
+	ctx.Data["MergeQueueBranches"] = branches
 	ctx.Data["MergeQueueEntries"] = entries
 	ctx.HTML(http.StatusOK, "repo/pulls/merge_queue")
 }
