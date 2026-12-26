@@ -87,6 +87,11 @@ func GetPrivateContext(req *http.Request) *PrivateContext {
 	return reqctx.MustContextValue[*PrivateContext](req.Context(), privateContextKey)
 }
 
+// IsPrivateRequest reports whether the request is served by the internal API
+func IsPrivateRequest(ctx context.Context) bool {
+	return ctx.Value(privateContextKey) != nil
+}
+
 func PrivateContexter() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
