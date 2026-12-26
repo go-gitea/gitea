@@ -4,6 +4,7 @@
 package organization_test
 
 import (
+	"context"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -16,6 +17,7 @@ import (
 	"gitea.dev/modules/structs"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestTeam_IsOwnerTeam(t *testing.T) {
@@ -304,4 +306,17 @@ func TestTeam_UnitAccessModeEx(t *testing.T) {
 	mode, exist = team.UnitAccessModeEx(t.Context(), unit.TypeActions)
 	assert.False(t, exist)
 	assert.Equal(t, perm.AccessModeNone, mode)
+}
+
+func TestTeam_LoadUnitsEmpty(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	team := &organization.Team{OrgID: 36, Name: "empty-units", LowerName: "empty-units", AccessMode: perm.AccessModeRead}
+	require.NoError(t, db.Insert(t.Context(), team))
+	require.NoError(t, team.LoadUnits(t.Context()))
+	assert.Empty(t, team.Units)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.NoError(t, team.LoadUnits(ctx))
+	assert.Equal(t, perm.AccessModeRead, team.UnitAccessMode(ctx, unit.TypePackages))
 }

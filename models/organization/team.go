@@ -146,13 +146,20 @@ func (t *Team) LogString() string {
 }
 
 // LoadUnits load a list of available units for a team
-func (t *Team) LoadUnits(ctx context.Context) (err error) {
+func (t *Team) LoadUnits(ctx context.Context) error {
 	if t.Units != nil {
 		return nil
 	}
 
-	t.Units, err = getUnitsByTeamID(ctx, t.ID)
-	return err
+	units, err := getUnitsByTeamID(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if units == nil {
+		units = []*TeamUnit{}
+	}
+	t.Units = units
+	return nil
 }
 
 // GetUnitsMap returns the team units permissions

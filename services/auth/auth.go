@@ -5,6 +5,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,6 +18,16 @@ import (
 	"gitea.dev/modules/web/middleware"
 	user_service "gitea.dev/services/user"
 )
+
+var ErrTokenUserLookup = errors.New("load token user")
+
+func LookupTokenUser(ctx context.Context, userID int64) (*user_model.User, error) {
+	user, err := user_model.GetUserByID(ctx, userID)
+	if err != nil && !user_model.IsErrUserNotExist(err) {
+		return nil, fmt.Errorf("%w: %w", ErrTokenUserLookup, err)
+	}
+	return user, err
+}
 
 type ErrUserAuthMessage string
 

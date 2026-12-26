@@ -4,6 +4,8 @@
 package packages
 
 import (
+	stdctx "context"
+	"errors"
 	"net/http"
 
 	auth_model "gitea.dev/models/auth"
@@ -537,8 +539,17 @@ func ContainerRoutes() *web.Router {
 		&Auth{AllowGhostUser: true},
 	}, verifyAuthOptions{
 		afterAuthCallback: func(ctx *context.Context, err error) {
-			if err != nil {
-				log.Error("Failed to verify container user: %v", err)
+			if err == nil {
+				return
+			}
+			log.Error("Failed to verify container user: %v", err)
+			reqErr := ctx.Req.Context().Err()
+			switch {
+			case errors.Is(err, stdctx.DeadlineExceeded) || reqErr == stdctx.DeadlineExceeded:
+				ctx.HTTPError(http.StatusServiceUnavailable, "Failed to authenticate user")
+			case errors.Is(err, stdctx.Canceled) || reqErr == stdctx.Canceled || errors.Is(err, auth.ErrTokenUserLookup):
+				ctx.HTTPError(http.StatusInternalServerError, "Failed to authenticate user")
+			default:
 				container.APIUnauthorizedError(ctx)
 			}
 		},

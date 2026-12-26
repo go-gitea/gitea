@@ -73,7 +73,7 @@ func (b *Basic) VerifyAuthToken(req *http.Request, w http.ResponseWriter, store 
 	if uid != 0 {
 		log.Trace("Basic Authorization: Valid OAuthAccessToken for user[%d]", uid)
 
-		u, err := user_model.GetUserByID(req.Context(), uid)
+		u, err := LookupTokenUser(req.Context(), uid)
 		if err != nil {
 			log.Error("GetUserByID:  %v", err)
 			return nil, err
@@ -90,7 +90,7 @@ func (b *Basic) VerifyAuthToken(req *http.Request, w http.ResponseWriter, store 
 	token, err := auth_model.GetAccessTokenBySHA(req.Context(), authToken)
 	if err == nil {
 		log.Trace("Basic Authorization: Valid AccessToken for user[%d]", uid)
-		u, err := user_model.GetUserByID(req.Context(), token.UID)
+		u, err := LookupTokenUser(req.Context(), token.UID)
 		if err != nil {
 			log.Error("GetUserByID:  %v", err)
 			return nil, err
