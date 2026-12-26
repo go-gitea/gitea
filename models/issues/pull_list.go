@@ -51,8 +51,8 @@ func listPullRequestStatement(ctx context.Context, baseRepoID int64, opts *PullR
 	}
 
 	if len(opts.Labels) > 0 {
-		sess.Join("INNER", "issue_label", "issue.id = issue_label.issue_id").
-			In("issue_label.label_id", opts.Labels)
+		// no join, it repeats a PR per matching label
+		sess.And(builder.Exists(builder.Select("1").From("issue_label").Where(builder.Expr("issue_label.issue_id = issue.id").And(builder.In("issue_label.label_id", opts.Labels)))))
 	}
 
 	if opts.MilestoneID > 0 {

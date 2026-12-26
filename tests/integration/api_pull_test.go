@@ -176,6 +176,7 @@ func TestAPIViewPulls(t *testing.T) {
 			"":                                            {2, 5},
 			"state=closed":                                {3},
 			"state=all":                                   {2, 3, 5},
+			"state=all&labels=1&labels=4":                 {2},
 			"state=all&base_branch=branch2":               {5},
 			"state=all&base=branch2":                      {5},
 			"state=all&head=branch2":                      {3},
