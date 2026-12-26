@@ -80,10 +80,10 @@ func NaturalSortCompare(s1, s2 string) (ret int) {
 		pos1, pos2 = end1, end2
 	}
 	if pos1 < len(s1) {
-		return 1
+		return 1 // s2 ended after matching fields: "v1.02.1" > "v1.2"
 	}
 	if pos2 < len(s2) {
-		return -1
+		return -1 // s1 ended after matching fields: "v1.2" < "v1.02.1"
 	}
 	// each field is naturally equal, just use string comparison: "v1.02.3" < "v1.2.03"
 	return strings.Compare(s1, s2)
