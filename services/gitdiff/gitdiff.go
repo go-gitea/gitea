@@ -36,6 +36,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/public"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/svg"
 	"gitea.dev/modules/translation"
@@ -512,7 +513,7 @@ func (diffFile *DiffFile) prepareDiffRenderDetail(ctx context.Context, gitRepo *
 		diffFile.LeftBlob, diffFile.LeftBlobSize, ret.leftLineCount, ret.leftContent = c.gitBlob, c.blobSize, c.lineCount, c.limitedContent
 		leftBlobType = typesniffer.DetectContentType(ret.leftContent.buf.Bytes())
 		if diffFile.IsLFSFile {
-			leftBlobType, diffFile.LeftBlobSize = sniffLFSObject(ret.leftContent.buf.Bytes(), leftBlobType, diffFile.LeftBlobSize)
+			leftBlobType, diffFile.LeftBlobSize = lfsFileInfo(diffFile.OldName, ret.leftContent.buf.Bytes())
 		}
 	}
 	if diffFile.Type != DiffFileDel && rightCommit != nil {
@@ -520,7 +521,7 @@ func (diffFile *DiffFile) prepareDiffRenderDetail(ctx context.Context, gitRepo *
 		diffFile.RightBlob, diffFile.RightBlobSize, ret.rightLineCount, ret.rightContent = c.gitBlob, c.blobSize, c.lineCount, c.limitedContent
 		rightBlobType = typesniffer.DetectContentType(ret.rightContent.buf.Bytes())
 		if diffFile.IsLFSFile {
-			rightBlobType, diffFile.RightBlobSize = sniffLFSObject(ret.rightContent.buf.Bytes(), rightBlobType, diffFile.RightBlobSize)
+			rightBlobType, diffFile.RightBlobSize = lfsFileInfo(diffFile.Name, ret.rightContent.buf.Bytes())
 		}
 	}
 
@@ -685,20 +686,10 @@ func getCommitFileBlobAndLimitedContent(ctx context.Context, gitRepo *git.Reposi
 	return ret
 }
 
-// sniffLFSObject returns the type and size of the LFS object behind a pointer, or the given ones if the object can't be read
-func sniffLFSObject(pointerContent []byte, st typesniffer.SniffedType, size int64) (typesniffer.SniffedType, int64) {
+// lfsFileInfo takes the type of an LFS file from its name and its size from its pointer, reading the LFS objects would slow down the diff
+func lfsFileInfo(name string, pointerContent []byte) (typesniffer.SniffedType, int64) {
 	pointer, _ := lfs.ReadPointerFromBuffer(pointerContent)
-	if !pointer.IsValid() {
-		return st, size
-	}
-	object, err := lfs.ReadMetaObject(pointer)
-	if err != nil {
-		return st, size
-	}
-	defer object.Close()
-	buf := make([]byte, typesniffer.SniffContentSize)
-	n, _ := util.ReadAtMost(object, buf)
-	return typesniffer.DetectContentType(buf[:n]), pointer.Size
+	return typesniffer.FromContentType(public.DetectWellKnownMimeType(path.Ext(name))), pointer.Size
 }
 
 // Diff represents a difference between two git trees.
