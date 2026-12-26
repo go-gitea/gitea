@@ -274,9 +274,12 @@ func testTeamsPage(t *testing.T) {
 	// Keyword filter narrows by name
 	assert.Equal(t, []string{"review_team"}, listTeams(t, ownerSession, "?q=review"))
 
-	// Non-admin org member sees only the teams they belong to
+	// Non-admin org member sees only their own, limited and public teams
+	defer test.MockVariableValue(&setting.API.DefaultPagingNum, 1)()
+	_, err := db.GetEngine(t.Context()).ID(5).Update(&organization.Team{Visibility: api.VisibleTypeLimited})
+	require.NoError(t, err)
 	memberSession := loginUser(t, "user20")
-	assert.Equal(t, []string{"review_team"}, listTeams(t, memberSession, ""))
+	assert.Equal(t, []string{"Owners", "review_team"}, listTeams(t, memberSession, ""))
 
 	// Edit review_team so user20 gets full list
 	reviewTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 9})

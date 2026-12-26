@@ -7,6 +7,7 @@ package context
 import (
 	"strings"
 
+	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
@@ -186,6 +187,7 @@ func OrgAssignment(orgAssignmentOpts OrgAssignmentOptions) func(ctx *Context) {
 			// includes them (public for any signed-in user, plus limited
 			// for org members), and any team they directly belong to.
 			ctx.Org.Teams, _, err = organization.SearchTeam(ctx, &organization.SearchTeamOptions{
+				ListOptions:         db.ListOptionsAll,
 				OrgID:               org.ID,
 				UserID:              ctx.Doer.ID,
 				IncludeVisibilities: organization.VisibleTeamVisibilitiesFor(ctx.Org.IsMember, true),

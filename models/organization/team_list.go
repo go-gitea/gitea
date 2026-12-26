@@ -136,7 +136,9 @@ func SearchTeam(ctx context.Context, opts *SearchTeamOptions) (TeamList, int64, 
 	opts.SetDefaultValues()
 	opts.applyToSession(sess)
 
-	db.SetSessionPagination(sess, opts)
+	if !opts.IsListAll() {
+		db.SetSessionPagination(sess, opts)
+	}
 
 	teams := make([]*Team, 0, opts.PageSize)
 	count, err := sess.OrderBy("CASE WHEN name=? THEN '' ELSE lower_name END", OwnerTeamName).FindAndCount(&teams)
