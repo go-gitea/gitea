@@ -472,6 +472,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(393, "Recreate oauth2_authorization_code with code_hash", v29.DropOAuth2AuthorizationCode),
 		newMigration(394, "Recreate session with hashed keys", v29.DropSession),
 		newMigration(395, "Add sign_in_method to auth_token table", v29.AddSignInMethodToAuthToken),
+		newMigration(396, "Add repository_pin table", v29.AddRepositoryPin),
 	}
 	return preparedMigrations
 }

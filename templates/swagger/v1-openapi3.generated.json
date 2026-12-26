@@ -16395,6 +16395,169 @@
         ]
       }
     },
+    "/orgs/{org}/pinned": {
+      "get": {
+        "operationId": "orgListPinnedRepos",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RepositoryList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the repos pinned to an organization's profile",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/orgs/{org}/pinned/{repo}": {
+      "delete": {
+        "operationId": "orgUnpinRepo",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Unpin a repo from an organization's profile",
+        "tags": [
+          "organization"
+        ]
+      },
+      "put": {
+        "operationId": "orgPinRepo",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Pin a repo of an organization to its profile",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/orgs/{org}/pinned/{repo}/{position}": {
+      "patch": {
+        "operationId": "orgMovePinnedRepo",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the new position, starting at 1",
+            "in": "path",
+            "name": "position",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Move a pinned repo to the given position on an organization's profile",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
     "/orgs/{org}/projects": {
       "get": {
         "operationId": "orgListProjects",
@@ -37716,6 +37879,160 @@
         ]
       }
     },
+    "/user/pinned": {
+      "get": {
+        "operationId": "userCurrentListPinnedRepos",
+        "parameters": [
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RepositoryList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the repos pinned to the authenticated user's profile",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/pinned/{owner}/{repo}": {
+      "delete": {
+        "operationId": "userCurrentUnpinRepo",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Unpin a repo from the authenticated user's profile",
+        "tags": [
+          "user"
+        ]
+      },
+      "put": {
+        "operationId": "userCurrentPinRepo",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Pin a repo to the authenticated user's profile",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/pinned/{owner}/{repo}/{position}": {
+      "patch": {
+        "operationId": "userCurrentMovePinnedRepo",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the new position, starting at 1",
+            "in": "path",
+            "name": "position",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Move a pinned repo to the given position on the authenticated user's profile",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/user/projects": {
       "get": {
         "operationId": "userCurrentListProjects",
@@ -39439,6 +39756,50 @@
         "summary": "Get user permissions in organization",
         "tags": [
           "organization"
+        ]
+      }
+    },
+    "/users/{username}/pinned": {
+      "get": {
+        "operationId": "userListPinnedRepos",
+        "parameters": [
+          {
+            "description": "username of the user whose pinned repos are to be listed",
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RepositoryList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the repos pinned to the given user's profile",
+        "tags": [
+          "user"
         ]
       }
     },

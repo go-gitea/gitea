@@ -71,6 +71,7 @@ func TestDeleteUser(t *testing.T) {
 		assert.NoError(t, unittest.PrepareTestDatabase())
 		group, err := actions_model.CreateRunnerGroup(t.Context(), 24, "gpu")
 		require.NoError(t, err)
+		require.NoError(t, db.Insert(t.Context(), &repo_model.RepositoryPin{OwnerID: 24, RepoID: 1}))
 
 		// assert they exist before deletion
 		unittest.AssertExistsAndLoadBean(t, &auth.TwoFactor{UID: 24})
@@ -87,6 +88,7 @@ func TestDeleteUser(t *testing.T) {
 		// assert they do not exist after deletion
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{ID: group.ID})
 		unittest.AssertNotExistsBean(t, &auth.TwoFactor{UID: 24})
+		unittest.AssertNotExistsBean(t, &repo_model.RepositoryPin{OwnerID: 24})
 		unittest.AssertNotExistsBean(t, &auth.WebAuthnCredential{UserID: 32})
 		unittest.AssertNotExistsBean(t, &activities_model.Notification{UserID: 2})
 		unittest.AssertNotExistsBean(t, &issues_model.IssueWatch{UserID: 2})

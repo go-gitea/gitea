@@ -1089,6 +1089,7 @@ func Routes() *web.Router {
 				}
 
 				m.Get("/repos", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), reqExploreSignIn(), user.ListUserRepos)
+				m.Get("/pinned", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), reqExploreSignIn(), user.ListUserPinnedRepos)
 				m.Get("/projects", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryIssue), reqExploreSignIn(),
 					reqProjectsUnitAccess(perm.AccessModeRead), shared.ListProjects)
 				m.Group("/tokens", func() {
@@ -1224,6 +1225,13 @@ func Routes() *web.Router {
 					m.Delete("", user.Unstar)
 				}, repoAssignment())
 			}, reqStarsEnabled(), tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository))
+			m.Group("/pinned", func() {
+				m.Get("", user.ListMyPinnedRepos)
+				m.Group("/{username}/{reponame}", func() {
+					m.Combo("").Put(user.PinRepo).Delete(user.UnpinRepo)
+					m.Patch("/{position}", user.MovePinnedRepo)
+				}, rejectPublicOnly(), repoAssignment())
+			}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository))
 			m.Get("/times", rejectPublicOnly(), repo.ListMyTrackedTimes)
 			m.Get("/stopwatches", rejectPublicOnly(), repo.GetStopwatches)
 			m.Get("/subscriptions", user.GetMyWatchedRepos)
@@ -1792,6 +1800,11 @@ func Routes() *web.Router {
 			m.Combo("/repos").Get(user.ListOrgRepos).
 				Post(reqToken(), tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), rejectPublicOnly(), bind(api.CreateRepoOption{}), repo.CreateOrgRepo).
 				Delete(reqToken(), reqOrgOwnership(), tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), org.DeleteOrgRepos)
+			m.Get("/pinned", reqOrgVisible(), user.ListOrgPinnedRepos)
+			m.Group("/pinned/{repo}", func() {
+				m.Combo("").Put(org.PinRepo).Delete(org.UnpinRepo)
+				m.Patch("/{position}", org.MovePinnedRepo)
+			}, reqToken(), reqOrgOwnership())
 			m.Group("/members", func() {
 				m.Get("", reqToken(), org.ListMembers)
 				m.Combo("/{username}").Get(reqToken(), org.IsMember).

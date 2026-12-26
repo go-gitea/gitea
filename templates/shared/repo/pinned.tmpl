@@ -1,0 +1,27 @@
+{{$canReorder := and (gt (len .PinnedRepos) 1) (or .IsOrganizationOwner (eq .SignedUserID .ContextUser.ID))}}
+<h4>{{ctx.Locale.Tr "repo.pin.pinned"}}</h4>
+<div class="pinned-repos tw-grid tw-grid-cols-[repeat(auto-fill,minmax(240px,1fr))] tw-gap-2 tw-mb-4" {{if $canReorder}}data-global-init="initRepoPinSort"{{end}}>
+	{{range $repo := .PinnedRepos}}
+		<div class="ui segment flex-relaxed-list tw-m-0" {{if $canReorder}}data-move-url="{{$repo.Link}}/action/move_pin{{if $.ContextUser.IsOrganization}}?org=true{{end}}"{{end}}>
+			<div class="flex-text-block">
+				<div class="flex-text-block tw-flex-wrap tw-flex-1">
+					{{template "repo/icon" $repo}}
+					<a class="name tw-font-semibold tw-break-anywhere" href="{{$repo.Link}}">{{if ne $repo.OwnerID $.ContextUser.ID}}{{$repo.OwnerName}}/{{end}}{{$repo.Name}}</a>
+					{{template "shared/repo/labels" $repo}}
+				</div>
+				{{if $canReorder}}<div class="drag-handle tw-self-start tw-cursor-grab">{{svg "octicon-grabber" 16}}</div>{{end}}
+			</div>
+			{{$description := $repo.DescriptionHTML ctx}}
+			{{if $description}}<div class="tw-text-text-light tw-break-anywhere">{{$description}}</div>{{end}}
+			<div class="flex-text-block muted-links tw-text-text-light">
+				{{if $repo.PrimaryLanguage}}
+					<span class="flex-text-inline"><i class="color-icon" style="background-color: {{$repo.PrimaryLanguage.Color}}"></i>{{$repo.PrimaryLanguage.Language}}</span>
+				{{end}}
+				{{if not $.DisableStars}}
+					<a class="flex-text-inline" href="{{$repo.Link}}/stars" aria-label="{{ctx.Locale.Tr "repo.stars"}}">{{svg "octicon-star"}}{{CountFmt $repo.NumStars}}</a>
+				{{end}}
+				<a class="flex-text-inline" href="{{$repo.Link}}/forks" aria-label="{{ctx.Locale.Tr "repo.forks"}}">{{svg "octicon-repo-forked"}}{{CountFmt $repo.NumForks}}</a>
+			</div>
+		</div>
+	{{end}}
+</div>
