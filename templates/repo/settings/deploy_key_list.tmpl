@@ -23,7 +23,7 @@
 					{{if $key.IsKeyTypeToken}}
 						{{template "shared/regenerate_token_button" dict "URL" (print ctx.RootData.Link "/regenerate-token?id=" $key.ID) "ExpiresUnix" $key.ExpiresUnix}}
 					{{end}}
-					<button type="button" class="ui red tiny button link-action" data-modal-confirm="#repo-deploy-key-delete-modal" data-url="{{ctx.RootData.Link}}/delete?id={{$key.ID}}">
+					<button type="button" class="ui red button link-action" data-modal-confirm="#repo-deploy-key-delete-modal" data-url="{{ctx.RootData.Link}}/delete?id={{$key.ID}}">
 						{{ctx.Locale.Tr "remove"}}
 					</button>
 				</div>

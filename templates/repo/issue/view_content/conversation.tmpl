@@ -65,7 +65,7 @@ The variables in "ctx.Data" are different in each case, making this template fra
 			</div>
 		{{end}}
 		<div id="code-comments-{{$firstComment.ID}}" class="comment-code-cloud ui segment {{if $resolved}}tw-hidden{{end}}">
-			<div class="ui comments tw-mb-0">
+			<div class="ui comments">
 				{{range $comment := .comments}}
 					{{$createdSubStr:= DateUtils.TimeSince $comment.CreatedUnix}}
 					<div class="comment code-comment" id="{{$comment.HashTag}}">
@@ -141,7 +141,7 @@ The variables in "ctx.Data" are different in each case, making this template fra
 						</button>
 					{{end}}
 					{{if $canAddComment}}
-						<button type="button" class="comment-form-reply ui primary icon tiny button">
+						<button type="button" class="comment-form-reply ui primary tiny button">
 							{{svg "octicon-reply" 12}}{{ctx.Locale.Tr "repo.diff.comment.reply"}}
 						</button>
 					{{end}}

@@ -104,7 +104,7 @@ function updateState(visible: boolean) {
 .diff-file-tree-search-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap-block);
   padding-top: 1px; /* match .diff-file-box's top border so this row aligns with .diff-file-header */
 }
 

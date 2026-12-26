@@ -6,7 +6,7 @@
 * SearchModes - a list of search modes to be displayed in the dropdown
 * SelectedSearchMode - the currently selected search mode
 */}}
-<div class="ui small fluid action input">
+<div class="ui fluid action input">
 	{{template "shared/search/input" dict "Value" .Value "Disabled" .Disabled "Placeholder" .Placeholder}}
 	{{if .SearchModes}}
 		{{$selected := index .SearchModes 0}}
@@ -15,7 +15,7 @@
 				{{$selected = $mode}}
 			{{end}}
 		{{end}}
-		<div class="ui small dropdown selection {{if .Disabled}}disabled{{end}}" data-tooltip-content="{{ctx.Locale.Tr "search.type_tooltip"}}">
+		<div class="ui dropdown selection {{if .Disabled}}disabled{{end}}" data-tooltip-content="{{ctx.Locale.Tr "search.type_tooltip"}}">
 			<div class="text">{{ctx.Locale.Tr $selected.TitleTrKey}}</div> {{svg "octicon-triangle-down" 14 "dropdown icon"}}
 			<input name="search_mode" type="hidden" value="{{$selected.ModeValue}}">
 			<div class="menu">

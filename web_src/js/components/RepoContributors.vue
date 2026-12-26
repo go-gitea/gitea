@@ -375,10 +375,10 @@ const contributorCharts = computed(() => sortedContributors.value.map((contribut
       </div>
       <div>
         <!-- Contribution type -->
-        <div class="ui floating dropdown">
-          <div class="ui basic compact button">
-            <span class="not-mobile">{{ locale.filterLabel }}</span> <strong>{{ locale.contributionType[type] }}</strong>
-            <svg-icon name="octicon-triangle-down" :size="14"/>
+        <div class="ui dropdown">
+          <div class="ui basic button">
+            <span><span class="not-mobile">{{ locale.filterLabel }}</span> <strong>{{ locale.contributionType[type] }}</strong></span>
+            <svg-icon name="octicon-triangle-down" :size="14" class="dropdown icon"/>
           </div>
           <div class="left menu">
             <div :class="['item', {'selected': type === 'commits'}]" @click="changeType('commits')">

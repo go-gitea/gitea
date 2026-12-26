@@ -34,7 +34,7 @@
 							</div>
 							{{if .Permission.IsAdmin}}
 								<div class="divider"></div>
-								<div class="item">
+								<div class="item flex-text-block tw-justify-center">
 									{{if .Failed}}
 										<button type="button" class="ui basic red show-modal button" data-modal="#delete-repo-modal">{{ctx.Locale.Tr "repo.settings.delete"}}</button>
 									{{else}}

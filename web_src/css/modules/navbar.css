@@ -8,7 +8,7 @@
 .navbar-list {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--gap-inline);
 }
 
 #navbar > .item,
@@ -18,14 +18,14 @@
   align-items: center;
   color: var(--color-nav-text);
   text-decoration: none;
-  min-height: 36px;
-  min-width: 36px;
-  padding: 3px 13px;
+  min-height: var(--control-height);
+  min-width: var(--control-height);
+  padding: 0 var(--control-padding-inline);
   border-radius: 4px;
 }
 
 #navbar-logo {
-  margin: 6.5px 0; /* center the 36px items in the 49px row */
+  margin: 8px 0;
 }
 
 #navbar > .item.active,
@@ -39,7 +39,7 @@
 }
 
 #navbar > .navbar-list > .item.ui.dropdown {
-  padding-right: 5px;
+  padding-right: 8px; /* the triangle has whitespace around it */
 }
 
 #navbar > .navbar-left {

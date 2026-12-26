@@ -1,10 +1,10 @@
 <h2 class="ui header flex-left-right">
 	<span>{{DateUtils.AbsoluteLong .DateFrom}} - {{DateUtils.AbsoluteLong .DateUntil}}</span>
 	<!-- Period -->
-	<div>
-		<div class="ui floating dropdown">
-			<div class="ui basic compact button">
-				{{ctx.Locale.Tr "repo.activity.period.filter_label"}} <strong>{{.PeriodText}}</strong>
+	<div class="flex-text-block tw-flex-wrap">
+		<div class="ui dropdown">
+			<div class="ui basic button">
+				<span>{{ctx.Locale.Tr "repo.activity.period.filter_label"}} <strong>{{.PeriodText}}</strong></span>
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 			</div>
 			<div class="left menu">
@@ -17,7 +17,7 @@
 				<a class="{{if eq .Period "yearly"}}active {{end}}item" href="{{$.RepoLink}}/activity/yearly">{{ctx.Locale.Tr "repo.activity.period.yearly"}}</a>
 			</div>
 		</div>
-		<a href="{{$.RepoLink}}/graph" class="ui basic compact button">
+		<a href="{{$.RepoLink}}/graph" class="ui basic button">
 			{{svg "octicon-git-branch"}}
 			{{ctx.Locale.Tr "repo.commit_graph"}}
 		</a>

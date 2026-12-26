@@ -407,7 +407,7 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
         <!-- <div v-else class="is-loading loading-icon-2px tw-min-h-16"/> -->
       </div>
       <div v-else class="ui attached segment repos-search">
-        <div class="ui small fluid action left icon input">
+        <div class="ui fluid action left icon input">
           <input type="search" spellcheck="false" maxlength="255" @input="changeReposFilter(reposFilter)" v-model="searchQuery" ref="elSearch" @keydown="reposFilterKeyControl" :placeholder="textSearchRepos">
           <i class="icon loading-icon-3px" :class="{'is-loading': isLoading}"><svg-icon name="octicon-search" :size="16"/></i>
           <div class="ui dropdown icon button" :title="textFilter">
@@ -437,7 +437,7 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
           </div>
         </div>
         <!-- stay hidden until the first count arrives, otherwise the label resizes after paint -->
-        <overflow-menu class="ui secondary pointing tabular borderless menu repos-filter" :class="{'tw-invisible': !initialSearchDone}">
+        <overflow-menu class="ui secondary pointing tabular menu repos-filter" :class="{'tw-invisible': !initialSearchDone}">
           <div class="overflow-menu-items tw-justify-center">
             <a class="item" tabindex="0" :class="{active: reposFilter === 'all'}" @click="changeReposFilter('all')">
               {{ textAll }}
@@ -480,7 +480,7 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
         </ul>
         <div v-if="showMoreReposLink" class="tw-text-center">
           <div class="divider tw-my-0"/>
-          <nav class="ui borderless pagination menu tw-my-2" :aria-label="textMyRepos">
+          <nav class="ui pagination menu tw-my-2" :aria-label="textMyRepos">
             <button type="button" class="item flex-text-inline" :disabled="page === 1" @click="changePage(page - 1)" :data-tooltip-content="textPreviousPage">
               <svg-icon name="octicon-chevron-left"/>
             </button>
@@ -555,11 +555,6 @@ ul li:not(:last-child) {
 .repos-filter {
   margin-top: 0 !important;
   border-bottom-width: 0 !important;
-}
-
-.repos-filter .item {
-  padding-left: 6px !important;
-  padding-right: 6px !important;
 }
 
 .repo-list-link {

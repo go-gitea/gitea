@@ -2,18 +2,18 @@
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  gap: var(--gap-block);
   vertical-align: middle; /* align buttons with/without svg icon */
   min-width: 0;
-  outline: none;
+  min-height: var(--control-height);
+  padding: 4px var(--control-padding-inline);
   font-family: var(--fonts-regular);
-  margin: 0 0.25em 0 0;
   font-weight: var(--font-weight-normal);
   font-size: 1rem;
   text-align: center;
   text-decoration: none;
   line-height: var(--line-height-default);
   border-radius: var(--border-radius);
-  user-select: none;
   -webkit-tap-highlight-color: transparent;
   justify-content: center;
   background: var(--color-button);
@@ -33,11 +33,11 @@
   color: var(--color-text);
 }
 
-.ui.ui.ui.buttons.hover-opaque {
+.ui.buttons.hover-opaque {
   background: var(--color-body)
 }
 
-.ui.ui.ui.button.hover-opaque:hover {
+.ui.ui.button.hover-opaque:hover {
   /* ".ui.button:hover" uses alpha channel to "highlight", it doesn't work when the background is not body: the inherited color is not right
    for such case, use this opaque color */
   background: var(--color-hover-opaque);
@@ -53,120 +53,45 @@
 
 button:disabled,
 .btn:disabled,
-.ui.buttons .disabled.button:not(.basic),
-.ui.disabled.button,
 .ui.button:disabled,
-.ui.disabled.button:hover,
-.ui.disabled.active.button {
+.ui.disabled.button {
   cursor: default;
   opacity: var(--opacity-disabled) !important;
   background-image: none;
   pointer-events: none !important;
 }
 
-/* there is no "ui labeled icon button" support" because it is not used */
-.ui.labeled.button:not(.icon) {
-  flex-direction: row;
-  background: none;
-  padding: 0;
-  border: none;
-  min-height: unset;
-}
-.ui.labeled.button > .button {
-  margin: 0;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.ui.labeled.button > .label {
-  display: flex;
-  align-items: center;
-  margin: 0 0 0 -1px !important;
-  font-size: 1em;
-  border-color: var(--color-light-border);
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.ui.labeled.button > .label:hover {
-  background: var(--color-hover);
-}
-.ui.labeled.button > .button:hover + .label {
-  border-left-color: var(--color-secondary-dark-2);
-}
-
-.ui.button > .icon:not(.button) {
-  height: auto;
+.ui.button > .icon {
   opacity: 0.8;
 }
-.ui.button:not(.icon) > .icon:not(.button):not(.dropdown) {
-  margin: 0 0.42857143em 0 -0.21428571em;
+.ui.button > .dropdown.icon,
+.ui.btn > .dropdown.icon {
+  margin-right: -4px; /* the triangle has whitespace around it */
 }
 
-/* reference sizes (not exactly at the moment): normal: padding-x=21, height=38 ; compact: padding-x=15, height=32 */
-.ui.button { /* stylelint-disable-line no-duplicate-selectors -- deliberate second block for the reference sizes */
-  gap: var(--gap-block);
-  min-height: 38px;
-  padding: 0.43em /* around 6px, keeps CJK text within min-height */ 1.43em /* around 20px */;
-}
-.ui.compact.buttons .button,
-.ui.compact.button {
-  gap: var(--gap-inline);
-  padding: 3px 15px;
-  min-height: 32px;
-}
-.ui.compact.icon.buttons .button,
-.ui.compact.icon.button {
-  padding: 6px 8px;
+.ui.btn {
+  min-height: var(--control-height);
+  padding: 4px var(--control-padding-inline);
 }
 
-/* reference size: mini: padding-x=16, height=30 ; compact: padding-x=12, height=26 */
-.ui.ui.ui.ui.mini.button {
+.ui.tiny.button,
+.ui.tiny.btn {
   gap: var(--gap-inline);
-  font-size: 11px;
-  min-height: 30px;
-}
-.ui.ui.ui.ui.mini.button.compact {
-  min-height: 26px;
-}
-
-/* reference size: tiny: padding-x=18, height=32 ; compact: padding-x=13, height=28 */
-.ui.tiny.buttons .dropdown,
-.ui.tiny.buttons .dropdown .menu > .item,
-.ui.tiny.buttons .button,
-.ui.ui.ui.ui.tiny.button {
-  gap: var(--gap-inline);
+  min-height: var(--control-height-small);
+  padding: 2px var(--control-padding-inline-small);
   font-size: 12px;
-  min-height: 32px;
-}
-.ui.ui.ui.ui.tiny.button.compact {
-  min-height: 28px;
 }
 
-/* reference size: small: padding-x=19, height=34 ; compact: padding-x=14, height=30 */
-.ui.small.buttons .dropdown,
-.ui.small.buttons .dropdown .menu > .item,
-.ui.small.buttons .button,
-.ui.ui.ui.ui.small.button {
-  font-size: 13px;
-  min-height: 34px;
+.ui.icon.button {
+  min-width: var(--control-height);
+  padding-inline: 0;
 }
-.ui.ui.ui.ui.small.button.compact {
-  min-height: 30px;
-}
-
-.ui.icon.buttons .button,
-.ui.icon.button:not(.compact) {
-  padding-inline: 0.57em;
-}
-.ui.icon.buttons .button > .icon,
-.ui.icon.button > .icon {
-  margin: 0 !important;
-  vertical-align: top;
+.ui.tiny.icon.button {
+  min-width: var(--control-height-small);
 }
 
 .ui.basic.button {
-  border-radius: var(--border-radius);
   color: var(--color-text-light);
-  background: var(--color-button);
 }
 
 .ui.basic.button:hover {
@@ -298,10 +223,6 @@ button:disabled,
 
 .ui.buttons {
   display: inline-flex;
-  flex-direction: row;
-  font-size: 0;
-  vertical-align: baseline;
-  margin: 0 0.25em 0 0;
   border-radius: var(--border-radius);
 }
 
@@ -312,7 +233,6 @@ button:disabled,
   border-radius: var(--border-radius);
   border: none;
   color: inherit;
-  margin: 0;
   padding: 0;
 }
 
@@ -337,23 +257,19 @@ a.btn:hover {
   font-size: 12px;
 }
 
-/* By default, Fomantic UI doesn't support "bordered" buttons group, but Gitea would like to use it.
-And the default buttons always have borders now (not the same as Fomantic UI's default buttons, see above).
-It needs some tricks to tweak the left/right borders with active state */
-
+/* grouped buttons share one border, only the last one has its own right border, "unescape-button" is before a hidden button */
 .ui.buttons .button {
   border-right: none;
   border-radius: 0;
   flex-shrink: 0;
-  margin: 0;
 }
 .ui.buttons .button:first-child {
-  border-left: none;
-  margin-left: 0;
   border-top-left-radius: var(--border-radius);
   border-bottom-left-radius: var(--border-radius);
 }
-.ui.buttons .button:last-child {
+.ui.buttons .button:last-child,
+.ui.buttons .unescape-button {
+  border-right: 1px solid var(--color-light-border);
   border-top-right-radius: var(--border-radius);
   border-bottom-right-radius: var(--border-radius);
 }
@@ -363,7 +279,7 @@ It needs some tricks to tweak the left/right borders with active state */
 }
 
 .ui.buttons .button:hover + .button {
-  border-left: 1px solid var(--color-secondary-dark-2);
+  border-left-color: var(--color-secondary-dark-2);
 }
 
 .ui:is(.primary, .red, .green).buttons .button:hover {
@@ -372,24 +288,4 @@ It needs some tricks to tweak the left/right borders with active state */
 
 .ui:is(.primary, .red, .green).buttons .button:hover + .button {
   border-left-color: transparent;
-}
-
-/* TODO: these "tw-hidden" selectors are only used by "blame.tmpl" buttons: Raw/Normal View/History/Unescape, need to be refactored to a clear solution later */
-.ui.buttons .button:first-child,
-.ui.buttons .button.tw-hidden:first-child + .button {
-  border-left: 1px solid var(--color-light-border);
-}
-
-.ui.buttons .button:last-child,
-.ui.buttons .button:nth-last-child(2):has(+ .button.tw-hidden) {
-  border-right: 1px solid var(--color-light-border);
-}
-
-.ui.buttons .button.active {
-  border-left: 1px solid var(--color-light-border);
-  border-right: 1px solid var(--color-light-border);
-}
-
-.ui.buttons .button.active + .button {
-  border-left: none;
 }

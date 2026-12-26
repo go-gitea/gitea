@@ -8,7 +8,7 @@
 {{end}}
 {{$openLink = QueryBuild $allStatesLink "state" "open"}}
 {{$closedLink = QueryBuild $allStatesLink "state" "closed"}}
-<div class="small-menu-items ui compact tiny menu">
+<div class="small-menu-items ui compact menu">
 	<a class="{{if eq .State "open"}}active {{end}}item flex-text-inline" href="{{if eq .State "open"}}{{$allStatesLink}}{{else}}{{$openLink}}{{end}}">
 		{{if .PageIsMilestones}}
 			{{svg "octicon-milestone"}}

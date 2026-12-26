@@ -34,7 +34,7 @@
   width: 33%;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5em;
+  gap: var(--gap-inline);
   justify-content: end;
   align-items: center;
 }

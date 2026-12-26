@@ -26,7 +26,7 @@
 
 	{{if $hasThumbnails}}
 		<div class="divider"></div>
-		<div class="ui small thumbnails">
+		<div class="thumbnails">
 			{{- range .Attachments -}}
 				{{if FilenameIsImage .Name}}
 					{{if not (StringUtils.Contains (StringUtils.ToString $.RenderedContent) .UUID)}}

@@ -2,8 +2,8 @@
 {{$indentSize := or $.CodeEditorConfig.IndentSize 4}}
 {{$lineWrap := $.CodeEditorConfig.LineWrap}}
 <div class="flex-text-block code-editor-options">
-	<button type="button" class="js-code-find ui compact mini icon button" aria-label="{{ctx.Locale.Tr "editor.code_editor.find"}}">{{svg "octicon-search"}}</button>
-	<button type="button" class="js-code-command-palette ui compact mini icon button" aria-label="{{ctx.Locale.Tr "editor.code_editor.command_palette"}}">{{svg "octicon-command-palette"}}</button>
+	<button type="button" class="js-code-find ui icon button" aria-label="{{ctx.Locale.Tr "editor.code_editor.find"}}">{{svg "octicon-search"}}</button>
+	<button type="button" class="js-code-command-palette ui icon button" aria-label="{{ctx.Locale.Tr "editor.code_editor.command_palette"}}">{{svg "octicon-command-palette"}}</button>
 	<div class="native-select">
 		<select class="js-indent-style-select" aria-label="{{ctx.Locale.Tr "text_indent_style"}}">
 			<optgroup label="{{ctx.Locale.Tr "text_indent_style"}}">

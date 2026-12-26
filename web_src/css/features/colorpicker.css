@@ -33,14 +33,7 @@
   display: flex;
   margin-left: 1em;
   align-items: center;
-  gap: 0.125em;
-}
-
-.color-picker-combo .precolors .generate-random-color {
-  padding: 0;
-  width: 30px;
-  height: 30px;
-  min-height: 0;
+  gap: var(--gap-inline);
 }
 
 .color-picker-combo .precolors .color {
@@ -48,8 +41,8 @@
   border-radius: 0;
   padding: 0;
   display: inline-block;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 hex-color-picker {

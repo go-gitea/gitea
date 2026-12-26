@@ -33,26 +33,28 @@
 						<tr>
 							<th></th>
 							<th colspan="5">
-								<form class="tw-float-right" method="post" action="{{AppSubUrl}}/-/admin/notices/empty">
-									<button type="submit" class="ui red small button">{{ctx.Locale.Tr "admin.notices.delete_all"}}</button>
-								</form>
-								<div class="ui floating upward dropdown small button">
-									<span class="text">{{ctx.Locale.Tr "admin.notices.operations"}}</span>
-									<div class="menu">
-										<div class="item select action" data-action="select-all">
-											{{ctx.Locale.Tr "admin.notices.select_all"}}
-										</div>
-										<div class="item select action" data-action="deselect-all">
-											{{ctx.Locale.Tr "admin.notices.deselect_all"}}
-										</div>
-										<div class="item select action" data-action="inverse">
-											{{ctx.Locale.Tr "admin.notices.inverse_selection"}}
+								<div class="flex-text-block tw-flex-wrap">
+									<div class="ui upward dropdown button">
+										<span class="text">{{ctx.Locale.Tr "admin.notices.operations"}}</span>
+										<div class="menu">
+											<div class="item select action" data-action="select-all">
+												{{ctx.Locale.Tr "admin.notices.select_all"}}
+											</div>
+											<div class="item select action" data-action="deselect-all">
+												{{ctx.Locale.Tr "admin.notices.deselect_all"}}
+											</div>
+											<div class="item select action" data-action="inverse">
+												{{ctx.Locale.Tr "admin.notices.inverse_selection"}}
+											</div>
 										</div>
 									</div>
+									<button type="button" class="ui button" id="delete-selection" data-link="{{.Link}}/delete">
+										<span class="text">{{ctx.Locale.Tr "admin.notices.delete_selected"}}</span>
+									</button>
+									<form class="tw-ml-auto" method="post" action="{{AppSubUrl}}/-/admin/notices/empty">
+										<button type="submit" class="ui red button">{{ctx.Locale.Tr "admin.notices.delete_all"}}</button>
+									</form>
 								</div>
-								<button type="button" class="ui small button" id="delete-selection" data-link="{{.Link}}/delete">
-									<span class="text">{{ctx.Locale.Tr "admin.notices.delete_selected"}}</span>
-								</button>
 							</th>
 						</tr>
 				</tfoot>

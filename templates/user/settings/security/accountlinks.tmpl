@@ -6,7 +6,7 @@
 		<div class="ui right">
 			<div class="ui dropdown">
 				<div class="ui primary tiny button">{{ctx.Locale.Tr "settings.link_account"}}</div>
-				<div class="menu">
+				<div class="menu flex-items-menu">
 					{{range $key := .OrderedOAuth2Names}}
 						{{$provider := index $.OAuth2Providers $key}}
 						<a class="item" href="{{AppSubUrl}}/user/oauth2/{{$key | PathEscape}}?remember=false">
@@ -40,7 +40,7 @@
 					{{end}}
 				</div>
 				<div class="item-trailing">
-					<button type="button" class="ui red tiny button link-action" data-modal-confirm="#delete-account-link" data-url="{{AppSubUrl}}/user/settings/security/account_link?id={{$loginSource.ID}}">
+					<button type="button" class="ui red button link-action" data-modal-confirm="#delete-account-link" data-url="{{AppSubUrl}}/user/settings/security/account_link?id={{$loginSource.ID}}">
 						{{ctx.Locale.Tr "remove"}}
 					</button>
 				</div>

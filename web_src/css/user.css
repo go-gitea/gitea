@@ -57,7 +57,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.5em;
+  gap: var(--gap-block);
   padding: 0.5em 1em;
   overflow-wrap: anywhere;
 }
@@ -79,7 +79,7 @@
   display: flex;
   align-items: center;
   justify-content: end;
-  gap: 0.25em;
+  gap: var(--gap-inline);
 }
 
 .notifications-item:hover .notifications-updated {

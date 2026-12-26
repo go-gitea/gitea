@@ -5,18 +5,18 @@
 	<div class="flex-text-block tw-flex-col tw-items-stretch tw-text-center">
 		{{range $provider := .OAuth2Providers}}
 			<a class="ui button external-login-link tw-gap-3" data-require-appurl-check="true" rel="nofollow" href="{{AppSubUrl}}/user/oauth2/{{$provider.DisplayName | PathEscape}}">
-				{{$provider.IconHTML 24}} {{ctx.Locale.Tr "sign_in_with_provider" $provider.DisplayName}}
+				{{$provider.IconHTML 20}} {{ctx.Locale.Tr "sign_in_with_provider" $provider.DisplayName}}
 			</a>
 		{{end}}
 		{{if .EnableSSPI}}
 			<a class="ui button external-login-link tw-gap-3" rel="nofollow" href="{{AppSubUrl}}/user/login?auth_with_sspi=1">
-				{{svg "fontawesome-windows" 24}} Windows SSPI
+				{{svg "fontawesome-windows" 20}} Windows SSPI
 			</a>
 		{{end}}
 		{{if and .EnablePasskeyAuth (not .PageIsSignUp)}}
 			{{template "user/auth/webauthn_error" .}}
 			<button type="button" class="ui button signin-passkey tw-gap-3">
-				{{svg "octicon-key" 24}} {{ctx.Locale.Tr "auth.signin_passkey"}}
+				{{svg "octicon-key" 20}} {{ctx.Locale.Tr "auth.signin_passkey"}}
 			</button>
 		{{end}}
 		{{if .ShowRememberMe}}

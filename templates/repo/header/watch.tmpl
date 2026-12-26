@@ -7,7 +7,7 @@
 		{{$isAll := eq $mode "all"}}
 		{{$isCustom := eq $mode "custom"}}
 		{{$isParticipating := eq $mode "participate"}}
-		<button type="button" class="ui dropdown custom compact small basic button" data-global-init="initRepoWatchMenu" aria-label="{{$buttonText}}">
+		<button type="button" class="ui dropdown custom tiny basic button" data-global-init="initRepoWatchMenu" aria-label="{{$buttonText}}">
 			{{svg (Iif $isIgnoring "octicon-eye-closed" "octicon-eye")}}
 			<span class="not-mobile" aria-hidden="true">{{$buttonText}}</span>
 			<span class="ui small label">{{$count}}</span>
@@ -48,7 +48,7 @@
 			</button>
 		</div>
 	{{else}}
-		<a role="button" class="ui compact small basic button" href="{{AppSubUrl}}/user/login" aria-label="{{$buttonText}}" data-tooltip-content="{{ctx.Locale.Tr "repo.watch_guest_user"}}">
+		<a role="button" class="ui tiny basic button" href="{{AppSubUrl}}/user/login" aria-label="{{$buttonText}}" data-tooltip-content="{{ctx.Locale.Tr "repo.watch_guest_user"}}">
 			{{svg "octicon-eye"}}
 			<span class="not-mobile" aria-hidden="true">{{$buttonText}}</span>
 			<span class="ui small label">{{$count}}</span>
