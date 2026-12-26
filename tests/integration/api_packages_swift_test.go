@@ -369,6 +369,7 @@ func TestPackageSwift(t *testing.T) {
 
 			assert.Equal(t, "1", resp.Header().Get("Content-Version"))
 			assert.Equal(t, "text/x-swift", resp.Header().Get("Content-Type"))
+			assert.Equal(t, fmt.Sprintf(`<%s?swift-version=5.6>; rel="alternate"; filename="Package@swift-5.6.swift"; swift-tools-version="5.6"`, setting.AppURL+manifestURL[1:]), resp.Header().Get("Link"))
 			assert.Equal(t, contentManifest1, resp.Body.String())
 		})
 

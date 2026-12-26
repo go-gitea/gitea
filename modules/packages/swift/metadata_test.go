@@ -70,7 +70,7 @@ func TestParsePackage(t *testing.T) {
 
 	t.Run("WithoutMetadata", func(t *testing.T) {
 		content1 := "// swift-tools-version:5.7\n//\n//  Package.swift"
-		content2 := "// swift-tools-version:5.6\n//\n//  Package@swift-5.6.swift"
+		content2 := "// swift-tools-version: 5.6\n//\n//  Package@swift-5.6.swift"
 
 		data := test.WriteZipArchive(map[string]string{
 			"Package.swift":           content1,
