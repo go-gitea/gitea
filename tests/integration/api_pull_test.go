@@ -52,12 +52,27 @@ func TestAPIViewPulls(t *testing.T) {
 	req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls?state=all", owner.Name, repo.Name).
 		AddTokenAuth(ctx.Token)
 	resp := ctx.Session.MakeRequest(t, req, http.StatusOK)
+	body := resp.Body.String()
 
 	pulls := DecodeJSON(t, resp, []*api.PullRequest{})
+	assert.NotContains(t, body, `"assignee"`)
 	expectedLen := unittest.GetCount(t, &issues_model.Issue{RepoID: repo.ID}, unittest.Cond("is_pull = ?", true))
 	assert.Len(t, pulls, expectedLen)
 
 	assert.Len(t, pulls, 3)
+
+	t.Run("OmitEmptyMilestone", func(t *testing.T) {
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls/5", owner.Name, repo.Name).AddTokenAuth(ctx.Token)
+		resp := ctx.Session.MakeRequest(t, req, http.StatusOK)
+		assert.NotContains(t, resp.Body.String(), `"milestone"`)
+	})
+
+	t.Run("OmitEmptyMergedBy", func(t *testing.T) {
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls/3", owner.Name, repo.Name).AddTokenAuth(ctx.Token)
+		resp := ctx.Session.MakeRequest(t, req, http.StatusOK)
+		assert.NotContains(t, resp.Body.String(), `"merged_by"`)
+	})
+
 	pull := pulls[0]
 	assert.EqualValues(t, 1, pull.Poster.ID)
 	assert.Len(t, pull.RequestedReviewers, 2)

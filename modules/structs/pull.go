@@ -26,9 +26,9 @@ type PullRequest struct {
 	// The labels attached to the pull request
 	Labels []*Label `json:"labels"`
 	// The milestone associated with the pull request
-	Milestone *Milestone `json:"milestone"`
+	Milestone *Milestone `json:"milestone,omitempty"`
 	// The primary assignee of the pull request
-	Assignee *User `json:"assignee"`
+	Assignee *User `json:"assignee,omitempty"`
 	// The list of users assigned to the pull request
 	Assignees []*User `json:"assignees"`
 	// The users requested to review the pull request
@@ -75,7 +75,7 @@ type PullRequest struct {
 	// The SHA of the merge commit
 	MergedCommitID *string `json:"merge_commit_sha"`
 	// The user who merged the pull request
-	MergedBy *User `json:"merged_by"`
+	MergedBy *User `json:"merged_by,omitempty"`
 	// Whether maintainers can edit the pull request
 	AllowMaintainerEdit bool `json:"allow_maintainer_edit"`
 
