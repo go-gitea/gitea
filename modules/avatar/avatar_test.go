@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -37,6 +38,7 @@ func Test_ProcessAvatarInvalidData(t *testing.T) {
 
 	_, err := processAvatarImage([]byte{}, 12800)
 	assert.EqualError(t, err, "image.DecodeConfig: image: unknown format")
+	assert.ErrorIs(t, err, util.ErrInvalidArgument)
 }
 
 func Test_ProcessAvatarInvalidImageSize(t *testing.T) {
@@ -48,6 +50,7 @@ func Test_ProcessAvatarInvalidImageSize(t *testing.T) {
 
 	_, err = processAvatarImage(data, 12800)
 	assert.EqualError(t, err, "image width is too large: 10 > 5")
+	assert.ErrorIs(t, err, util.ErrInvalidArgument)
 }
 
 func Test_ProcessAvatarImage(t *testing.T) {
