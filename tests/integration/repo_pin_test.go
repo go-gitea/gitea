@@ -51,6 +51,14 @@ func TestRepoPin(t *testing.T) {
 	assertAPIPinned(ownerToken, "/users/user2/pinned?page=2&limit=1", "3", "org3/repo3")
 	assertAPIPinned("", "/users/user2/pinned", "1", "user2/repo1")
 
+	owner.MakeRequest(t, NewRequest(t, "POST", "/user2/repo2/action/move_pin?position=1"), http.StatusOK)
+	assertPinned(owner, "/user2", "/user2/repo2 /user2/repo1 /org3/repo3")
+	for session, handles := range map[*TestSession]int{owner: 3, member: 0} {
+		doc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", "/user2"), http.StatusOK).Body)
+		assert.Equal(t, handles, doc.Find(".pinned-repos .drag-handle").Length())
+	}
+	assertAPIPinned(ownerToken, "/users/user2/pinned", "3", "user2/repo2", "user2/repo1", "org3/repo3")
+
 	owner.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/action/pin?org=true"), http.StatusNotFound)
 	member.MakeRequest(t, NewRequest(t, "POST", "/org3/repo3/action/pin?org=true"), http.StatusNotFound)
 	owner.MakeRequest(t, NewRequest(t, "POST", "/org3/repo3/action/pin?org=true"), http.StatusOK)
@@ -58,6 +66,7 @@ func TestRepoPin(t *testing.T) {
 	assertPinned(emptyTestSession(t), "/org3", "")
 	assertAPIPinned(memberToken, "/orgs/org3/pinned", "1", "org3/repo3")
 	assertAPIPinned("", "/orgs/org3/pinned", "0")
+	member.MakeRequest(t, NewRequest(t, "POST", "/org3/repo3/action/move_pin?org=true&position=1"), http.StatusNotFound)
 	member.MakeRequest(t, NewRequest(t, "POST", "/org3/repo3/action/unpin?org=true"), http.StatusNotFound)
 	owner.MakeRequest(t, NewRequest(t, "POST", "/org3/repo3/action/unpin?org=true"), http.StatusOK)
 	assertPinned(owner, "/org3", "")

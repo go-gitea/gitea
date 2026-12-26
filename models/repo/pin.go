@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -28,31 +29,36 @@ func init() {
 	db.RegisterModel(new(RepositoryPin))
 }
 
+// loadOwnPins returns the pins of a profile in pin order, and removes those its owner can't see anymore
+func loadOwnPins(ctx context.Context, owner *user_model.User) ([]*RepositoryPin, error) {
+	var pins []*RepositoryPin
+	if err := db.GetEngine(ctx).Where("owner_id = ?", owner.ID).OrderBy("pin_order, id").Find(&pins); err != nil {
+		return nil, err
+	}
+	visibleRepos, err := GetPinnedRepos(ctx, owner.ID, owner)
+	if err != nil {
+		return nil, err
+	}
+	// the owner can't unpin a repository they can't see anymore, so it must not count towards the limit or the position
+	visibleRepoIDs := visibleRepos.IDs()
+	var stalePinIDs []int64
+	pins = slices.DeleteFunc(pins, func(pin *RepositoryPin) bool {
+		if slices.Contains(visibleRepoIDs, pin.RepoID) {
+			return false
+		}
+		stalePinIDs = append(stalePinIDs, pin.ID)
+		return true
+	})
+	return pins, db.DeleteByIDs[RepositoryPin](ctx, stalePinIDs...)
+}
+
 // PinRepo pins the repository to the profile of a user or organization, the caller must check the permissions
 func PinRepo(ctx context.Context, owner *user_model.User, repoID int64) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		var pins []*RepositoryPin
-		if err := db.GetEngine(ctx).Where("owner_id = ?", owner.ID).OrderBy("pin_order, id").Find(&pins); err != nil {
-			return err
-		}
-		visibleRepos, err := GetPinnedRepos(ctx, owner.ID, owner)
+		pins, err := loadOwnPins(ctx, owner)
 		if err != nil {
 			return err
 		}
-		// the owner can't unpin a repository they can't see anymore, so it must not count towards the limit
-		visibleRepoIDs := visibleRepos.IDs()
-		var stalePinIDs []int64
-		pins = slices.DeleteFunc(pins, func(pin *RepositoryPin) bool {
-			if slices.Contains(visibleRepoIDs, pin.RepoID) {
-				return false
-			}
-			stalePinIDs = append(stalePinIDs, pin.ID)
-			return true
-		})
-		if err := db.DeleteByIDs[RepositoryPin](ctx, stalePinIDs...); err != nil {
-			return err
-		}
-
 		if slices.ContainsFunc(pins, func(pin *RepositoryPin) bool { return pin.RepoID == repoID }) {
 			return nil
 		}
@@ -64,6 +70,35 @@ func PinRepo(ctx context.Context, owner *user_model.User, repoID int64) error {
 			pin.PinOrder = pins[len(pins)-1].PinOrder + 1
 		}
 		return db.Insert(ctx, pin)
+	})
+}
+
+// MovePinnedRepo moves the repository to a position from 1 to the number of pins, the caller must check the permissions
+func MovePinnedRepo(ctx context.Context, owner *user_model.User, repoID int64, position int) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		pins, err := loadOwnPins(ctx, owner)
+		if err != nil {
+			return err
+		}
+		index := slices.IndexFunc(pins, func(pin *RepositoryPin) bool { return pin.RepoID == repoID })
+		if index == -1 {
+			return util.NewNotExistErrorf("the repository is not pinned")
+		}
+		if position < 1 || position > len(pins) {
+			return util.NewInvalidArgumentErrorf("the position must be between 1 and %d", len(pins))
+		}
+		movedPin := pins[index]
+		pins = slices.Insert(slices.Delete(pins, index, index+1), position-1, movedPin)
+		for i, pin := range pins {
+			pin.PinOrder = i + 1
+		}
+		slices.SortFunc(pins, func(a, b *RepositoryPin) int { return cmp.Compare(a.ID, b.ID) }) // a fixed update order avoids deadlocks
+		for _, pin := range pins {
+			if _, err := db.GetEngine(ctx).ID(pin.ID).Cols("pin_order").Update(pin); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

@@ -43,6 +43,7 @@ import {initCaptcha} from './features/captcha.ts';
 import {initRepositoryActions} from './features/repo-actions.ts';
 import {initGlobalTooltips} from './modules/tippy.ts';
 import {initRepoIssueList} from './features/repo-issue-list.ts';
+import {initRepoPin} from './features/repo-pin.ts';
 import {initCommonIssueListQuickGoto} from './features/common-issue-list.ts';
 import {initRepoContributors} from './features/contributors.ts';
 import {initRepoCodeFrequency} from './features/code-frequency.ts';
@@ -129,6 +130,7 @@ const initPerformanceTracer = callInitFunctions([
   initRepoGraphGit,
   initRepoIssueContentHistory,
   initRepoIssueList,
+  initRepoPin,
   initRepoIssueFilterItemLabel,
   initRepoMigration,
   initRepoMigrationStatusChecker,

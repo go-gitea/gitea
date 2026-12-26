@@ -42,4 +42,12 @@ func TestPinRepo(t *testing.T) {
 	require.NoError(t, repo_model.UnpinRepo(t.Context(), user2.ID, 1))
 	require.NoError(t, repo_model.PinRepo(t.Context(), user2, 8))
 	assertPinned(user2, 16, 38, 3, 2, 4, 8)
+
+	require.NoError(t, repo_model.MovePinnedRepo(t.Context(), user2, 16, 4))
+	assertPinned(user2, 38, 3, 2, 16, 4, 8)
+	require.NoError(t, repo_model.MovePinnedRepo(t.Context(), user2, 8, 1))
+	assertPinned(user2, 8, 38, 3, 2, 16, 4)
+	assert.ErrorIs(t, repo_model.MovePinnedRepo(t.Context(), user2, 8, 0), util.ErrInvalidArgument)
+	assert.ErrorIs(t, repo_model.MovePinnedRepo(t.Context(), user2, 8, 7), util.ErrInvalidArgument)
+	assert.ErrorIs(t, repo_model.MovePinnedRepo(t.Context(), user2, 1, 1), util.ErrNotExist)
 }

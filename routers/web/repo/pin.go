@@ -8,7 +8,7 @@ import (
 	"gitea.dev/services/context"
 )
 
-// ActionPin pins or unpins the repository on the profile of the doer, or of the organization owning it
+// ActionPin pins, unpins or moves the repository on the profile of the doer, or of the organization owning it
 func ActionPin(ctx *context.Context) {
 	profileOwner := ctx.Doer
 	if ctx.FormBool("org") {
@@ -20,10 +20,13 @@ func ActionPin(ctx *context.Context) {
 	}
 
 	var err error
-	if ctx.PathParam("action") == "pin" {
+	switch ctx.PathParam("action") {
+	case "pin":
 		err = repo_model.PinRepo(ctx, profileOwner, ctx.Repo.Repository.ID)
-	} else {
+	case "unpin":
 		err = repo_model.UnpinRepo(ctx, profileOwner.ID, ctx.Repo.Repository.ID)
+	case "move_pin":
+		err = repo_model.MovePinnedRepo(ctx, profileOwner, ctx.Repo.Repository.ID, ctx.FormInt("position"))
 	}
 	if err != nil {
 		ctx.JSONErrorAuto(err)
