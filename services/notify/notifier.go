@@ -38,6 +38,7 @@ type Notifier interface {
 	IssueChangeAssignee(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, assignee *user_model.User, removed bool, comment *issues_model.Comment)
 	PullRequestReviewRequest(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, reviewer *user_model.User, isRequest bool, comment *issues_model.Comment)
 	IssueDueReminder(ctx context.Context, issue *issues_model.Issue)
+	IssuesOverdueReminder(ctx context.Context, assignee *user_model.User, issues issues_model.IssueList, total int64)
 	IssueChangeContent(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, oldContent string)
 	IssueClearLabels(ctx context.Context, doer *user_model.User, issue *issues_model.Issue)
 	IssueChangeTitle(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, oldTitle string)

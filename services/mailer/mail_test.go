@@ -638,11 +638,11 @@ func TestMailIssueDueReminder(t *testing.T) {
 	defer timeutil.MockSet(time.Date(2026, 5, 10, 12, 0, 0, 0, setting.DefaultUILocation))()
 	notify_service.RegisterNotifier(NewNotifier())
 
-	var mails []string
+	var mails, bodies []string
 	defer test.MockVariableValue(&SendAsync, func(msgs ...*sender_service.Message) {
 		for _, msg := range msgs {
 			mails = append(mails, msg.To+" "+msg.Subject)
-			assert.Contains(t, msg.Body, "2026-05-11")
+			bodies = append(bodies, msg.Body)
 		}
 	})()
 
@@ -667,11 +667,32 @@ func TestMailIssueDueReminder(t *testing.T) {
 	}
 
 	for range 2 { // the second run on the same day must not send anything
-		require.NoError(t, issue_service.SendDueReminders(t.Context()))
+		require.NoError(t, issue_service.SendDueReminders(t.Context(), 1))
 	}
 	assert.ElementsMatch(t, []string{
 		"user1@example.com Re: [user2/repo1] issue1 (#1)", // assigned in the fixtures
 		"user5@example.com Re: [user2/repo1] issue1 (#1)",
 		"user10@example.com Re: [user2/repo1] issue2 (#2)",
 	}, mails)
+	for _, body := range bodies {
+		assert.Contains(t, body, "2026-05-11")
+	}
+
+	mails = nil
+	require.NoError(t, issue_service.SendDueReminders(t.Context(), 2))
+	assert.Equal(t, []string{"user5@example.com Re: [user2/repo1] issue3 (#3)"}, mails)
+
+	defer timeutil.MockSet(time.Date(2026, 5, 12, 12, 0, 0, 0, setting.DefaultUILocation))()
+	// removing a due date stores 0, issue 6 is assigned to user1 in the fixtures
+	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), &issues_model.Issue{ID: 6}, "deadline_unix"))
+	mails, bodies = nil, nil
+	for range 2 {
+		require.NoError(t, issue_service.SendOverdueReminders(t.Context()))
+	}
+	assert.Equal(t, []string{
+		"User One <user1@example.com> mail.issue.overdue.subject_1%!(EXTRA int64=1)",
+		"User Five <user5@example.com> mail.issue.overdue.subject_n%!(EXTRA int64=2)",
+		"User Ten <user10@example.com> mail.issue.overdue.subject_1%!(EXTRA int64=1)",
+	}, mails)
+	assert.Regexp(t, `(?s)pulls/5">user2/repo1#5</a> pull5 .*2026-05-10.*issues/1">user2/repo1#1</a> issue1 .*2026-05-11`, bodies[1]) // oldest first
 }

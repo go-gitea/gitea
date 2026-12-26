@@ -207,12 +207,29 @@ func registerRebuildIssueIndexer() {
 }
 
 func registerSendDueReminders() {
-	RegisterTaskFatal("send_due_reminders", &BaseConfig{
+	type SendDueRemindersConfig struct {
+		BaseConfig
+		DaysBefore int
+	}
+	RegisterTaskFatal("send_due_reminders", &SendDueRemindersConfig{
+		BaseConfig: BaseConfig{
+			Enabled:    false,
+			RunAtStart: false,
+			Schedule:   "50 0 * * *",
+		},
+		DaysBefore: 1,
+	}, func(ctx context.Context, _ *user_model.User, config *SendDueRemindersConfig) error {
+		return issue_service.SendDueReminders(ctx, config.DaysBefore)
+	})
+}
+
+func registerSendOverdueReminders() {
+	RegisterTaskFatal("send_overdue_reminders", &BaseConfig{
 		Enabled:    false,
 		RunAtStart: false,
-		Schedule:   "50 0 * * *",
+		Schedule:   "50 0 * * 1",
 	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
-		return issue_service.SendDueReminders(ctx)
+		return issue_service.SendOverdueReminders(ctx)
 	})
 }
 
@@ -231,4 +248,5 @@ func initExtendedTasks() {
 	registerGCLFS()
 	registerRebuildIssueIndexer()
 	registerSendDueReminders()
+	registerSendOverdueReminders()
 }
