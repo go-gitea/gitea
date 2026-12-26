@@ -253,8 +253,8 @@ func (ar artifactRoutes) uploadArtifact(ctx *ArtifactContext) {
 
 	fileRealTotalSize := getUploadFileSize(ctx)
 	var expiry optional.Option[timeutil.TimeStamp]
-	if days := ctx.FormOptionalInt64("retentionDays"); days.Has() {
-		expiry = optional.Some(timeutil.TimeStampNow().Add(timeutil.Day * days.Value()))
+	if days, err := strconv.ParseInt(ctx.Req.URL.Query().Get("retentionDays"), 10, 64); err == nil {
+		expiry = optional.Some(timeutil.TimeStampNow().Add(timeutil.Day * days))
 	}
 	artifact, err := actions.CreateArtifact(ctx, task, artifactName, artifactPath, expiry)
 	if err != nil {
