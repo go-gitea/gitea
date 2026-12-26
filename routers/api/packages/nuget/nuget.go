@@ -130,6 +130,29 @@ func getSearchTerm(ctx *context.Context) packages_model.SearchValue {
 	return packages_model.SearchValue{}
 }
 
+func writeFeedResponse(ctx *context.Context, pvs []*packages_model.PackageVersion, total int64, next *nextOptions) {
+	pds, err := packages_model.GetPackageDescriptors(ctx, pvs)
+	if err != nil {
+		apiError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	latest, err := nuget_model.GetLatestVersionIDs(ctx, pvs)
+	if err != nil {
+		apiError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	resp := createFeedResponse(
+		&linkBuilder{Base: buildNuGetRegistryURL(ctx), Next: next},
+		total,
+		pds,
+		latest,
+	)
+
+	xmlResponse(ctx, http.StatusOK, resp)
+}
+
 // https://github.com/NuGet/NuGet.Client/blob/dev/src/NuGet.Core/NuGet.Protocol/LegacyFeed/V2FeedQueryBuilder.cs
 func SearchServiceV2(ctx *context.Context) {
 	skip, take := ctx.FormInt("$skip"), ctx.FormInt("$top")
@@ -142,12 +165,6 @@ func SearchServiceV2(ctx *context.Context) {
 		IsInternal: optional.Some(false),
 		Paginator:  paginator,
 	})
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
-
-	pds, err := packages_model.GetPackageDescriptors(ctx, pvs)
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
 		return
@@ -173,13 +190,7 @@ func SearchServiceV2(ctx *context.Context) {
 		next.Query.Set("$top", strconv.Itoa(take))
 	}
 
-	resp := createFeedResponse(
-		&linkBuilder{Base: buildNuGetRegistryURL(ctx), Next: next},
-		total,
-		pds,
-	)
-
-	xmlResponse(ctx, http.StatusOK, resp)
+	writeFeedResponse(ctx, pvs, total, next)
 }
 
 // http://docs.oasis-open.org/odata/odata/v4.0/errata03/os/complete/part2-url-conventions/odata-v4.0-errata03-os-part2-url-conventions-complete.html#_Toc453752351
@@ -277,9 +288,16 @@ func RegistrationLeafV2(ctx *context.Context) {
 		return
 	}
 
+	latest, err := nuget_model.GetLatestVersionIDs(ctx, []*packages_model.PackageVersion{pv})
+	if err != nil {
+		apiError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
 	resp := createEntry(
 		&linkBuilder{Base: buildNuGetRegistryURL(ctx)},
 		pd,
+		latest[pd.Package.ID],
 		true,
 	)
 
@@ -337,12 +355,6 @@ func EnumeratePackageVersionsV2(ctx *context.Context) {
 		return
 	}
 
-	pds, err := packages_model.GetPackageDescriptors(ctx, pvs)
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
-
 	skip, take = paginator.GetSkipTake()
 
 	var next *nextOptions
@@ -356,13 +368,7 @@ func EnumeratePackageVersionsV2(ctx *context.Context) {
 		next.Query.Set("$top", strconv.Itoa(take))
 	}
 
-	resp := createFeedResponse(
-		&linkBuilder{Base: buildNuGetRegistryURL(ctx), Next: next},
-		total,
-		pds,
-	)
-
-	xmlResponse(ctx, http.StatusOK, resp)
+	writeFeedResponse(ctx, pvs, total, next)
 }
 
 // http://docs.oasis-open.org/odata/odata/v4.0/errata03/os/complete/part2-url-conventions/odata-v4.0-errata03-os-part2-url-conventions-complete.html#_Toc453752351
