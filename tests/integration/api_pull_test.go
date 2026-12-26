@@ -60,6 +60,13 @@ func TestAPIViewPulls(t *testing.T) {
 	assert.Len(t, pulls, expectedLen)
 
 	assert.Len(t, pulls, 3)
+
+	t.Run("OmitEmptyMilestone", func(t *testing.T) {
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls/5", owner.Name, repo.Name).AddTokenAuth(ctx.Token)
+		resp := ctx.Session.MakeRequest(t, req, http.StatusOK)
+		assert.NotContains(t, resp.Body.String(), `"milestone"`)
+	})
+
 	pull := pulls[0]
 	assert.EqualValues(t, 1, pull.Poster.ID)
 	assert.Len(t, pull.RequestedReviewers, 2)
