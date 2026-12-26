@@ -831,6 +831,7 @@
 }
 
 .repository .diff-file-box .code-diff .lines-num {
+  position: relative;
   padding: 0 5px !important;
 }
 

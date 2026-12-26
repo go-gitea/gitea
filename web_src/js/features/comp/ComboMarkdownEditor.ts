@@ -74,7 +74,7 @@ export class ComboMarkdownEditor {
   easyMDEToolbarActions?: Record<string, EasyMdeToolbarAction>;
   easyMDEToolbarDefault!: string[];
 
-  textarea!: ComboMarkdownEditorTextarea;
+  textarea: ComboMarkdownEditorTextarea;
   textareaMarkdownToolbar!: HTMLElement;
   textareaAutosize?: ReturnType<typeof autosize>;
 
@@ -95,6 +95,7 @@ export class ComboMarkdownEditor {
     container._giteaComboMarkdownEditor = this;
     this.options = options;
     this.container = container;
+    this.textarea = container.querySelector('.markdown-text-editor')!;
   }
 
   async init() {
@@ -136,7 +137,6 @@ export class ComboMarkdownEditor {
   }
 
   setupTextarea() {
-    this.textarea = this.container.querySelector('.markdown-text-editor')!;
     this.textarea._giteaComboMarkdownEditor = this;
     this.textarea.id = generateElemId(`_combo_markdown_editor_`);
     this.textarea.addEventListener('input', () => triggerEditorContentChanged(this.container));
@@ -310,6 +310,20 @@ export class ComboMarkdownEditor {
     this.tabEditor!.click(); // when this function is called, the tab must exist
   }
 
+  replaceSelection(transform: (value: string, start: number, end: number) => {text: string, cursor: number}) {
+    if (this.easyMDE) {
+      const editor = this.easyMDE.codemirror;
+      const {text, cursor} = transform(this.value(), editor.indexFromPos(editor.getCursor('from')), editor.indexFromPos(editor.getCursor('to')));
+      editor.replaceSelection(text);
+      editor.setCursor(editor.posFromIndex(cursor));
+      editor.focus();
+    } else {
+      const {text, cursor} = transform(this.textarea.value, this.textarea.selectionStart, this.textarea.selectionEnd);
+      replaceTextareaSelection(this.textarea, text);
+      this.textarea.setSelectionRange(cursor, cursor);
+    }
+  }
+
   prepareEasyMDEToolbarActions() {
     this.easyMDEToolbarDefault = [
       'bold', 'italic', 'strikethrough', '|', 'heading-1', 'heading-2', 'heading-3',
@@ -322,6 +336,15 @@ export class ComboMarkdownEditor {
   parseEasyMDEToolbar(easyMde: typeof EasyMDE, actions: ReadonlyArray<string>) {
     this.easyMDEToolbarActions = this.easyMDEToolbarActions || easyMDEToolbarActions(easyMde, this);
     const processed: EasyMdeToolbarAction[] = [];
+    const suggestionButton = this.container.querySelector<HTMLElement>('.markdown-button-code-suggestion');
+    if (suggestionButton) {
+      processed.push({
+        name: 'gitea-code-suggestion',
+        action: () => suggestionButton.click(),
+        icon: suggestionButton.innerHTML,
+        title: suggestionButton.getAttribute('aria-label')!,
+      }, '|');
+    }
     for (const action of actions) {
       const actionButton = this.easyMDEToolbarActions[action];
       if (!actionButton) throw new Error(`Unknown EasyMDE toolbar action ${action}`);

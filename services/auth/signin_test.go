@@ -5,12 +5,15 @@ package auth
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/test"
+	"gitea.dev/services/auth/source/ldap"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +47,45 @@ func TestUserSignIn_BotCannotSignIn(t *testing.T) {
 
 	_, _, err := UserSignIn(t.Context(), "test-bot", "")
 	assert.ErrorAs(t, err, &user_model.ErrUserNotExist{})
+}
+
+func TestUserSignIn_LDAPNormalizedUsername(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	for _, name := range []string{"ldap1", "ldap2"} {
+		require.NoError(t, auth_model.CreateSource(t.Context(), &auth_model.Source{Type: auth_model.LDAP, Name: name, IsActive: true, Cfg: &ldap.Source{}}))
+	}
+	defer test.MockVariableValue(&ldap.MockedSearchEntry, func(source *ldap.Source, name, passwd string, _ bool) *ldap.SearchResult {
+		if passwd != source.AuthSource.Name { // the same username is a different person in each source
+			return nil
+		}
+		switch strings.ToLower(name) {
+		case "foo..baz", "foo..baz@example.com":
+			return &ldap.SearchResult{Username: "Foo..Baz"}
+		case "foo-baz@example.com":
+			return &ldap.SearchResult{Username: "foo-baz"}
+		case "_alias_@example.com": // found by email only
+			return &ldap.SearchResult{Username: "_alias_"}
+		}
+		return nil
+	})()
+
+	created, _, err := UserSignIn(t.Context(), "foo..baz@example.com", "ldap1")
+	require.NoError(t, err)
+	assert.Equal(t, "Foo-Baz", created.Name)
+
+	found, _, err := UserSignIn(t.Context(), "foo..baz", "ldap1")
+	require.NoError(t, err)
+	assert.Equal(t, created.ID, found.ID)
+
+	_, _, err = UserSignIn(t.Context(), "foo-baz@example.com", "ldap1")
+	assert.ErrorAs(t, err, &user_model.ErrEmailAddressNotExist{})
+
+	_, _, err = UserSignIn(t.Context(), "foo..baz", "ldap2")
+	assert.ErrorAs(t, err, &user_model.ErrUserNotExist{})
+
+	_, _, err = UserSignIn(t.Context(), "_alias_@example.com", "ldap1")
+	assert.ErrorAs(t, err, &user_model.ErrEmailAddressNotExist{})
+	unittest.AssertNotExistsBean(t, &user_model.User{LowerName: "alias"})
 }
 
 func TestSkipTwoFactorForPasswordSignIn(t *testing.T) {

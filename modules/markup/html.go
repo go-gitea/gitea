@@ -365,7 +365,7 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 		// TextNode emoji will be converted to `<span class="emoji">`, then the next iteration will visit the "span"
 		// if we don't stop it, it will go into the TextNode again and create an infinite recursion
 		return node.NextSibling
-	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
+	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" || slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "code-inner")) {
 		procs = nil // their text is literal, only the elements inside are processed
 	} else if node.Data == "img" {
 		return visitNodeImg(ctx, node)

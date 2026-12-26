@@ -20,7 +20,7 @@ func testRenderString(ctx *markup.RenderContext, content string) (string, error)
 
 func TestMain(m *testing.M) {
 	unittest.MainTest(m, &unittest.TestOptions{
-		FixtureFiles: []string{"repository.yml", "user.yml"},
+		FixtureFiles: []string{"issue.yml", "repository.yml", "user.yml"},
 		SetUp: func() error {
 			markup.RenderBehaviorForTesting.DisableAdditionalAttributes = true
 			markup.Init(&markup.RenderHelperFuncs{

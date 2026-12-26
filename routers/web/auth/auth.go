@@ -769,14 +769,12 @@ func renderActivationPromptMessage(ctx *context.Context, msg template.HTML) {
 }
 
 func sendActivateEmail(ctx *context.Context, u *user_model.User) {
-	if ctx.Cache.IsExist("MailResendLimit_" + u.LowerName) {
-		renderActivationPromptMessage(ctx, ctx.Locale.Tr("auth.resent_limit_prompt"))
+	err := mailer.AcquireVerificationMail(ctx, u)
+	if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+		renderActivationPromptMessage(ctx, msg)
 		return
-	}
-
-	if err := ctx.Cache.Put("MailResendLimit_"+u.LowerName, u.LowerName, 180); err != nil {
-		log.Error("Set cache(MailResendLimit) fail: %v", err)
-		renderActivationPromptMessage(ctx, ctx.Locale.Tr("auth.resent_limit_prompt"))
+	} else if err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -928,6 +926,7 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 
 	audit.RecordAs(ctx, user, audit_model.UserActive, user, "active", true)
 	log.Trace("User activated: %s", user.Name)
+	mailer.ResetVerificationMailCooldown(user)
 
 	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID}); err != nil {
 		log.Error("Unable to regenerate session for user: %-v with email: %s: %v", user, user.Email, err)
@@ -969,7 +968,7 @@ func ActivateEmail(ctx *context.Context) {
 		} else {
 			audit.RecordAs(ctx, u, audit_model.UserEmailActivate, u, "email", email.Email, "activated", true)
 			// Allow user to validate more emails
-			_ = ctx.Cache.Delete("MailResendLimit_" + u.LowerName)
+			mailer.ResetVerificationMailCooldown(u)
 		}
 	}
 

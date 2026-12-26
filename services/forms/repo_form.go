@@ -482,15 +482,15 @@ func (f *MergePullRequestForm) UnmarshalJSON(b []byte) error {
 // CodeCommentForm form for adding code comments for PRs
 type CodeCommentForm struct {
 	middleware.FormDefaultValidator
-	Origin         string `binding:"Required;In(timeline,diff)"`
-	Content        string `binding:"Required"`
-	Side           string `binding:"Required;In(previous,proposed)"`
-	Line           int64
-	TreePath       string `form:"path" binding:"Required"`
-	SingleReview   bool   `form:"single_review"`
-	Reply          int64  `form:"reply"`
-	LatestCommitID string
-	Files          []string
+	Origin       string `binding:"Required;In(timeline,diff)"`
+	Content      string `binding:"Required"`
+	StartLine    int64
+	Line         int64
+	TreePath     string `form:"path" binding:"Required"`
+	SingleReview bool   `form:"single_review"`
+	Reply        int64  `form:"reply"`
+	CodeCommitID string
+	Files        []string
 }
 
 // SubmitReviewForm for submitting a finished code review
@@ -592,4 +592,12 @@ type AddDeployTokenForm struct {
 	middleware.FormDefaultValidator
 	Title      string `binding:"Required;MaxSize(50)"`
 	IsWritable bool
+}
+
+type ApplyCodeSuggestionsForm struct {
+	middleware.FormDefaultValidator
+	CommentIDs    string `form:"comment_ids" binding:"Required"`
+	HeadCommitID  string `binding:"Required"`
+	CommitSummary string `binding:"Required;MaxSize(100)"`
+	CommitMessage string
 }

@@ -5061,14 +5061,20 @@
             "type": "string",
             "x-go-name": "Body"
           },
+          "line": {
+            "description": "the line to comment on, or the last one of a multi-line comment",
+            "format": "uint32",
+            "type": "integer",
+            "x-go-name": "Line"
+          },
           "new_position": {
-            "description": "if comment to new file line or 0",
+            "description": "alternative to line on the right side",
             "format": "int64",
             "type": "integer",
             "x-go-name": "NewLineNum"
           },
           "old_position": {
-            "description": "if comment to old file line or 0",
+            "description": "alternative to line on the left side",
             "format": "int64",
             "type": "integer",
             "x-go-name": "OldLineNum"
@@ -5077,6 +5083,28 @@
             "description": "the tree path",
             "type": "string",
             "x-go-name": "Path"
+          },
+          "side": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiffSide"
+              }
+            ],
+            "description": "defaults to RIGHT"
+          },
+          "start_line": {
+            "description": "the first line of a multi-line comment",
+            "format": "uint32",
+            "type": "integer",
+            "x-go-name": "StartLine"
+          },
+          "start_side": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiffSide"
+              }
+            ],
+            "description": "defaults to side"
           }
         },
         "required": [
@@ -5786,6 +5814,13 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "DiffSide": {
+        "enum": [
+          "LEFT",
+          "RIGHT"
+        ],
+        "type": "string"
+      },
       "DismissPullReviewOptions": {
         "description": "DismissPullReviewOptions are options to dismiss a pull request review",
         "properties": {
@@ -6402,7 +6437,7 @@
             "x-go-name": "Labels"
           },
           "milestone": {
-            "description": "The new milestone ID for the pull request",
+            "description": "The new milestone ID for the pull request, use null to remove the milestone",
             "format": "int64",
             "type": "integer",
             "x-go-name": "Milestone"
@@ -10103,20 +10138,47 @@
             "type": "integer",
             "x-go-name": "ID"
           },
+          "in_reply_to_id": {
+            "description": "the comment that started the conversation, only set on replies",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "InReplyToID"
+          },
+          "line": {
+            "description": "the last commented line in the current diff, null if the comment is outdated",
+            "format": "uint64",
+            "type": "integer",
+            "x-go-name": "Line"
+          },
           "original_commit_id": {
+            "description": "the pull request head the comment was written on",
             "type": "string",
             "x-go-name": "OrigCommitID"
           },
+          "original_line": {
+            "description": "the last line the comment was written on",
+            "format": "uint64",
+            "type": "integer",
+            "x-go-name": "OriginalLine"
+          },
           "original_position": {
+            "description": "the line if it is on the left side, otherwise 0",
             "format": "uint64",
             "type": "integer",
             "x-go-name": "OldLineNum"
+          },
+          "original_start_line": {
+            "description": "the first line a multi-line comment was written on, null for a single line",
+            "format": "uint64",
+            "type": "integer",
+            "x-go-name": "OriginalStartLine"
           },
           "path": {
             "type": "string",
             "x-go-name": "Path"
           },
           "position": {
+            "description": "the line if it is on the right side, otherwise 0",
             "format": "uint64",
             "type": "integer",
             "x-go-name": "LineNum"
@@ -10133,6 +10195,23 @@
           },
           "resolver": {
             "$ref": "#/components/schemas/User"
+          },
+          "side": {
+            "$ref": "#/components/schemas/DiffSide"
+          },
+          "start_line": {
+            "description": "the first line of a multi-line comment, null for a single line or if the comment is outdated",
+            "format": "uint64",
+            "type": "integer",
+            "x-go-name": "StartLine"
+          },
+          "start_side": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiffSide"
+              }
+            ],
+            "description": "null for a single line"
           },
           "updated_at": {
             "format": "date-time",
@@ -31059,6 +31138,87 @@
           }
         },
         "summary": "Get a pull request diff or patch",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/comments": {
+      "get": {
+        "operationId": "repoListPullReviewComments",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "if provided, only comments updated since the specified time are returned.",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "if provided, only comments updated before the provided time are returned.",
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PullReviewCommentList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List all review comments of a pull request, except for those of pending reviews",
         "tags": [
           "repository"
         ]
