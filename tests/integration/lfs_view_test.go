@@ -83,6 +83,21 @@ func TestLFSRender(t *testing.T) {
 		AssertHTMLElement(t, doc, ".view-raw > .file-view-render-container > .file-view-raw-prompt", 1)
 	})
 
+	// check that an image in LFS renders as an image diff, loaded from its /media/ link
+	t.Run("ImageDiff", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		const commitID = "73cf03db6ece34e12bf91e8853dc58f678f2f82d"
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/lfs/commit/"+commitID), http.StatusOK)
+		doc := NewHTMLParser(t, resp.Body)
+
+		imageDiff := doc.Find(`[data-new-filename="jpeg.jpg"] .image-diff`)
+		assert.Equal(t, "/user2/lfs/media/commit/"+commitID+"/jpeg.jpg", imageDiff.AttrOr("data-path-after", ""))
+		assert.Equal(t, "image/jpeg", imageDiff.AttrOr("data-mime-after", ""))
+		assert.Contains(t, imageDiff.Text(), "107 B") // the size of the LFS object, not of its pointer
+		AssertHTMLElement(t, doc, `[data-new-filename="crypt.bin"] .image-diff`, false)
+	})
+
 	// check that a directory with a README file shows its text
 	t.Run("Readme", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()

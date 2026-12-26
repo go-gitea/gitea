@@ -502,10 +502,6 @@ type DiffRenderDetail struct {
 }
 
 func (diffFile *DiffFile) prepareDiffRenderDetail(ctx context.Context, gitRepo *git.Repository, leftCommit, rightCommit *git.Commit) (ret DiffRenderDetail) {
-	if diffFile.IsLFSFile {
-		return ret
-	}
-
 	// pre-fetch the blob info & content
 	// * for "bin" type: need the pre-fetched buffer to detect content type (e.g.: help to render image diff)
 	// * for "text" type: need to read up to "highlight limit size" to do full-file-highlighting
@@ -515,11 +511,17 @@ func (diffFile *DiffFile) prepareDiffRenderDetail(ctx context.Context, gitRepo *
 		c := getCommitFileBlobAndLimitedContent(ctx, gitRepo, leftCommit, diffFile.OldName, contentLimit)
 		diffFile.LeftBlob, diffFile.LeftBlobSize, ret.leftLineCount, ret.leftContent = c.gitBlob, c.blobSize, c.lineCount, c.limitedContent
 		leftBlobType = typesniffer.DetectContentType(ret.leftContent.buf.Bytes())
+		if diffFile.IsLFSFile {
+			leftBlobType, diffFile.LeftBlobSize = sniffLFSObject(ret.leftContent.buf.Bytes(), leftBlobType, diffFile.LeftBlobSize)
+		}
 	}
 	if diffFile.Type != DiffFileDel && rightCommit != nil {
 		c := getCommitFileBlobAndLimitedContent(ctx, gitRepo, rightCommit, diffFile.Name, contentLimit)
 		diffFile.RightBlob, diffFile.RightBlobSize, ret.rightLineCount, ret.rightContent = c.gitBlob, c.blobSize, c.lineCount, c.limitedContent
 		rightBlobType = typesniffer.DetectContentType(ret.rightContent.buf.Bytes())
+		if diffFile.IsLFSFile {
+			rightBlobType, diffFile.RightBlobSize = sniffLFSObject(ret.rightContent.buf.Bytes(), rightBlobType, diffFile.RightBlobSize)
+		}
 	}
 
 	isFileTypeImage := func(st typesniffer.SniffedType) bool {
@@ -531,7 +533,7 @@ func (diffFile *DiffFile) prepareDiffRenderDetail(ctx context.Context, gitRepo *
 	}
 	diffFile.LeftBlobMimeType, diffFile.RightBlobMimeType = leftBlobType.GetMimeType(), rightBlobType.GetMimeType()
 	diffFile.IsBlobTypeImage = isFileTypeImage(leftBlobType) || isFileTypeImage(rightBlobType)
-	diffFile.IsBlobTypeCsv = isFileTypeCsv(diffFile.Name)
+	diffFile.IsBlobTypeCsv = !diffFile.IsLFSFile && isFileTypeCsv(diffFile.Name) // the CSV diff reads the git blobs, which are only pointers for LFS
 
 	if diffFile.IsBin || len(diffFile.Sections) == 0 || diffFile.Type != DiffFileChange {
 		return ret
@@ -681,6 +683,22 @@ func getCommitFileBlobAndLimitedContent(ctx context.Context, gitRepo *git.Reposi
 		return ret
 	}
 	return ret
+}
+
+// sniffLFSObject returns the type and size of the LFS object behind a pointer, or the given ones if the object can't be read
+func sniffLFSObject(pointerContent []byte, st typesniffer.SniffedType, size int64) (typesniffer.SniffedType, int64) {
+	pointer, _ := lfs.ReadPointerFromBuffer(pointerContent)
+	if !pointer.IsValid() {
+		return st, size
+	}
+	object, err := lfs.ReadMetaObject(pointer)
+	if err != nil {
+		return st, size
+	}
+	defer object.Close()
+	buf := make([]byte, typesniffer.SniffContentSize)
+	n, _ := util.ReadAtMost(object, buf)
+	return typesniffer.DetectContentType(buf[:n]), pointer.Size
 }
 
 // Diff represents a difference between two git trees.
