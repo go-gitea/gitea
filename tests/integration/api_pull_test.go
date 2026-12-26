@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -375,6 +376,28 @@ func TestAPIMergePull(t *testing.T) {
 			resp := performMerge(t, createTestBranchPR(t, "test-pull-invalid-style").Index, map[string]any{"do": "merge", "merge_when_checks_succeed": true}, http.StatusBadRequest)
 			assert.Equal(t, "You cannot use this merge option for this pull request.", DecodeJSON(t, resp, &api.APIError{}).Message)
 			performMerge(t, createTestBranchPR(t, "test-pull-default-style").Index, map[string]any{})
+		})
+
+		t.Run("RequireLastPushApproval", func(t *testing.T) {
+			doAPIAddCollaborator(apiCtx, "user4", perm.AccessModeWrite)(t)
+			doAPIAddCollaborator(apiCtx, "user5", perm.AccessModeWrite)(t)
+			req := NewRequestWithJSON(t, http.MethodPost, "/api/v1/repos/user2/repo1/branch_protections", &api.CreateBranchProtectionOption{
+				RuleName: repo.DefaultBranch, RequireLastPushApproval: true,
+			}).AddTokenAuth(apiCtx.Token)
+			assert.True(t, DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.BranchProtection{}).RequireLastPushApproval)
+
+			user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+			pushed := testCreateFileInBranch(t, user4, repo, createFileInBranchOptions{NewBranch: "pushed-by-user4"}, map[string]string{"pushed-by-user4.txt": "content"})
+			prDTO, err := doAPICreatePullRequest(apiCtx, repo.OwnerName, repo.Name, repo.DefaultBranch, "pushed-by-user4")(t)
+			require.NoError(t, err)
+
+			prIndex := strconv.FormatInt(prDTO.Index, 10)
+			testSubmitReview(t, loginUser(t, "user4"), repo.OwnerName, repo.Name, prIndex, pushed.Commit.SHA, "approve", http.StatusOK)
+			resp := performMerge(t, prDTO.Index, map[string]any{}, http.StatusMethodNotAllowed)
+			assert.Contains(t, resp.Body.String(), "most recent push")
+
+			testSubmitReview(t, loginUser(t, "user5"), repo.OwnerName, repo.Name, prIndex, pushed.Commit.SHA, "approve", http.StatusOK)
+			performMerge(t, prDTO.Index, map[string]any{})
 		})
 	})
 }

@@ -191,6 +191,13 @@
 						<p class="help">{{ctx.Locale.Tr "repo.settings.ignore_stale_approvals_desc"}}</p>
 					</div>
 				</div>
+				<div class="field">
+					<div class="ui checkbox">
+						<input name="require_last_push_approval" type="checkbox" {{if .Rule.RequireLastPushApproval}}checked{{end}}>
+						<label>{{ctx.Locale.Tr "repo.settings.require_last_push_approval"}}</label>
+						<p class="help">{{ctx.Locale.Tr "repo.settings.require_last_push_approval_desc"}}</p>
+					</div>
+				</div>
 				<div class="grouped fields">
 					<div class="field">
 						<div class="ui checkbox">

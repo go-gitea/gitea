@@ -11,6 +11,8 @@ import (
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -44,11 +46,18 @@ func TestAPIPullUpdate(t *testing.T) {
 		assert.Equal(t, diffCount.Behind, pr.CommitsBehind)
 		assert.Equal(t, diffCount.Ahead, pr.CommitsAhead)
 
+		rule := &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch}
+		rule.RequireLastPushApproval = true
+		require.NoError(t, db.Insert(t.Context(), rule))
+		_, err = db.GetEngine(t.Context()).Where("repo_id = ? AND name = ?", pr.HeadRepoID, pr.HeadBranch).Cols("pusher_id").Update(&git_model.Branch{PusherID: 4})
+		require.NoError(t, err)
+
 		session := loginUser(t, "user2")
 		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 		req := NewRequestf(t, "POST", "/api/v1/repos/%s/%s/pulls/%d/update", pr.BaseRepo.OwnerName, pr.BaseRepo.Name, pr.Issue.Index).
 			AddTokenAuth(token)
 		session.MakeRequest(t, req, http.StatusOK)
+		unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: pr.HeadRepoID, Name: pr.HeadBranch, PusherID: 4})
 
 		// Test GetDiverging after update
 		diffCount, err = git.GetDivergingCommits(t.Context(), pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())

@@ -27115,6 +27115,10 @@
           },
           "x-go-name": "PushWhitelistUsernames"
         },
+        "require_last_push_approval": {
+          "type": "boolean",
+          "x-go-name": "RequireLastPushApproval"
+        },
         "require_merge_queue": {
           "type": "boolean",
           "x-go-name": "RequireMergeQueue"
@@ -28262,6 +28266,10 @@
             "type": "string"
           },
           "x-go-name": "PushWhitelistUsernames"
+        },
+        "require_last_push_approval": {
+          "type": "boolean",
+          "x-go-name": "RequireLastPushApproval"
         },
         "require_merge_queue": {
           "type": "boolean",
@@ -30008,6 +30016,10 @@
             "type": "string"
           },
           "x-go-name": "PushWhitelistUsernames"
+        },
+        "require_last_push_approval": {
+          "type": "boolean",
+          "x-go-name": "RequireLastPushApproval"
         },
         "require_merge_queue": {
           "type": "boolean",

@@ -453,6 +453,35 @@ func TestGetGrantedApprovalsCount(t *testing.T) {
 	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
 }
 
+func TestMergeBlockedByLastPushApproval(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: 12}) // opened by user2
+	rule := &git_model.ProtectedBranch{RepoID: pr.BaseRepoID}
+	rule.RequireLastPushApproval = true
+	assertBlocked := func(expected bool, lastPusherID int64) {
+		t.Helper()
+		_, err := db.GetEngine(t.Context()).Where("repo_id = ? AND name = ?", pr.HeadRepoID, pr.HeadBranch).Cols("pusher_id").Update(&git_model.Branch{PusherID: lastPusherID})
+		require.NoError(t, err)
+		assert.Equal(t, expected, issues_model.MergeBlockedByLastPushApproval(t.Context(), rule, pr))
+	}
+
+	assertBlocked(true, 2)
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Review{IssueID: pr.IssueID, Type: issues_model.ReviewTypeApprove, Official: true, ReviewerID: 4}))
+	assertBlocked(false, 2)
+	assertBlocked(true, 4)
+	assertBlocked(true, user_model.ActionsUserID)
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Review{IssueID: pr.IssueID, Type: issues_model.ReviewTypeApprove, Official: true, ReviewerID: 1}))
+	assertBlocked(false, user_model.ActionsUserID)
+
+	pr.Flow = issues_model.PullRequestFlowAGit
+	assertBlocked(false, 4)
+	require.NoError(t, issues_model.MarkReviewsAsStale(t.Context(), pr.IssueID))
+	assertBlocked(true, 4)
+
+	rule.RequireLastPushApproval = false
+	assertBlocked(false, 4)
+}
+
 func testGetPullRequestByMergedCommit(t *testing.T) {
 	pr, err := issues_model.GetPullRequestByMergedCommit(t.Context(), 1, "1a8823cd1a9549fde083f992f6b9b87a7ab74fb3")
 	assert.NoError(t, err)

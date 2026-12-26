@@ -3171,6 +3171,10 @@
             "type": "array",
             "x-go-name": "PushWhitelistUsernames"
           },
+          "require_last_push_approval": {
+            "type": "boolean",
+            "x-go-name": "RequireLastPushApproval"
+          },
           "require_merge_queue": {
             "type": "boolean",
             "x-go-name": "RequireMergeQueue"
@@ -4325,6 +4329,10 @@
             },
             "type": "array",
             "x-go-name": "PushWhitelistUsernames"
+          },
+          "require_last_push_approval": {
+            "type": "boolean",
+            "x-go-name": "RequireLastPushApproval"
           },
           "require_merge_queue": {
             "type": "boolean",
@@ -6044,6 +6052,10 @@
             },
             "type": "array",
             "x-go-name": "PushWhitelistUsernames"
+          },
+          "require_last_push_approval": {
+            "type": "boolean",
+            "x-go-name": "RequireLastPushApproval"
           },
           "require_merge_queue": {
             "type": "boolean",

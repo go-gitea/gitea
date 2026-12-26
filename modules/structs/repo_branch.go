@@ -69,6 +69,7 @@ type BranchProtection struct {
 	BlockOnOutdatedBranch         bool     `json:"block_on_outdated_branch"`
 	DismissStaleApprovals         bool     `json:"dismiss_stale_approvals"`
 	IgnoreStaleApprovals          bool     `json:"ignore_stale_approvals"`
+	RequireLastPushApproval       bool     `json:"require_last_push_approval"`
 	RequireSignedCommits          bool     `json:"require_signed_commits"`
 	RequiredLinearHistory         bool     `json:"required_linear_history"`
 	ProtectedFilePatterns         string   `json:"protected_file_patterns"`
@@ -122,6 +123,7 @@ type CreateBranchProtectionOption struct {
 	BlockOnOutdatedBranch         bool     `json:"block_on_outdated_branch"`
 	DismissStaleApprovals         bool     `json:"dismiss_stale_approvals"`
 	IgnoreStaleApprovals          bool     `json:"ignore_stale_approvals"`
+	RequireLastPushApproval       bool     `json:"require_last_push_approval"`
 	RequireSignedCommits          bool     `json:"require_signed_commits"`
 	RequiredLinearHistory         bool     `json:"required_linear_history"`
 	ProtectedFilePatterns         string   `json:"protected_file_patterns"`
@@ -167,6 +169,7 @@ type EditBranchProtectionOption struct {
 	BlockOnOutdatedBranch         *bool    `json:"block_on_outdated_branch"`
 	DismissStaleApprovals         *bool    `json:"dismiss_stale_approvals"`
 	IgnoreStaleApprovals          *bool    `json:"ignore_stale_approvals"`
+	RequireLastPushApproval       *bool    `json:"require_last_push_approval"`
 	RequireSignedCommits          *bool    `json:"require_signed_commits"`
 	RequiredLinearHistory         *bool    `json:"required_linear_history"`
 	ProtectedFilePatterns         *string  `json:"protected_file_patterns"`

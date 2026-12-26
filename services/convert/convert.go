@@ -206,6 +206,7 @@ func ToBranchProtection(ctx context.Context, bp *git_model.ProtectedBranch, repo
 		BlockOnOutdatedBranch:         bp.BlockOnOutdatedBranch,
 		DismissStaleApprovals:         bp.DismissStaleApprovals,
 		IgnoreStaleApprovals:          bp.IgnoreStaleApprovals,
+		RequireLastPushApproval:       bp.RequireLastPushApproval,
 		RequireSignedCommits:          bp.RequireSignedCommits,
 		RequiredLinearHistory:         bp.RequiredLinearHistory,
 		ProtectedFilePatterns:         bp.ProtectedFilePatterns,

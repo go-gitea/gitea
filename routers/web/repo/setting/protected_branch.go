@@ -316,6 +316,7 @@ func SettingsProtectedBranchPost(ctx *context.Context) {
 	protectBranch.BlockOnCodeownerReviews = f.BlockOnCodeownerReviews
 	protectBranch.DismissStaleApprovals = f.DismissStaleApprovals
 	protectBranch.IgnoreStaleApprovals = f.IgnoreStaleApprovals
+	protectBranch.RequireLastPushApproval = f.RequireLastPushApproval
 	protectBranch.RequireSignedCommits = f.RequireSignedCommits
 	protectBranch.RequiredLinearHistory = f.RequiredLinearHistory
 	protectBranch.ProtectedFilePatterns = f.ProtectedFilePatterns

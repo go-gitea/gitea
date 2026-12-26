@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 
@@ -800,6 +801,21 @@ func HasEnoughApprovals(ctx context.Context, protectBranch *git_model.ProtectedB
 
 // GetGrantedApprovalsCount returns the number of granted approvals for pr.
 func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) int64 {
+	approvals, err := getGrantedApprovals(ctx, protectBranch, pr)
+	if err != nil {
+		log.Error("GetGrantedApprovalsCount: %v", err)
+		return 0
+	}
+	return int64(len(approvals))
+}
+
+type grantedApproval struct {
+	ReviewerID       int64
+	OriginalAuthorID int64
+	Stale            bool
+}
+
+func getGrantedApprovals(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) ([]grantedApproval, error) {
 	sess := db.GetEngine(ctx).Where("issue_id = ?", pr.IssueID).
 		And("type = ?", ReviewTypeApprove).
 		And("official = ?", true).
@@ -807,13 +823,9 @@ func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.Prot
 	if protectBranch.IgnoreStaleApprovals {
 		sess = sess.And("stale = ?", false)
 	}
-	var approvals []struct {
-		ReviewerID       int64
-		OriginalAuthorID int64
-	}
-	if err := sess.Table("review").Cols("reviewer_id", "original_author_id").Find(&approvals); err != nil {
-		log.Error("GetGrantedApprovalsCount: %v", err)
-		return 0
+	var approvals []grantedApproval
+	if err := sess.Table("review").Cols("reviewer_id", "original_author_id", "stale").Find(&approvals); err != nil {
+		return nil, err
 	}
 
 	reviewerIDs := make(container.Set[int64], len(approvals))
@@ -824,24 +836,52 @@ func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.Prot
 	}
 	reviewers, err := user_model.GetUsersMapByIDs(ctx, reviewerIDs.Values())
 	if err != nil {
-		log.Error("GetGrantedApprovalsCount: %v", err)
-		return 0
+		return nil, err
 	}
 
-	var count int64
+	granted := make([]grantedApproval, 0, len(approvals))
 	for _, approval := range approvals {
 		official := approval.OriginalAuthorID != 0
 		if reviewer := reviewers[approval.ReviewerID]; !official && reviewer != nil {
 			if official, err = git_model.IsUserOfficialReviewer(ctx, protectBranch, reviewer); err != nil {
-				log.Error("GetGrantedApprovalsCount: %v", err)
-				return 0
+				return nil, err
 			}
 		}
 		if official {
-			count++
+			granted = append(granted, approval)
 		}
 	}
-	return count
+	return granted, nil
+}
+
+// MergeBlockedByLastPushApproval returns true if the current content still needs an approval from someone other than its last pusher
+func MergeBlockedByLastPushApproval(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) bool {
+	if !protectBranch.RequireLastPushApproval {
+		return false
+	}
+	if err := pr.LoadIssue(ctx); err != nil {
+		log.Error("MergeBlockedByLastPushApproval: %v", err)
+		return true
+	}
+	lastPusherID := pr.Issue.PosterID // only the poster can push to an agit pull request
+	if pr.Flow == PullRequestFlowGithub {
+		headBranch, err := git_model.GetBranchExisting(ctx, pr.HeadRepoID, pr.HeadBranch)
+		if err != nil {
+			log.Error("MergeBlockedByLastPushApproval: %v", err)
+			return true
+		}
+		lastPusherID = headBranch.PusherID
+	}
+	approvals, err := getGrantedApprovals(ctx, protectBranch, pr)
+	if err != nil {
+		log.Error("MergeBlockedByLastPushApproval: %v", err)
+		return true
+	}
+	approvals = slices.DeleteFunc(approvals, func(approval grantedApproval) bool {
+		return approval.Stale || approval.ReviewerID == lastPusherID
+	})
+	// anyone can be behind a push by Actions, a deploy key or an unknown pusher, even the only approver
+	return len(approvals) < util.Iif(lastPusherID > 0, 1, 2)
 }
 
 // MergeBlockedByRejectedReview returns true if merge is blocked by rejected reviews

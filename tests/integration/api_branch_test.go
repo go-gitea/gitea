@@ -368,7 +368,7 @@ func testAPIBranchProtectionBasic(t *testing.T) {
 
 	testAPIGetBranchProtection(t, "master", http.StatusOK)
 	testAPIEditBranchProtection(t, "master", &api.EditBranchProtectionOption{
-		EnablePush: new(true),
+		EnablePush: new(true), RequireLastPushApproval: new(true),
 		MergeQueue: &api.BranchProtectionMergeQueueOption{CheckResponseTimeoutMinutes: new(90)},
 	}, http.StatusOK)
 
@@ -381,6 +381,7 @@ func testAPIBranchProtectionBasic(t *testing.T) {
 	}, http.StatusOK)
 	bp := testAPIGetBranchProtection(t, "master", http.StatusOK)
 	assert.True(t, bp.EnableStatusCheck)
+	assert.True(t, bp.RequireLastPushApproval)
 	assert.Equal(t, []string{"test1"}, bp.StatusCheckContexts)
 	require.NotNil(t, bp.MergeQueue)
 	assert.Equal(t, 0, bp.MergeQueue.MinEntriesToMergeWaitMinutes)

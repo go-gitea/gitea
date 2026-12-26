@@ -993,6 +993,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 	if issues_model.MergeBlockedByOfficialReviewRequests(ctx, pb, pull) {
 		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_official_review_requests"))
 	}
+	if issues_model.MergeBlockedByLastPushApproval(ctx, pb, pull) {
+		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_last_push_approval"))
+	}
 	if !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pull) {
 		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_codeowners"))
 	}

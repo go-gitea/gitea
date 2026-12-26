@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	audit_model "gitea.dev/models/audit"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
@@ -63,9 +64,33 @@ func postReceiveSyncDatabaseBranches(ctx context.Context, opts *ReceiveOptions, 
 		return
 	}
 
-	if err := repo_service.SyncBranchesToDB(ctx, opts.Repo, opts.UserID, opts.GitRepo, branchNames); err != nil {
+	pusherID, err := branchPusherID(ctx, opts, branchNames[0])
+	if err != nil {
+		log.Error("failed to get the last pusher of branch %s: %v", branchNames[0], err)
+	}
+	if err := repo_service.SyncBranchesToDB(ctx, opts.Repo, pusherID, opts.GitRepo, branchNames); err != nil {
 		log.Error("failed to sync branch to DB: %v", err)
 	}
+}
+
+// branchPusherID keeps the last pusher on "update branch", which adds no content of its doer
+func branchPusherID(ctx context.Context, opts *ReceiveOptions, branchName string) (int64, error) {
+	if opts.PullRequestID == 0 {
+		return opts.UserID, nil
+	}
+	pr, err := issues_model.GetPullRequestByID(ctx, opts.PullRequestID)
+	if err != nil || pr.HeadRepoID != opts.Repo.ID || pr.HeadBranch != branchName {
+		return opts.UserID, err
+	}
+	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+	if err != nil || rule == nil || !rule.RequireLastPushApproval {
+		return opts.UserID, err // without the rule, the base branch may hold content that nobody else approved
+	}
+	branch, err := git_model.GetBranchExisting(ctx, pr.HeadRepoID, pr.HeadBranch)
+	if err != nil {
+		return opts.UserID, err
+	}
+	return branch.PusherID, nil
 }
 
 // PostReceive updates the database and services for the received refs.
