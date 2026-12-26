@@ -47,7 +47,7 @@ func initMigrationTest(t *testing.T) func() {
 	assert.NoError(t, unittest.SyncDirs(filepath.Join(setting.GetGiteaTestSourceRoot(), "tests/gitea-repositories-meta"), setting.RepoRootPath))
 	assert.NoError(t, git.InitFull())
 	setting.LoadDBSetting()
-	setting.InitLoggersForTest()
+	setting.InitAllLoggers()
 
 	return testlogger.PrintCurrentTest(t, 2)
 }

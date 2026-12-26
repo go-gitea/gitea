@@ -179,29 +179,17 @@ var filenameSuffix = ""
 // FIXME: it seems not right, it breaks log rotating or log collectors
 func RestartLogsWithPIDSuffix() {
 	filenameSuffix = fmt.Sprintf(".%d", os.Getpid())
-	initAllLoggers() // when forking, before restarting, rename logger file and re-init all loggers
+	InitAllLoggers() // when forking, before restarting, rename logger file and re-init all loggers
 }
 
-func InitLoggersForTest() {
-	initAllLoggers()
-}
-
-var initLoggerDisabled bool
-
-// initAllLoggers creates all the log services
-func initAllLoggers() {
-	if initLoggerDisabled {
-		return
-	}
+// InitAllLoggers creates all the log services from the config.
+// It is for the web server, CLI commands keep the console logger from app.Before.
+func InitAllLoggers() {
 	initManagedLoggers(log.GetManager(), CfgProvider)
 
 	golog.SetFlags(0)
 	golog.SetPrefix("")
 	golog.SetOutput(log.LoggerToWriter(log.GetLogger(log.DEFAULT).Info))
-}
-
-func DisableLoggerInit() {
-	initLoggerDisabled = true
 }
 
 func initManagedLoggers(manager *log.LoggerManager, cfg ConfigProvider) {

@@ -113,7 +113,7 @@ func mainTest(m *testing.M) int {
 	setting.SetupGiteaTestEnv()
 	setting.Database.SlowQueryThreshold = 0
 	setting.LoadDBSetting()
-	setting.InitLoggersForTest()
+	setting.InitAllLoggers()
 	exitCode := m.Run()
 	if exitCode == 0 {
 		_ = os.RemoveAll(workPath)
