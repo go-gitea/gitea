@@ -126,4 +126,8 @@ func TestAPIMoveIssuePin(t *testing.T) {
 	resp = MakeRequest(t, req, http.StatusOK)
 	issueAPI4 := DecodeJSON(t, resp, &api.Issue{})
 	assert.Equal(t, 1, issueAPI4.PinOrder)
+
+	req = NewRequest(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/pin/0", repo.OwnerName, repo.Name, issue.Index)).
+		AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusBadRequest)
 }
