@@ -101,6 +101,15 @@ func prepareUserProfileTabData(ctx *context.Context, profileDbRepo *repo_model.R
 	keyword := ctx.FormTrim("q")
 	ctx.Data["Keyword"] = keyword
 
+	if tab == "overview" || (tab == "repositories" && profileReadme == nil && page == 1 && keyword == "") {
+		pinnedRepos, err := repo_model.GetPinnedRepos(ctx, ctx.ContextUser.ID, ctx.Doer)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["PinnedRepos"] = pinnedRepos
+	}
+
 	language := ctx.FormTrim("language")
 	ctx.Data["Language"] = language
 

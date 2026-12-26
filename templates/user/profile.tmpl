@@ -7,6 +7,9 @@
 			</div>
 			<div class="ui twelve wide column tw-mb-4">
 				{{template "user/overview/header" .}}
+				{{if .PinnedRepos}}
+					{{template "shared/repo/pinned" .}}
+				{{end}}
 				{{if eq .TabName "activity"}}
 					{{if .ContextUser.KeepActivityPrivate}}
 						<div class="ui info message">

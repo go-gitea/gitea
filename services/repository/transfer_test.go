@@ -56,6 +56,10 @@ func TestTransferOwnership(t *testing.T) {
 		&actions_model.ActionRunnerAccess{GroupID: oldOwnerGroup.ID, RepoID: sourceRepo.ID},
 		&actions_model.ActionRunnerAccess{GroupID: globalGroup.ID, RepoID: sourceRepo.ID},
 	))
+	require.NoError(t, db.Insert(t.Context(),
+		&repo_model.RepositoryPin{OwnerID: sourceRepo.OwnerID, RepoID: sourceRepo.ID},
+		&repo_model.RepositoryPin{OwnerID: 2, RepoID: sourceRepo.ID},
+	))
 	for _, ownerID := range []int64{0, sourceRepo.OwnerID, 1} {
 		require.NoError(t, actions_model.AddScopedWorkflowSource(t.Context(), ownerID, sourceRepo.ID))
 	}
@@ -68,6 +72,7 @@ func TestTransferOwnership(t *testing.T) {
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 3}).UseOwnerSSHKey)
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.PushMirror{RepoID: 3, RemoteName: "ssh"}).UseOwnerSSHKey)
 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{ID: 1})
+	assert.EqualValues(t, 2, unittest.AssertExistsAndLoadBean(t, &repo_model.RepositoryPin{RepoID: 3}).OwnerID) // only the organization's pin is removed
 	unittest.AssertCount(t, &actions_model.ActionScopedWorkflowSource{SourceRepoID: 3}, 1)
 	unittest.AssertCountByCond(t, "action_scoped_workflow_source", builder.Eq{"owner_id": 0, "source_repo_id": 3}, 1)
 

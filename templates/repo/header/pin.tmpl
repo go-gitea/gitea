@@ -1,0 +1,22 @@
+{{$isPinned := SliceUtils.Contains $.RepoPinOwnerIDs $.SignedUserID}}
+{{$actionURL := print $.RepoLink "/action/" (Iif $isPinned "unpin" "pin")}}
+{{$actionText := ctx.Locale.Tr (Iif $isPinned "repo.pin.remove_from_profile" "repo.pin.add_to_profile")}}
+{{if and $.Repository.Owner.IsOrganization $.Permission.IsOwner}}
+	{{$isPinnedByOrg := SliceUtils.Contains $.RepoPinOwnerIDs $.Repository.OwnerID}}
+	<button type="button" class="ui dropdown compact small basic button">
+		{{svg "octicon-pin"}}
+		<span class="not-mobile">{{ctx.Locale.Tr "pin"}}</span>
+		{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+		<div class="menu">
+			<a class="item link-action" data-url="{{$actionURL}}">{{$actionText}}</a>
+			<a class="item link-action" data-url="{{$.RepoLink}}/action/{{Iif $isPinnedByOrg "unpin" "pin"}}?org=true">
+				{{ctx.Locale.Tr (Iif $isPinnedByOrg "repo.pin.remove_from_org" "repo.pin.add_to_org") $.Repository.Owner.Name}}
+			</a>
+		</div>
+	</button>
+{{else}}
+	<button type="button" class="ui compact small basic button link-action" data-url="{{$actionURL}}" data-tooltip-content="{{$actionText}}">
+		{{svg (Iif $isPinned "octicon-pin-slash" "octicon-pin")}}
+		<span class="not-mobile">{{ctx.Locale.Tr (Iif $isPinned "unpin" "pin")}}</span>
+	</button>
+{{end}}

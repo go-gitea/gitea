@@ -710,6 +710,11 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 		}
 		ctx.Data["RepoWatch"] = watch
 		ctx.Data["IsStaringRepo"] = repo_model.IsStaring(ctx, ctx.Doer.ID, repo.ID)
+		ctx.Data["RepoPinOwnerIDs"], err = repo_model.GetRepoPinOwnerIDs(ctx, repo.ID, ctx.Doer.ID, repo.OwnerID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
 	}
 
 	if repo.IsFork {
