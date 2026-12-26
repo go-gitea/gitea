@@ -28,7 +28,7 @@ type PullRequest struct {
 	// The milestone associated with the pull request
 	Milestone *Milestone `json:"milestone"`
 	// The primary assignee of the pull request
-	Assignee *User `json:"assignee"`
+	Assignee *User `json:"assignee,omitempty"`
 	// The list of users assigned to the pull request
 	Assignees []*User `json:"assignees"`
 	// The users requested to review the pull request

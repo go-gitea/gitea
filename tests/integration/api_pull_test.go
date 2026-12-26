@@ -52,8 +52,10 @@ func TestAPIViewPulls(t *testing.T) {
 	req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls?state=all", owner.Name, repo.Name).
 		AddTokenAuth(ctx.Token)
 	resp := ctx.Session.MakeRequest(t, req, http.StatusOK)
+	body := resp.Body.String()
 
 	pulls := DecodeJSON(t, resp, []*api.PullRequest{})
+	assert.NotContains(t, body, `"assignee"`)
 	expectedLen := unittest.GetCount(t, &issues_model.Issue{RepoID: repo.ID}, unittest.Cond("is_pull = ?", true))
 	assert.Len(t, pulls, expectedLen)
 
