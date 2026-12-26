@@ -71,7 +71,11 @@ func TestExploreUser(t *testing.T) {
 		require.NoError(t, db.Insert(t.Context(), fork))
 
 		session := loginUser(t, "user1")
-		for _, path := range []string{"/explore/repos", "/user2/repo1/forks", "/-/admin/repos"} {
+		for _, path := range []string{
+			"/explore/repos?q=" + fork.Name,
+			"/user2/repo1/forks",
+			"/-/admin/repos?q=" + fork.Name,
+		} {
 			resp := session.MakeRequest(t, NewRequest(t, "GET", path), http.StatusOK)
 			assert.Contains(t, resp.Body.String(), `href="`+fork.Link()+`"`, path)
 		}
