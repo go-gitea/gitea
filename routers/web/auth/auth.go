@@ -292,7 +292,7 @@ func SignIn(ctx *context.Context) {
 		return
 	}
 	data := prepareSignInPageData(ctx)
-	if performAutoLoginOAuth2(ctx, &data) {
+	if ctx.Data["Flash"] == nil && performAutoLoginOAuth2(ctx, &data) { // show OAuth2 errors instead of looping to the provider
 		return
 	}
 	ctx.HTML(http.StatusOK, tplSignIn)
