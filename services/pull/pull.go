@@ -103,6 +103,10 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 
 	canAssignProject := basePerm.CanWrite(unit.TypePullRequests) || basePerm.CanWrite(unit.TypeProjects)
 
+	if !git.IsBranchExist(ctx, repo, pr.BaseBranch) {
+		return git_model.ErrBranchNotExist{RepoID: repo.ID, BranchName: pr.BaseBranch}
+	}
+
 	if err := checkPullRequestBranchMergeable(ctx, pr); err != nil {
 		return err
 	}
