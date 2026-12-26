@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
@@ -22,6 +23,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestUserSettings(t *testing.T) {
@@ -318,6 +320,20 @@ func testUserSettingsApplications(t *testing.T) {
 		doc := NewHTMLParser(t, resp.Body)
 
 		assertNavbar(t, doc)
+		// the token list shows the last eight characters, so a client token can be matched to its Gitea record
+		assert.Contains(t, doc.Find(`summary:contains("Token A")`).Text(), "…69d28c91")
+
+		// a token without a stored last-eight shows the name alone, no dangling ellipsis
+		legacy := &auth_model.AccessToken{UID: 2, Name: "Legacy Token", TokenHash: "legacy-token-hash", Scope: auth_model.AccessTokenScopeReadRepository}
+		require.NoError(t, db.Insert(t.Context(), legacy))
+		defer func() {
+			_, _ = db.DeleteByBean(t.Context(), legacy)
+		}()
+		resp = session.MakeRequest(t, req, http.StatusOK)
+		doc = NewHTMLParser(t, resp.Body)
+		legacySummary := doc.Find(`summary:contains("Legacy Token")`)
+		assert.Equal(t, "Legacy Token", legacySummary.Find(".item-title").Text())
+		assert.NotContains(t, legacySummary.Text(), "…")
 	})
 
 	t.Run("RegenerateAccessToken", func(t *testing.T) {

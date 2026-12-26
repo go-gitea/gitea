@@ -25,7 +25,10 @@
 					</div>
 					<div class="item-main">
 						<details>
-							<summary><span class="item-title">{{$token.Name}}</span></summary>
+							<summary>
+								<span class="item-title">{{$token.Name}}</span>
+								{{if $token.TokenLastEight}}<span class="tw-text-text-light tw-font-mono" data-tooltip-content="{{ctx.Locale.Tr "settings.token_last_eight_desc"}}">…{{$token.TokenLastEight}}</span>{{end}}
+							</summary>
 							<p class="tw-my-1">
 								{{ctx.Locale.Tr "settings.repo_and_org_access"}}:
 								{{if $token.DisplayPublicOnly}}
