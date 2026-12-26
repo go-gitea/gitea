@@ -29087,6 +29087,7 @@
           "x-go-name": "CommitID"
         },
         "event": {
+          "description": "REQUEST_REVIEW is only a review state and is not accepted here",
           "type": "string",
           "enum": [
             "APPROVED",
@@ -34996,6 +34997,7 @@
           "x-go-name": "Body"
         },
         "event": {
+          "description": "REQUEST_REVIEW is only a review state and is not accepted here",
           "type": "string",
           "enum": [
             "APPROVED",
