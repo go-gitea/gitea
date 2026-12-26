@@ -206,7 +206,7 @@ func (err ErrInvalidMergeStyle) Unwrap() error {
 // HookDeclinedMessage excludes Gitea's own hook failures, which pass on retry
 func HookDeclinedMessage(err error) (string, bool) {
 	rejected, ok := errors.AsType[*git.ErrPushRejected](err)
-	if !ok || !strings.Contains(rejected.StdErr, "hook declined") {
+	if !ok || !rejected.HookDeclined() {
 		return "", false
 	}
 	for line := range strings.Lines(rejected.Message) {
@@ -544,13 +544,25 @@ func pushMergeCommit(ctx context.Context, pr *issues_model.PullRequest, doer *us
 		}
 	}
 
-	// Push back to upstream.
-	// This cause an api call to "/api/internal/hook/post-receive/...",
-	// If it's merge, all db transaction and operations should be there but not here to prevent deadlock.
+	env := repo_module.FullPushingEnvironment(headUser, doer, pr.BaseRepo, pr.BaseRepo.Name, pr.ID, pr.Index)
+	// The hooks run the post-receive processing, so all db transaction and operations should be there but not here to prevent deadlock.
+	if fromRepo == git.RepositoryFacade(pr.BaseRepo) { // the merge commit is already in the base repository, only the branch moves
+		err := repo_module.UpdateRefWithHooks(ctx, &repo_module.UpdateRefOptions{
+			Repo:          pr.BaseRepo,
+			Doer:          doer,
+			PullRequestID: pr.ID,
+			Env:           env,
+			Updates:       []repo_module.RefUpdate{{RefName: git.RefNameFromBranch(pr.BaseBranch), OldCommitID: mergeBase, NewCommitID: mergeCommitID}},
+		})
+		if err != nil {
+			return "", err
+		}
+		return mergeCommitID, nil
+	}
 	if err := git.PushManaged(ctx, fromRepo, pr.BaseRepo, git.PushOptions{
 		FromCommit: mergeCommitID,
 		ToRefName:  git.BranchPrefix + pr.BaseBranch,
-		Env:        repo_module.FullPushingEnvironment(headUser, doer, pr.BaseRepo, pr.BaseRepo.Name, pr.ID, pr.Index),
+		Env:        env,
 	}); err != nil {
 		return "", err
 	}
