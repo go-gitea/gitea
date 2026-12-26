@@ -394,7 +394,7 @@ func TestAPIMergePull(t *testing.T) {
 			prIndex := strconv.FormatInt(prDTO.Index, 10)
 			testSubmitReview(t, loginUser(t, "user4"), repo.OwnerName, repo.Name, prIndex, pushed.Commit.SHA, "approve", http.StatusOK)
 			resp := performMerge(t, prDTO.Index, map[string]any{}, http.StatusMethodNotAllowed)
-			assert.Contains(t, resp.Body.String(), "most recent push")
+			assert.Contains(t, resp.Body.String(), "most recent reviewable push")
 
 			testAPIEditBranchProtection(t, repo.DefaultBranch, &api.EditBranchProtectionOption{
 				RequiredApprovals: new(int64(1)), RequireLastPushApproval: new(false), IgnoreCommitterApprovals: new(true),

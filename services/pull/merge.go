@@ -763,7 +763,7 @@ func checkPullReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *is
 	case issues_model.MergeBlockedByOfficialReviewRequests(ctx, pb, pr):
 		return util.ErrorWrap(ErrNotReadyToMerge, "There are official review requests")
 	case issues_model.MergeBlockedByLastPushApproval(ctx, pb, pr):
-		return util.ErrorWrap(ErrNotReadyToMerge, "The most recent push is not approved by someone other than its pusher")
+		return util.ErrorWrap(ErrNotReadyToMerge, "The most recent reviewable push is not approved by someone other than its pusher")
 	}
 	return nil
 }
