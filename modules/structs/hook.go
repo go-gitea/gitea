@@ -185,7 +185,7 @@ type PayloadCommitVerification struct {
 	// The GPG signature of the commit
 	Signature string `json:"signature"`
 	// The user who signed the commit
-	Signer *PayloadUser `json:"signer"`
+	Signer *PayloadUser `json:"signer,omitempty"`
 	// The signed payload content
 	Payload string `json:"payload"`
 }
