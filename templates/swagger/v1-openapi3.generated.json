@@ -1981,9 +1981,12 @@
             "x-go-name": "RunnersURL"
           },
           "visibility": {
-            "description": "Visibility is \"all\" when the group serves all repositories in its scope, \"selected\" otherwise",
-            "type": "string",
-            "x-go-name": "Visibility"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RunnerGroupVisibility"
+              }
+            ],
+            "description": "Visibility is \"all\" when the group serves all repositories in its scope, \"selected\" otherwise"
           }
         },
         "type": "object",
@@ -4119,6 +4122,46 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "CreateActionRunnerGroupOption": {
+        "description": "CreateActionRunnerGroupOption options when creating a runner group",
+        "properties": {
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "runners": {
+            "description": "IDs of the runners to move into the group",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Runners"
+          },
+          "selected_repository_ids": {
+            "description": "IDs of the repositories that can use the group, ignored unless visibility is \"selected\"",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "SelectedRepositoryIDs"
+          },
+          "visibility": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RunnerGroupVisibility"
+              }
+            ],
+            "description": "Which repositories in the group's scope can use the group, \"selected\" if omitted"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "CreateActionWorkflowDispatch": {
         "description": "CreateActionWorkflowDispatch represents the payload for triggering a workflow dispatch event",
         "properties": {
@@ -5831,6 +5874,21 @@
           "priors": {
             "type": "boolean",
             "x-go-name": "Priors"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "EditActionRunnerGroupOption": {
+        "description": "EditActionRunnerGroupOption options when editing a runner group",
+        "properties": {
+          "visibility": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RunnerGroupVisibility"
+              }
+            ],
+            "description": "Changing it to \"selected\" starts with no selected repositories, changing it to \"all\" clears the selection"
           }
         },
         "type": "object",
@@ -10964,6 +11022,13 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "RunnerGroupVisibility": {
+        "enum": [
+          "all",
+          "selected"
+        ],
+        "type": "string"
+      },
       "SearchResults": {
         "description": "SearchResults results of a successful search",
         "properties": {
@@ -12283,9 +12348,62 @@
         "tags": [
           "admin"
         ]
+      },
+      "post": {
+        "operationId": "adminCreateRunnerGroup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateActionRunnerGroupOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Create a global runner group",
+        "tags": [
+          "admin"
+        ]
       }
     },
     "/admin/actions/runner-groups/{runner_group_id}": {
+      "delete": {
+        "operationId": "adminDeleteRunnerGroup",
+        "parameters": [
+          {
+            "description": "id of the runner group",
+            "in": "path",
+            "name": "runner_group_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Delete a global runner group",
+        "tags": [
+          "admin"
+        ]
+      },
       "get": {
         "operationId": "getAdminRunnerGroup",
         "parameters": [
@@ -12309,6 +12427,44 @@
           }
         },
         "summary": "Get a global runner group",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "adminEditRunnerGroup",
+        "parameters": [
+          {
+            "description": "id of the runner group",
+            "in": "path",
+            "name": "runner_group_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditActionRunnerGroupOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Edit a global runner group",
         "tags": [
           "admin"
         ]
@@ -14593,9 +14749,82 @@
         "tags": [
           "organization"
         ]
+      },
+      "post": {
+        "operationId": "orgCreateRunnerGroup",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateActionRunnerGroupOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Create a runner group in an organization",
+        "tags": [
+          "organization"
+        ]
       }
     },
     "/orgs/{org}/actions/runner-groups/{runner_group_id}": {
+      "delete": {
+        "operationId": "orgDeleteRunnerGroup",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the runner group",
+            "in": "path",
+            "name": "runner_group_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Delete a runner group of an organization",
+        "tags": [
+          "organization"
+        ]
+      },
       "get": {
         "operationId": "getOrgRunnerGroup",
         "parameters": [
@@ -14628,6 +14857,53 @@
           }
         },
         "summary": "Get a runner group an organization can use",
+        "tags": [
+          "organization"
+        ]
+      },
+      "patch": {
+        "operationId": "orgEditRunnerGroup",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the runner group",
+            "in": "path",
+            "name": "runner_group_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditActionRunnerGroupOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Edit a runner group of an organization",
         "tags": [
           "organization"
         ]

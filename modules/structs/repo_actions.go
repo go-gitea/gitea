@@ -244,13 +244,22 @@ type ActionRunner struct {
 	Labels        []*ActionRunnerLabel `json:"labels"`
 }
 
+// RunnerGroupVisibility tells which repositories in its scope a runner group serves
+// swagger:enum RunnerGroupVisibility
+type RunnerGroupVisibility string
+
+const (
+	RunnerGroupVisibilityAll      RunnerGroupVisibility = "all"
+	RunnerGroupVisibilitySelected RunnerGroupVisibility = "selected"
+)
+
 // ActionRunnerGroup represents a runner group
 type ActionRunnerGroup struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	// Visibility is "all" when the group serves all repositories in its scope, "selected" otherwise
-	Visibility string `json:"visibility"`
-	Default    bool   `json:"default"`
+	Visibility RunnerGroupVisibility `json:"visibility"`
+	Default    bool                  `json:"default"`
 	// Inherited is true for global groups listed for an organization
 	Inherited                bool   `json:"inherited"`
 	AllowsPublicRepositories bool   `json:"allows_public_repositories"`
@@ -261,6 +270,24 @@ type ActionRunnerGroup struct {
 type ActionRunnerGroupsResponse struct {
 	Entries    []*ActionRunnerGroup `json:"runner_groups"`
 	TotalCount int64                `json:"total_count"`
+}
+
+// CreateActionRunnerGroupOption options when creating a runner group
+type CreateActionRunnerGroupOption struct {
+	// required: true
+	Name string `json:"name" binding:"Required"`
+	// Which repositories in the group's scope can use the group, "selected" if omitted
+	Visibility RunnerGroupVisibility `json:"visibility" binding:"In(,all,selected)"`
+	// IDs of the repositories that can use the group, ignored unless visibility is "selected"
+	SelectedRepositoryIDs []int64 `json:"selected_repository_ids"`
+	// IDs of the runners to move into the group
+	Runners []int64 `json:"runners"`
+}
+
+// EditActionRunnerGroupOption options when editing a runner group
+type EditActionRunnerGroupOption struct {
+	// Changing it to "selected" starts with no selected repositories, changing it to "all" clears the selection
+	Visibility RunnerGroupVisibility `json:"visibility" binding:"In(,all,selected)"`
 }
 
 // ActionScopedWorkflowSource represents a repository registered as a scoped workflow source
