@@ -1772,10 +1772,10 @@ func Routes() *web.Router {
 					m.Post("/link/{repo_name}", reqPackageAccess(perm.AccessModeWrite), packages.LinkPackage)
 					m.Post("/unlink", reqPackageAccess(perm.AccessModeWrite), packages.UnlinkPackage)
 				})
-			})
+			}, context.PackageAssignmentAPI(), reqPackageAccess(perm.AccessModeRead))
 
-			m.Get("/", packages.ListPackages)
-		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryPackage), context.UserAssignmentAPI(), context.PackageAssignmentAPI(), reqPackageAccess(perm.AccessModeRead))
+			m.Get("/", context.PackageAssignmentAPI(), reqPackageAccess(perm.AccessModeRead), packages.ListPackages)
+		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryPackage), context.UserAssignmentAPI())
 
 		// Organizations
 		m.Group("/users/{username}/orgs", func() {
