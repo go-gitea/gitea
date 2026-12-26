@@ -1458,6 +1458,15 @@ func GetAdminUser(ctx context.Context) (*User, error) {
 	return &admin, nil
 }
 
+// GetActiveAdminUsers returns all administrators who are active and allowed to sign in, whatever their profile visibility is
+func GetActiveAdminUsers(ctx context.Context) ([]*User, error) {
+	admins := make([]*User, 0, 4)
+	return admins, db.GetEngine(ctx).
+		Where(builder.Eq{"is_admin": true, "is_active": true, "prohibit_login": false, "type": UserTypeIndividual}).
+		Asc("id").
+		Find(&admins)
+}
+
 func isUserVisibleToViewerCond(viewer *User) builder.Cond {
 	if DoerIsSiteAdminFullAccess(viewer) {
 		return builder.NewCond()
