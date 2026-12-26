@@ -139,7 +139,7 @@ type User struct {
 	// false: an inactive user can only log in Web UI for account operations (ex: activate the account by email), no other access.
 	IsActive bool `xorm:"INDEX"`
 	// the user is a Gitea admin, who can access all repositories and the admin pages.
-	IsAdmin bool
+	IsAdmin bool `xorm:"INDEX"`
 	// true: the user is only allowed to see organizations/repositories that they has explicit rights to.
 	// (ex: in private Gitea instances user won't be allowed to see even organizations/repositories that are set as public)
 	IsRestricted bool `xorm:"NOT NULL DEFAULT false"`
@@ -1456,6 +1456,17 @@ func GetAdminUser(ctx context.Context) (*User, error) {
 	}
 
 	return &admin, nil
+}
+
+// GetMailableAdmins returns the active site administrators who receive all email notifications
+func GetMailableAdmins(ctx context.Context) (admins []*User, err error) {
+	err = db.GetEngine(ctx).
+		Where(builder.Eq{"is_admin": true, "prohibit_login": false, "type": UserTypeIndividual}).
+		In("email_notifications_preference", EmailNotificationsEnabled, EmailNotificationsAndYourOwn).
+		OrderBy("id").
+		Find(&admins)
+	// not in the SQL because SQLite could then use the index of is_active and read nearly all users
+	return slices.DeleteFunc(admins, func(u *User) bool { return !u.IsActive }), err
 }
 
 func isUserVisibleToViewerCond(viewer *User) builder.Cond {

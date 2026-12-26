@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html>
+<head>
+	{{template "mail/base/head" .Subject}}
+</head>
+
+<body>
+	<p>{{.locale.Tr "mail.hi_user_x" (.DisplayName|DotEscape)}}</p>
+	<p>{{.locale.Tr "mail.admin_new_user.text" AppName}}</p>
+	<ul>
+		<li>{{.locale.Tr "username"}}: {{.Username}}</li>
+		<li>{{.locale.Tr "email"}}: {{.Email}}</li>
+		<li>{{.locale.Tr "admin.users.created"}}: {{.Created}}</li>
+	</ul>
+	{{if not .IsActive}}
+	<p>{{if .ManualConfirm}}{{.locale.Tr "mail.admin_new_user.manual_confirm"}}{{else}}{{.locale.Tr "mail.admin_new_user.email_activation"}}{{end}}</p>
+	{{end}}
+	<p><a href="{{.Link}}">{{.Link}}</a></p>
+
+	{{template "mail/base/footer"}}
+</body>
+</html>

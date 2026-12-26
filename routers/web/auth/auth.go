@@ -720,7 +720,7 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 }
 
 // handleUserCreated does additional steps after a new user is created.
-// It auto-sets admin for the only user, updates the optional external user and
+// It auto-sets admin for the only user or notifies the admins about the new user, updates the optional external user and
 // sends a confirmation email if required.
 func handleUserCreated(ctx *context.Context, u *user_model.User, possibleLinkAccountData *LinkAccountData) (ok bool) {
 	// Auto-set admin for the only user.
@@ -740,6 +740,8 @@ func handleUserCreated(ctx *context.Context, u *user_model.User, possibleLinkAcc
 			ctx.ServerErrorAuto(err)
 			return false
 		}
+	} else {
+		mailer.SendNewUserMailToAdmins(ctx, u)
 	}
 
 	// update external user information
