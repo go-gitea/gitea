@@ -45,9 +45,10 @@ func ListRunners(ctx *context.APIContext, ownerID, repoID int64) {
 		setting.PanicInDevOrTesting("ownerID and repoID should not be both set")
 	}
 	opts := &actions_model.FindRunnerOptions{
-		OwnerID:     ownerID,
-		RepoID:      repoID,
-		ListOptions: utils.GetListOptions(ctx),
+		OwnerID:       ownerID,
+		RepoID:        repoID,
+		WithAvailable: (ownerID != 0 || repoID != 0) && ctx.FormBool("available"),
+		ListOptions:   utils.GetListOptions(ctx),
 	}
 	opts.IsDisabled = ctx.FormOptionalBool("disabled")
 	listRunners(ctx, opts)

@@ -33,6 +33,7 @@ func TestAPIActionsRunner(t *testing.T) {
 	t.Run("OwnerRunner", testActionsRunnerOwner)
 	t.Run("RepoRunner", testActionsRunnerRepo)
 	t.Run("RunnerGroups", testActionsRunnerGroups)
+	t.Run("AvailableAndReadOnlyAccess", testActionsRunnerAvailableAndReadOnly)
 }
 
 func testActionsRunnerGroups(t *testing.T) {
@@ -421,5 +422,84 @@ func testActionsRunnerRepo(t *testing.T) {
 
 		MakeRequest(t, NewRequest(t, "DELETE", runnerURL(runner.ID)).AddTokenAuth(writeToken), http.StatusNoContent)
 		MakeRequest(t, NewRequest(t, "GET", runnerURL(runner.ID)).AddTokenAuth(readToken), http.StatusNotFound)
+	})
+}
+
+func runnerIDs(resp *api.ActionRunnersResponse) []int64 {
+	ids := make([]int64, len(resp.Entries))
+	for i, r := range resp.Entries {
+		ids[i] = r.ID
+	}
+	return ids
+}
+
+func testActionsRunnerAvailableAndReadOnly(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	t.Run("UserAvailableIncludesGlobal", func(t *testing.T) {
+		token := getUserToken(t, "user1", auth_model.AccessTokenScopeReadUser)
+
+		resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/user/actions/runners").AddTokenAuth(token), http.StatusOK)
+		owned := DecodeJSON(t, resp, &api.ActionRunnersResponse{})
+		assert.ElementsMatch(t, []int64{34346}, runnerIDs(owned))
+
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/user/actions/runners?available=true").AddTokenAuth(token), http.StatusOK)
+		avail := DecodeJSON(t, resp, &api.ActionRunnersResponse{})
+		assert.ElementsMatch(t, []int64{34346, 34349}, runnerIDs(avail))
+	})
+
+	t.Run("OrgMemberReadOnlyAndAvailable", func(t *testing.T) {
+		// user4 is a non-owner member of org3
+		readToken := getUserToken(t, "user4", auth_model.AccessTokenScopeReadOrganization)
+		writeToken := getUserToken(t, "user4", auth_model.AccessTokenScopeWriteOrganization)
+		outsiderToken := getUserToken(t, "user5", auth_model.AccessTokenScopeReadOrganization)
+
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/org3/actions/runners"), http.StatusUnauthorized)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/org3/actions/runners?available=true").AddTokenAuth(outsiderToken), http.StatusForbidden)
+
+		resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/org3/actions/runners").AddTokenAuth(readToken), http.StatusOK)
+		owned := DecodeJSON(t, resp, &api.ActionRunnersResponse{})
+		assert.ElementsMatch(t, []int64{34347, 34350}, runnerIDs(owned))
+
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/org3/actions/runners?available=true").AddTokenAuth(readToken), http.StatusOK)
+		avail := DecodeJSON(t, resp, &api.ActionRunnersResponse{})
+		assert.ElementsMatch(t, []int64{34347, 34350, 34349}, runnerIDs(avail))
+
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/org3/actions/runners/34347").AddTokenAuth(readToken), http.StatusOK)
+		runner := DecodeJSON(t, resp, &api.ActionRunner{})
+		assert.Equal(t, int64(34347), runner.ID)
+
+		MakeRequest(t, NewRequest(t, "POST", "/api/v1/orgs/org3/actions/runners/registration-token").AddTokenAuth(writeToken), http.StatusForbidden)
+		MakeRequest(t, newRunnerUpdateRequest(t, "/api/v1/orgs/org3/actions/runners/34347", true).AddTokenAuth(writeToken), http.StatusForbidden)
+		MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/orgs/org3/actions/runners/34347").AddTokenAuth(writeToken), http.StatusForbidden)
+	})
+
+	t.Run("RepoReaderReadOnlyAndAvailable", func(t *testing.T) {
+		readToken := getUserToken(t, "user4", auth_model.AccessTokenScopeReadRepository)
+		writeToken := getUserToken(t, "user4", auth_model.AccessTokenScopeWriteRepository)
+		outsiderToken := getUserToken(t, "user5", auth_model.AccessTokenScopeReadRepository)
+
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/actions/runners"), http.StatusUnauthorized)
+
+		resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/actions/runners").AddTokenAuth(readToken), http.StatusOK)
+		owned := DecodeJSON(t, resp, &api.ActionRunnersResponse{})
+		assert.ElementsMatch(t, []int64{34348}, runnerIDs(owned))
+
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/actions/runners?available=true").AddTokenAuth(readToken), http.StatusOK)
+		avail := DecodeJSON(t, resp, &api.ActionRunnersResponse{})
+		assert.ElementsMatch(t, []int64{34348, 34349}, runnerIDs(avail))
+
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/actions/runners/34348").AddTokenAuth(readToken), http.StatusOK)
+		runner := DecodeJSON(t, resp, &api.ActionRunner{})
+		assert.Equal(t, int64(34348), runner.ID)
+
+		MakeRequest(t, NewRequest(t, "POST", "/api/v1/repos/user2/repo1/actions/runners/registration-token").AddTokenAuth(writeToken), http.StatusForbidden)
+		MakeRequest(t, newRunnerUpdateRequest(t, "/api/v1/repos/user2/repo1/actions/runners/34348", true).AddTokenAuth(writeToken), http.StatusForbidden)
+		MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/repos/user2/repo1/actions/runners/34348").AddTokenAuth(writeToken), http.StatusForbidden)
+
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/actions/runners?available=true").AddTokenAuth(outsiderToken), http.StatusNotFound)
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/actions/runners?available=true").AddTokenAuth(readToken), http.StatusOK)
+		orgRepoAvail := DecodeJSON(t, resp, &api.ActionRunnersResponse{})
+		assert.ElementsMatch(t, []int64{34347, 34350, 34349}, runnerIDs(orgRepoAvail))
 	})
 }

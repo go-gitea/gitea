@@ -14745,6 +14745,14 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "include global runners available to this organization",
+            "in": "query",
+            "name": "available",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -19267,6 +19275,14 @@
             "description": "filter by disabled status (true or false)",
             "in": "query",
             "name": "disabled",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "include inherited owner and global runners available to this repository",
+            "in": "query",
+            "name": "available",
             "schema": {
               "type": "boolean"
             }
@@ -36113,6 +36129,14 @@
             "description": "filter by disabled status (true or false)",
             "in": "query",
             "name": "disabled",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "include global runners available to this user",
+            "in": "query",
+            "name": "available",
             "schema": {
               "type": "boolean"
             }
