@@ -34,6 +34,7 @@ type EventWriterBaseImpl struct {
 	OutputWriteCloser io.WriteCloser // it will be closed when the event writer is stopped
 	GetPauseChan      func() chan struct{}
 
+	direct  bool // write in the caller's goroutine instead of queueing, for CLI commands
 	shared  bool
 	stopped chan struct{}
 }

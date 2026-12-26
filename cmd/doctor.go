@@ -6,7 +6,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	golog "log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,11 +96,6 @@ You should back-up your database before doing this and ensure that your database
 }
 
 func runRecreateTable(ctx context.Context, cmd *cli.Command) error {
-	// Redirect the default golog to here
-	golog.SetFlags(0)
-	golog.SetPrefix("")
-	golog.SetOutput(log.LoggerToWriter(log.GetLogger(log.DEFAULT).Info))
-
 	debug := cmd.Bool("debug")
 	setting.MustInstalled()
 	setting.LoadDBSetting()
@@ -141,14 +135,15 @@ func runRecreateTable(ctx context.Context, cmd *cli.Command) error {
 
 func setupDoctorDefaultLogger(cmd *cli.Command, colorize bool) {
 	// Silence the default loggers
-	setupConsoleLogger(log.FATAL, log.CanColorStderr, os.Stderr)
+	log.SetupStderrLogger(log.DEFAULT, "console-stderr", log.FATAL)
 
 	logFile := cmd.String("log-file")
 	switch logFile {
 	case "":
 		return // if no doctor log-file is set, do not show any log from default logger
 	case "-":
-		setupConsoleLogger(log.TRACE, colorize, os.Stdout)
+		writeMode := log.WriterMode{Level: log.TRACE, Colorize: colorize, WriterOption: log.WriterConsoleOption{}}
+		log.GetManager().GetLogger(log.DEFAULT).ReplaceAllWriters(log.NewEventWriterConsole("console-default", writeMode))
 	default:
 		logFile, _ = filepath.Abs(logFile)
 		writeMode := log.WriterMode{Level: log.TRACE, WriterOption: log.WriterFileOption{FileName: logFile}}
@@ -168,11 +163,6 @@ func runDoctorCheck(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	setupDoctorDefaultLogger(cmd, colorize)
-
-	// Finally redirect the default golang's log to here
-	golog.SetFlags(0)
-	golog.SetPrefix("")
-	golog.SetOutput(log.LoggerToWriter(log.GetLogger(log.DEFAULT).Info))
 
 	if cmd.IsSet("list") {
 		w := tabwriter.NewWriter(os.Stdout, 0, 8, 1, '\t', 0)

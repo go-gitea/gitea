@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	golog "log"
 	"os"
 	"os/signal"
 	"strings"
@@ -85,20 +86,6 @@ func installSignals() (context.Context, context.CancelFunc) {
 	return ctx, cancel
 }
 
-func setupConsoleLogger(level log.Level, colorize bool, out io.Writer) {
-	if out != os.Stdout && out != os.Stderr {
-		panic("setupConsoleLogger can only be used with os.Stdout or os.Stderr")
-	}
-
-	writeMode := log.WriterMode{
-		Level:        level,
-		Colorize:     colorize,
-		WriterOption: log.WriterConsoleOption{Stderr: out == os.Stderr},
-	}
-	writer := log.NewEventWriterConsole("console-default", writeMode)
-	log.GetManager().GetLogger(log.DEFAULT).ReplaceAllWriters(writer)
-}
-
 func globalBool(c *cli.Command, name string) bool {
 	for _, ctx := range c.Lineage() {
 		if ctx.Bool(name) {
@@ -126,6 +113,11 @@ func PrepareConsoleLoggerLevel(defaultLevel log.Level) func(context.Context, *cl
 			level = log.TRACE
 		}
 		log.SetupStderrLogger(log.DEFAULT, "console-stderr", level)
+
+		// packages that use Go's standard logger should follow the same rules
+		golog.SetFlags(0)
+		golog.SetPrefix("")
+		golog.SetOutput(log.LoggerToWriter(log.GetLogger(log.DEFAULT).Info))
 		return ctx, nil
 	}
 }

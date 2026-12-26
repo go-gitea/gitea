@@ -4,12 +4,15 @@
 package log
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type dummyWriter struct {
@@ -183,4 +186,25 @@ func TestProtectSensitiveInfo(t *testing.T) {
 	assert.Equal(t, "mailto:user@example.com", protectSensitiveInfo("mailto:user@example.com"))
 	assert.Equal(t, "https://example.com", protectSensitiveInfo("https://example.com"))
 	assert.Equal(t, "https://_masked_@example.com/path?k=_", protectSensitiveInfo("https://u:p@example.com/path?k=v#hash"))
+}
+
+func TestSetupStderrLogger(t *testing.T) {
+	stderr, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	require.NoError(t, err)
+	defer stderr.Close()
+	oldStderr, oldColor := os.Stderr, CanColorStderr
+	os.Stderr, CanColorStderr = stderr, false
+	defer func() { os.Stderr, CanColorStderr = oldStderr, oldColor }()
+
+	SetupStderrLogger("test-cli", "console-stderr", INFO)
+	logger := GetLogger("test-cli")
+	defer GetManager().GetLogger("test-cli").ReplaceAllWriters()
+	logger.Debug("hidden")
+	logger.Info("progress %d", 1)
+	logger.Warn("problem")
+	_, _ = stderr.WriteString("Command error\n")
+
+	output, err := os.ReadFile(stderr.Name())
+	require.NoError(t, err)
+	assert.Equal(t, "progress 1\n[WARN] problem\nCommand error\n", string(output)) // in order, without flushing the logger
 }

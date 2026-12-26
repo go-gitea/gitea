@@ -106,7 +106,7 @@ type assetFile struct {
 }
 
 func initEmbeddedExtractor(c *cli.Command) error {
-	setupConsoleLogger(log.ERROR, log.CanColorStderr, os.Stderr)
+	log.SetupStderrLogger(log.DEFAULT, "console-stderr", log.ERROR)
 
 	patterns, err := compileCollectPatterns(c.Args().Slice())
 	if err != nil {

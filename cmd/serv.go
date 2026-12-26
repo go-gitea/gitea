@@ -28,6 +28,7 @@ import (
 	"gitea.dev/modules/process"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/agit"
 	"gitea.dev/services/lfs"
 
@@ -55,11 +56,7 @@ func newServCommand() *cli.Command {
 }
 
 func setup(ctx context.Context, debug bool) {
-	if debug {
-		setupConsoleLogger(log.TRACE, false, os.Stderr)
-	} else {
-		setupConsoleLogger(log.FATAL, false, os.Stderr)
-	}
+	log.SetupStderrLogger(log.DEFAULT, "console-stderr", util.Iif(debug, log.TRACE, log.FATAL))
 	setting.MustInstalled()
 	if _, err := os.Stat(setting.RepoRootPath); err != nil {
 		_ = fail(ctx, "Unable to access repository path", "Unable to access repository path %q, err: %v", setting.RepoRootPath, err)

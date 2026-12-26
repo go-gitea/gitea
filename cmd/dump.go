@@ -127,7 +127,7 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 		defer outFile.Close()
 	}
 
-	setupConsoleLogger(util.Iif(quite, log.WARN, log.INFO), log.CanColorStderr, os.Stderr)
+	log.SetupStderrLogger(log.DEFAULT, "console-stderr", util.Iif(quite, log.WARN, log.INFO))
 
 	setting.LoadSettings() // cannot access session settings otherwise
 
