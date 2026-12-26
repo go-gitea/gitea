@@ -212,9 +212,9 @@ func createDingtalkPayload(title, text, singleTitle, singleURL string) DingtalkP
 	}
 }
 
-func newDingtalkRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
+func newDingtalkRequest(ctx context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
 	var pc payloadConvertor[DingtalkPayload] = dingtalkConvertor{}
-	return newJSONRequest(pc, w, t, true)
+	return newJSONRequest(ctx, pc, w, t, true)
 }
 
 func init() {

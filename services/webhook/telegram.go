@@ -216,7 +216,7 @@ func createTelegramPayloadHTML(msgHTML string) TelegramPayload {
 	}
 }
 
-func newTelegramRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
+func newTelegramRequest(ctx context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
 	u, err := url.Parse(w.URL)
 	if err != nil {
 		return nil, nil, err
@@ -226,7 +226,7 @@ func newTelegramRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_
 		w.URL = u.String()
 	}
 	var pc payloadConvertor[TelegramPayload] = telegramConvertor{}
-	return newJSONRequest(pc, w, t, true)
+	return newJSONRequest(ctx, pc, w, t, true)
 }
 
 func init() {
