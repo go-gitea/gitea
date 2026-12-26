@@ -104,8 +104,10 @@ func UpdateReviewState(ctx context.Context, userID, pullID int64, commitSHA stri
 	engine := db.GetEngine(ctx)
 	if !exists {
 		log.Trace("Inserting new review for user %d, repo %d, commit %s with the updated files %v.", userID, pullID, commitSHA, review.UpdatedFiles)
-		_, err := engine.Insert(review)
-		return nil, err
+		if _, err := engine.Insert(review); err != nil {
+			return nil, err
+		}
+		return review, nil
 	}
 	log.Trace("Updating already existing review with ID %d (user %d, repo %d, commit %s) with the updated files %v.", review.ID, userID, pullID, commitSHA, review.UpdatedFiles)
 	_, err = engine.ID(review.ID).Cols("updated_files").Update(review)

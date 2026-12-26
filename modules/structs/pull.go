@@ -195,6 +195,22 @@ type EditPullRequestOption struct {
 	ContentVersion *int `json:"content_version"`
 }
 
+// PullRequestViewedFiles represents the files of a pull request marked as viewed by the authenticated user
+type PullRequestViewedFiles struct {
+	// The head commit SHA the viewed state was recorded against
+	CommitSHA string `json:"commit_sha"`
+	// The viewed state of each file, keyed by filename; unviewed files are omitted
+	Files map[string]string `json:"files"`
+}
+
+// UpdatePullRequestViewedFilesOption options when updating the viewed files of a pull request
+type UpdatePullRequestViewedFilesOption struct {
+	// The viewed state of each file, keyed by filename; true marks the file as viewed and false as unviewed
+	Files map[string]bool `json:"files"`
+	// The head commit SHA to record the viewed state against, defaults to the pull request head commit
+	HeadCommitSHA string `json:"head_commit_sha"`
+}
+
 // ChangedFile store information about files affected by the pull request
 type ChangedFile struct {
 	// The name of the changed file
