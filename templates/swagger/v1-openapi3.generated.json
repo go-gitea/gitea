@@ -15301,12 +15301,6 @@
           }
         ],
         "responses": {
-          "200": {
-            "$ref": "#/components/responses/ActionVariable"
-          },
-          "201": {
-            "description": "response when deleting a variable"
-          },
           "204": {
             "description": "response when deleting a variable"
           },
@@ -15432,9 +15426,6 @@
           "x-originalParamName": "body"
         },
         "responses": {
-          "201": {
-            "description": "response when updating an org-level variable"
-          },
           "204": {
             "description": "response when updating an org-level variable"
           },
@@ -18228,7 +18219,7 @@
           }
         ],
         "responses": {
-          "201": {
+          "204": {
             "$ref": "#/components/responses/empty"
           },
           "default": {
@@ -20556,12 +20547,6 @@
           }
         ],
         "responses": {
-          "200": {
-            "$ref": "#/components/responses/ActionVariable"
-          },
-          "201": {
-            "description": "response when deleting a variable"
-          },
           "204": {
             "description": "response when deleting a variable"
           },
@@ -20714,9 +20699,6 @@
           "x-originalParamName": "body"
         },
         "responses": {
-          "201": {
-            "description": "response when updating a repo-level variable"
-          },
           "204": {
             "description": "response when updating a repo-level variable"
           },
@@ -23086,7 +23068,7 @@
           "x-originalParamName": "body"
         },
         "responses": {
-          "200": {
+          "201": {
             "$ref": "#/components/responses/FileResponse"
           },
           "default": {
@@ -26081,7 +26063,7 @@
           "x-originalParamName": "body"
         },
         "responses": {
-          "200": {
+          "201": {
             "$ref": "#/components/responses/Issue"
           },
           "default": {
@@ -26553,7 +26535,7 @@
           "x-originalParamName": "body"
         },
         "responses": {
-          "200": {
+          "201": {
             "$ref": "#/components/responses/Issue"
           },
           "default": {
@@ -34250,7 +34232,7 @@
           "x-originalParamName": "body"
         },
         "responses": {
-          "200": {
+          "201": {
             "$ref": "#/components/responses/Tag"
           },
           "default": {
@@ -34874,6 +34856,9 @@
           "x-originalParamName": "body"
         },
         "responses": {
+          "201": {
+            "$ref": "#/components/responses/Repository"
+          },
           "202": {
             "$ref": "#/components/responses/Repository"
           },
@@ -36518,9 +36503,6 @@
           }
         ],
         "responses": {
-          "201": {
-            "description": "response when deleting a variable"
-          },
           "204": {
             "description": "response when deleting a variable"
           },
@@ -36619,9 +36601,6 @@
           "x-originalParamName": "body"
         },
         "responses": {
-          "201": {
-            "description": "response when updating a variable"
-          },
           "204": {
             "description": "response when updating a variable"
           },
@@ -37172,7 +37151,7 @@
       "post": {
         "operationId": "userVerifyGPGKey",
         "responses": {
-          "201": {
+          "200": {
             "$ref": "#/components/responses/GPGKey"
           },
           "default": {
