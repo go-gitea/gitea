@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -148,10 +149,13 @@ func TestAPIAdminAccessAndSSHKeys(t *testing.T) {
 				AddTokenAuth(token)
 			resp := MakeRequest(t, req, http.StatusOK)
 
-			assert.Equal(t, "29", resp.Header().Get("X-Total-Count"))
+			assert.Equal(t, "30", resp.Header().Get("X-Total-Count"))
 
 			crons := DecodeJSON(t, resp, []api.Cron{})
-			assert.Len(t, crons, 29)
+			assert.Len(t, crons, 30)
+			assert.True(t, slices.ContainsFunc(crons, func(cron api.Cron) bool {
+				return cron.Name == "recover_stalled_pending_jobs"
+			}), "Cron list should include the stalled Actions recovery task")
 		})
 
 		t.Run("Execute", func(t *testing.T) {
