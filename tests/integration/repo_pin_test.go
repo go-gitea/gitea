@@ -29,8 +29,8 @@ func TestRepoPin(t *testing.T) {
 		}), " "))
 	}
 
-	ownerToken := getTokenForLoggedInUser(t, owner, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadRepository)
-	memberToken := getTokenForLoggedInUser(t, member, auth_model.AccessTokenScopeReadOrganization)
+	ownerToken := getTokenForLoggedInUser(t, owner, auth_model.AccessTokenScopeWriteUser, auth_model.AccessTokenScopeWriteOrganization, auth_model.AccessTokenScopeWriteRepository)
+	memberToken := getTokenForLoggedInUser(t, member, auth_model.AccessTokenScopeWriteOrganization)
 	assertAPIPinned := func(token, path, total string, fullNames ...string) {
 		t.Helper()
 		resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1"+path).AddTokenAuth(token), http.StatusOK)
@@ -59,6 +59,15 @@ func TestRepoPin(t *testing.T) {
 	}
 	assertAPIPinned(ownerToken, "/users/user2/pinned", "3", "user2/repo2", "user2/repo1", "org3/repo3")
 
+	requestAPI := func(token, method, path string, status int) {
+		t.Helper()
+		MakeRequest(t, NewRequest(t, method, "/api/v1"+path).AddTokenAuth(token), status)
+	}
+	requestAPI(ownerToken, "PATCH", "/user/pinned/org3/repo3/1", http.StatusNoContent)
+	requestAPI(ownerToken, "DELETE", "/user/pinned/user2/repo1", http.StatusNoContent)
+	requestAPI(ownerToken, "PUT", "/user/pinned/user2/repo15", http.StatusNoContent)
+	assertAPIPinned(ownerToken, "/user/pinned", "3", "org3/repo3", "user2/repo2", "user2/repo15")
+
 	owner.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/action/pin?org=true"), http.StatusNotFound)
 	member.MakeRequest(t, NewRequest(t, "POST", "/org3/repo3/action/pin?org=true"), http.StatusNotFound)
 	owner.MakeRequest(t, NewRequest(t, "POST", "/org3/repo3/action/pin?org=true"), http.StatusOK)
@@ -70,4 +79,12 @@ func TestRepoPin(t *testing.T) {
 	member.MakeRequest(t, NewRequest(t, "POST", "/org3/repo3/action/unpin?org=true"), http.StatusNotFound)
 	owner.MakeRequest(t, NewRequest(t, "POST", "/org3/repo3/action/unpin?org=true"), http.StatusOK)
 	assertPinned(owner, "/org3", "")
+
+	requestAPI(memberToken, "PUT", "/orgs/org3/pinned/repo3", http.StatusForbidden)
+	requestAPI(ownerToken, "PUT", "/orgs/org3/pinned/repo3", http.StatusNoContent)
+	requestAPI(ownerToken, "PUT", "/orgs/org3/pinned/repo5", http.StatusNoContent)
+	requestAPI(ownerToken, "PATCH", "/orgs/org3/pinned/repo5/1", http.StatusNoContent)
+	assertAPIPinned(ownerToken, "/orgs/org3/pinned", "2", "org3/repo5", "org3/repo3")
+	requestAPI(ownerToken, "DELETE", "/orgs/org3/pinned/repo5", http.StatusNoContent)
+	assertAPIPinned(ownerToken, "/orgs/org3/pinned", "1", "org3/repo3")
 }
