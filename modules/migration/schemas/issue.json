@@ -11,6 +11,10 @@
 		"description": "Unique identifier, relative to the repository.",
 		"type": "number"
 	    },
+	    "foreignindex": {
+		"description": "Issue identifier at the source forge in YAML dumps.",
+		"type": "integer"
+	    },
 	    "poster_id": {
 		"description": "Unique identifier of the user who authored the issue.",
 		"type": "number"

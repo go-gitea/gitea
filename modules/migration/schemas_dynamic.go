@@ -11,6 +11,8 @@ import (
 	"path"
 	"path/filepath"
 
+	"gitea.dev/modules/setting"
+
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -27,12 +29,8 @@ func openSchema(s string) (any, error) {
 	//
 	if _, err := os.Stat(filename); os.IsNotExist(err) {
 		filename = filepath.Join("schemas", basename)
-		//
-		// Integration tests run from the git root directory, not the
-		// directory in which the test source is located.
-		//
 		if _, err := os.Stat(filename); os.IsNotExist(err) {
-			filename = filepath.Join("modules/migration/schemas", basename)
+			filename = filepath.Join(setting.StaticRootPath, "modules/migration/schemas", basename)
 		}
 	}
 	f, err := os.Open(filename)

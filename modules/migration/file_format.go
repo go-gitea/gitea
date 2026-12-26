@@ -23,18 +23,36 @@ func (l *schemaLoader) Load(url string) (any, error) {
 	return openSchema(url)
 }
 
-// Load project data from file, with optional validation
-func Load(filename string, data any, validation bool) error {
-	isJSON := strings.HasSuffix(filename, ".json")
+// FileDecoder reuses compiled schemas across files in one repository dump.
+type FileDecoder struct {
+	compiler *jsonschema.Compiler
+}
 
+func NewFileDecoder(validation bool) *FileDecoder {
+	decoder := &FileDecoder{}
+	if validation {
+		decoder.compiler = jsonschema.NewCompiler()
+		decoder.compiler.UseLoader(&schemaLoader{})
+	}
+	return decoder
+}
+
+// Load project data from file, with optional validation.
+func Load(filename string, data any, validation bool) error {
 	bs, err := os.ReadFile(filename)
 	if err != nil {
 		return err
 	}
+	return NewFileDecoder(validation).decode(bs, data, strings.HasSuffix(filename, ".json"))
+}
 
-	if validation {
-		err := validate(bs, data, isJSON)
-		if err != nil {
+func (d *FileDecoder) DecodeYAML(bs []byte, data any) error {
+	return d.decode(bs, data, false)
+}
+
+func (d *FileDecoder) decode(bs []byte, data any, isJSON bool) error {
+	if d.compiler != nil {
+		if err := d.validate(bs, data, isJSON); err != nil {
 			return err
 		}
 	}
@@ -48,13 +66,7 @@ func unmarshal(bs []byte, data any, isJSON bool) error {
 	return yaml.Unmarshal(bs, data)
 }
 
-func getSchema(filename string) (*jsonschema.Schema, error) {
-	c := jsonschema.NewCompiler()
-	c.UseLoader(&schemaLoader{})
-	return c.Compile(filename)
-}
-
-func validate(bs []byte, datatype any, isJSON bool) error {
+func (d *FileDecoder) validate(bs []byte, datatype any, isJSON bool) error {
 	var v any
 	err := unmarshal(bs, &v, isJSON)
 	if err != nil {
@@ -66,15 +78,29 @@ func validate(bs []byte, datatype any, isJSON bool) error {
 
 	var schemaFilename string
 	switch datatype := datatype.(type) {
+	case *map[string]string:
+		schemaFilename = "metadata.json#/definitions/repository"
+	case *Topics:
+		schemaFilename = "metadata.json#/definitions/topics"
+	case *[]*Label:
+		schemaFilename = "metadata.json#/definitions/labels"
+	case *[]*Release:
+		schemaFilename = "metadata.json#/definitions/releases"
+	case *[]*PullRequest:
+		schemaFilename = "metadata.json#/definitions/pullRequests"
+	case *[]*Comment:
+		schemaFilename = "metadata.json#/definitions/comments"
+	case *[]*Review:
+		schemaFilename = "metadata.json#/definitions/reviews"
 	case *[]*Issue:
 		schemaFilename = "issue.json"
 	case *[]*Milestone:
 		schemaFilename = "milestone.json"
 	default:
-		return fmt.Errorf("file_format:validate: %T has not a validation implemented", datatype)
+		return fmt.Errorf("no migration schema for %T", datatype)
 	}
 
-	sch, err := getSchema(schemaFilename)
+	sch, err := d.compiler.Compile(schemaFilename)
 	if err != nil {
 		return err
 	}
