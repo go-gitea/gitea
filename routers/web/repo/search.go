@@ -21,11 +21,16 @@ func Search(ctx *context.Context) {
 	ctx.Data["PageIsViewCode"] = true
 	ctx.Data["Repo"] = ctx.Repo.Repository
 	engine := codesearch.GitGrep
-	if setting.Indexer.RepoIndexerEnabled {
-		engine = codesearch.Indexer
+	ref := git.RefName(ctx.FormTrim("ref"))
+	ctx.Data["SearchRef"] = ref
+	if ref == "" {
+		ref = git.RefNameFromBranch(ctx.Repo.Repository.DefaultBranch)
+		if setting.Indexer.RepoIndexerEnabled { // the indexer only has the default branch
+			engine = codesearch.Indexer
+		}
 	}
 	common.SearchCode(ctx, &codesearch.Options{
-		Engine: engine, RepoID: ctx.Repo.Repository.ID, GitRepo: ctx.Repo.GitRepo, Ref: git.RefNameFromBranch(ctx.Repo.Repository.DefaultBranch),
+		Engine: engine, RepoID: ctx.Repo.Repository.ID, GitRepo: ctx.Repo.GitRepo, Ref: ref,
 	})
 	if !ctx.Written() {
 		ctx.HTML(http.StatusOK, tplSearch)
