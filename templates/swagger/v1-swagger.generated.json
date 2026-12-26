@@ -27066,6 +27066,10 @@
           },
           "x-go-name": "ForcePushAllowlistUsernames"
         },
+        "ignore_committer_approvals": {
+          "type": "boolean",
+          "x-go-name": "IgnoreCommitterApprovals"
+        },
         "ignore_stale_approvals": {
           "type": "boolean",
           "x-go-name": "IgnoreStaleApprovals"
@@ -28218,6 +28222,10 @@
             "type": "string"
           },
           "x-go-name": "ForcePushAllowlistUsernames"
+        },
+        "ignore_committer_approvals": {
+          "type": "boolean",
+          "x-go-name": "IgnoreCommitterApprovals"
         },
         "ignore_stale_approvals": {
           "type": "boolean",
@@ -29968,6 +29976,10 @@
             "type": "string"
           },
           "x-go-name": "ForcePushAllowlistUsernames"
+        },
+        "ignore_committer_approvals": {
+          "type": "boolean",
+          "x-go-name": "IgnoreCommitterApprovals"
         },
         "ignore_stale_approvals": {
           "type": "boolean",

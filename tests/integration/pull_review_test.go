@@ -21,6 +21,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -337,6 +338,20 @@ func TestPullView_CodeOwner(t *testing.T) {
 
 			// and once the code owner has approved, the merge gate no longer blocks
 			assert.NoError(t, pull_service.CheckPullBranchProtections(t.Context(), pr, false))
+
+			ownerCommit := readmeBranchOptions("", "# Changed by the code owner\n")
+			ownerCommit.OldBranch = "codeowner-basebranch2"
+			ownerCommit.Author = &files_service.IdentityOptions{GitUserName: user5.Name, GitUserEmail: user5.Email}
+			ownerCommit.Committer = &files_service.IdentityOptions{GitUserName: user8.Name, GitUserEmail: user8.Email}
+			_, err = files_service.ChangeRepoFiles(t.Context(), repo, user2, ownerCommit)
+			require.NoError(t, err)
+			assert.True(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr))
+			ignoringRule := protectBranch
+			ignoringRule.IgnoreCommitterApprovals = true
+			assert.False(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &ignoringRule, pr))
+			commitUserIDs, err := pr.GetCommitUserIDs(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, container.SetOf(user2.ID, user5.ID, user8.ID), commitUserIDs)
 		})
 
 		t.Run("Forked Repo Pull Request", func(t *testing.T) {

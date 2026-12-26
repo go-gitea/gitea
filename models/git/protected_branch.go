@@ -74,6 +74,7 @@ type ProtectedBranchConfig struct {
 	DismissStaleApprovals         bool     `json:"dismiss_stale_approvals,omitzero"`
 	IgnoreStaleApprovals          bool     `json:"ignore_stale_approvals,omitzero"`
 	RequireLastPushApproval       bool     `json:"require_last_push_approval,omitzero"`
+	IgnoreCommitterApprovals      bool     `json:"ignore_committer_approvals,omitzero"`
 	RequireSignedCommits          bool     `json:"require_signed_commits,omitzero"`
 	RequiredLinearHistory         bool     `json:"required_linear_history,omitzero"`
 	ProtectedFilePatterns         string   `json:"protected_file_patterns,omitzero"`

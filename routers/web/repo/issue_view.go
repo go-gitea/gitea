@@ -1019,6 +1019,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 	if approvals < pb.RequiredApprovals {
 		reviewBlockers = append([]template.HTML{ctx.Locale.TrN(pb.RequiredApprovals, requiredKey1, requiredKeyN, pb.RequiredApprovals)}, reviewBlockers...)
 	}
+	if pb.IgnoreCommitterApprovals && len(reviewBlockers) > 0 {
+		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.committer_approvals_ignored"))
+	}
 	review := &pullMergeBoxSection{StatusIcon: "octicon-check", StatusIconClass: "tw-bg-green", SectionTitle: ctx.Locale.Tr("repo.pulls.changes_approved"), SectionDetails: reviewBlockers}
 	if approvals > 0 {
 		review.SectionDetails = append(review.SectionDetails, ctx.Locale.TrN(approvals, grantedKey1, grantedKeyN, approvals))

@@ -70,6 +70,7 @@ type BranchProtection struct {
 	DismissStaleApprovals         bool     `json:"dismiss_stale_approvals"`
 	IgnoreStaleApprovals          bool     `json:"ignore_stale_approvals"`
 	RequireLastPushApproval       bool     `json:"require_last_push_approval"`
+	IgnoreCommitterApprovals      bool     `json:"ignore_committer_approvals"`
 	RequireSignedCommits          bool     `json:"require_signed_commits"`
 	RequiredLinearHistory         bool     `json:"required_linear_history"`
 	ProtectedFilePatterns         string   `json:"protected_file_patterns"`
@@ -124,6 +125,7 @@ type CreateBranchProtectionOption struct {
 	DismissStaleApprovals         bool     `json:"dismiss_stale_approvals"`
 	IgnoreStaleApprovals          bool     `json:"ignore_stale_approvals"`
 	RequireLastPushApproval       bool     `json:"require_last_push_approval"`
+	IgnoreCommitterApprovals      bool     `json:"ignore_committer_approvals"`
 	RequireSignedCommits          bool     `json:"require_signed_commits"`
 	RequiredLinearHistory         bool     `json:"required_linear_history"`
 	ProtectedFilePatterns         string   `json:"protected_file_patterns"`
@@ -170,6 +172,7 @@ type EditBranchProtectionOption struct {
 	DismissStaleApprovals         *bool    `json:"dismiss_stale_approvals"`
 	IgnoreStaleApprovals          *bool    `json:"ignore_stale_approvals"`
 	RequireLastPushApproval       *bool    `json:"require_last_push_approval"`
+	IgnoreCommitterApprovals      *bool    `json:"ignore_committer_approvals"`
 	RequireSignedCommits          *bool    `json:"require_signed_commits"`
 	RequiredLinearHistory         *bool    `json:"required_linear_history"`
 	ProtectedFilePatterns         *string  `json:"protected_file_patterns"`

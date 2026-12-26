@@ -396,6 +396,14 @@ func TestAPIMergePull(t *testing.T) {
 			resp := performMerge(t, prDTO.Index, map[string]any{}, http.StatusMethodNotAllowed)
 			assert.Contains(t, resp.Body.String(), "most recent push")
 
+			testAPIEditBranchProtection(t, repo.DefaultBranch, &api.EditBranchProtectionOption{
+				RequiredApprovals: new(int64(1)), RequireLastPushApproval: new(false), IgnoreCommitterApprovals: new(true),
+			}, http.StatusOK)
+			resp = performMerge(t, prDTO.Index, map[string]any{}, http.StatusMethodNotAllowed)
+			assert.Contains(t, resp.Body.String(), "enough approvals")
+			resp = MakeRequest(t, NewRequestf(t, http.MethodGet, "/user2/repo1/pulls/%d", prDTO.Index), http.StatusOK)
+			AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `.merge-section:contains("Approvals by users who added commits")`, true)
+
 			testSubmitReview(t, loginUser(t, "user5"), repo.OwnerName, repo.Name, prIndex, pushed.Commit.SHA, "approve", http.StatusOK)
 			performMerge(t, prDTO.Index, map[string]any{})
 		})
