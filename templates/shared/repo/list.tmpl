@@ -21,7 +21,7 @@
 							{{end}}
 							{{if .IsPrivate}}
 								<span class="ui basic label">{{ctx.Locale.Tr "repo.desc.private"}}</span>
-							{{else}}
+							{{else if .Owner}}
 								{{if .Owner.Visibility.IsPrivate}}
 									<span class="ui basic label">{{ctx.Locale.Tr "repo.desc.internal"}}</span>
 								{{end}}

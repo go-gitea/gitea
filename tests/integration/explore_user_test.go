@@ -7,9 +7,13 @@ import (
 	"net/http"
 	"testing"
 
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestExploreUser(t *testing.T) {
@@ -51,6 +55,29 @@ func TestExploreUser(t *testing.T) {
 		for _, c := range cases404 {
 			req := NewRequest(t, "GET", c).SetHeader("Accept", "text/html")
 			MakeRequest(t, req, http.StatusNotFound)
+		}
+	})
+
+	t.Run("MissingRepoOwner", func(t *testing.T) {
+		owner := user_model.NewActionsUser()
+		fork := &repo_model.Repository{
+			OwnerID:   owner.ID,
+			OwnerName: owner.Name,
+			Name:      "orphaned-fork",
+			LowerName: "orphaned-fork",
+			IsFork:    true,
+			ForkID:    1,
+		}
+		require.NoError(t, db.Insert(t.Context(), fork))
+
+		session := loginUser(t, "user1")
+		for _, path := range []string{
+			"/explore/repos?q=" + fork.Name,
+			"/user2/repo1/forks",
+			"/-/admin/repos?q=" + fork.Name,
+		} {
+			resp := session.MakeRequest(t, NewRequest(t, "GET", path), http.StatusOK)
+			assert.Contains(t, resp.Body.String(), `href="`+fork.Link()+`"`, path)
 		}
 	})
 }
