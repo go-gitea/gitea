@@ -203,24 +203,31 @@ func GetAllCommits(ctx *context.APIContext) {
 		err               error
 	)
 
-	if len(path) == 0 {
-		var baseCommit *git.Commit
-		if len(sha) == 0 {
-			// no sha supplied - use default branch
-			baseCommit, err = ctx.Repo.GitRepo.GetBranchCommit(ctx, ctx.Repo.Repository.DefaultBranch)
-			if err != nil {
-				ctx.APIErrorInternal(err)
-				return
-			}
-		} else {
-			// get commit specified by sha
-			baseCommit, err = ctx.Repo.GitRepo.GetCommit(ctx, sha)
-			if err != nil {
-				ctx.APIErrorAuto(err)
-				return
-			}
+	var baseCommit *git.Commit
+	if len(sha) == 0 {
+		// no sha supplied - use default branch
+		baseCommit, err = ctx.Repo.GitRepo.GetBranchCommit(ctx, ctx.Repo.Repository.DefaultBranch)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
 		}
+	} else {
+		// get commit specified by sha
+		baseCommit, err = ctx.Repo.GitRepo.GetCommit(ctx, sha)
+		if err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
+	}
 
+	if not != "" {
+		if _, err = ctx.Repo.GitRepo.GetCommit(ctx, not); err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
+	}
+
+	if len(path) == 0 {
 		// Total commit count
 		commitsCountTotal, err = git.CommitsCount(ctx, ctx.Repo.Repository, git.CommitsCountOptions{
 			Not:      not,
@@ -240,14 +247,10 @@ func GetAllCommits(ctx *context.APIContext) {
 			return
 		}
 	} else {
-		if len(sha) == 0 {
-			sha = ctx.Repo.Repository.DefaultBranch
-		}
-
 		commitsCountTotal, err = git.CommitsCount(ctx, ctx.Repo.Repository,
 			git.CommitsCountOptions{
 				Not:      not,
-				Revision: []string{sha},
+				Revision: []string{baseCommit.ID.String()},
 				RelPath:  []string{path},
 				Since:    since,
 				Until:    until,
@@ -267,7 +270,7 @@ func GetAllCommits(ctx *context.APIContext) {
 			totalWithoutDate, err := git.CommitsCount(ctx, ctx.Repo.Repository,
 				git.CommitsCountOptions{
 					Not:      not,
-					Revision: []string{sha},
+					Revision: []string{baseCommit.ID.String()},
 					RelPath:  []string{path},
 				})
 			if err != nil {
@@ -282,7 +285,7 @@ func GetAllCommits(ctx *context.APIContext) {
 
 		commits, _, err = ctx.Repo.GitRepo.CommitsByFileAndRange(ctx,
 			git.CommitsByFileAndRangeOptions{
-				Revision: sha,
+				Revision: baseCommit.ID.String(),
 				File:     path,
 				Not:      not,
 				Page:     listOptions.Page,
