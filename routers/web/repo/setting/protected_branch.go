@@ -214,6 +214,7 @@ func SettingsProtectedBranchPost(ctx *context.Context) {
 		protectBranch.CanPush = false
 		protectBranch.EnableWhitelist = false
 	}
+	protectBranch.CanCreateFromExisting = f.CanCreateFromExisting
 
 	switch f.EnableForcePush {
 	case "all":
