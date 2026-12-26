@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 )
 
 // Update updates pull request with base branch.
@@ -49,7 +50,7 @@ func Update(pr *issues_model.PullRequest, doer *user_model.User, message string,
 		if err != nil {
 			return err
 		} else if diffCount.Behind == 0 {
-			return fmt.Errorf("HeadBranch of PR %d is up to date", pr.Index)
+			return util.ErrorWrap(util.ErrUnprocessableContent, "pull request is already up to date")
 		}
 	}
 

@@ -58,6 +58,7 @@ func TestAPIPullUpdate(t *testing.T) {
 		pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
 		assert.Equal(t, diffCount.Behind, pr.CommitsBehind)
 		assert.Equal(t, diffCount.Ahead, pr.CommitsAhead)
+		session.MakeRequest(t, req, http.StatusUnprocessableEntity)
 	})
 }
 
