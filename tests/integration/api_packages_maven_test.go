@@ -4,6 +4,8 @@
 package integration
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -16,6 +18,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/packages/maven"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
@@ -284,6 +287,99 @@ func TestPackageMaven(t *testing.T) {
 		putFile(t, "/maven-metadata.xml", "test", http.StatusOK)
 		putFile(t, fmt.Sprintf("/%s/maven-metadata.xml", snapshotVersion), "test", http.StatusCreated)
 		putFile(t, fmt.Sprintf("/%s/maven-metadata.xml", snapshotVersion), "test-overwrite", http.StatusCreated)
+	})
+
+	t.Run("IvyCompatibility", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		ivyGroupID := "org.ivy"
+		ivyArtifactID := "ivy-project"
+		ivyVersion := "1.0.0"
+		ivyPackageName := ivyGroupID + ":" + ivyArtifactID
+		ivyRoot := fmt.Sprintf("/api/packages/%s/maven/%s/%s", user.Name, strings.ReplaceAll(ivyGroupID, ".", "/"), ivyArtifactID)
+		ivyXMLName := "ivy-" + ivyVersion + ".xml"
+		ivyXMLContent := `<ivy-module version="2.0"><info organisation="org.ivy" module="ivy-project" revision="1.0.0"/></ivy-module>`
+		versionedArtifact := ivyArtifactID + "-" + ivyVersion + ".jar"
+		defaultArtifact := ivyArtifactID + ".jar"
+		sourcesArtifact := ivyArtifactID + "-" + ivyVersion + "-sources.jar"
+
+		putIvyFile := func(t *testing.T, filename, content string, expectedStatus int) {
+			req := NewRequestWithBody(t, "PUT", fmt.Sprintf("%s/%s/%s", ivyRoot, ivyVersion, filename), strings.NewReader(content)).AddBasicAuth(user.Name)
+			MakeRequest(t, req, expectedStatus)
+		}
+
+		putIvyFile(t, ivyXMLName, ivyXMLContent, http.StatusCreated)
+		putIvyFile(t, versionedArtifact, "ivy-versioned-jar", http.StatusCreated)
+		putIvyFile(t, defaultArtifact, "ivy-default-jar", http.StatusCreated)
+		putIvyFile(t, defaultArtifact, "duplicate", http.StatusConflict)
+		putIvyFile(t, sourcesArtifact, "ivy-sources-jar", http.StatusCreated)
+
+		// Ivy publishes checksum files next to each artifact by default, they are verified but not stored
+		ivyXMLSHA1 := sha1.Sum([]byte(ivyXMLContent))
+		putIvyFile(t, ivyXMLName+".sha1", hex.EncodeToString(ivyXMLSHA1[:]), http.StatusOK)
+		putIvyFile(t, ivyXMLName+".sha1", "invalid", http.StatusBadRequest)
+
+		// Ivy probes the checksum path with HEAD before uploading it and refuses to publish when it exists,
+		// the registry generates it from the stored file so publishing needs overwrite="true"
+		req := NewRequest(t, "HEAD", fmt.Sprintf("%s/%s/%s.sha1", ivyRoot, ivyVersion, ivyXMLName)).AddBasicAuth(user.Name)
+		MakeRequest(t, req, http.StatusOK)
+
+		// Ivy selects credentials by host and realm, the help text documents this realm
+		req = NewRequestWithBody(t, "PUT", fmt.Sprintf("%s/%s/%s", ivyRoot, ivyVersion, "unauthorized.jar"), strings.NewReader("unauthorized"))
+		resp := MakeRequest(t, req, http.StatusUnauthorized)
+		assert.Equal(t, `Basic realm="Gitea Package API"`, resp.Header().Get("WWW-Authenticate"))
+
+		pvs, err := packages.GetVersionsByPackageName(t.Context(), user.ID, packages.TypeMaven, ivyPackageName)
+		require.NoError(t, err)
+		assert.Len(t, pvs, 1)
+
+		pv, err := packages.GetVersionByNameAndVersion(t.Context(), user.ID, packages.TypeMaven, ivyPackageName, ivyVersion)
+		require.NoError(t, err)
+
+		pd, err := packages.GetPackageDescriptor(t.Context(), pv)
+		require.NoError(t, err)
+		assert.Nil(t, pd.Metadata)
+
+		pfs, err := packages.GetFilesByVersionID(t.Context(), pv.ID)
+		require.NoError(t, err)
+		require.Len(t, pfs, 4)
+		pfNames := make([]string, 0, len(pfs))
+		for _, pf := range pfs {
+			pfNames = append(pfNames, pf.Name)
+		}
+		assert.ElementsMatch(t, []string{ivyXMLName, versionedArtifact, defaultArtifact, sourcesArtifact}, pfNames)
+
+		req = NewRequest(t, "HEAD", fmt.Sprintf("%s/%s/%s", ivyRoot, ivyVersion, ivyXMLName)).AddBasicAuth(user.Name)
+		resp = MakeRequest(t, req, http.StatusOK)
+		assert.Equal(t, strconv.Itoa(len(ivyXMLContent)), resp.Header().Get("Content-Length"))
+		assert.NotEmpty(t, resp.Header().Get("Last-Modified"))
+
+		req = NewRequest(t, "GET", fmt.Sprintf("%s/%s/%s", ivyRoot, ivyVersion, ivyXMLName)).AddBasicAuth(user.Name)
+		resp = MakeRequest(t, req, http.StatusOK)
+		assert.Equal(t, ivyXMLContent, resp.Body.String())
+		assert.Equal(t, strconv.Itoa(len(ivyXMLContent)), resp.Header().Get("Content-Length"))
+
+		req = NewRequest(t, "HEAD", fmt.Sprintf("%s/%s/%s", ivyRoot, ivyVersion, defaultArtifact)).AddBasicAuth(user.Name)
+		resp = MakeRequest(t, req, http.StatusOK)
+		checkHeaders(t, resp.Header(), "application/java-archive", int64(len("ivy-default-jar")))
+
+		req = NewRequest(t, "GET", fmt.Sprintf("%s/%s/%s", ivyRoot, ivyVersion, defaultArtifact)).AddBasicAuth(user.Name)
+		resp = MakeRequest(t, req, http.StatusOK)
+		checkHeaders(t, resp.Header(), "application/java-archive", int64(len("ivy-default-jar")))
+		assert.Equal(t, "ivy-default-jar", resp.Body.String())
+
+		req = NewRequestf(t, "GET", "/%s/-/packages/maven/%s/%s", user.Name, url.QueryEscape(ivyPackageName), ivyVersion)
+		resp = MakeRequest(t, req, http.StatusOK)
+		assert.Contains(t, resp.Body.String(), `m2compatible="true"`)
+		assert.Contains(t, resp.Body.String(), `ivy-[revision].xml`)
+		assert.Contains(t, resp.Body.String(), "<code>Gitea Package API</code>")
+		assert.Contains(t, resp.Body.String(), `<code>overwrite="true"</code>`)
+		assert.Contains(t, resp.Body.String(), "<code>"+setting.AppURL+"api/packages/"+user.Name+"/maven</code>")
+
+		// versions without an Ivy descriptor do not show the Ivy section
+		req = NewRequestf(t, "GET", "/%s/-/packages/maven/%s/%s", user.Name, url.QueryEscape(groupID+":"+artifactID), packageVersion)
+		resp = MakeRequest(t, req, http.StatusOK)
+		assert.NotContains(t, resp.Body.String(), `m2compatible="true"`)
 	})
 
 	t.Run("InvalidFile", func(t *testing.T) {
