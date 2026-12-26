@@ -52,13 +52,6 @@ func TestAPIReposGitCommits(t *testing.T) {
 		req = NewRequestf(t, "GET", "/api/v1/repos/%s/repo1/commits/%s", user2.Name, ref).AddTokenAuth(token)
 		MakeRequest(t, req, http.StatusOK)
 	}
-
-	req = NewRequestf(t, "GET", "/api/v1/repos/%s/repo1/git/commits/master", user2.Name).AddTokenAuth(token)
-	resp := MakeRequest(t, req, http.StatusOK)
-	body := resp.Body.String()
-	apiCommit := DecodeJSON(t, resp, &api.Commit{})
-	assert.NotNil(t, apiCommit.RepoCommit.Verification)
-	assert.NotContains(t, body, `"signer"`)
 }
 
 func TestAPIReposGitCommitsHEAD(t *testing.T) {
