@@ -499,6 +499,7 @@ func EditUserPost(ctx *context.Context) {
 	}
 
 	if form.Email != "" {
+		oldEmail := u.Email
 		if err := user_service.ReplacePrimaryEmailAddress(ctx, u, form.Email); err != nil {
 			switch {
 			case user_model.IsErrEmailAlreadyUsed(err):
@@ -509,6 +510,9 @@ func EditUserPost(ctx *context.Context) {
 				ctx.ServerErrorAuto(err)
 			}
 			return
+		}
+		if !strings.EqualFold(oldEmail, u.Email) {
+			mailer.SendPrimaryEmailChangedMail(u, oldEmail, u.Email)
 		}
 		if !user_model.IsEmailDomainAllowed(form.Email) {
 			ctx.Flash.Warning(ctx.Tr("form.email_domain_is_not_allowed", form.Email))
@@ -549,6 +553,11 @@ func EditUserPost(ctx *context.Context) {
 	log.Trace("Account profile updated by admin (%s): %s", ctx.Doer.Name, u.Name)
 
 	if form.Reset2FA {
+		webAuthnCreds, err := auth.GetWebAuthnCredentialsByUID(ctx, u.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
 		totp, webAuthn, err := auth.DisableTwoFactor(ctx, u.ID)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
@@ -556,6 +565,16 @@ func EditUserPost(ctx *context.Context) {
 		}
 		if totp+webAuthn > 0 {
 			audit.Record(ctx, audit_model.UserTwoFactorDisable, u)
+		}
+		if totp > 0 {
+			mailer.SendTwoFactorDisabledMail(u)
+		}
+		if webAuthn > 0 {
+			keyNames := make([]string, 0, len(webAuthnCreds))
+			for _, cred := range webAuthnCreds {
+				keyNames = append(keyNames, cred.Name)
+			}
+			mailer.SendSecurityKeysRemovedMail(u, keyNames...)
 		}
 	}
 

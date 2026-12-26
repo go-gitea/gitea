@@ -22,6 +22,7 @@ import (
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
+	"gitea.dev/services/mailer"
 
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
@@ -60,6 +61,7 @@ func RegenerateScratchTwoFactor(ctx *context.Context) {
 	}
 
 	audit.Record(ctx, audit_model.UserTwoFactorRegenerate, ctx.Doer, "two_factor_id", t.ID)
+	mailer.SendTwoFactorRecoveryKeyRegeneratedMail(ctx.Doer)
 
 	ctx.Flash.Success(ctx.Tr("settings.twofa_scratch_token_regenerated", token))
 	ctx.Redirect(setting.AppSubURL + "/user/settings/security")
@@ -98,6 +100,7 @@ func DisableTwoFactor(ctx *context.Context) {
 	}
 
 	audit.Record(ctx, audit_model.UserTwoFactorDisable, ctx.Doer, "two_factor_id", t.ID)
+	mailer.SendTwoFactorDisabledMail(ctx.Doer)
 
 	ctx.Flash.Success(ctx.Tr("settings.twofa_disabled"))
 	ctx.Redirect(setting.AppSubURL + "/user/settings/security")
@@ -280,6 +283,7 @@ func EnrollTwoFactorPost(ctx *context.Context) {
 	}
 
 	audit.Record(ctx, audit_model.UserTwoFactorEnable, ctx.Doer)
+	mailer.SendTwoFactorEnabledMail(ctx.Doer)
 
 	ctx.Flash.Success(ctx.Tr("settings.twofa_enrolled", token))
 	ctx.Redirect(setting.AppSubURL + "/user/settings/security")

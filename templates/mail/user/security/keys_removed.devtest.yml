@@ -1,0 +1,6 @@
+Subject: Security keys were removed
+DisplayName: User Display Name
+Username: username
+KeyNames:
+  - YubiKey 5
+  - Backup key

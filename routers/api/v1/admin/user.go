@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	audit_model "gitea.dev/models/audit"
@@ -214,9 +215,13 @@ func EditUser(ctx *context.APIContext) {
 	}
 
 	if form.Email != nil {
+		oldEmail := ctx.ContextUser.Email
 		if err := user_service.ReplacePrimaryEmailAddress(ctx, ctx.ContextUser, *form.Email); err != nil {
 			ctx.APIErrorAuto(err)
 			return
+		}
+		if !strings.EqualFold(oldEmail, ctx.ContextUser.Email) {
+			mailer.SendPrimaryEmailChangedMail(ctx.ContextUser, oldEmail, ctx.ContextUser.Email)
 		}
 	}
 
