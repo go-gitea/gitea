@@ -51,6 +51,8 @@ func buildComposerContent(version string) string {
     "require": {
         "php": ">=7.2 || ^8.0"
     },
+    "conflict": {"gitea/old": "<1.0"},
+    "replace": {"gitea/legacy": "self.version"},
     "_comment": "` + comments + `"
 }`
 }
@@ -137,6 +139,8 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, packageType, cp.Type)
 		assert.Len(t, cp.Metadata.License, 1)
 		assert.Equal(t, license, cp.Metadata.License[0])
+		assert.Equal(t, map[string]string{"gitea/old": "<1.0"}, cp.Metadata.Conflict)
+		assert.Equal(t, map[string]string{"gitea/legacy": "self.version"}, cp.Metadata.Replace)
 	}
 
 	t.Run("ValidZip", func(t *testing.T) {

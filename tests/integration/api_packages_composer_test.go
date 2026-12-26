@@ -200,6 +200,7 @@ func TestPackageComposer(t *testing.T) {
 			req := NewRequest(t, "GET", fmt.Sprintf("%s/p2/%s/%s.json", url, vendorName, projectName)).
 				AddBasicAuth(user.Name)
 			resp := MakeRequest(t, req, http.StatusOK)
+			assert.NotContains(t, resp.Body.String(), "minified")
 
 			result := DecodeJSON(t, resp, &composer.PackageMetadataResponse{})
 
