@@ -40,6 +40,35 @@ test('security key survives credProtect', async ({page, request, browserName}) =
   await expect(page).toHaveURL(signedIn);
 });
 
+// regression: requiring a discoverable credential rejected security keys that cannot store one
+test('security key without discoverable credentials registers as second factor', async ({page, request, browserName}) => {
+  test.skip(browserName !== 'chromium', 'only the CDP authenticator can lack resident key support'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
+
+  const username = `e2e-nonresident-${randomString(8)}`;
+  await apiCreateUser(request, username);
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  const {authenticatorId} = await cdp.send('WebAuthn.addVirtualAuthenticator', {options: {
+    protocol: 'ctap2',
+    transport: 'usb',
+    hasResidentKey: false,
+    hasUserVerification: true,
+    isUserVerified: true,
+  }});
+
+  await loginUser(page, username);
+  await registerKey(page, 'e2e-key');
+  await expect(page.getByText('e2e-key')).toBeVisible();
+
+  const {credentials} = await cdp.send('WebAuthn.getCredentials', {authenticatorId});
+  expect(credentials).toHaveLength(1);
+  expect(credentials[0].isResidentCredential).toBe(false);
+
+  await signInWithPassword(page, username);
+  await expect(page).toHaveURL(signedIn);
+});
+
 // this authenticator has no credProtect, so it cannot replace the test above
 test('security key signs in as second factor and as passkey', async ({page, request, browserName}) => {
   test.skip(browserName === 'webkit' && platform === 'linux', 'linux webkit has no webauthn, playwright only stubs PublicKeyCredential'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message

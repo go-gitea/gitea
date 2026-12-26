@@ -63,7 +63,9 @@ func WebAuthnRegister(ctx *context.Context) {
 	}
 	exclusions := webauthn.Credentials(credentials.ToCredentials()).CredentialDescriptors()
 	credentialOptions, sessionData, err := wa.WebAuthn.BeginRegistration(webAuthnUser, webauthn.WithExclusions(exclusions), webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()), webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
-		ResidentKey: protocol.ResidentKeyRequirementRequired,
+		// security keys without discoverable credential support (U2F-era keys, tpm-fido) refuse "required";
+		// with "preferred" capable authenticators still create a discoverable credential usable as a passkey
+		ResidentKey: protocol.ResidentKeyRequirementPreferred,
 		// anything else makes Chromium raise it to credProtect level 3, hiding it from the second factor
 		UserVerification: protocol.VerificationRequired,
 	}))
