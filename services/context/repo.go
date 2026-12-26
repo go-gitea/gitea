@@ -886,7 +886,9 @@ func getRefNameLegacy(ctx *Base, repo *Repository, reqPath, extraRef string) (re
 	if refName := getRefName(ctx, repo, reqRefPath, git.RefTypeTag); refName != "" {
 		return refName, git.RefTypeTag, false
 	}
-	if git.IsStringValidObjectID(git.ObjectFormatFromName(repo.Repository.ObjectFormatName), reqRefPathParts[0]) {
+	// only an explicit ref can be a short commit ID, the first part of a path could also be a directory name like "2024"
+	minCommitIDLen := util.Iif(extraRef == "", repo.GetObjectFormat().FullLength(), 4)
+	if git.IsStringValidObjectID(repo.GetObjectFormat(), reqRefPathParts[0], minCommitIDLen) {
 		// FIXME: this logic is different from other types. Ideally, it should also try to GetCommit to check if it exists
 		repo.TreePath = strings.Join(reqRefPathParts[1:], "/")
 		return reqRefPathParts[0], git.RefTypeCommit, false
