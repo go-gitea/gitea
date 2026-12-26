@@ -269,6 +269,12 @@ func MustChangePasswordPost(ctx *context.Context) {
 		return
 	}
 
+	// a session from before the reset must not be enough to choose the new password
+	if ctx.Doer.IsPasswordSet() && !ctx.Doer.ValidatePassword(form.OldPassword) {
+		ctx.JSONErrorWithField(ctx.Tr("settings.password_incorrect"), "OldPassword")
+		return
+	}
+
 	if form.Password != form.Retype {
 		ctx.JSONErrorWithField(ctx.Tr("form.password_not_match"), "Password")
 		return

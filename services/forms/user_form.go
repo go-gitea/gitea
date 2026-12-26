@@ -91,8 +91,9 @@ func (f *RegisterForm) IsEmailDomainAllowed() bool {
 // by an admin
 type MustChangePasswordForm struct {
 	middleware.FormDefaultValidator
-	Password string `binding:"Required;MaxSize(255)"`
-	Retype   string
+	OldPassword string `form:"old_password" binding:"MaxSize(255)"`
+	Password    string `binding:"Required;MaxSize(255)"`
+	Retype      string
 }
 
 // SignInForm form for signing in with user/password

@@ -298,6 +298,13 @@ func SignIn(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplSignIn)
 }
 
+// logFailedSignIn keeps the entry on one line, because Fail2ban reads the log line by line.
+// Both the user name and the error can contain line breaks from the request.
+func logFailedSignIn(ctx *context.Context, userName string, err error) {
+	// UserSignIn trims the name too. A space before the closing quote would not match the documented Fail2ban filter.
+	log.Warn("Failed authentication attempt for %q from %s: %q", strings.TrimSpace(userName), ctx.RemoteAddr(), err.Error())
+}
+
 // SignInPost response for sign in request
 func SignInPost(ctx *context.Context) {
 	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs CAPTCHA refresh support and navigation for the prohibited-login page.
@@ -324,12 +331,12 @@ func SignInPost(ctx *context.Context) {
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrInvalidArgument) {
 			ctx.RenderWithErrDeprecated(ctx.Tr("form.username_password_incorrect"), tplSignIn, &form)
-			log.Warn("Failed authentication attempt for %s from %s: %v", form.UserName, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, form.UserName, err)
 		} else if user_model.IsErrEmailAlreadyUsed(err) {
 			ctx.RenderWithErrDeprecated(ctx.Tr("form.email_been_used"), tplSignIn, &form)
-			log.Warn("Failed authentication attempt for %s from %s: %v", form.UserName, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, form.UserName, err)
 		} else if user_model.IsErrUserProhibitLogin(err) {
-			log.Warn("Failed authentication attempt for %s from %s: %v", form.UserName, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, form.UserName, err)
 			ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 			ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
 		} else {

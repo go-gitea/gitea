@@ -58,6 +58,10 @@ func NewActionsUser() *User {
 	return newSystemUser(ActionsUserID, "gitea-actions", "Gitea Actions")
 }
 
+func (u *User) IsGiteaActions() bool {
+	return u != nil && u.ID == ActionsUserID
+}
+
 func GetActionsUserTaskID(u *User) (int64, bool) {
 	if u == nil || u.ExtDoerData == nil || u.ID != ActionsUserID {
 		return 0, false
