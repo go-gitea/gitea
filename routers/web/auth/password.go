@@ -247,11 +247,17 @@ func ResetPasswdPost(ctx *context.Context) {
 	handleSignIn(ctx, u, remember)
 }
 
+// needCurrentPassword skips users of external sources, their password in the database is unused and can be outdated
+func needCurrentPassword(u *user_model.User) bool {
+	return u.IsPasswordSet() && (u.IsLocal() || u.IsOAuth2())
+}
+
 // MustChangePassword renders the page to change a user's password
 func MustChangePassword(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("auth.must_change_password")
 	ctx.Data["ChangePasscodeLink"] = setting.AppSubURL + "/user/settings/change_password"
 	ctx.Data["MustChangePassword"] = true
+	ctx.Data["NeedCurrentPassword"] = needCurrentPassword(ctx.Doer)
 	ctx.HTML(http.StatusOK, tplMustChangePassword)
 }
 
@@ -270,7 +276,7 @@ func MustChangePasswordPost(ctx *context.Context) {
 	}
 
 	// a session from before the reset must not be enough to choose the new password
-	if ctx.Doer.IsPasswordSet() && !ctx.Doer.ValidatePassword(form.OldPassword) {
+	if needCurrentPassword(ctx.Doer) && !ctx.Doer.ValidatePassword(form.OldPassword) {
 		ctx.JSONErrorWithField(ctx.Tr("settings.password_incorrect"), "OldPassword")
 		return
 	}

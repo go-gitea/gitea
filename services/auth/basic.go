@@ -138,7 +138,7 @@ func (b *Basic) Verify(req *http.Request, w http.ResponseWriter, store DataStore
 	u, source, err := UserSignIn(req.Context(), uname, passwd)
 	if err != nil {
 		if !user_model.IsErrUserNotExist(err) {
-			log.Error("UserSignIn: %v", err)
+			log.Error("UserSignIn: %q", err) // the error can contain line breaks from the request
 		}
 		return nil, err
 	}

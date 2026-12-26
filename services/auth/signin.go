@@ -133,9 +133,9 @@ func UserSignIn(ctx context.Context, username, password string) (*user_model.Use
 		}
 
 		if user_model.IsErrUserNotExist(err) {
-			log.Debug("Failed to login '%s' via '%s': %v", username, source.Name, err)
+			log.Debug("Failed to login %q via '%s': %q", username, source.Name, err)
 		} else {
-			log.Warn("Failed to login '%s' via '%s': %v", username, source.Name, err)
+			log.Warn("Failed to login %q via '%s': %q", username, source.Name, err)
 		}
 	}
 

@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	audit_model "gitea.dev/models/audit"
@@ -298,11 +299,14 @@ func SignIn(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplSignIn)
 }
 
-// logFailedSignIn keeps the entry on one line, because Fail2ban reads the log line by line.
-// Both the user name and the error can contain line breaks from the request.
+// logFailedSignIn escapes line breaks from the request, because Fail2ban and CrowdSec read the log line by line.
 func logFailedSignIn(ctx *context.Context, userName string, err error) {
-	// UserSignIn trims the name too. A space before the closing quote would not match the documented Fail2ban filter.
-	log.Warn("Failed authentication attempt for %q from %s: %q", strings.TrimSpace(userName), ctx.RemoteAddr(), err.Error())
+	escape := func(s string) string {
+		quoted := strconv.Quote(s)
+		return quoted[1 : len(quoted)-1] // the CrowdSec parser doesn't accept quotes around the values
+	}
+	// UserSignIn trims the name too
+	log.Warn("Failed authentication attempt for %s from %s: %s", escape(strings.TrimSpace(userName)), ctx.RemoteAddr(), escape(err.Error()))
 }
 
 // SignInPost response for sign in request

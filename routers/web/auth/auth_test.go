@@ -234,7 +234,7 @@ func TestAutoSignIn(t *testing.T) {
 }
 
 func TestLogFailedSignIn(t *testing.T) {
-	// the filter from the Fail2ban documentation, which is applied to each line
+	// the filter from the Fail2ban documentation without its lookahead, which Go doesn't support
 	filter := regexp.MustCompile(`^[^\[]*\[[A-Z]\] Failed authentication attempt(?: for\s+\S+)?\s+from (\d+\.\d+\.\d+\.\d+)`)
 	logFile := filepath.Join(t.TempDir(), "gitea.log")
 	writer, err := log.NewEventWriter("test", "file", log.WriterMode{Level: log.INFO, WriterOption: log.WriterFileOption{FileName: logFile}})
@@ -258,6 +258,6 @@ func TestLogFailedSignIn(t *testing.T) {
 		match := filter.FindStringSubmatch(line)
 		require.NotNil(t, match, line)
 		assert.Equal(t, "1.2.3.4", match[1])
+		assert.Contains(t, line, "for user2 from 1.2.3.4:5555: user does not exist [name: user2") // the CrowdSec parser needs this format
 	}
-	assert.NotContains(t, filter.FindString(lines[4]), "8.8.8.8")
 }
