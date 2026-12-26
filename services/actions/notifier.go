@@ -193,6 +193,12 @@ func labelHookEvent(issue *issues_model.Issue) webhook_module.HookEventType {
 	return webhook_module.HookEventIssueLabel
 }
 
+func (n *actionsNotifier) IssueChangeLock(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
+	ctx = withMethod(ctx, "IssueChangeLock")
+	event := util.Iif(issue.IsPull, webhook_module.HookEventPullRequest, webhook_module.HookEventIssues)
+	notifyIssueChange(ctx, doer, issue, event, util.Iif(issue.IsLocked, api.HookIssueLocked, api.HookIssueUnlocked), nil)
+}
+
 func notifyIssueChange(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, event webhook_module.HookEventType, action api.HookIssueAction, changes *api.ChangesPayload) {
 	if err := issue.LoadRepo(ctx); err != nil {
 		log.Error("LoadRepo: %v", err)

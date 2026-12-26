@@ -426,6 +426,13 @@ func TestGetIssuesPayloadInfo(t *testing.T) {
 			yellowColor, yellowColor,
 		},
 		{
+			api.HookIssueLocked,
+			"[test/repo] Issue locked: #2 crash by user1",
+			"[test/repo] Pull request locked: #12 Fix bug by user1",
+			"", "",
+			yellowColor, yellowColor,
+		},
+		{
 			api.HookIssueAssigned,
 			"[test/repo] Issue assigned to user1: #2 crash by user1",
 			"[test/repo] Pull request assigned to user1: #12 Fix bug by user1",
