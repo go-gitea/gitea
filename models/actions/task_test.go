@@ -440,6 +440,33 @@ func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
 	assert.True(t, available(FindRunnerOptions{RepoID: job.RepoID}))
 }
 
+func TestCreateTaskForRunnerSkipsOrphanedJob(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	// A waiting job whose run has been deleted must not block every runner from picking up tasks.
+	orphaned := &ActionRunJob{RepoID: 1, RunsOn: []string{"ubuntu-latest"}}
+	insertWaitingJob(t, orphaned)
+	_, err := db.DeleteByID[ActionRun](t.Context(), orphaned.RunID)
+	require.NoError(t, err)
+
+	job := &ActionRunJob{RepoID: 1, RunsOn: []string{"ubuntu-latest"}}
+	insertWaitingJob(t, job)
+
+	runner := &ActionRunner{UUID: "orphan-runner", AgentLabels: []string{"ubuntu-latest"}, TokenHash: "orphan-runner"}
+	require.NoError(t, db.Insert(t.Context(), runner))
+
+	task, cancelledJobs, err := CreateTaskForRunner(t.Context(), runner)
+	require.NoError(t, err)
+	require.NotNil(t, task)
+	assert.Equal(t, job.ID, task.JobID)
+	assert.Empty(t, cancelledJobs, "the orphaned job has no run to notify about")
+
+	orphanedJob := unittest.AssertExistsAndLoadBean(t, &ActionRunJob{ID: orphaned.ID})
+	assert.Equal(t, StatusCancelled, orphanedJob.Status)
+	assert.NotZero(t, orphanedJob.Stopped)
+	assert.Zero(t, orphanedJob.TaskID)
+}
+
 func TestCreateTaskForRunnerOwnerGroupPrecedence(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
