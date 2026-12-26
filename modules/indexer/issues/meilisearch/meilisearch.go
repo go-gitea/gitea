@@ -170,6 +170,9 @@ func (b *Indexer) Search(ctx context.Context, options *internal.SearchOptions) (
 		} else if len(options.IncludedAnyLabelIDs) > 0 {
 			query.And(inner_meilisearch.NewFilterIn("label_ids", options.IncludedAnyLabelIDs...))
 		}
+		for _, labelIDs := range options.IncludedLabelIDGroups {
+			query.And(inner_meilisearch.NewFilterIn("label_ids", labelIDs...))
+		}
 		if len(options.ExcludedLabelIDs) > 0 {
 			q := &inner_meilisearch.FilterAnd{}
 			for _, labelID := range options.ExcludedLabelIDs {

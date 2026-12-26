@@ -92,7 +92,9 @@ type SearchOptions struct {
 	IncludedLabelIDs    []int64 // labels the issues have
 	ExcludedLabelIDs    []int64 // labels the issues don't have
 	IncludedAnyLabelIDs []int64 // labels the issues have at least one. It will be ignored if IncludedLabelIDs is not empty. It's an uncommon filter, but it has been supported accidentally by issues.IssuesOptions.IncludedLabelNames.
-	NoLabelOnly         bool    // if the issues have no label, if true, IncludedLabelIDs and ExcludedLabelIDs, IncludedAnyLabelIDs will be ignored
+	NoLabelOnly         bool    // if the issues have no label, if true, all other label options will be ignored
+
+	IncludedLabelIDGroups [][]int64 // the issues have at least one label of each group, e.g. the same-named labels of different repositories
 
 	MilestoneIDs []int64 // milestones the issues have
 

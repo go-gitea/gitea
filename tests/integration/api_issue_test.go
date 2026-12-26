@@ -159,6 +159,20 @@ func testAPIListIssues(t *testing.T) {
 	if assert.Len(t, apiIssues, 1) {
 		assert.EqualValues(t, 1, apiIssues[0].ID)
 	}
+
+	link.RawQuery = url.Values{"state": {"all"}, "labels": {"label1,label2"}, "label_mode": {"any"}}.Encode()
+	resp = MakeRequest(t, NewRequest(t, "GET", link.String()).AddTokenAuth(token), http.StatusOK)
+	assert.Len(t, DecodeJSON(t, resp, []*api.Issue{}), 3)
+
+	link.RawQuery = url.Values{"state": {"all"}, "labels": {"label1,label2"}, "label_mode": {"any"}, "exclude_labels": {"label2"}}.Encode()
+	resp = MakeRequest(t, NewRequest(t, "GET", link.String()).AddTokenAuth(token), http.StatusOK)
+	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
+	if assert.Len(t, apiIssues, 1) {
+		assert.EqualValues(t, 2, apiIssues[0].ID)
+	}
+
+	link.RawQuery = url.Values{"label_mode": {"invalid"}}.Encode()
+	MakeRequest(t, NewRequest(t, "GET", link.String()).AddTokenAuth(token), http.StatusBadRequest)
 }
 
 func testAPIListIssuesPublicOnly(t *testing.T) {
@@ -528,6 +542,16 @@ func testAPISearchIssuesWithLabels(t *testing.T) {
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
 	assert.Len(t, apiIssues, 2)
 
+	// all labels, a label in another repository can have the same name
+	assert.NoError(t, db.Insert(t.Context(), &issues_model.Label{RepoID: 2, Name: "label1"}))
+	query.Set("label_mode", "all")
+	link.RawQuery = query.Encode()
+	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
+	resp = MakeRequest(t, req, http.StatusOK)
+	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
+	assert.Len(t, apiIssues, 1)
+
+	query.Del("label_mode")
 	query.Set("exclude_labels", "label1")
 	link.RawQuery = query.Encode()
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
