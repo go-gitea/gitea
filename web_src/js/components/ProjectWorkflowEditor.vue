@@ -48,12 +48,12 @@ const onDelete = async () => {
           {{ row.workflow.enabled ? locale.enabled : locale.disabled }}
         </span>
       </div>
-      <div v-if="store.editing" class="flex-text-inline">
+      <div v-if="store.editing" class="flex-text-block">
         <button v-if="row.workflow || row.key !== row.event.event" type="button" class="ui tiny button" :disabled="store.saving" @click="store.cancel()">{{ locale.cancel }}</button>
         <button type="submit" class="ui tiny primary button" :class="{loading: store.saving}" :disabled="store.saving">{{ locale.save }}</button>
         <button v-if="row.workflow" type="button" class="ui tiny red button" :disabled="store.saving" @click="onDelete">{{ locale.remove }}</button>
       </div>
-      <div v-else-if="store.canWrite && row.workflow" class="flex-text-inline">
+      <div v-else-if="store.canWrite && row.workflow" class="flex-text-block">
         <button type="button" class="ui tiny primary button" :disabled="store.saving" @click="store.editMode = true">{{ locale.edit }}</button>
         <button type="button" class="ui tiny button" :disabled="store.saving" @click="store.setEnabled(!row.workflow.enabled)">
           {{ row.workflow.enabled ? locale.disable : locale.enable }}

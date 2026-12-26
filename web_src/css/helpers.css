@@ -42,7 +42,7 @@ Gitea's private styles use `g-` prefix.
 
 .interact-bg { background: transparent !important; }
 .interact-bg:hover { background: var(--color-hover) !important; }
-.interact-bg:is(:active, [aria-expanded="true"]) { background: var(--color-active) !important; }
+.interact-bg:is(:active, .ui.dropdown[aria-expanded="true"], [aria-haspopup][aria-expanded="true"]) { background: var(--color-active) !important; } /* only popup triggers, not section toggles */
 
 /* sometimes, we'd like to make "<button>" look like a link */
 .interact-link { color: var(--color-primary); }
