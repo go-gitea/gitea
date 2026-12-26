@@ -211,12 +211,18 @@ type SearchOptions struct {
 	OrderBy  db.SearchOrderBy
 	Type     Type
 	Title    string
+	// RepoOwnerID also matches the projects of the repository's owner
+	RepoOwnerID int64
 }
 
 func (opts SearchOptions) ToConds() builder.Cond {
 	cond := builder.NewCond()
 	if opts.RepoID > 0 {
-		cond = cond.And(builder.Eq{"repo_id": opts.RepoID})
+		repoCond := builder.Cond(builder.Eq{"repo_id": opts.RepoID})
+		if opts.RepoOwnerID > 0 {
+			repoCond = repoCond.Or(builder.Eq{"owner_id": opts.RepoOwnerID})
+		}
+		cond = cond.And(repoCond)
 	}
 	if opts.IsClosed.Has() {
 		cond = cond.And(builder.Eq{"is_closed": opts.IsClosed.Value()})
