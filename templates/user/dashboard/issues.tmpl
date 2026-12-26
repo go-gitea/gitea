@@ -41,11 +41,11 @@
 			<div class="flex-container-main content">
 				<div class="list-header">
 					<div class="small-menu-items ui compact tiny menu list-header-toggle flex-items-block">
-						<a class="item{{if not .IsShowClosed}} active{{end}}" href="{{QueryBuild $queryLink "state" "open"}}">
+						<a class="item{{if not .IsShowClosed}} active{{end}}" href="{{QueryBuild $queryLinkWithFilter "state" "open"}}">
 							{{svg "octicon-issue-opened"}}
 							{{ctx.Locale.PrettyNumber .IssueStats.OpenCount}}&nbsp;{{ctx.Locale.Tr "repo.issues.open_title"}}
 						</a>
-						<a class="item{{if .IsShowClosed}} active{{end}}" href="{{QueryBuild $queryLink "state" "closed"}}">
+						<a class="item{{if .IsShowClosed}} active{{end}}" href="{{QueryBuild $queryLinkWithFilter "state" "closed"}}">
 							{{svg "octicon-issue-closed"}}
 							{{ctx.Locale.PrettyNumber .IssueStats.ClosedCount}}&nbsp;{{ctx.Locale.Tr "repo.issues.closed_title"}}
 						</a>
@@ -54,6 +54,9 @@
 						<input type="hidden" name="type" value="{{$.ViewType}}">
 						<input type="hidden" name="sort" value="{{$.SortType}}">
 						<input type="hidden" name="state" value="{{$.State}}">
+						<input type="hidden" name="labels" value="{{$.SelectLabels}}">
+						<input type="hidden" name="assignee" value="{{$.FilterAssigneeUsername}}">
+						<input type="hidden" name="poster" value="{{$.FilterPosterUsername}}">
 						{{template "shared/search/combo" (dict
 							"Value" $.Keyword
 							"Placeholder" (ctx.Locale.Tr (Iif .PageIsPulls "search.pull_kind" "search.issue_kind"))

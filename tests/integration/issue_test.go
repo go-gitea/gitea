@@ -128,13 +128,21 @@ func TestIssueViews(t *testing.T) {
 	t.Run("ViewIssueListContexts", func(t *testing.T) {
 		session := loginUser(t, "user2")
 		t.Run("dashboard", func(t *testing.T) {
-			req := NewRequest(t, "GET", "/issues")
+			req := NewRequest(t, "GET", "/issues?poster=user1&assignee=user1")
 			resp := session.MakeRequest(t, req, http.StatusOK)
 			htmlDoc := NewHTMLParser(t, resp.Body)
 			assert.Equal(t, "user2/repo1#1", strings.TrimSpace(htmlDoc.doc.Find("#issue-list .index[href='/user2/repo1/issues/1']").Text()))
+			links := htmlDoc.doc.Find("#issue-list .labels-list a, .list-header-toggle a")
+			assert.Equal(t, 3, links.Length())
+			links.Each(func(_ int, link *goquery.Selection) {
+				assert.Contains(t, link.AttrOr("href", ""), "poster=user1")
+				assert.Contains(t, link.AttrOr("href", ""), "assignee=user1")
+			})
+			assert.Equal(t, "user1", htmlDoc.doc.Find(".list-header-search input[name=poster]").AttrOr("value", ""))
+			assert.Equal(t, "user1", htmlDoc.doc.Find(".list-header-search input[name=assignee]").AttrOr("value", ""))
 		})
 		t.Run("milestone", func(t *testing.T) {
-			req := NewRequest(t, "GET", "/user2/repo1/milestone/1")
+			req := NewRequest(t, "GET", "/user2/repo1/milestone/1?poster=user1&archived_labels=true")
 			resp := session.MakeRequest(t, req, http.StatusOK)
 			htmlDoc := NewHTMLParser(t, resp.Body)
 			assert.Equal(t, 1, getIssuesSelection(t, htmlDoc).Length())
@@ -145,6 +153,8 @@ func TestIssueViews(t *testing.T) {
 				link, err := url.Parse(label.AttrOr("href", ""))
 				assert.NoError(t, err)
 				assert.NotContains(t, link.Query(), "milestone")
+				assert.Equal(t, "user1", link.Query().Get("poster"))
+				assert.Equal(t, "true", link.Query().Get("archived_labels"))
 			})
 		})
 	})
