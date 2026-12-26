@@ -262,6 +262,161 @@
         }
       }
     },
+    "/admin/actions/runner-groups/{runner_group_id}/repositories": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the selected repositories of a global runner group",
+        "operationId": "getAdminRunnerGroupRepositories",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroupRepositoryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace the selected repositories of a global runner group",
+        "operationId": "adminSetRunnerGroupRepositories",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetActionRunnerGroupRepositoriesOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}/repositories/{repository_id}": {
+      "put": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a repository to the selected repositories of a global runner group",
+        "operationId": "adminAddRunnerGroupRepository",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the repository",
+            "name": "repository_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Remove a repository from the selected repositories of a global runner group",
+        "operationId": "adminRemoveRunnerGroupRepository",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the repository",
+            "name": "repository_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/admin/actions/runner-groups/{runner_group_id}/runners": {
       "get": {
         "produces": [
@@ -2679,6 +2834,189 @@
         "responses": {
           "200": {
             "$ref": "#/responses/RegistrationToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/repositories": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the selected repositories of a runner group of an organization",
+        "operationId": "getOrgRunnerGroupRepositories",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroupRepositoryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Replace the selected repositories of a runner group of an organization",
+        "operationId": "orgSetRunnerGroupRepositories",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetActionRunnerGroupRepositoriesOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/repositories/{repository_id}": {
+      "put": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Add a repository to the selected repositories of a runner group of an organization",
+        "operationId": "orgAddRunnerGroupRepository",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the repository",
+            "name": "repository_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Remove a repository from the selected repositories of a runner group of an organization",
+        "operationId": "orgRemoveRunnerGroupRepository",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the repository",
+            "name": "repository_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -26164,6 +26502,25 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "ActionRunnerGroupRepositoriesResponse": {
+      "description": "ActionRunnerGroupRepositoriesResponse returns the selected repositories of a runner group",
+      "type": "object",
+      "properties": {
+        "repositories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Repository"
+          },
+          "x-go-name": "Entries"
+        },
+        "total_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalCount"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "ActionRunnerGroupsResponse": {
       "description": "ActionRunnerGroupsResponse returns runner groups",
       "type": "object",
@@ -35217,6 +35574,25 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "SetActionRunnerGroupRepositoriesOption": {
+      "description": "SetActionRunnerGroupRepositoriesOption options when replacing the selected repositories of a runner group",
+      "type": "object",
+      "required": [
+        "selected_repository_ids"
+      ],
+      "properties": {
+        "selected_repository_ids": {
+          "description": "IDs of the repositories that can use the group, an empty list removes all of them",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "SelectedRepositoryIDs"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "StopWatch": {
       "description": "StopWatch represent a running stopwatch",
       "type": "object",
@@ -37210,6 +37586,12 @@
       "description": "RunnerGroupList",
       "schema": {
         "$ref": "#/definitions/ActionRunnerGroupsResponse"
+      }
+    },
+    "RunnerGroupRepositoryList": {
+      "description": "RunnerGroupRepositoryList",
+      "schema": {
+        "$ref": "#/definitions/ActionRunnerGroupRepositoriesResponse"
       }
     },
     "RunnerList": {

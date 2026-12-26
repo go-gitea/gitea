@@ -991,6 +991,10 @@ func Routes() *web.Router {
 		m.Combo("/{runner_group_id}").Get(shared.GetRunnerGroup).
 			Patch(bind(api.EditActionRunnerGroupOption{}), shared.EditRunnerGroup).
 			Delete(shared.DeleteRunnerGroup)
+		m.Combo("/{runner_group_id}/repositories").Get(shared.ListRunnerGroupRepositories).
+			Put(bind(api.SetActionRunnerGroupRepositoriesOption{}), shared.SetRunnerGroupRepositories)
+		m.Combo("/{runner_group_id}/repositories/{repository_id}").Put(shared.AddRunnerGroupRepository).
+			Delete(shared.RemoveRunnerGroupRepository)
 		m.Get("/{runner_group_id}/runners", shared.ListRunnerGroupRunners)
 		m.Post("/{runner_group_id}/registration-token", shared.CreateRunnerGroupRegistrationToken)
 	}

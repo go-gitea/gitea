@@ -13,6 +13,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/optional"
@@ -331,6 +332,294 @@ func DeleteRunnerGroup(ctx *context.APIContext) {
 	ctx.Status(http.StatusNoContent)
 }
 
+func ListRunnerGroupRepositories(ctx *context.APIContext) {
+	// swagger:operation GET /orgs/{org}/actions/runner-groups/{runner_group_id}/repositories organization getOrgRunnerGroupRepositories
+	// ---
+	// summary: List the selected repositories of a runner group of an organization
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: org
+	//   in: path
+	//   description: name of the organization
+	//   type: string
+	//   required: true
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: page
+	//   in: query
+	//   description: page number of results to return (1-based)
+	//   type: integer
+	// - name: limit
+	//   in: query
+	//   description: page size of results
+	//   type: integer
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/RunnerGroupRepositoryList"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	// swagger:operation GET /admin/actions/runner-groups/{runner_group_id}/repositories admin getAdminRunnerGroupRepositories
+	// ---
+	// summary: List the selected repositories of a global runner group
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: page
+	//   in: query
+	//   description: page number of results to return (1-based)
+	//   type: integer
+	// - name: limit
+	//   in: query
+	//   description: page size of results
+	//   type: integer
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/RunnerGroupRepositoryList"
+	//   default:
+	//     "$ref": "#/responses/error"
+	group := getOwnedRunnerGroup(ctx, runnerGroupsOwnerID(ctx), ctx.PathParamInt64("runner_group_id"))
+	if group == nil {
+		return
+	}
+	groupRepos, err := actions_model.FindRunnerGroupRepos(ctx, group)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	listOptions := utils.GetListOptions(ctx)
+	page := util.PaginateSlice(groupRepos, listOptions.Page, listOptions.PageSize)
+	repos, err := repo_model.GetRepositoriesMapByIDs(ctx, page.IDs())
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	res := &api.ActionRunnerGroupRepositoriesResponse{TotalCount: int64(len(groupRepos)), Entries: make([]*api.Repository, len(page))}
+	for i, groupRepo := range page {
+		repo := repos[groupRepo.ID]
+		permission, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		res.Entries[i] = convert.ToRepo(ctx, repo, permission)
+	}
+	ctx.SetTotalCountHeader(res.TotalCount)
+	ctx.JSON(http.StatusOK, res)
+}
+
+func SetRunnerGroupRepositories(ctx *context.APIContext) {
+	// swagger:operation PUT /orgs/{org}/actions/runner-groups/{runner_group_id}/repositories organization orgSetRunnerGroupRepositories
+	// ---
+	// summary: Replace the selected repositories of a runner group of an organization
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: org
+	//   in: path
+	//   description: name of the organization
+	//   type: string
+	//   required: true
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: body
+	//   in: body
+	//   required: true
+	//   schema:
+	//     "$ref": "#/definitions/SetActionRunnerGroupRepositoriesOption"
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	// swagger:operation PUT /admin/actions/runner-groups/{runner_group_id}/repositories admin adminSetRunnerGroupRepositories
+	// ---
+	// summary: Replace the selected repositories of a global runner group
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: body
+	//   in: body
+	//   required: true
+	//   schema:
+	//     "$ref": "#/definitions/SetActionRunnerGroupRepositoriesOption"
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+	group := getSelectedRunnerGroup(ctx)
+	if group == nil {
+		return
+	}
+	form := web.GetForm[*api.SetActionRunnerGroupRepositoriesOption](ctx)
+	if err := actions_model.UpdateRunnerGroup(ctx, group, false, form.SelectedRepositoryIDs, nil, nil); err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
+	ctx.Status(http.StatusNoContent)
+}
+
+func AddRunnerGroupRepository(ctx *context.APIContext) {
+	// swagger:operation PUT /orgs/{org}/actions/runner-groups/{runner_group_id}/repositories/{repository_id} organization orgAddRunnerGroupRepository
+	// ---
+	// summary: Add a repository to the selected repositories of a runner group of an organization
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: org
+	//   in: path
+	//   description: name of the organization
+	//   type: string
+	//   required: true
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: repository_id
+	//   in: path
+	//   description: id of the repository
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	// swagger:operation PUT /admin/actions/runner-groups/{runner_group_id}/repositories/{repository_id} admin adminAddRunnerGroupRepository
+	// ---
+	// summary: Add a repository to the selected repositories of a global runner group
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: repository_id
+	//   in: path
+	//   description: id of the repository
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+	group := getSelectedRunnerGroup(ctx)
+	if group == nil {
+		return
+	}
+	added, err := actions_model.AddRunnerGroupRepo(ctx, group, ctx.PathParamInt64("repository_id"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	if added {
+		audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
+	}
+	ctx.Status(http.StatusNoContent)
+}
+
+func RemoveRunnerGroupRepository(ctx *context.APIContext) {
+	// swagger:operation DELETE /orgs/{org}/actions/runner-groups/{runner_group_id}/repositories/{repository_id} organization orgRemoveRunnerGroupRepository
+	// ---
+	// summary: Remove a repository from the selected repositories of a runner group of an organization
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: org
+	//   in: path
+	//   description: name of the organization
+	//   type: string
+	//   required: true
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: repository_id
+	//   in: path
+	//   description: id of the repository
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	// swagger:operation DELETE /admin/actions/runner-groups/{runner_group_id}/repositories/{repository_id} admin adminRemoveRunnerGroupRepository
+	// ---
+	// summary: Remove a repository from the selected repositories of a global runner group
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: repository_id
+	//   in: path
+	//   description: id of the repository
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+	group := getSelectedRunnerGroup(ctx)
+	if group == nil {
+		return
+	}
+	if err := actions_model.RemoveRunnerGroupRepo(ctx, group, ctx.PathParamInt64("repository_id")); err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
+	ctx.Status(http.StatusNoContent)
+}
+
 func ListRunnerGroupRunners(ctx *context.APIContext) {
 	// swagger:operation GET /orgs/{org}/actions/runner-groups/{runner_group_id}/runners organization getOrgRunnerGroupRunners
 	// ---
@@ -513,6 +802,16 @@ func getOwnedRunnerGroup(ctx *context.APIContext, ownerID, groupID int64) *actio
 		return nil
 	} else if !exists {
 		ctx.APIErrorNotFound()
+		return nil
+	}
+	return group
+}
+
+// getSelectedRunnerGroup refuses a group serving all repositories, its selection would have no effect
+func getSelectedRunnerGroup(ctx *context.APIContext) *actions_model.ActionRunnerGroup {
+	group := getOwnedRunnerGroup(ctx, runnerGroupsOwnerID(ctx), ctx.PathParamInt64("runner_group_id"))
+	if group != nil && group.IncludesAllRepositories {
+		ctx.APIErrorAuto(util.NewInvalidArgumentErrorf("the runner group's visibility is not \"selected\""))
 		return nil
 	}
 	return group

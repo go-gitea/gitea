@@ -290,6 +290,19 @@ type EditActionRunnerGroupOption struct {
 	Visibility RunnerGroupVisibility `json:"visibility" binding:"In(,all,selected)"`
 }
 
+// ActionRunnerGroupRepositoriesResponse returns the selected repositories of a runner group
+type ActionRunnerGroupRepositoriesResponse struct {
+	Entries    []*Repository `json:"repositories"`
+	TotalCount int64         `json:"total_count"`
+}
+
+// SetActionRunnerGroupRepositoriesOption options when replacing the selected repositories of a runner group
+type SetActionRunnerGroupRepositoriesOption struct {
+	// IDs of the repositories that can use the group, an empty list removes all of them
+	// required: true
+	SelectedRepositoryIDs []int64 `json:"selected_repository_ids" binding:"Required"`
+}
+
 // ActionScopedWorkflowSource represents a repository registered as a scoped workflow source
 type ActionScopedWorkflowSource struct {
 	Repository *Repository `json:"repository"`

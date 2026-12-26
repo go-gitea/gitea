@@ -106,6 +106,17 @@ func testActionsRunnerGroups(t *testing.T) {
 
 	MakeRequest(t, NewRequestWithJSON(t, "POST", orgGroupsURL, api.CreateActionRunnerGroupOption{Name: "foreign", Runners: []int64{34349}}).AddTokenAuth(writeToken), http.StatusForbidden)
 	unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{Name: "foreign"})
+	orgRepoURL := fmt.Sprintf("%s/%d/repositories/", orgGroupsURL, orgGroup.ID)
+	MakeRequest(t, NewRequest(t, "PUT", orgRepoURL+"1").AddTokenAuth(writeToken), http.StatusNotFound) // a repository of another owner
+	MakeRequest(t, NewRequest(t, "PUT", orgRepoURL+"3").AddTokenAuth(getUserToken(t, "user4", auth_model.AccessTokenScopeWriteOrganization)), http.StatusForbidden)
+	groupRepos := func(url, token string, total int64) (ids []int64) {
+		res := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(token), http.StatusOK), &api.ActionRunnerGroupRepositoriesResponse{})
+		assert.Equal(t, total, res.TotalCount)
+		for _, repo := range res.Entries {
+			ids = append(ids, repo.ID)
+		}
+		return ids
+	}
 	for _, scope := range []struct {
 		groupsURL, token string
 		runnerID         int64
@@ -117,6 +128,7 @@ func testActionsRunnerGroups(t *testing.T) {
 		for _, id := range scope.unmanagedIDs {
 			MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("%s/%d", scope.groupsURL, id), api.EditActionRunnerGroupOption{Visibility: "all"}).AddTokenAuth(scope.token), http.StatusNotFound)
 			MakeRequest(t, NewRequestf(t, "DELETE", "%s/%d", scope.groupsURL, id).AddTokenAuth(scope.token), http.StatusNotFound)
+			MakeRequest(t, NewRequestf(t, "GET", "%s/%d/repositories", scope.groupsURL, id).AddTokenAuth(scope.token), http.StatusNotFound)
 		}
 
 		req := NewRequestWithJSON(t, "POST", scope.groupsURL, api.CreateActionRunnerGroupOption{
@@ -126,6 +138,15 @@ func testActionsRunnerGroups(t *testing.T) {
 		assert.Equal(t, api.RunnerGroupVisibilitySelected, group.Visibility)
 		groupURL := fmt.Sprintf("%s/%d", scope.groupsURL, group.ID)
 		assert.Equal(t, map[int64]int64{scope.runnerID: group.ID}, groupRunners(scope.groupsURL, scope.token, group.ID))
+
+		reposURL := groupURL + "/repositories"
+		MakeRequest(t, NewRequest(t, "PUT", reposURL+"/5").AddTokenAuth(scope.token), http.StatusNoContent)
+		assert.Equal(t, []int64{3, 5}, groupRepos(reposURL, scope.token, 2))
+		assert.Equal(t, []int64{5}, groupRepos(reposURL+"?page=2&limit=1", scope.token, 2))
+		MakeRequest(t, NewRequestWithJSON(t, "PUT", reposURL, api.SetActionRunnerGroupRepositoriesOption{SelectedRepositoryIDs: []int64{5}}).AddTokenAuth(scope.token), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "PUT", reposURL+"/3").AddTokenAuth(scope.token), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "DELETE", reposURL+"/5").AddTokenAuth(scope.token), http.StatusNoContent)
+		assert.Equal(t, []int64{3}, groupRepos(reposURL, scope.token, 1))
 		MakeRequest(t, NewRequest(t, "DELETE", groupURL).AddTokenAuth(scope.token), http.StatusBadRequest) // it still has a runner
 
 		for _, visibility := range []api.RunnerGroupVisibility{"", api.RunnerGroupVisibilitySelected, api.RunnerGroupVisibilityAll} {
