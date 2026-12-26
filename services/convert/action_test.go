@@ -7,15 +7,18 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	actions_model "gitea.dev/models/actions"
 	db "gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -204,4 +207,65 @@ func TestToActionsStatus(t *testing.T) {
 
 func TestToWorkflowRunAction_Cancelling(t *testing.T) {
 	assert.Equal(t, "in_progress", ToWorkflowRunAction(actions_model.StatusCancelling))
+}
+
+func TestToActionRunner_Metadata(t *testing.T) {
+	ts := timeutil.TimeStamp(1700000000)
+	wantTime := time.Unix(1700000000, 0).UTC()
+
+	cases := []struct {
+		name      string
+		runner    *actions_model.ActionRunner
+		wantScope string
+		wantTimes bool
+	}{
+		{
+			name:      "global with timestamps",
+			runner:    &actions_model.ActionRunner{Version: "0.2.11", LastOnline: ts, LastActive: ts},
+			wantScope: "global",
+			wantTimes: true,
+		},
+		{
+			name:      "org",
+			runner:    &actions_model.ActionRunner{OwnerID: 3, Owner: &user_model.User{Type: user_model.UserTypeOrganization}},
+			wantScope: "org",
+		},
+		{
+			name:      "user",
+			runner:    &actions_model.ActionRunner{OwnerID: 1, Owner: &user_model.User{Type: user_model.UserTypeIndividual}},
+			wantScope: "user",
+		},
+		{
+			name:      "bot user",
+			runner:    &actions_model.ActionRunner{OwnerID: 4, Owner: &user_model.User{Type: user_model.UserTypeBot}},
+			wantScope: "user",
+		},
+		{
+			name:      "repo",
+			runner:    &actions_model.ActionRunner{RepoID: 2},
+			wantScope: "repo",
+		},
+		{
+			name:      "unloaded owner leaves scope empty",
+			runner:    &actions_model.ActionRunner{OwnerID: 1},
+			wantScope: "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ToActionRunner(tc.runner)
+			assert.Equal(t, tc.runner.Version, got.Version)
+			assert.Equal(t, tc.wantScope, got.Scope)
+			if tc.wantTimes {
+				require.NotNil(t, got.LastOnline)
+				require.NotNil(t, got.LastActive)
+				assert.Equal(t, wantTime, *got.LastOnline)
+				assert.Equal(t, wantTime, *got.LastActive)
+			} else {
+				assert.Nil(t, got.LastOnline)
+				assert.Nil(t, got.LastActive)
+			}
+		})
+	}
 }

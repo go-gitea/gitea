@@ -134,6 +134,10 @@ func testActionsRunnerAdmin(t *testing.T) {
 	require.NotEqual(t, -1, idx)
 	expectedRunner := runnerList.Entries[idx]
 	assert.Equal(t, "runner_to_be_deleted", expectedRunner.Name)
+	assert.Equal(t, "1.0.0", expectedRunner.Version)
+	assert.Equal(t, "global", expectedRunner.Scope)
+	assert.Nil(t, expectedRunner.LastOnline)
+	assert.Nil(t, expectedRunner.LastActive)
 	assert.False(t, expectedRunner.Disabled)
 	assert.False(t, expectedRunner.Ephemeral)
 	assert.Len(t, expectedRunner.Labels, 2)
@@ -194,6 +198,8 @@ func testActionsRunnerUser(t *testing.T) {
 
 	assert.Len(t, runnerList.Entries, 1)
 	assert.Equal(t, "runner_to_be_deleted-user", runnerList.Entries[0].Name)
+	assert.Equal(t, "1.0.0", runnerList.Entries[0].Version)
+	assert.Equal(t, "user", runnerList.Entries[0].Scope)
 	assert.Equal(t, int64(34346), runnerList.Entries[0].ID)
 	assert.False(t, runnerList.Entries[0].Disabled)
 	assert.False(t, runnerList.Entries[0].Ephemeral)
@@ -251,6 +257,8 @@ func testActionsRunnerOwner(t *testing.T) {
 		runner := DecodeJSON(t, runnerResp, &api.ActionRunner{})
 
 		assert.Equal(t, "runner_to_be_deleted-org", runner.Name)
+		assert.Equal(t, "1.0.0", runner.Version)
+		assert.Equal(t, "org", runner.Scope)
 		assert.Equal(t, int64(34347), runner.ID)
 		assert.False(t, runner.Disabled)
 		assert.False(t, runner.Ephemeral)
@@ -293,6 +301,8 @@ func testActionsRunnerOwner(t *testing.T) {
 		runner := DecodeJSON(t, runnerResp, &api.ActionRunner{})
 
 		assert.Equal(t, "runner_to_be_deleted-org", runner.Name)
+		assert.Equal(t, "1.0.0", runner.Version)
+		assert.Equal(t, "org", runner.Scope)
 		assert.Equal(t, int64(34347), runner.ID)
 		assert.False(t, runner.Disabled)
 		assert.False(t, runner.Ephemeral)
@@ -406,6 +416,8 @@ func testActionsRunnerRepo(t *testing.T) {
 		require.Len(t, runnerList.Entries, 1)
 		runner := runnerList.Entries[0]
 		assert.Equal(t, "runner_to_be_deleted-repo1", runner.Name)
+		assert.Equal(t, "1.0.0", runner.Version)
+		assert.Equal(t, "repo", runner.Scope)
 		assert.Equal(t, int64(34348), runner.ID)
 		assert.False(t, runner.Disabled)
 		assert.False(t, runner.Ephemeral)

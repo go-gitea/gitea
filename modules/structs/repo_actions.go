@@ -235,13 +235,19 @@ type ActionRunnerLabel struct {
 type ActionRunner struct {
 	ID int64 `json:"id"`
 	// RunnerGroupID is 0 for runners outside of a group
-	RunnerGroupID int64                `json:"runner_group_id"`
-	Name          string               `json:"name"`
-	Status        string               `json:"status"`
-	Busy          bool                 `json:"busy"`
-	Disabled      bool                 `json:"disabled"`
-	Ephemeral     bool                 `json:"ephemeral"`
-	Labels        []*ActionRunnerLabel `json:"labels"`
+	RunnerGroupID int64  `json:"runner_group_id"`
+	Name          string `json:"name"`
+	Status        string `json:"status"`
+	Busy          bool   `json:"busy"`
+	Disabled      bool   `json:"disabled"`
+	Ephemeral     bool   `json:"ephemeral"`
+	Version       string `json:"version,omitempty"`
+	Scope         string `json:"scope,omitempty"`
+	// swagger:strfmt date-time
+	LastOnline *time.Time `json:"last_online,omitempty"`
+	// swagger:strfmt date-time
+	LastActive *time.Time           `json:"last_active,omitempty"`
+	Labels     []*ActionRunnerLabel `json:"labels"`
 }
 
 // ActionRunnerGroup represents a runner group

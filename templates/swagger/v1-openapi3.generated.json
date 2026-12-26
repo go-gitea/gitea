@@ -1932,6 +1932,16 @@
             "type": "array",
             "x-go-name": "Labels"
           },
+          "last_active": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "LastActive"
+          },
+          "last_online": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "LastOnline"
+          },
           "name": {
             "type": "string",
             "x-go-name": "Name"
@@ -1942,9 +1952,17 @@
             "type": "integer",
             "x-go-name": "RunnerGroupID"
           },
+          "scope": {
+            "type": "string",
+            "x-go-name": "Scope"
+          },
           "status": {
             "type": "string",
             "x-go-name": "Status"
+          },
+          "version": {
+            "type": "string",
+            "x-go-name": "Version"
           }
         },
         "type": "object",

@@ -21,6 +21,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/actions"
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/container"
@@ -577,7 +578,7 @@ func ToActionRunner(runner *actions_model.ActionRunner) *api.ActionRunner {
 			Type: "custom",
 		}
 	}
-	return &api.ActionRunner{
+	res := &api.ActionRunner{
 		ID:            runner.ID,
 		RunnerGroupID: runner.GroupID,
 		Name:          runner.Name,
@@ -585,8 +586,31 @@ func ToActionRunner(runner *actions_model.ActionRunner) *api.ActionRunner {
 		Busy:          status == runnerv1.RunnerStatus_RUNNER_STATUS_ACTIVE,
 		Disabled:      runner.IsDisabled,
 		Ephemeral:     runner.Ephemeral,
+		Version:       runner.Version,
 		Labels:        labels,
 	}
+	if runner.LastOnline > 0 {
+		t := runner.LastOnline.AsTime().UTC()
+		res.LastOnline = &t
+	}
+	if runner.LastActive > 0 {
+		t := runner.LastActive.AsTime().UTC()
+		res.LastActive = &t
+	}
+	switch {
+	case runner.RepoID != 0:
+		res.Scope = "repo"
+	case runner.OwnerID == 0:
+		res.Scope = "global"
+	case runner.Owner != nil:
+		switch runner.Owner.Type {
+		case user_model.UserTypeOrganization:
+			res.Scope = "org"
+		case user_model.UserTypeIndividual, user_model.UserTypeBot:
+			res.Scope = "user"
+		}
+	}
+	return res
 }
 
 // ToActionRunnerGroup converts a runner group listed for ownerID, groupsURL is the API URL of that owner's runner groups
