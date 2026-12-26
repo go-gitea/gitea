@@ -391,7 +391,7 @@ func oauth2SignInApply(ctx *context.Context, source *oauth2.Source, u *user_mode
 		// the cron clears all three token fields when it disables a user, so require the
 		// full signature; a RefreshToken alone is empty for many normal logins (e.g. GitHub
 		// or OIDC without offline_access), which would otherwise reactivate admin-disabled users
-		isDisabledByAutoSync := hasExt && extLogin.AccessToken == "" && extLogin.RefreshToken == "" && extLogin.ExpiresAt.IsZero()
+		isDisabledByAutoSync := hasExt && len(extLogin.RawData) > 0 && extLogin.AccessToken == "" && extLogin.RefreshToken == "" && extLogin.ExpiresAt.IsZero() // links never signed in through, e.g. created by an admin, have no RawData
 		if isDisabledByAutoSync {
 			opts := &user_service.UpdateOptions{IsActive: optional.Some(true)}
 			if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), u, opts); err != nil {
