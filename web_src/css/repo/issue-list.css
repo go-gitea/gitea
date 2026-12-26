@@ -24,6 +24,14 @@
 }
 
 @media (max-width: 767.98px) {
+  .issue-list-sidebar {
+    flex-direction: row;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .issue-list-sidebar > .divider {
+    display: none;
+  }
   .issue-list-toolbar-right .dropdown .menu {
     left: auto !important;
     right: auto !important;

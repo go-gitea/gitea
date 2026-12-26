@@ -10,7 +10,6 @@
   padding: 16px 13px; /* match Fomantic menu item padding */
 }
 
-.sidebar-nav summary::marker,
 .sidebar-nav summary::-webkit-details-marker,
 .ui.vertical.menu > details.item > summary::marker, /* Chrome, Edge, Firefox */
 .ui.vertical.menu > details.item > summary::-webkit-details-marker /* Safari */ {
@@ -34,7 +33,7 @@
   transform: rotate(90deg);
 }
 
-/* default toggleable details menu: items don't have menu item padding, don't change background color on hover or active */
+/* toggleable details menu: items don't have menu item padding, don't change background color on hover or active */
 .ui.vertical.menu > details.item > .menu {
   margin: 0 0 10px; /* only need the space between the current details menu and next item */
 }

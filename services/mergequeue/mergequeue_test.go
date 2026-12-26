@@ -362,9 +362,9 @@ func TestFindEnabledBranches(t *testing.T) {
 		branches, err := FindEnabledBranches(ctx, repo)
 		require.NoError(t, err)
 		assert.Equal(t, want, branches)
-		primary, err := GetPrimaryBranch(ctx, repo)
+		first, err := FindFirstEnabledBranch(ctx, repo)
 		require.NoError(t, err)
-		assert.Equal(t, append(want, "")[0], primary)
+		assert.Equal(t, append(want, "")[0], first)
 	}
 	require.NoError(t, db.Insert(ctx,
 		&git_model.Branch{RepoID: repo.ID, Name: "a-queued"},

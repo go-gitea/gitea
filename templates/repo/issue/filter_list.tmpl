@@ -76,7 +76,7 @@
 	"TextFilterMatchAny" (ctx.Locale.Tr "repo.issues.filter_assignee_any_assignee")
 }}
 
-{{if and .IsSigned (not .PageIsPullList) (not .PageIsIssueList)}}
+{{if and .IsSigned .Milestone}}{{/* the issue and pull request lists have these views in their sidebar */}}
 	<!-- Type -->
 	<div class="item ui dropdown">
 		<span class="text">

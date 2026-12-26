@@ -24,6 +24,11 @@ func (rules ProtectedBranchRules) GetFirstMatched(branchName string) *ProtectedB
 	return nil
 }
 
+func (rules ProtectedBranchRules) RequiresMergeQueue(branchName string) bool {
+	rule := rules.GetFirstMatched(branchName)
+	return rule != nil && rule.RequireMergeQueue
+}
+
 func (rules ProtectedBranchRules) sort() {
 	sort.Slice(rules, func(i, j int) bool {
 		rules[i].loadGlob()

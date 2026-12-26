@@ -118,13 +118,13 @@ func FindEnabledBranches(ctx context.Context, repo *repo_model.Repository) ([]st
 	return findEnabledBranches(ctx, repo, rules)
 }
 
-// GetPrimaryBranch returns the first of FindEnabledBranches, without loading all branches if it is the default branch
-func GetPrimaryBranch(ctx context.Context, repo *repo_model.Repository) (string, error) {
+// FindFirstEnabledBranch returns the first of FindEnabledBranches, without loading all branches if it is the default branch
+func FindFirstEnabledBranch(ctx context.Context, repo *repo_model.Repository) (string, error) {
 	rules, err := git_model.FindRepoProtectedBranchRules(ctx, repo.ID)
 	if err != nil {
 		return "", err
 	}
-	if rule := rules.GetFirstMatched(repo.DefaultBranch); rule != nil && rule.RequireMergeQueue {
+	if rules.RequiresMergeQueue(repo.DefaultBranch) {
 		if exist, err := git_model.IsBranchExist(ctx, repo.ID, repo.DefaultBranch); err != nil || exist {
 			return repo.DefaultBranch, err
 		}
@@ -147,8 +147,7 @@ func findEnabledBranches(ctx context.Context, repo *repo_model.Repository, rules
 		return nil, err
 	}
 	branches = slices.DeleteFunc(branches, func(branch string) bool {
-		rule := rules.GetFirstMatched(branch)
-		return rule == nil || !rule.RequireMergeQueue
+		return !rules.RequiresMergeQueue(branch)
 	})
 	if i := slices.Index(branches, repo.DefaultBranch); i > 0 {
 		branches = slices.Insert(slices.Delete(branches, i, i+1), 0, repo.DefaultBranch)

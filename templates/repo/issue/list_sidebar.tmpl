@@ -1,0 +1,26 @@
+{{$viewLink := QueryBuild "?" "q" $.Keyword "sort" $.SortType "state" $.State "labels" $.SelectLabels "milestone" $.MilestoneID "project" (SliceUtils.JoinInt64 $.ProjectIDs) "assignee" $.AssigneeID "poster" $.PosterUsername "archived_labels" (Iif $.ShowArchivedLabels "true")}}
+<nav class="flex-container-nav sidebar-nav issue-list-sidebar" aria-label="{{.Title}}">
+	{{template "repo/issue/list_sidebar_view" dict "ViewType" .ViewType "ViewLink" $viewLink "Type" "all" "Icon" (Iif .PageIsPullList "octicon-git-pull-request" "octicon-issue-opened") "Label" (Iif .PageIsPullList "all_pull_requests" "all_issues")}}
+	{{if .IsSigned}}
+		{{template "repo/issue/list_sidebar_view" dict "ViewType" .ViewType "ViewLink" $viewLink "Type" "assigned" "Icon" "octicon-person" "Label" "assigned_to_you"}}
+		{{template "repo/issue/list_sidebar_view" dict "ViewType" .ViewType "ViewLink" $viewLink "Type" "created_by" "Icon" "octicon-smiley" "Label" "created_by_you"}}
+		{{if .PageIsPullList}}
+			{{template "repo/issue/list_sidebar_view" dict "ViewType" .ViewType "ViewLink" $viewLink "Type" "review_requested" "Icon" "octicon-code-review" "Label" "review_requested"}}
+			{{template "repo/issue/list_sidebar_view" dict "ViewType" .ViewType "ViewLink" $viewLink "Type" "reviewed_by" "Icon" "octicon-checklist" "Label" "reviewed_by_you"}}
+		{{end}}
+		{{template "repo/issue/list_sidebar_view" dict "ViewType" .ViewType "ViewLink" $viewLink "Type" "mentioned" "Icon" "octicon-mention" "Label" "mentioning_you"}}
+	{{end}}
+	<div class="divider"></div>
+	<a class="item" href="{{.RepoLink}}/milestones">{{svg "octicon-milestone"}} {{ctx.Locale.Tr "repo.milestones"}}</a>
+	<a class="item" href="{{.RepoLink}}/labels">{{svg "octicon-tag"}} {{ctx.Locale.Tr "repo.labels"}}</a>
+	{{if .MergeQueueBranch}}
+		<a class="item" href="{{.RepoLink}}/queue/{{PathEscapeSegments .MergeQueueBranch}}">
+			{{svg "octicon-git-merge-queue"}} {{ctx.Locale.Tr "repo.pulls.merge_queue.title"}}
+			{{if .MergeQueueSize}}<span class="ui small label tw-ml-auto">{{.MergeQueueSize}}</span>{{end}}
+		</a>
+	{{end}}
+</nav>
+
+{{define "repo/issue/list_sidebar_view"}}
+	<a class="item {{if eq .ViewType .Type}}active{{end}}" {{if eq .ViewType .Type}}aria-current="page"{{end}} href="{{QueryBuild .ViewLink "type" .Type}}">{{svg .Icon}} {{ctx.Locale.Tr (print "repo.issues.filter_type." .Label)}}</a>
+{{end}}

@@ -373,6 +373,23 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 	ctx.Data["Page"] = pager
 }
 
+func prepareMergeQueueLink(ctx *context.Context) {
+	branch, err := mergequeue.FindFirstEnabledBranch(ctx, ctx.Repo.Repository)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	} else if branch == "" {
+		return
+	}
+	sizes, err := pull_model.CountMergeQueueEntries(ctx, ctx.Repo.Repository.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["MergeQueueBranch"] = branch
+	ctx.Data["MergeQueueSize"] = sizes[branch]
+}
+
 // Issues render issues page
 func Issues(ctx *context.Context) {
 	isPullList := ctx.PathParam("type") == "pulls"
@@ -386,19 +403,9 @@ func Issues(ctx *context.Context) {
 		canCreatePull := ctx.Repo.PullRequestCtx.CanCreateNewPull()
 		ctx.Data["ShowNewPullButton"] = canCreatePull
 		ctx.Data["ShowCompareBranchButton"] = !canCreatePull
-		queueBranch, err := mergequeue.GetPrimaryBranch(ctx, ctx.Repo.Repository)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
+		prepareMergeQueueLink(ctx)
+		if ctx.Written() {
 			return
-		}
-		if queueBranch != "" {
-			queueSizes, err := pull_model.CountMergeQueueEntries(ctx, ctx.Repo.Repository.ID)
-			if err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-			ctx.Data["MergeQueueBranch"] = queueBranch
-			ctx.Data["MergeQueueSize"] = queueSizes[queueBranch]
 		}
 		prepareRecentlyPushedNewBranches(ctx)
 		if ctx.Written() {

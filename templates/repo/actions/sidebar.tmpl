@@ -2,7 +2,7 @@
 <nav class="flex-container-nav sidebar-nav" aria-label="{{ctx.Locale.Tr "actions.actions"}}">
 	<a class="item {{if and (not $.CurWorkflow) (not $.PageIsActionsJobQueue)}}active{{end}}" href="{{$.RepoLink}}/actions?actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">{{ctx.Locale.Tr "actions.runs.all_workflows"}}</a>
 	{{range $source := $.ScopedWorkflowGroups}}{{range $workflow := $source.PinnedWorkflows}}
-		<a class="item flex-text-block {{if and (eq $workflow.EntryName $.CurWorkflow) (eq $workflow.SourceRepoID $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{$workflow.EntryName}}&scoped_workflow_source_repo_id={{$workflow.SourceRepoID}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
+		<a class="item {{if and (eq $workflow.EntryName $.CurWorkflow) (eq $workflow.SourceRepoID $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{$workflow.EntryName}}&scoped_workflow_source_repo_id={{$workflow.SourceRepoID}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
 			<span class="gt-ellipsis" data-tooltip-content="{{$source.SourceRepoName}}: {{$workflow.EntryName}}">{{$workflow.DisplayName}}</span>
 			<span class="ui label tw-shrink-0">{{if $workflow.Required}}{{ctx.Locale.Tr "actions.workflow.required"}}{{else if $source.FromInstance}}{{ctx.Locale.Tr "actions.workflow.scope_global"}}{{else}}{{ctx.Locale.Tr "actions.workflow.scope_owner"}}{{end}}</span>
 			{{if $canPin}}
@@ -11,7 +11,7 @@
 		</a>
 	{{end}}{{end}}
 	{{range .workflows}}{{if not .Reusable}}
-		<a class="item flex-text-block {{if and (eq .EntryName $.CurWorkflow) (not $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.EntryName}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
+		<a class="item {{if and (eq .EntryName $.CurWorkflow) (not $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.EntryName}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
 			<span class="gt-ellipsis" data-tooltip-content="{{.DisplayName}}">{{.DisplayName}}</span>
 
 			{{if .ErrMsg}}
@@ -28,13 +28,11 @@
 	{{if .ReusableWorkflows}}
 		<details{{if $.CurWorkflowIsReusable}} open{{end}}>
 			<summary data-tooltip-content="{{ctx.Locale.Tr "actions.runs.reusable_workflows_tooltip"}}">
-				<span class="flex-text-block">
-					{{ctx.Locale.Tr "actions.runs.reusable_workflows"}}
-					<span class="ui label">{{len .ReusableWorkflows}}</span>
-				</span>
+				{{ctx.Locale.Tr "actions.runs.reusable_workflows"}}
+				<span class="ui label">{{len .ReusableWorkflows}}</span>
 			</summary>
 			{{range .ReusableWorkflows}}
-				<a class="item flex-text-block {{if and (eq .EntryName $.CurWorkflow) (not $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.EntryName}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
+				<a class="item {{if and (eq .EntryName $.CurWorkflow) (not $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.EntryName}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
 					<span class="gt-ellipsis" data-tooltip-content="{{.DisplayName}}">{{.DisplayName}}</span>
 					{{if .ErrMsg}}
 						<span class="flex-text-inline tw-shrink-0" data-tooltip-content="{{.ErrMsg}}">{{svg "octicon-alert" 16 "tw-text-red"}}</span>
@@ -49,12 +47,12 @@
 	{{range .ScopedWorkflowGroups}}{{if .Workflows}}
 		<details class="scoped-workflow-group"{{if .IsActive}} open{{end}}>
 			<summary>
-				<span class="gt-ellipsis tw-min-w-0" data-tooltip-content="{{.SourceRepoName}}">{{if .FromInstance}}{{.SourceRepoName}}{{else}}{{.SourceRepoShortName}}{{end}}</span>
+				<span class="gt-ellipsis" data-tooltip-content="{{.SourceRepoName}}">{{if .FromInstance}}{{.SourceRepoName}}{{else}}{{.SourceRepoShortName}}{{end}}</span>
 				<span class="ui label">{{if .FromInstance}}{{ctx.Locale.Tr "actions.workflow.scope_global"}}{{else}}{{ctx.Locale.Tr "actions.workflow.scope_owner"}}{{end}}</span>
 			</summary>
 			{{range .Workflows}}
-				<a class="item flex-text-block {{if and (eq .EntryName $.CurWorkflow) (eq .SourceRepoID $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.EntryName}}&scoped_workflow_source_repo_id={{.SourceRepoID}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
-					<span class="gt-ellipsis tw-min-w-0" data-tooltip-content="{{.EntryName}}">{{.DisplayName}}</span>
+				<a class="item {{if and (eq .EntryName $.CurWorkflow) (eq .SourceRepoID $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.EntryName}}&scoped_workflow_source_repo_id={{.SourceRepoID}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
+					<span class="gt-ellipsis" data-tooltip-content="{{.EntryName}}">{{.DisplayName}}</span>
 					{{if .Required}}
 						<span class="ui label">{{ctx.Locale.Tr "actions.workflow.required"}}</span>
 					{{else if .Disabled}}
@@ -70,10 +68,8 @@
 	{{if .OtherWorkflows}}
 		<details{{if not $.CurWorkflowIsListed}} open{{end}}>
 			<summary data-tooltip-content="{{ctx.Locale.Tr "actions.runs.other_workflows_tooltip"}}">
-				<span class="flex-text-block">
-					{{ctx.Locale.Tr "actions.runs.other_workflows"}}
-					<span class="ui label">{{len .OtherWorkflows}}</span>
-				</span>
+				{{ctx.Locale.Tr "actions.runs.other_workflows"}}
+				<span class="ui label">{{len .OtherWorkflows}}</span>
 			</summary>
 			{{range .OtherWorkflows}}
 				<a class="item {{if eq . $.CurWorkflow}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.}}&actor={{$.CurActor}}&status={{$.CurStatus}}">

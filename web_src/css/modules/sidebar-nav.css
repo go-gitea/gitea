@@ -10,7 +10,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap-block);
   min-height: 32px;
   padding: 4px 8px;
   border-radius: var(--border-radius);
@@ -45,10 +45,6 @@
   margin-left: auto;
 }
 
-.sidebar-nav > .divider {
-  margin: 8px 0;
-}
-
 .sidebar-nav-header {
   padding: 6px 8px;
   font-size: 12px;
@@ -64,16 +60,5 @@
     width: 4px;
     border-radius: var(--border-radius);
     background: var(--color-accent);
-  }
-}
-
-@media (max-width: 767.98px) {
-  .sidebar-nav.issue-list-nav {
-    flex-direction: row;
-    overflow-x: auto;
-    white-space: nowrap;
-  }
-  .sidebar-nav.issue-list-nav > .divider {
-    display: none;
   }
 }
