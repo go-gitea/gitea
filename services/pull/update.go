@@ -69,21 +69,7 @@ func Update(pr *issues_model.PullRequest, doer *user_model.User, message string,
 	if rebase {
 		err = updateHeadByRebaseOnToBase(ctx, pr, doer)
 	} else {
-		// TODO: FakePR: it is somewhat hacky, but it is the only way to "merge" at the moment
-		// ideally in the future the "merge" functions should be refactored to decouple from the PullRequest
-		// now use a fake reverse PR to switch head&base repos/branches
-		reversePR := &issues_model.PullRequest{
-			ID: pr.ID,
-
-			HeadRepoID: pr.BaseRepoID,
-			HeadRepo:   pr.BaseRepo,
-			HeadBranch: pr.BaseBranch,
-
-			BaseRepoID: pr.HeadRepoID,
-			BaseRepo:   pr.HeadRepo,
-			BaseBranch: pr.HeadBranch,
-		}
-
+		reversePR := newReversePullRequest(pr)
 		_, err = doMergeAndPush(ctx, reversePR, doer, repo_model.MergeStyleMerge, message, mergeAndPushOptions{})
 		// TODO: the "update" (merge target branch to PR head branch) operation has finished, there could still be some edge cases:
 		// * the database was already out of sync: the target branch was already in head branch:
@@ -104,6 +90,24 @@ func Update(pr *issues_model.PullRequest, doer *user_model.User, message string,
 		}
 	}
 	return nil
+}
+
+// newReversePullRequest returns a fake pull request which switches the head & base repos/branches,
+// it is used to "merge" the base branch into the head branch.
+// TODO: FakePR: it is somewhat hacky, but it is the only way to "merge" at the moment
+// ideally in the future the "merge" functions should be refactored to decouple from the PullRequest
+func newReversePullRequest(pr *issues_model.PullRequest) *issues_model.PullRequest {
+	return &issues_model.PullRequest{
+		ID: pr.ID,
+
+		HeadRepoID: pr.BaseRepoID,
+		HeadRepo:   pr.BaseRepo,
+		HeadBranch: pr.BaseBranch,
+
+		BaseRepoID: pr.HeadRepoID,
+		BaseRepo:   pr.HeadRepo,
+		BaseBranch: pr.HeadBranch,
+	}
 }
 
 // isUserAllowedToPushOrForcePushInRepoBranch checks whether user is allowed to push or force push in the given repo and branch
