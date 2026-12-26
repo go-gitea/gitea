@@ -67,6 +67,12 @@ func TestAPIViewPulls(t *testing.T) {
 		assert.NotContains(t, resp.Body.String(), `"milestone"`)
 	})
 
+	t.Run("OmitEmptyMergedBy", func(t *testing.T) {
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls/3", owner.Name, repo.Name).AddTokenAuth(ctx.Token)
+		resp := ctx.Session.MakeRequest(t, req, http.StatusOK)
+		assert.NotContains(t, resp.Body.String(), `"merged_by"`)
+	})
+
 	pull := pulls[0]
 	assert.EqualValues(t, 1, pull.Poster.ID)
 	assert.Len(t, pull.RequestedReviewers, 2)

@@ -75,7 +75,7 @@ type PullRequest struct {
 	// The SHA of the merge commit
 	MergedCommitID *string `json:"merge_commit_sha"`
 	// The user who merged the pull request
-	MergedBy *User `json:"merged_by"`
+	MergedBy *User `json:"merged_by,omitempty"`
 	// Whether maintainers can edit the pull request
 	AllowMaintainerEdit bool `json:"allow_maintainer_edit"`
 
