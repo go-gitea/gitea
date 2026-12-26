@@ -143,19 +143,25 @@ func Test_CalcCommitStatus(t *testing.T) {
 	}
 
 	t.Run("TargetURL", func(t *testing.T) {
-		passed := &git_model.CommitStatus{State: commitstatus.CommitStatusSuccess, TargetURL: "https://example.com/passed"}
-		for _, state := range []commitstatus.CommitStatusState{
-			commitstatus.CommitStatusFailure, commitstatus.CommitStatusError, commitstatus.CommitStatusWarning,
-			commitstatus.CommitStatusPending, commitstatus.CommitStatusRunning,
+		for _, kase := range []struct {
+			linked, other commitstatus.CommitStatusState
+		}{
+			{commitstatus.CommitStatusFailure, commitstatus.CommitStatusSuccess},
+			{commitstatus.CommitStatusError, commitstatus.CommitStatusSuccess},
+			{commitstatus.CommitStatusRunning, commitstatus.CommitStatusSuccess},
+			{commitstatus.CommitStatusFailure, commitstatus.CommitStatusWarning},
+			{commitstatus.CommitStatusSuccess, commitstatus.CommitStatusSkipped},
 		} {
-			check := &git_model.CommitStatus{State: state, TargetURL: "https://example.com/check"}
-			combined := git_model.CalcCommitStatus([]*git_model.CommitStatus{check, passed})
-			assert.Equal(t, check.TargetURL, combined.TargetURL, "state: %s", state)
+			linked := &git_model.CommitStatus{State: kase.linked, TargetURL: "https://example.com/linked"}
+			other := &git_model.CommitStatus{State: kase.other, TargetURL: "https://example.com/other"}
+			for _, statuses := range [][]*git_model.CommitStatus{{linked, other}, {other, linked}} {
+				assert.Equal(t, linked.TargetURL, git_model.CalcCommitStatus(statuses).TargetURL, "linked: %s, other: %s", kase.linked, kase.other)
+			}
 		}
 
 		failed := &git_model.CommitStatus{State: commitstatus.CommitStatusFailure}
-		combined := git_model.CalcCommitStatus([]*git_model.CommitStatus{failed, passed})
-		assert.Empty(t, combined.TargetURL)
+		passed := &git_model.CommitStatus{State: commitstatus.CommitStatusSuccess, TargetURL: "https://example.com/passed"}
+		assert.Empty(t, git_model.CalcCommitStatus([]*git_model.CommitStatus{failed, passed}).TargetURL)
 	})
 }
 

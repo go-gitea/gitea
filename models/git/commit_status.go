@@ -273,7 +273,7 @@ func (status *CommitStatus) AfterLoad() {
 	sanitizeTargetURL(&status.TargetURL)
 }
 
-// CalcCommitStatus combines the statuses and links to a check with the same result.
+// CalcCommitStatus combines the statuses and links to one with the same result
 func CalcCommitStatus(statuses []*CommitStatus) *CommitStatus {
 	if len(statuses) == 0 {
 		return nil
@@ -287,9 +287,16 @@ func CalcCommitStatus(statuses []*CommitStatus) *CommitStatus {
 	state := states.Combine()
 	targetURL := ""
 	for _, status := range slices.Backward(statuses) {
-		if status.TargetURL != "" && (commitstatus.CommitStatusStates{status.State}).Combine() == state {
+		if status.TargetURL == "" {
+			continue
+		}
+		if status.State == state {
 			targetURL = status.TargetURL
 			break
+		}
+		// fall back to e.g. "warning" for "failure" or "skipped" for "success"
+		if targetURL == "" && (commitstatus.CommitStatusStates{status.State}).Combine() == state {
+			targetURL = status.TargetURL
 		}
 	}
 
