@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -77,6 +78,22 @@ func TestSignup(t *testing.T) {
 		assert.Contains(t, mails[0].To, "user1@example.com")
 		assert.Contains(t, mails[0].Body, fmt.Sprintf("/-/admin/users/%d", pendingUser.ID))
 		assert.Contains(t, mails[0].Body, "until an administrator activates it")
+
+		mails = nil
+		adminSession := loginUser(t, "user1")
+		pendingUserID := strconv.FormatInt(pendingUser.ID, 10)
+		for _, req := range []*RequestWrapper{
+			NewRequestWithValues(t, "POST", "/-/admin/users/"+pendingUserID+"/edit", map[string]string{"email": pendingUser.Email, "login_type": "0-0", "active": "on"}),
+			NewRequestWithJSON(t, "PATCH", "/api/v1/admin/users/pendingUser", map[string]bool{"active": true}).AddBasicAuth("user1"),
+			NewRequestWithValues(t, "POST", "/-/admin/emails/activate", map[string]string{"uid": pendingUserID, "email": pendingUser.Email, "primary": "1", "activate": "1"}),
+		} {
+			adminSession.MakeRequest(t, req, NoExpectedStatus)
+			require.Len(t, mails, 1, req.URL.Path)
+			assert.Contains(t, mails[0].To, "pendingUser <")
+			assert.Contains(t, mails[0].Body, "An administrator has activated your account")
+			require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: pendingUser.ID, IsActive: false}, "is_active"))
+			mails = nil
+		}
 	})
 
 	t.Run("ImageCaptcha", func(t *testing.T) {

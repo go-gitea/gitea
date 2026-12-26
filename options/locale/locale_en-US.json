@@ -484,6 +484,8 @@
   "mail.admin_new_user.text": "A new user has registered at %s:",
   "mail.admin_new_user.manual_confirm": "The account cannot be used until an administrator activates it.",
   "mail.admin_new_user.email_activation": "The user has not confirmed the email address yet.",
+  "mail.account_activated": "Your account at %s has been activated",
+  "mail.account_activated.text": "An administrator has activated your account at %s.",
   "mail.reset_password": "Recover your account",
   "mail.reset_password.title": "%s, you have requested to recover your account",
   "mail.reset_password.text": "Please click the following link to recover your account within <b>%s</b>:",

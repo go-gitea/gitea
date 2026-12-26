@@ -23,6 +23,7 @@ const (
 	mailAuthResetPassword  templates.TplName = "mail/user/auth/reset_passwd"
 	mailAuthRegisterNotify templates.TplName = "mail/user/auth/register_notify"
 	mailAuthAdminNewUser   templates.TplName = "mail/user/auth/admin_new_user"
+	mailAuthActivated      templates.TplName = "mail/user/auth/activated"
 )
 
 // sendUserMail sends a mail to the user
@@ -31,6 +32,7 @@ func sendUserMail(language string, u *user_model.User, tpl templates.TplName, co
 	data := map[string]any{
 		"locale":            locale,
 		"DisplayName":       u.DisplayName(),
+		"Username":          u.Name,
 		"ActiveCodeLives":   timeutil.MinutesToFriendly(setting.Service.ActiveCodeLives, locale),
 		"ResetPwdCodeLives": timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, locale),
 		"Code":              code,
@@ -129,6 +131,15 @@ func SendRegisterNotifyMail(u *user_model.User) {
 	msg.Info = fmt.Sprintf("UID: %d, registration notify", u.ID)
 
 	SendAsync(msg)
+}
+
+// SendAccountActivatedMail tells the user that an administrator has activated the account
+func SendAccountActivatedMail(u *user_model.User) {
+	if setting.MailService == nil || !u.IsMailable() || u.ProhibitLogin {
+		return
+	}
+	locale := translation.NewLocale(u.Language)
+	sendUserMail(u.Language, u, mailAuthActivated, "", locale.TrString("mail.account_activated", setting.AppName), "account activated")
 }
 
 // SendNewUserMailToAdmins tells the site administrators that a user has registered
