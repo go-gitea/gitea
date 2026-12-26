@@ -129,9 +129,11 @@ func (o *OAuth2) userFromToken(ctx context.Context, tokenSHA string) (*user_mode
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) {
 			// check task token
-			if task, err := actions_model.GetRunningTaskByToken(ctx, tokenSHA); err == nil {
+			if task, taskErr := actions_model.GetRunningTaskByToken(ctx, tokenSHA); taskErr == nil {
 				log.Trace("Basic Authorization: Valid AccessToken for task[%d]", task.ID)
 				return user_model.NewActionsUserWithTaskID(task.ID), nil
+			} else if !errors.Is(taskErr, util.ErrNotExist) {
+				return nil, taskErr
 			}
 		}
 		return nil, err
