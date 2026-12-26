@@ -42,6 +42,7 @@ import (
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
+	"gitea.dev/modules/web"
 	"gitea.dev/services/automerge"
 	"gitea.dev/services/automergequeue"
 	"gitea.dev/services/forms"
@@ -370,6 +371,67 @@ func TestPullCleanUpAfterClose(t *testing.T) {
 			assert.NotEmpty(t, getDeleteBranchLink(t, session, "user2", "repo1", pullNumStr))
 		})
 	})
+}
+
+func TestPullCloseDuringMerge(t *testing.T) {
+	testMerge := func(t *testing.T, closeDuringMerge bool) {
+		onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+			pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, Index: 3})
+			require.NoError(t, pr.LoadBaseRepo(t.Context()))
+			require.Eventually(t, func() bool {
+				pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, Index: 3})
+				if pr.IsStatusMergeable() {
+					return true
+				}
+				if pr.Status == issues_model.PullRequestStatusChecking {
+					MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3"), http.StatusOK)
+				}
+				return false
+			}, 5*time.Second, 50*time.Millisecond)
+			require.NoError(t, pr.LoadBaseRepo(t.Context()))
+			headCommitID, err := git.GetFullCommitID(t.Context(), pr.BaseRepo, pr.GetGitHeadRefName())
+			require.NoError(t, err)
+
+			pushed := make(chan bool, 1)
+			closeDone := make(chan struct{})
+			// the merge is recorded only after the post-receive hook of its push has returned
+			defer web.RouteMock(web.MockAfterMiddlewares, func(_ http.ResponseWriter, req *http.Request) {
+				if !strings.HasPrefix(req.URL.Path, "/api/internal/hook/post-receive/") {
+					return
+				}
+				inBranch, err := git.IsCommitInBranch(req.Context(), pr.BaseRepo, headCommitID, pr.BaseBranch)
+				assert.NoError(t, err)
+				pushed <- inBranch
+				if !closeDuringMerge {
+					return
+				}
+				go func() {
+					defer close(closeDone)
+					req := NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1/pulls/3", api.EditPullRequestOption{State: new("closed")}).AddBasicAuth("user2")
+					MakeRequest(t, req, NoExpectedStatus) // closing may be refused
+				}()
+				select {
+				case <-closeDone:
+				case <-time.After(2 * time.Second): // closing may wait for the merge to finish
+				}
+			})()
+
+			req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/merge", &forms.MergePullRequestForm{Do: string(repo_model.MergeStyleMerge)}).AddBasicAuth("user2")
+			mergeResp := MakeRequest(t, req, NoExpectedStatus)
+			require.Len(t, pushed, 1, "merge response: %d %s", mergeResp.Code, mergeResp.Body)
+			require.True(t, <-pushed)
+			if closeDuringMerge {
+				<-closeDone
+			}
+
+			pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
+			require.NoError(t, pr.LoadIssue(t.Context()))
+			assert.True(t, pr.Issue.IsClosed)
+			assert.True(t, pr.HasMerged, "%s contains the change but the pull request is not merged, merge response: %d", pr.BaseBranch, mergeResp.Code)
+		})
+	}
+	t.Run("NotClosed", func(t *testing.T) { testMerge(t, false) })
+	t.Run("Closed", func(t *testing.T) { testMerge(t, true) })
 }
 
 func TestCantMergeWorkInProgress(t *testing.T) {

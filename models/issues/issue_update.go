@@ -50,6 +50,16 @@ func (err ErrIssueIsClosed) Error() string {
 
 func SetIssueAsClosed(ctx context.Context, issue *Issue, doer *user_model.User, isMergePull bool) (*Comment, error) {
 	if issue.IsClosed {
+		if isMergePull {
+			// A pull request can be closed manually while a merge is in progress (after the push, before MarkAsMerged).
+			// The issue is already closed; only add the merge timeline entry (counters were updated on close).
+			return CreateComment(ctx, &CreateCommentOptions{
+				Type:  CommentTypeMergePull,
+				Doer:  doer,
+				Repo:  issue.Repo,
+				Issue: issue,
+			})
+		}
 		return nil, ErrIssueIsClosed{
 			ID:     issue.ID,
 			RepoID: issue.RepoID,
