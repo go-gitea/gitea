@@ -5143,7 +5143,12 @@
             "x-go-name": "CommitID"
           },
           "event": {
-            "$ref": "#/components/schemas/ReviewStateType"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReviewStateType"
+              }
+            ],
+            "description": "REQUEST_REVIEW is only a review state and is not accepted here"
           }
         },
         "type": "object",
@@ -11078,7 +11083,12 @@
             "x-go-name": "Body"
           },
           "event": {
-            "$ref": "#/components/schemas/ReviewStateType"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReviewStateType"
+              }
+            ],
+            "description": "REQUEST_REVIEW is only a review state and is not accepted here"
           }
         },
         "type": "object",
