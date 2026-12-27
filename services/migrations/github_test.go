@@ -776,3 +776,34 @@ func TestGitBucketPaginatesWithoutLinkHeader(t *testing.T) {
 		})
 	}
 }
+
+func TestGithubFactoryInvalidCloneAddr(t *testing.T) {
+	for _, cloneAddr := range []string{
+		"https://github.com",
+		"https://github.com/",
+		"https://github.com/owner",
+		"https://github.com/owner/",
+	} {
+		t.Run(cloneAddr, func(t *testing.T) {
+			_, err := (&GithubDownloaderV3Factory{}).New(t.Context(), base.MigrateOptions{CloneAddr: cloneAddr})
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestGithubGetAllCommentsNilIssueURL(t *testing.T) {
+	downloader := newGithubTestDownloader(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v3/repos/o/r/issues/comments", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-RateLimit-Remaining", "100")
+		_, _ = w.Write([]byte(`[{"id":1,"body":"hi","reactions":{"total_count":0}}]`))
+	})
+
+	comments, isEnd, err := downloader.GetAllComments(t.Context(), 1, 100)
+	require.NoError(t, err)
+	assert.True(t, isEnd)
+	require.Len(t, comments, 1)
+	assert.EqualValues(t, 0, comments[0].IssueIndex)
+	assert.EqualValues(t, 1, comments[0].Index)
+	assert.Equal(t, "hi", comments[0].Content)
+}
