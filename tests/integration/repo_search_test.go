@@ -78,6 +78,21 @@ func TestSearchRepo(t *testing.T) {
 	assert.Contains(t, doc.doc.Find(".ui.error.message").Text(), "Invalid search query:")
 	assert.NotContains(t, doc.doc.Find(".ui.list").Text(), "No matching results found.")
 
+	t.Run("Ref", func(t *testing.T) {
+		refInput := `form[action="/user2/repo1/search"] input[name="ref"]`
+		resp := MakeRequest(t, NewRequest(t, http.MethodGet, "/user2/repo1"), http.StatusOK)
+		assert.Zero(t, NewHTMLParser(t, resp.Body).doc.Find(refInput).Length())
+		resp = MakeRequest(t, NewRequest(t, http.MethodGet, "/user2/repo1/src/branch/sub-home-md-img-check"), http.StatusOK)
+		ref := NewHTMLParser(t, resp.Body).doc.Find(refInput).AttrOr("value", "")
+		assert.Equal(t, "refs/heads/sub-home-md-img-check", ref)
+
+		searchURL := "/user2/repo1/search?q=" + url.QueryEscape("Description path:docs")
+		testSearch(t, searchURL, []string{})
+		doc := testSearch(t, searchURL+"&ref="+url.QueryEscape(ref), []string{"docs/README.md"})
+		assert.Equal(t, ref, doc.doc.Find(`form input[name="ref"]`).AttrOr("value", ""))
+		MakeRequest(t, NewRequest(t, http.MethodGet, searchURL+"&ref=no-such-ref"), http.StatusNotFound)
+	})
+
 	t.Run("GitGrep", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Indexer.RepoIndexerEnabled, false)()
 		testSearch(t, "/user2/repo1/search?q="+url.QueryEscape("/Descri.tion/"), []string{"README.md"})

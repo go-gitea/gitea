@@ -18,7 +18,7 @@ import (
 func SearchCode(ctx *context.Context, opts *codesearch.Options) {
 	keyword := ctx.FormTrim("q")
 	ctx.Data["Keyword"] = keyword
-	ctx.Data["IsRepoIndexerEnabled"] = opts.Engine == codesearch.Indexer
+	ctx.Data["IsRepoIndexerEnabled"] = setting.Indexer.RepoIndexerEnabled
 	if keyword == "" {
 		return
 	}

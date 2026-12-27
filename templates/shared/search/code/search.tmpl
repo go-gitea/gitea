@@ -1,4 +1,5 @@
 <form class="ui form ignore-dirty">
+	{{if .SearchRef}}<input type="hidden" name="ref" value="{{.SearchRef}}">{{end}}
 	{{template "shared/search/combo" (dict
 	"Disabled" .CodeIndexerUnavailable
 	"Value" .Keyword
