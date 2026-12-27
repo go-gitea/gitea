@@ -2,7 +2,13 @@
 <div role="main" aria-label="{{.Title}}" class="page-content repository wiki">
 	{{template "repo/header" .}}
 	<div class="ui container">
-		{{template "repo/wiki/toolbar" .}}
+		<div class="repo-button-row">
+			<div class="flex-text-block tw-flex-1">
+				<a class="ui basic small button" href="{{.RepoLink}}/wiki/?action=_pages">{{ctx.Locale.Tr "repo.wiki.pages"}}</a>
+				{{template "repo/wiki/search_form" .}}
+			</div>
+			{{template "repo/clone_panel" dict "CloneButtonOriginLink" $.CloneButtonOriginLink}}
+		</div>
 		<div class="divider"></div>
 		{{template "base/alert" .}}
 		{{if .CodeSearchError}}
@@ -18,8 +24,8 @@
 					{{range $result := .SearchResults}}
 						<div class="diff-file-box file-content non-diff-file-content repo-search-result">
 							<h4 class="ui top attached header tw-font-normal flex-text-block tw-flex-wrap tw-py-2">
-								<span class="file tw-flex-1 tw-break-anywhere">{{$result.WikiPageName}}</span>
-								<a role="button" class="ui basic tiny button" rel="nofollow" href="{{$.RepoLink}}/wiki/{{$result.WikiPageURLPath}}">{{ctx.Locale.Tr "repo.wiki.view_page"}}</a>
+								<span class="file tw-flex-1 tw-break-anywhere">{{$result.Title}}</span>
+								<a class="ui basic tiny button" href="{{$.RepoLink}}/wiki/{{$result.WebLink}}">{{ctx.Locale.Tr "repo.wiki.view_page"}}</a>
 							</h4>
 							{{range $fragment := $result.Fragments}}
 								<div class="ui attached table segment">

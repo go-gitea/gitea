@@ -4,6 +4,7 @@
 package context
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,13 +15,18 @@ import (
 	"gitea.dev/modules/util"
 )
 
+func isProfileVisibleToDoer(ctx context.Context, user, doer *user_model.User) bool {
+	if user.IsOrganization() {
+		return organization.HasOrgOrUserVisible(ctx, user, doer)
+	} else {
+		return user_model.IsUserVisibleToViewer(ctx, user, doer)
+	}
+}
+
 func ReqContextUserVisibleToDoer() func(ctx *Context) {
 	return func(ctx *Context) {
-		isOrg := ctx.ContextUser.IsOrganization()
-		if isOrg && !organization.HasOrgOrUserVisible(ctx, ctx.ContextUser, ctx.Doer) ||
-			!isOrg && !user_model.IsUserVisibleToViewer(ctx, ctx.ContextUser, ctx.Doer) {
+		if !isProfileVisibleToDoer(ctx, ctx.ContextUser, ctx.Doer) {
 			ctx.NotFound()
-			return
 		}
 	}
 }

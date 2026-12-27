@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -164,7 +163,7 @@ func (m msteamsConvertor) Issue(p *api.IssuePayload) (MSTeamsPayload, error) {
 		extraMarkdown,
 		p.Issue.HTMLURL,
 		color,
-		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.ID, 10)},
+		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.Index, 10)},
 	), nil
 }
 
@@ -179,7 +178,7 @@ func (m msteamsConvertor) IssueComment(p *api.IssueCommentPayload) (MSTeamsPaylo
 		p.Comment.Body,
 		p.Comment.HTMLURL,
 		color,
-		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.ID, 10)},
+		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.Index, 10)},
 	), nil
 }
 
@@ -215,7 +214,7 @@ func (m msteamsConvertor) Review(p *api.PullRequestPayload, event webhook_module
 	var text, title string
 	var color int
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return MSTeamsPayload{}, err
@@ -285,7 +284,7 @@ func (m msteamsConvertor) Wiki(p *api.WikiPayload) (MSTeamsPayload, error) {
 		p.Sender,
 		title,
 		"",
-		p.Repository.HTMLURL+"/wiki/"+url.PathEscape(p.Page),
+		p.Repository.HTMLURL+"/wiki/"+p.Page,
 		color,
 	), nil
 }

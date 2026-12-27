@@ -20,11 +20,13 @@ import (
 	auth_module "gitea.dev/modules/auth"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/egress"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/audit"
 	source_service "gitea.dev/services/auth/source"
 	"gitea.dev/services/auth/source/oauth2"
@@ -47,12 +49,16 @@ func SignInOAuth(ctx *context.Context) {
 	}
 
 	rememberAuthRedirectLink(ctx)
+	if err := ctx.Session.Set(session.KeyOAuth2Remember, rememberMeOrDefault(ctx)); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 
 	// try to do a direct callback flow, so we don't authenticate the user again but use the valid accesstoken to get the user
 	user, gothUser, err := oAuth2UserLoginCallback(ctx, authSource, ctx.Req, ctx.Resp)
 	if err == nil && user != nil {
 		// we got the user without going through the whole OAuth2 authentication flow again
-		handleOAuth2SignIn(ctx, authSource, user, gothUser)
+		(&pendingOAuth2{LinkAccountData: LinkAccountData{authSource.ID, gothUser}}).signIn(ctx, user, authSource.TwoFactorShouldSkip())
 		return
 	}
 
@@ -189,19 +195,12 @@ func SignInOAuthCallback(ctx *context.Context) {
 				IsActive: optional.Some(!setting.OAuth2Client.RegisterEmailConfirm && !setting.Service.RegisterManualConfirm),
 			}
 
-			source := auth.MustSourceCfg[*oauth2.Source](authSource)
-
 			linkAccountData := &LinkAccountData{authSource.ID, gothUser}
 			if setting.OAuth2Client.AccountLinking == setting.OAuth2AccountLinkingDisabled {
 				linkAccountData = nil
 			}
 			if !createAndHandleCreatedUser(ctx, "", nil, u, overwriteDefault, linkAccountData) {
 				// error already handled
-				return
-			}
-
-			if err := syncGroupsToTeams(ctx, source, &gothUser, u); err != nil {
-				ctx.ServerErrorAuto(err)
 				return
 			}
 		} else {
@@ -211,7 +210,7 @@ func SignInOAuthCallback(ctx *context.Context) {
 		}
 	}
 
-	handleOAuth2SignIn(ctx, authSource, u, gothUser)
+	(&pendingOAuth2{LinkAccountData: LinkAccountData{authSource.ID, gothUser}}).signIn(ctx, u, authSource.TwoFactorShouldSkip())
 }
 
 func claimValueToStringSet(claimValue any) container.Set[string] {
@@ -275,8 +274,25 @@ type LinkAccountData struct {
 	GothUser     goth.User
 }
 
+type pendingOAuth2 struct {
+	LinkAccountData
+	Link        bool
+	CreatedUnix timeutil.TimeStamp
+}
+
+const pendingOAuth2MaxAge = 10 * time.Minute
+
 func init() {
 	gob.Register(LinkAccountData{}) // TODO: CHI-SESSION-GOB-REGISTER
+	gob.Register(pendingOAuth2{})   // TODO: CHI-SESSION-GOB-REGISTER
+}
+
+func (data *LinkAccountData) oauth2Source(ctx *context.Context) (*oauth2.Source, error) {
+	authSource, err := auth.GetSourceByID(ctx, data.AuthSourceID)
+	if err != nil {
+		return nil, err
+	}
+	return auth.MustSourceCfg[*oauth2.Source](authSource), nil
 }
 
 func oauth2GetLinkAccountData(ctx *context.Context) *LinkAccountData {
@@ -302,7 +318,7 @@ func showLinkingLogin(ctx *context.Context, authSourceID int64, gothUser goth.Us
 func oauth2AvatarHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout:   30 * time.Second,
-		Transport: egress.NewSecurityPolicy("oauth2-avatar").NewHTTPTransport(),
+		Transport: egress.NewSecurityPolicy("oauth2-avatar").WrapTransport(policy.DefaultHTTPTransport()),
 	}
 }
 
@@ -343,32 +359,24 @@ func oauth2UpdateAvatarIfNeed(ctx *context.Context, avatarURL string, u *user_mo
 	}
 }
 
-func handleOAuth2SignIn(ctx *context.Context, authSource *auth.Source, u *user_model.User, gothUser goth.User) {
-	oauth2SignInSync(ctx, authSource.ID, u, gothUser)
-	if ctx.Written() {
-		return
-	}
-
-	needs2FA := false
-	if !authSource.TwoFactorShouldSkip() {
-		var err error
-		if needs2FA, err = auth.HasTwoFactorOrWebAuthn(ctx, u.ID); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-	}
-
-	oauth2Source := auth.MustSourceCfg[*oauth2.Source](authSource)
-
-	groupTeamMapping, err := auth_module.UnmarshalGroupTeamMapping(oauth2Source.GroupTeamMap)
+func (pending *pendingOAuth2) apply(ctx *context.Context, user *user_model.User) error {
+	source, err := pending.oauth2Source(ctx)
 	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+		return err
 	}
+	if pending.Link {
+		if err := externalaccount.LinkAccountToUser(ctx, pending.AuthSourceID, user, pending.GothUser); err != nil {
+			return err
+		}
+		oauth2SignInSync(ctx, source, user, &pending.GothUser)
+	} else if err := oauth2SignInApply(ctx, source, user, pending.GothUser); err != nil {
+		return err
+	}
+	return ctx.Session.Set(session.KeySignInMethod, session.SignInMethodOAuth2)
+}
 
-	groups := getClaimedGroups(oauth2Source, &gothUser)
-
-	opts := &user_service.UpdateOptions{}
+func oauth2SignInApply(ctx *context.Context, source *oauth2.Source, u *user_model.User, gothUser goth.User) error {
+	oauth2SignInSync(ctx, source, u, &gothUser)
 
 	// HINT: OAUTH-AUTO-SYNC-USER-ACTIVATION: see services/auth/source/oauth2/source_sync.go
 	// Reactivate user only if they were disabled by the OAuth2 auto sync cron (invalid_grant),
@@ -376,74 +384,45 @@ func handleOAuth2SignIn(ctx *context.Context, authSource *auth.Source, u *user_m
 	// An admin-disabled user has no such signature, so we leave IsActive alone
 	// and let verifyAuthWithOptionsWeb route them through the prohibit-login / activate page.
 	if !u.IsActive {
-		extLogin, hasExt, err := user_model.GetExternalLogin(ctx, authSource.ID, gothUser.UserID)
+		extLogin, hasExt, err := user_model.GetExternalLogin(ctx, source.AuthSource.ID, gothUser.UserID)
 		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
+			return err
 		}
 		// the cron clears all three token fields when it disables a user, so require the
 		// full signature; a RefreshToken alone is empty for many normal logins (e.g. GitHub
 		// or OIDC without offline_access), which would otherwise reactivate admin-disabled users
 		isDisabledByAutoSync := hasExt && extLogin.AccessToken == "" && extLogin.RefreshToken == "" && extLogin.ExpiresAt.IsZero()
 		if isDisabledByAutoSync {
-			opts.IsActive = optional.Some(true)
+			opts := &user_service.UpdateOptions{IsActive: optional.Some(true)}
+			if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), u, opts); err != nil {
+				return err
+			}
 		}
 	}
 
-	if oauth2Source.GroupTeamMap != "" || oauth2Source.GroupTeamMapRemoval {
-		if err := source_service.SyncGroupsToTeams(ctx, u, groups, groupTeamMapping, oauth2Source.GroupTeamMapRemoval); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
+	if err := syncGroupsToTeams(ctx, source, &gothUser, u); err != nil {
+		return err
 	}
+	return externalaccount.EnsureLinkExternalToUser(ctx, source.AuthSource.ID, u, gothUser)
+}
 
-	if err := externalaccount.EnsureLinkExternalToUser(ctx, authSource.ID, u, gothUser); err != nil {
+// linking to an existing account must always pass skipTwoFactor=false, the source's setting only covers its own users
+func (pending *pendingOAuth2) signIn(ctx *context.Context, u *user_model.User, skipTwoFactor bool) {
+	hasTwoFactor, err := auth.HasTwoFactorOrWebAuthn(ctx, u.ID)
+	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	// If this user is enrolled in 2FA and this source doesn't override it,
-	// we can't sign the user in just yet. Instead, redirect them to the 2FA authentication page.
-	if !needs2FA {
-		// Register last login
-		opts.SetLastLogin = true
-
-		if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), u, opts); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		userHasTwoFactorAuth, err := auth.HasTwoFactorOrWebAuthn(ctx, u.ID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-
-		if err := regenerateSession(ctx, map[string]any{
-			session.KeyUID:                  u.ID,
-			session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
-			session.KeySignInMethod:         session.SignInMethodOAuth2,
-		}); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-
-		if err := resetLocale(ctx, u); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-
-		redirectAfterAuth(ctx)
+	remember, _ := ctx.Session.Get(session.KeyOAuth2Remember).(bool)
+	if hasTwoFactor && !skipTwoFactor {
+		handleTwoFactorRequired(ctx, u, remember, pending)
 		return
 	}
-
-	if opts.IsActive.Has() || opts.IsAdmin.Has() || opts.IsRestricted.Has() {
-		if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), u, opts); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
+	if err := pending.apply(ctx, u); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
-
-	handleTwoFactorRequired(ctx, u, false, map[string]any{session.KeySignInMethod: session.SignInMethodOAuth2})
+	handleSignIn(ctx, u, remember)
 }
 
 // OAuth2UserLoginCallback attempts to handle the callback from the OAuth2 provider and if successful

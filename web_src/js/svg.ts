@@ -12,6 +12,7 @@ import octiconBold from '../../public/assets/img/svg/octicon-bold.svg';
 import octiconCheck from '../../public/assets/img/svg/octicon-check.svg';
 import octiconCheckbox from '../../public/assets/img/svg/octicon-checkbox.svg';
 import octiconCheckCircle from '../../public/assets/img/svg/octicon-check-circle.svg';
+import octiconCheckCircle24 from '../../public/assets/img/svg/octicon-check-circle-24.svg';
 import octiconCheckCircleFill from '../../public/assets/img/svg/octicon-check-circle-fill.svg';
 import octiconChevronDown from '../../public/assets/img/svg/octicon-chevron-down.svg';
 import octiconChevronLeft from '../../public/assets/img/svg/octicon-chevron-left.svg';
@@ -39,8 +40,10 @@ import octiconFileSymlinkFile from '../../public/assets/img/svg/octicon-file-sym
 import octiconFilter from '../../public/assets/img/svg/octicon-filter.svg';
 import octiconGear from '../../public/assets/img/svg/octicon-gear.svg';
 import octiconGitBranch from '../../public/assets/img/svg/octicon-git-branch.svg';
+import octiconGitBranch24 from '../../public/assets/img/svg/octicon-git-branch-24.svg';
 import octiconGitCommit from '../../public/assets/img/svg/octicon-git-commit.svg';
 import octiconGitMerge from '../../public/assets/img/svg/octicon-git-merge.svg';
+import octiconGitMergeQueue from '../../public/assets/img/svg/octicon-git-merge-queue.svg';
 import octiconGitPullRequest from '../../public/assets/img/svg/octicon-git-pull-request.svg';
 import octiconGitPullRequestClosed from '../../public/assets/img/svg/octicon-git-pull-request-closed.svg';
 import octiconGitPullRequestDraft from '../../public/assets/img/svg/octicon-git-pull-request-draft.svg';
@@ -63,6 +66,7 @@ import octiconMeter from '../../public/assets/img/svg/octicon-meter.svg';
 import octiconMilestone from '../../public/assets/img/svg/octicon-milestone.svg';
 import octiconMirror from '../../public/assets/img/svg/octicon-mirror.svg';
 import octiconOrganization from '../../public/assets/img/svg/octicon-organization.svg';
+import octiconOrganization24 from '../../public/assets/img/svg/octicon-organization-24.svg';
 import octiconPlay from '../../public/assets/img/svg/octicon-play.svg';
 import octiconPlus from '../../public/assets/img/svg/octicon-plus.svg';
 import octiconProject from '../../public/assets/img/svg/octicon-project.svg';
@@ -84,8 +88,10 @@ import octiconTable from '../../public/assets/img/svg/octicon-table.svg';
 import octiconTag from '../../public/assets/img/svg/octicon-tag.svg';
 import octiconTrash from '../../public/assets/img/svg/octicon-trash.svg';
 import octiconTriangleDown from '../../public/assets/img/svg/octicon-triangle-down.svg';
+import octiconUnfold from '../../public/assets/img/svg/octicon-unfold.svg';
 import octiconX from '../../public/assets/img/svg/octicon-x.svg';
 import octiconXCircle from '../../public/assets/img/svg/octicon-x-circle.svg';
+import octiconXCircle24 from '../../public/assets/img/svg/octicon-x-circle-24.svg';
 import octiconXCircleFill from '../../public/assets/img/svg/octicon-x-circle-fill.svg';
 import octiconZoomIn from '../../public/assets/img/svg/octicon-zoom-in.svg';
 import octiconZoomOut from '../../public/assets/img/svg/octicon-zoom-out.svg';
@@ -101,7 +107,7 @@ const svgs = {
   'octicon-blocked': octiconBlocked,
   'octicon-bold': octiconBold,
   'octicon-check': octiconCheck,
-  'octicon-check-circle': octiconCheckCircle,
+  'octicon-check-circle': [octiconCheckCircle, octiconCheckCircle24],
   'octicon-check-circle-fill': octiconCheckCircleFill,
   'octicon-checkbox': octiconCheckbox,
   'octicon-chevron-down': octiconChevronDown,
@@ -129,9 +135,10 @@ const svgs = {
   'octicon-file-symlink-file': octiconFileSymlinkFile,
   'octicon-filter': octiconFilter,
   'octicon-gear': octiconGear,
-  'octicon-git-branch': octiconGitBranch,
+  'octicon-git-branch': [octiconGitBranch, octiconGitBranch24],
   'octicon-git-commit': octiconGitCommit,
   'octicon-git-merge': octiconGitMerge,
+  'octicon-git-merge-queue': octiconGitMergeQueue,
   'octicon-git-pull-request': octiconGitPullRequest,
   'octicon-git-pull-request-closed': octiconGitPullRequestClosed,
   'octicon-git-pull-request-draft': octiconGitPullRequestDraft,
@@ -153,7 +160,7 @@ const svgs = {
   'octicon-meter': octiconMeter,
   'octicon-milestone': octiconMilestone,
   'octicon-mirror': octiconMirror,
-  'octicon-organization': octiconOrganization,
+  'octicon-organization': [octiconOrganization, octiconOrganization24],
   'octicon-play': octiconPlay,
   'octicon-plus': octiconPlus,
   'octicon-project': octiconProject,
@@ -175,14 +182,22 @@ const svgs = {
   'octicon-tag': octiconTag,
   'octicon-trash': octiconTrash,
   'octicon-triangle-down': octiconTriangleDown,
+  'octicon-unfold': octiconUnfold,
   'octicon-x': octiconX,
-  'octicon-x-circle': octiconXCircle,
+  'octicon-x-circle': [octiconXCircle, octiconXCircle24],
   'octicon-x-circle-fill': octiconXCircleFill,
   'octicon-zoom-in': octiconZoomIn,
   'octicon-zoom-out': octiconZoomOut,
 };
 
 export type SvgName = keyof typeof svgs;
+
+// entries can be [16px, 24px] pairs, the 24px variant is used for sizes >= 24
+function svgSource(name: SvgName, size: number): string {
+  const source = svgs[name];
+  if (!source) throw new Error(`Unknown SVG icon: ${name}`);
+  return Array.isArray(source) ? source[size >= 24 ? 1 : 0] : source;
+}
 
 // TODO: use a more general approach to access SVG icons.
 //  At the moment, developers must check, pick and fill the names manually,
@@ -191,10 +206,10 @@ export type SvgName = keyof typeof svgs;
 // retrieve an HTML string for given SVG icon name, size and additional classes
 export function svg(name: SvgName, size = 16, classNames?: string | string[]): string {
   const className = Array.isArray(classNames) ? classNames.join(' ') : classNames;
-  if (!(name in svgs)) throw new Error(`Unknown SVG icon: ${name}`);
-  if (size === 16 && !className) return svgs[name];
+  const source = svgSource(name, size);
+  if (size === 16 && !className) return source;
 
-  const document = parseDom(svgs[name], 'image/svg+xml');
+  const document = parseDom(source, 'image/svg+xml');
   const svgNode = document.firstChild as SVGElement;
   if (size !== 16) {
     svgNode.setAttribute('width', String(size));
@@ -208,9 +223,8 @@ export function svgRaw(name: SvgName, size = 16, classNames?: string | string[])
   return htmlRaw(svg(name, size, classNames));
 }
 
-export function svgParseOuterInner(name: SvgName) {
-  const svgStr = svgs[name];
-  if (!svgStr) throw new Error(`Unknown SVG icon: ${name}`);
+export function svgParseOuterInner(name: SvgName, size = 16) {
+  const svgStr = svgSource(name, size);
 
   // parse the SVG string to 2 parts
   // * svgInnerHtml: the inner part of the SVG, will be used as the content of the <svg> VNode

@@ -805,6 +805,16 @@
         },
         "description": "LicensesList"
       },
+      "ManagedSSHKey": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ManagedSSHKey"
+            }
+          }
+        },
+        "description": ""
+      },
       "MarkdownRender": {
         "content": {
           "application/json": {
@@ -1776,6 +1786,12 @@
             "type": "string",
             "x-go-name": "Created"
           },
+          "expires_at": {
+            "description": "The timestamp when the token expires, null if it never expires",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
           "id": {
             "description": "The unique identifier of the access token",
             "format": "int64",
@@ -1834,6 +1850,7 @@
             "x-go-name": "Expired"
           },
           "expires_at": {
+            "description": "The date and time when the artifact expires, null if it is kept forever",
             "format": "date-time",
             "type": "string",
             "x-go-name": "ExpiresAt"
@@ -3329,7 +3346,7 @@
             "x-go-name": "Path"
           },
           "sha": {
-            "description": "the blob ID (SHA) for the file that already exists, required for changing existing files",
+            "description": "the blob ID (SHA) for the file that already exists, as returned in `sha` by \"Get contents\", required for changing existing files. For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
             "type": "string",
             "x-go-name": "SHA"
           }
@@ -4028,7 +4045,7 @@
             "x-go-name": "Path"
           },
           "sha": {
-            "description": "SHA is the Git blob or tree SHA",
+            "description": "SHA is the Git blob or tree SHA that the file APIs expect in `sha`. For Git LFS files, this is the pointer blob's SHA, not the LFS object's.",
             "type": "string",
             "x-go-name": "SHA"
           },
@@ -4067,6 +4084,12 @@
       "CreateAccessTokenOption": {
         "description": "CreateAccessTokenOption options when create access token",
         "properties": {
+          "expires_at": {
+            "description": "When the token expires, defaults to never or to the expiry of the authenticating access token, which it cannot exceed",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
           "name": {
             "type": "string",
             "x-go-name": "Name"
@@ -4074,7 +4097,6 @@
           "scopes": {
             "example": [
               "all",
-              "read:activitypub",
               "write:commitstatus",
               "read:issue",
               "write:misc",
@@ -4361,8 +4383,48 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "CreateDeployKeyOption": {
+        "description": "CreateDeployKeyOption options when creating a deploy key",
+        "properties": {
+          "expires_at": {
+            "description": "When the key expires, never if omitted",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
+          "key": {
+            "description": "An armored SSH key to add",
+            "type": "string",
+            "uniqueItems": true,
+            "x-go-name": "Key"
+          },
+          "read_only": {
+            "description": "Describe if the key has only read access or read/write",
+            "type": "boolean",
+            "x-go-name": "ReadOnly"
+          },
+          "title": {
+            "description": "Title of the key to add",
+            "type": "string",
+            "uniqueItems": true,
+            "x-go-name": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "key"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "CreateDeployKeyTokenOption": {
         "properties": {
+          "expires_at": {
+            "description": "When the token expires, never if omitted",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
           "read_only": {
             "description": "Describe if the token has only read access or read/write",
             "type": "boolean",
@@ -4725,6 +4787,9 @@
             "x-go-name": "Title"
           }
         },
+        "required": [
+          "title"
+        ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -4996,14 +5061,20 @@
             "type": "string",
             "x-go-name": "Body"
           },
+          "line": {
+            "description": "the line to comment on, or the last one of a multi-line comment",
+            "format": "uint32",
+            "type": "integer",
+            "x-go-name": "Line"
+          },
           "new_position": {
-            "description": "if comment to new file line or 0",
+            "description": "alternative to line on the right side",
             "format": "int64",
             "type": "integer",
             "x-go-name": "NewLineNum"
           },
           "old_position": {
-            "description": "if comment to old file line or 0",
+            "description": "alternative to line on the left side",
             "format": "int64",
             "type": "integer",
             "x-go-name": "OldLineNum"
@@ -5012,6 +5083,28 @@
             "description": "the tree path",
             "type": "string",
             "x-go-name": "Path"
+          },
+          "side": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiffSide"
+              }
+            ],
+            "description": "defaults to RIGHT"
+          },
+          "start_line": {
+            "description": "the first line of a multi-line comment",
+            "format": "uint32",
+            "type": "integer",
+            "x-go-name": "StartLine"
+          },
+          "start_side": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiffSide"
+              }
+            ],
+            "description": "defaults to side"
           }
         },
         "required": [
@@ -5242,7 +5335,7 @@
             "description": "State represents the status state to set (pending, running, success, error, failure, warning, skipped)"
           },
           "target_url": {
-            "description": "TargetURL is the URL to link to for more details",
+            "description": "TargetURL is the http(s) or relative URL to link to for more details",
             "format": "uri",
             "type": "string",
             "x-go-name": "TargetURL"
@@ -5494,7 +5587,7 @@
             "x-go-name": "Message"
           },
           "title": {
-            "description": "page title. leave empty to keep unchanged",
+            "description": "page title.",
             "type": "string",
             "x-go-name": "Title"
           }
@@ -5544,6 +5637,12 @@
             "format": "date-time",
             "type": "string",
             "x-go-name": "CreatedAt"
+          },
+          "expires_at": {
+            "description": "The timestamp when the token expires, null if it never expires",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
           },
           "id": {
             "description": "The unique identifier of the access token",
@@ -5626,7 +5725,7 @@
             "x-go-name": "NewBranchName"
           },
           "sha": {
-            "description": "the blob ID (SHA) for the file to delete",
+            "description": "the blob ID (SHA) for the file to delete, as returned in `sha` by \"Get contents\". For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
             "type": "string",
             "x-go-name": "SHA"
           },
@@ -5649,6 +5748,12 @@
             "format": "date-time",
             "type": "string",
             "x-go-name": "Created"
+          },
+          "expires_at": {
+            "description": "ExpiresAt is the time when the deploy-key expires, null if it never expires",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
           },
           "fingerprint": {
             "description": "Fingerprint is the key's fingerprint",
@@ -5708,6 +5813,13 @@
         },
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
+      },
+      "DiffSide": {
+        "enum": [
+          "LEFT",
+          "RIGHT"
+        ],
+        "type": "string"
       },
       "DismissPullReviewOptions": {
         "description": "DismissPullReviewOptions are options to dismiss a pull request review",
@@ -6325,7 +6437,7 @@
             "x-go-name": "Labels"
           },
           "milestone": {
-            "description": "The new milestone ID for the pull request",
+            "description": "The new milestone ID for the pull request, use null to remove the milestone",
             "format": "int64",
             "type": "integer",
             "x-go-name": "Milestone"
@@ -6545,6 +6657,11 @@
             "type": "boolean",
             "x-go-name": "IgnoreWhitespaceConflicts"
           },
+          "immutable_releases": {
+            "description": "Whether newly published releases are immutable, existing ones lock when next saved as published",
+            "type": "boolean",
+            "x-go-name": "ImmutableReleases"
+          },
           "internal_tracker": {
             "$ref": "#/components/schemas/InternalTracker"
           },
@@ -6741,11 +6858,6 @@
             "type": "boolean",
             "x-go-name": "AllowGitHook"
           },
-          "allow_import_local": {
-            "description": "Whether the user can import local repositories",
-            "type": "boolean",
-            "x-go-name": "AllowImportLocal"
-          },
           "description": {
             "description": "The user's personal description or bio",
             "type": "string",
@@ -6829,6 +6941,27 @@
         "required": [
           "source_id"
         ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "EditWikiPageOptions": {
+        "properties": {
+          "content_base64": {
+            "description": "content must be base64 encoded",
+            "type": "string",
+            "x-go-name": "ContentBase64"
+          },
+          "message": {
+            "description": "optional commit message summarizing the change",
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "title": {
+            "description": "page title. leave empty to keep unchanged",
+            "type": "string",
+            "x-go-name": "Title"
+          }
+        },
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -7073,7 +7206,7 @@
             "x-go-name": "Emails"
           },
           "expires_at": {
-            "description": "The date and time when the GPG key expires",
+            "description": "The date and time when the GPG key expires, null if it never expires",
             "format": "date-time",
             "type": "string",
             "x-go-name": "Expires"
@@ -7494,7 +7627,7 @@
             "x-go-name": "SHA"
           },
           "total_count": {
-            "description": "TotalCount is the total number of entries in the tree",
+            "description": "TotalCount is the number of entries available across all pages",
             "format": "int64",
             "type": "integer",
             "x-go-name": "TotalCount"
@@ -7508,7 +7641,7 @@
             "x-go-name": "Entries"
           },
           "truncated": {
-            "description": "Truncated indicates if the response was truncated due to size",
+            "description": "Truncated is true if more entries follow this page or a limit cut the recursive listing short",
             "type": "boolean",
             "x-go-name": "Truncated"
           },
@@ -8228,6 +8361,21 @@
         ],
         "type": "string"
       },
+      "ManagedSSHKey": {
+        "description": "ManagedSSHKey is the public half of a Gitea-managed SSH keypair used for SSH mirrors and migrations",
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "x-go-name": "Fingerprint"
+          },
+          "public_key": {
+            "type": "string",
+            "x-go-name": "PublicKey"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "MarkdownOption": {
         "description": "MarkdownOption markdown options",
         "properties": {
@@ -8288,6 +8436,7 @@
             "x-go-name": "DeleteBranchAfterMerge"
           },
           "do": {
+            "description": "The merge style, defaults to the default merge style of the repository",
             "enum": [
               "merge",
               "rebase",
@@ -8325,9 +8474,6 @@
             "x-go-name": "MergeWhenChecksSucceed"
           }
         },
-        "required": [
-          "do"
-        ],
         "type": "object",
         "x-go-name": "MergePullRequestForm",
         "x-go-package": "gitea.dev/services/forms"
@@ -9671,9 +9817,20 @@
             "x-go-name": "MergedCommitID"
           },
           "mergeable": {
-            "description": "Whether the pull request can be merged",
+            "description": "Whether the conflict check passed and the pull request is not a draft",
             "type": "boolean",
             "x-go-name": "Mergeable"
+          },
+          "mergeable_state": {
+            "description": "Whether the pull request can be merged now, omitted in lists",
+            "enum": [
+              "clean",
+              "dirty",
+              "blocked",
+              "unknown"
+            ],
+            "type": "string",
+            "x-go-name": "MergeableState"
           },
           "merged": {
             "description": "Whether the pull request has been merged",
@@ -9798,6 +9955,10 @@
             "format": "uri",
             "type": "string",
             "x-go-name": "HTMLURL"
+          },
+          "in_merge_queue": {
+            "type": "boolean",
+            "x-go-name": "InMergeQueue"
           },
           "merged": {
             "type": "boolean",
@@ -9977,20 +10138,47 @@
             "type": "integer",
             "x-go-name": "ID"
           },
+          "in_reply_to_id": {
+            "description": "the comment that started the conversation, only set on replies",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "InReplyToID"
+          },
+          "line": {
+            "description": "the last commented line in the current diff, null if the comment is outdated",
+            "format": "uint64",
+            "type": "integer",
+            "x-go-name": "Line"
+          },
           "original_commit_id": {
+            "description": "the pull request head the comment was written on",
             "type": "string",
             "x-go-name": "OrigCommitID"
           },
+          "original_line": {
+            "description": "the last line the comment was written on",
+            "format": "uint64",
+            "type": "integer",
+            "x-go-name": "OriginalLine"
+          },
           "original_position": {
+            "description": "the line if it is on the left side, otherwise 0",
             "format": "uint64",
             "type": "integer",
             "x-go-name": "OldLineNum"
+          },
+          "original_start_line": {
+            "description": "the first line a multi-line comment was written on, null for a single line",
+            "format": "uint64",
+            "type": "integer",
+            "x-go-name": "OriginalStartLine"
           },
           "path": {
             "type": "string",
             "x-go-name": "Path"
           },
           "position": {
+            "description": "the line if it is on the right side, otherwise 0",
             "format": "uint64",
             "type": "integer",
             "x-go-name": "LineNum"
@@ -10007,6 +10195,23 @@
           },
           "resolver": {
             "$ref": "#/components/schemas/User"
+          },
+          "side": {
+            "$ref": "#/components/schemas/DiffSide"
+          },
+          "start_line": {
+            "description": "the first line of a multi-line comment, null for a single line or if the comment is outdated",
+            "format": "uint64",
+            "type": "integer",
+            "x-go-name": "StartLine"
+          },
+          "start_side": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiffSide"
+              }
+            ],
+            "description": "null for a single line"
           },
           "updated_at": {
             "format": "date-time",
@@ -10170,6 +10375,11 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "ID"
+          },
+          "immutable": {
+            "description": "Whether the tag, target and assets are locked",
+            "type": "boolean",
+            "x-go-name": "IsImmutable"
           },
           "name": {
             "description": "The display title of the release",
@@ -10532,6 +10742,11 @@
           "ignore_whitespace_conflicts": {
             "type": "boolean",
             "x-go-name": "IgnoreWhitespaceConflicts"
+          },
+          "immutable_releases": {
+            "description": "Whether newly published releases are immutable",
+            "type": "boolean",
+            "x-go-name": "ImmutableReleases"
           },
           "internal": {
             "type": "boolean",
@@ -11396,7 +11611,7 @@
             "x-go-name": "NewBranchName"
           },
           "sha": {
-            "description": "the blob ID (SHA) for the file that already exists to update, or leave it empty to create a new file",
+            "description": "the blob ID (SHA) for the file that already exists to update, as returned in `sha` by \"Get contents\", or leave it empty to create a new file. For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
             "type": "string",
             "x-go-name": "SHA"
           },
@@ -12942,6 +13157,90 @@
         ]
       }
     },
+    "/admin/hooks/{id}/deliveries": {
+      "get": {
+        "description": "Default hooks are only copied to new repositories and never deliver, so their list is always empty.",
+        "operationId": "adminListHookDeliveries",
+        "parameters": [
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the deliveries of a system hook",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "operationId": "adminGetHookDelivery",
+        "parameters": [
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "uuid of the delivery",
+            "in": "path",
+            "name": "uuid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get a delivery of a system hook",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/orgs": {
       "get": {
         "operationId": "adminGetAllOrgs",
@@ -14039,6 +14338,14 @@
       "get": {
         "operationId": "orgGetAll",
         "parameters": [
+          {
+            "description": "keyword",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "description": "page number of results to return (1-based)",
             "in": "query",
@@ -15908,6 +16215,62 @@
           }
         },
         "summary": "Update a label",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/orgs/{org}/managed-ssh-key": {
+      "get": {
+        "operationId": "orgGetManagedSSHKey",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get the managed SSH key that authenticates the organization's SSH migrations and mirrors",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/orgs/{org}/managed-ssh-key/regenerate": {
+      "post": {
+        "operationId": "orgRegenerateManagedSSHKey",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Generate a new managed SSH key for the organization, replacing the current one",
         "tags": [
           "organization"
         ]
@@ -18063,6 +18426,14 @@
             "description": "Comma-separated list of label names. Fetch only issues that have any of these labels. Non existent labels are discarded.",
             "in": "query",
             "name": "labels",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
+            "in": "query",
+            "name": "exclude_labels",
             "schema": {
               "type": "string"
             }
@@ -23388,7 +23759,7 @@
             }
           },
           {
-            "description": "show all directories and files",
+            "description": "list files and directories recursively, limited to 100,000 entries or 7 MiB of git ls-tree output before pagination. Fetch omitted subtrees separately.",
             "in": "query",
             "name": "recursive",
             "schema": {
@@ -23396,7 +23767,7 @@
             }
           },
           {
-            "description": "page number; the 'truncated' field in the response will be true if there are still more items after this page, false if the last page",
+            "description": "page number, starting at 1. An empty page ends pagination.",
             "in": "query",
             "name": "page",
             "schema": {
@@ -24176,6 +24547,14 @@
             "description": "comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.",
             "in": "query",
             "name": "labels",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
+            "in": "query",
+            "name": "exclude_labels",
             "schema": {
               "type": "string"
             }
@@ -27781,7 +28160,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateKeyOption"
+                "$ref": "#/components/schemas/CreateDeployKeyOption"
               }
             }
           },
@@ -30251,6 +30630,22 @@
             }
           },
           {
+            "description": "Alias of `base_branch`, for GitHub compatibility",
+            "in": "query",
+            "name": "base",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by head branch of the pull request, as `branch`, `owner:branch` or `owner/repo:branch`",
+            "in": "query",
+            "name": "head",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "State of pull request",
             "in": "query",
             "name": "state",
@@ -30524,6 +30919,7 @@
     },
     "/repos/{owner}/{repo}/pulls/{base}/{head}": {
       "get": {
+        "deprecated": true,
         "operationId": "repoGetPullRequestByBaseHead",
         "parameters": [
           {
@@ -30742,6 +31138,87 @@
           }
         },
         "summary": "Get a pull request diff or patch",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/comments": {
+      "get": {
+        "operationId": "repoListPullReviewComments",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "if provided, only comments updated since the specified time are returned.",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "if provided, only comments updated before the provided time are returned.",
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PullReviewCommentList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List all review comments of a pull request, except for those of pending reviews",
         "tags": [
           "repository"
         ]
@@ -34655,7 +35132,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateWikiPageOptions"
+                "$ref": "#/components/schemas/EditWikiPageOptions"
               }
             }
           },
@@ -36963,6 +37440,89 @@
         ]
       }
     },
+    "/user/hooks/{id}/deliveries": {
+      "get": {
+        "operationId": "userListHookDeliveries",
+        "parameters": [
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the deliveries of the authenticated user's hook",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "operationId": "userGetHookDelivery",
+        "parameters": [
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "uuid of the delivery",
+            "in": "path",
+            "name": "uuid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get a delivery of the authenticated user's hook",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/user/keys": {
       "get": {
         "operationId": "userCurrentListKeys",
@@ -37082,6 +37642,40 @@
           }
         },
         "summary": "Get a public key",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/managed-ssh-key": {
+      "get": {
+        "operationId": "userGetManagedSSHKey",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get the managed SSH key that authenticates the user's SSH migrations and mirrors",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/managed-ssh-key/regenerate": {
+      "post": {
+        "operationId": "userRegenerateManagedSSHKey",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Generate a new managed SSH key for the user, replacing the current one",
         "tags": [
           "user"
         ]

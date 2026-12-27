@@ -12,7 +12,7 @@
 				{{if $canAddRemove}}
 					{{$hasTopAttachedSegment = true}}
 					<div class="ui top attached segment flex-text-block tw-flex-wrap">
-						<form class="ui form ignore-dirty tw-flex-1 tw-flex" action="{{$.OrgLink}}/teams/{{$.Team.LowerName | PathEscape}}/action/repo/add" method="post">
+						<form class="ui form form-fetch-action ignore-dirty tw-flex-1 tw-flex" action="{{$.OrgLink}}/teams/{{$.Team.LowerName | PathEscape}}/action/repo/add" method="post">
 							<div data-global-init="initSearchRepoBox" data-uid="{{.Org.ID}}" class="ui search">
 								<div class="ui input">
 									<input class="prompt" name="repo_name" placeholder="{{ctx.Locale.Tr "search.repo_kind"}}" autocomplete="off" required>
@@ -44,9 +44,7 @@
 								</div>
 								<div class="item-trailing">
 									{{if $canAddRemove}}
-										<form method="post" action="{{$.OrgLink}}/teams/{{$.Team.LowerName | PathEscape}}/action/repo/remove">
-											<button type="submit" class="ui red small button" name="repoid" value="{{.ID}}">{{ctx.Locale.Tr "remove"}}</button>
-										</form>
+										<button type="button" class="ui red small button link-action" data-url="{{$.OrgLink}}/teams/{{$.Team.LowerName | PathEscape}}/action/repo/remove?repoid={{.ID}}">{{ctx.Locale.Tr "remove"}}</button>
 									{{end}}
 								</div>
 							</div>
@@ -57,6 +55,7 @@
 						{{end}}
 					</div>
 				</div>
+				{{template "base/paginate" .}}
 			</div>
 		</div>
 	</div>

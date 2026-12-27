@@ -57,7 +57,8 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
       }
    ],
    "homepage":"` + packageHomepage + `",
-   "license":"` + packageLicense + `"
+   "license":"` + packageLicense + `",
+   "rust_version":"1.70"
 }`
 
 		var buf bytes.Buffer
@@ -267,6 +268,7 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
 						assert.NotNil(t, dep.Registry)
 						assert.Equal(t, "https://gitea.io/user/_cargo-index", *dep.Registry)
 						assert.Nil(t, dep.Package)
+						assert.Equal(t, "1.70", entry.RustVersion)
 					})
 				})
 			})

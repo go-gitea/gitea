@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -14,6 +15,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,6 +68,18 @@ func TestUpdateIssuesCommit(t *testing.T) {
 	unittest.AssertExistsAndLoadBean(t, commentBean)
 	unittest.AssertExistsAndLoadBean(t, issueBean, "is_closed=1")
 	unittest.CheckConsistencyFor(t, &activities_model.Action{})
+
+	t.Run("LookupLimit", func(t *testing.T) {
+		defer test.MockVariableValue(&issues_model.MaxCrossReferenceLookups, 2)()
+		require.NoError(t, UpdateIssuesCommit(t.Context(), user, repo, []*repository.PushCommit{
+			{Sha1: "bcdef0", Message: "#3 #2 closes #1"},
+			{Sha1: "bcdef1", Message: "#1 @1m #1 @2m #2"},
+		}, repo.DefaultBranch))
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1}, "is_closed=1")
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: "bcdef0", IssueID: 1})
+		unittest.AssertNotExistsBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: "bcdef0", IssueID: 2})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: "bcdef1", IssueID: 2})
+	})
 
 	// Test that push to a non-default branch closes no issue.
 	pushCommits = []*repository.PushCommit{
@@ -287,6 +301,11 @@ func TestUpdateIssuesCommit_AnotherRepoNoPermission(t *testing.T) {
 	unittest.AssertNotExistsBean(t, commentBean2)
 	unittest.AssertNotExistsBean(t, issueBean, "is_closed=1")
 	unittest.CheckConsistencyFor(t, &activities_model.Action{})
+
+	_, err := db.GetEngine(t.Context()).ID(issueBean.ID).Cols("poster_id").Update(&issues_model.Issue{PosterID: user_model.ActionsUserID})
+	require.NoError(t, err)
+	require.NoError(t, UpdateIssuesCommit(t.Context(), user_model.NewActionsUser(), repo, pushCommits[:1], repo.DefaultBranch))
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, IssueID: issueBean.ID, PosterID: user_model.ActionsUserID})
 }
 
 func TestUpdateIssuesCommit_SelfReference(t *testing.T) {

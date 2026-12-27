@@ -1,26 +1,26 @@
-{{/* the logic should be kept the same as getIssueIcon/getIssueColorClass in JS code */}}
-{{- if .IsPull -}}
-	{{- if not .PullRequest -}}
-		No PullRequest
-	{{- else -}}
-		{{- if .IsClosed -}}
-			{{- if .PullRequest.HasMerged -}}
-				{{- svg "octicon-git-merge" 16 "tw-text-purple" -}}
-			{{- else -}}
-				{{- svg "octicon-git-pull-request-closed" 16 "tw-text-red" -}}
-			{{- end -}}
-		{{- else -}}
-			{{- if .PullRequest.IsWorkInProgress ctx -}}
-				{{- svg "octicon-git-pull-request-draft" 16 "tw-text-text-light" -}}
-			{{- else -}}
-				{{- svg "octicon-git-pull-request" 16 "tw-text-green" -}}
-			{{- end -}}
-		{{- end -}}
+{{/* Template Attributes:
+* Issue: the issue or pull request
+* AsLabel: render a state label instead of the icon
+Keep in sync with getIssueIcon/getIssueColorClass in JS
+*/}}
+{{- $issue := .Issue -}}
+{{- $icon := "octicon-issue-opened" -}}{{- $color := "green" -}}{{- $iconClass := "tw-text-green" -}}{{- $text := "repo.issues.open_title" -}}
+{{- if $issue.PullRequest -}}
+	{{- $icon = "octicon-git-pull-request" -}}
+	{{- if $issue.PullRequest.HasMerged -}}
+		{{- $icon = "octicon-git-merge" -}}{{- $color = "purple" -}}{{- $iconClass = "tw-text-purple" -}}{{- $text = Iif (eq $issue.PullRequest.Status 3) "repo.pulls.manually_merged" "repo.pulls.merged" -}}
+	{{- else if $issue.IsClosed -}}
+		{{- $icon = "octicon-git-pull-request-closed" -}}{{- $color = "red" -}}{{- $iconClass = "tw-text-red" -}}{{- $text = "repo.issues.closed_title" -}}
+	{{- else if $issue.PullRequest.InMergeQueue ctx -}}
+		{{- $icon = "octicon-git-merge-queue" -}}{{- $color = "yellow" -}}{{- $iconClass = "tw-text-yellow" -}}{{- $text = "repo.pulls.merge_queue.state.queued" -}}
+	{{- else if $issue.PullRequest.IsWorkInProgress ctx -}}
+		{{- $icon = "octicon-git-pull-request-draft" -}}{{- $color = "grey" -}}{{- $iconClass = "tw-text-text-light" -}}{{- $text = "repo.issues.draft_title" -}}
 	{{- end -}}
+{{- else if $issue.IsClosed -}}
+	{{- $icon = "octicon-issue-closed" -}}{{- $color = "red" -}}{{- $iconClass = "tw-text-red" -}}{{- $text = "repo.issues.closed_title" -}}
+{{- end -}}
+{{- if .AsLabel -}}
+	<span class="ui {{$color}} label issue-state-label">{{svg $icon}} {{ctx.Locale.Tr $text}}</span>
 {{- else -}}
-	{{- if .IsClosed -}}
-		{{- svg "octicon-issue-closed" 16 "tw-text-red" -}}
-	{{- else -}}
-		{{- svg "octicon-issue-opened" 16 "tw-text-green" -}}
-	{{- end -}}
+	{{- svg $icon 16 $iconClass -}}
 {{- end -}}

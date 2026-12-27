@@ -24,6 +24,7 @@ import (
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
+	"gitea.dev/routers/common"
 	"gitea.dev/routers/web/shared/issue"
 	project_shared "gitea.dev/routers/web/shared/project"
 	shared_user "gitea.dev/routers/web/shared/user"
@@ -303,6 +304,7 @@ func ViewProject(ctx *context.Context) {
 
 	assigneeID := ctx.FormString("assignee")
 	milestoneID := ctx.FormInt64("milestone")
+	state := ctx.FormString("state")
 
 	var milestoneIDs []int64
 	if milestoneID > 0 {
@@ -316,6 +318,7 @@ func ViewProject(ctx *context.Context) {
 		LabelIDs:     preparedLabelFilter.SelectedLabelIDs,
 		AssigneeID:   assigneeID,
 		MilestoneIDs: milestoneIDs,
+		IsClosed:     common.ParseIssueFilterStateIsClosed(util.IfZero(state, "all")),
 	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -396,6 +399,7 @@ func ViewProject(ctx *context.Context) {
 		return
 	}
 	ctx.Data["MilestoneID"] = milestoneID
+	ctx.Data["State"] = state
 
 	rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository)
 	project.RenderedContent, err = markdown.RenderString(rctx, project.Description)

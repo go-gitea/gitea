@@ -4,6 +4,7 @@
 package lfs
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,12 +13,17 @@ import (
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
+	git_model "gitea.dev/models/git"
 	perm_model "gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/services/context"
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
@@ -111,15 +117,20 @@ func TestAuthenticate(t *testing.T) {
 
 	// a deploy-key doer has no user row, so the token must carry its ext doer data to stay redeemable
 	t.Run("handleLFSToken resolves deploy-key doers", func(t *testing.T) {
-		key, err := deploykey_model.AddDeployKeyToken(t.Context(), repo1.ID, "lfs", perm_model.AccessModeRead)
+		key, err := deploykey_model.AddDeployKey(t.Context(), &deploykey_model.DeployKey{RepoID: repo1.ID, KeyType: deploykey_model.KeyTypeToken, Name: "lfs", Mode: perm_model.AccessModeRead, ExpiresUnix: timeutil.TimeStampNow().Add(60)}, "")
 		require.NoError(t, err)
 		doer := user_model.NewDeployKeyUserWithKeyID(key.ID)
 
-		u, err := handleLFSToken(ctx, getUserToken("download", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeRead)
+		downloadToken := getUserToken("download", doer.ID, repo1, doer.ExtDoerData.EncodeToString())
+		u, err := handleLFSToken(ctx, downloadToken, repo1, perm_model.AccessModeRead)
 		require.NoError(t, err)
 		assert.Equal(t, user_model.DeployKeyUserID, u.ID)
 
 		_, err = handleLFSToken(ctx, getUserToken("upload", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeWrite)
+		assert.ErrorContains(t, err, "no permission to access the repository")
+
+		defer timeutil.MockSet(key.ExpiresUnix.AsTime())()
+		_, err = handleLFSToken(ctx, downloadToken, repo1, perm_model.AccessModeRead)
 		assert.ErrorContains(t, err, "no permission to access the repository")
 	})
 
@@ -154,4 +165,81 @@ func TestAuthenticate(t *testing.T) {
 		// a reader is told that write access is missing
 		assert.Equal(t, http.StatusForbidden, request(user4, repo1.Name, perm_model.AccessModeWrite).Code)
 	})
+}
+
+func TestBatchHandlerBodyLimit(t *testing.T) {
+	check := func(body string, wantStatus int) {
+		t.Helper()
+		ctx, resp := contexttest.MockContext(t, "POST /")
+		ctx.Req.Body = io.NopCloser(strings.NewReader(body))
+		BatchHandler(ctx)
+		assert.Equal(t, wantStatus, resp.Code)
+	}
+	check(`{`, http.StatusBadRequest)
+	check(strings.Repeat(" ", 1024*1024)+`{}`, http.StatusRequestEntityTooLarge)
+}
+
+func TestLockPaging(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.LFS.LocksPagingNum, 2)()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	owner := repo.MustOwner(t.Context())
+	var locks git_model.LFSLockList
+	for _, path := range []string{"a", "b", "c", "d"} {
+		lock, err := git_model.CreateLFSLock(t.Context(), repo, &git_model.LFSLock{OwnerID: owner.ID, Path: path})
+		require.NoError(t, err)
+		locks = append(locks, lock)
+	}
+
+	request := func(url string) (*context.Context, *httptest.ResponseRecorder) {
+		ctx, resp := contexttest.MockContext(t, url)
+		ctx.SetPathParam("username", owner.Name)
+		ctx.SetPathParam("reponame", repo.Name)
+		ctx.Doer, ctx.IsSigned = owner, true
+		return ctx, resp
+	}
+	verify := func(body string, wantStatus int) api.LFSLockListVerify {
+		t.Helper()
+		ctx, resp := request("POST /?cursor=2&limit=1")
+		ctx.Req.Body = io.NopCloser(strings.NewReader(body))
+		VerifyLockHandler(ctx)
+		require.Equal(t, wantStatus, resp.Code, body)
+
+		var list api.LFSLockListVerify
+		if resp.Code == http.StatusOK {
+			require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+		}
+		return list
+	}
+
+	verify("", http.StatusBadRequest)
+	verify(`{`, http.StatusBadRequest)
+
+	first := verify(`{}`, http.StatusOK)
+	require.Len(t, first.Ours, 2)
+	assert.Equal(t, "a", first.Ours[0].Path)
+	assert.Equal(t, "b", first.Ours[1].Path)
+	require.Equal(t, first.Ours[1].ID, first.Next)
+
+	limited := verify(`{"limit":1}`, http.StatusOK)
+	assert.Equal(t, first.Ours[:1], limited.Ours)
+	assert.Equal(t, first.Ours[0].ID, limited.Next)
+
+	ctx, resp := request("GET /?cursor=" + limited.Next)
+	GetListLockHandler(ctx)
+	require.Equal(t, http.StatusOK, resp.Code)
+	var list api.LFSLockList
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+	require.Len(t, list.Locks, 2)
+	assert.Equal(t, "b", list.Locks[0].Path)
+	assert.Equal(t, "c", list.Locks[1].Path)
+	assert.Equal(t, list.Locks[1].ID, list.Next)
+
+	_, err := git_model.DeleteLFSLockByID(t.Context(), locks[0].ID, repo, owner, false)
+	require.NoError(t, err)
+	last := verify(`{"cursor":"`+first.Next+`"}`, http.StatusOK)
+	require.Len(t, last.Ours, 2)
+	assert.Equal(t, "c", last.Ours[0].Path)
+	assert.Equal(t, "d", last.Ours[1].Path)
+	assert.Empty(t, last.Next)
 }

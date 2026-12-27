@@ -402,6 +402,7 @@ func testLDAPUserSyncSSHKeys(t *testing.T) {
 			syncedKeys[i] = strings.TrimSpace(divs.Eq(i).Text())
 		}
 		assert.ElementsMatch(t, u.SSHKeys, syncedKeys, "Unequal number of keys synchronized for user: %s", u.UserName)
+		assert.Equal(t, len(u.SSHKeys), htmlDoc.Find("#keys-ssh .link-action.disabled").Length())
 	}
 	assert.NotZero(t, count)
 }

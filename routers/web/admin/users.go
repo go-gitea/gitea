@@ -19,6 +19,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/auth/password"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -28,6 +29,7 @@ import (
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/web/explore"
 	user_setting "gitea.dev/routers/web/user/setting"
+	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
 	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
@@ -330,12 +332,16 @@ func ViewUser(ctx *context.Context) {
 		if ctx.Written() {
 			return
 		}
+		user_setting.LoadSSHKeysData(ctx, u, ctx.Link+"/ssh_keys")
+		if ctx.Written() {
+			return
+		}
 	}
 
 	ctx.HTML(http.StatusOK, tplUserView)
 }
 
-// getTargetBot loads the bot whose tokens an admin manages, other accounts manage their own
+// getTargetBot loads the bot whose tokens and SSH keys an admin manages, other accounts manage their own
 func getTargetBot(ctx *context.Context) *user_model.User {
 	u, err := user_model.GetUserByID(ctx, ctx.PathParamInt64("userid"))
 	if err != nil {
@@ -367,13 +373,31 @@ func RegenerateBotToken(ctx *context.Context) {
 	}
 }
 
+func BotSSHKeysPost(ctx *context.Context) {
+	if u := getTargetBot(ctx); u != nil {
+		user_setting.SSHKeysPost(ctx, u, setting.AppSubURL+"/-/admin/users/"+strconv.FormatInt(u.ID, 10))
+	}
+}
+
+func DeleteBotSSHKey(ctx *context.Context) {
+	u := getTargetBot(ctx)
+	if u == nil {
+		return
+	}
+	if err := asymkey_service.DeletePublicKey(ctx, u, ctx.FormInt64("id")); err != nil {
+		ctx.JSONError("Failed to delete SSH key")
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("settings.ssh_key_deletion_success"))
+	ctx.JSONRedirect("")
+}
+
 func editUserCommon(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("admin.users.edit_account")
 	ctx.Data["PageIsAdminUsers"] = true
 	ctx.Data["DisableRegularOrgCreation"] = setting.Admin.DisableRegularOrgCreation
 	ctx.Data["DisableMigrations"] = setting.Repository.DisableMigrations
 	ctx.Data["DisableGitHooks"] = setting.DisableGitHooks
-	ctx.Data["DisableImportLocal"] = !setting.ImportLocalPaths
 	ctx.Data["AllowedUserVisibilityModes"] = setting.Service.AllowedUserVisibilityModesSlice.ToVisibleTypeSlice()
 	ctx.Data["DisableGravatar"] = setting.Config().Picture.DisableGravatar.Value(ctx)
 }
@@ -381,10 +405,19 @@ func editUserCommon(ctx *context.Context) {
 // EditUser show editing user page
 func EditUser(ctx *context.Context) {
 	editUserCommon(ctx)
-	prepareUserInfo(ctx)
+	u := prepareUserInfo(ctx)
 	if ctx.Written() {
 		return
 	}
+
+	emails, err := user_model.GetEmailAddresses(ctx, u.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["OtherEmails"] = container.FilterSlice(emails, func(email *user_model.EmailAddress) (string, bool) {
+		return email.Email, !email.IsPrimary
+	})
 
 	ctx.HTML(http.StatusOK, tplUserEdit)
 }
@@ -489,7 +522,6 @@ func EditUserPost(ctx *context.Context) {
 		IsActive:                optional.Some(form.Active),
 		IsAdmin:                 user_service.UpdateOptionFieldFromValue(form.Admin),
 		AllowGitHook:            optional.Some(form.AllowGitHook),
-		AllowImportLocal:        optional.Some(form.AllowImportLocal),
 		MaxRepoCreation:         optional.Some(form.MaxRepoCreation),
 		AllowCreateOrganization: optional.Some(form.AllowCreateOrganization),
 		IsRestricted:            optional.Some(form.Restricted),

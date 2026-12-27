@@ -23,11 +23,11 @@ func TestGetTemplateSubmoduleCommits(t *testing.T) {
 
 	assert.Len(t, submodules, 2)
 
-	assert.Equal(t, "<°)))><", submodules[0].Path)
-	assert.Equal(t, "d2932de67963f23d43e1c7ecf20173e92ee6c43c", submodules[0].Commit)
+	assert.Equal(t, "<°)))><", submodules[0].Filename)
+	assert.Equal(t, "d2932de67963f23d43e1c7ecf20173e92ee6c43c", submodules[0].Object.String())
 
-	assert.Equal(t, "libtest", submodules[1].Path)
-	assert.Equal(t, "1234567890123456789012345678901234567890", submodules[1].Commit)
+	assert.Equal(t, "libtest", submodules[1].Filename)
+	assert.Equal(t, "1234567890123456789012345678901234567890", submodules[1].Object.String())
 
 	defer test.MockVariableValue(&templateMaxFiles, 1)()
 	_, err = GetTemplateSubmoduleCommits(t.Context(), testRepoPath)
@@ -42,7 +42,12 @@ func TestAddTemplateSubmoduleIndexes(t *testing.T) {
 	_, _, err = gitcmd.NewCommand("init").WithDir(tmpDir).RunStdString(ctx)
 	require.NoError(t, err)
 	_ = os.Mkdir(filepath.Join(tmpDir, "new-dir"), 0o755)
-	err = AddTemplateSubmoduleIndexes(ctx, tmpDir, []TemplateSubmoduleCommit{{Path: "new-dir", Commit: "1234567890123456789012345678901234567890"}})
+	_ = os.MkdirAll(filepath.Join(tmpDir, "sub/ä b"), 0o755)
+	objects := []IndexObjectInfo{
+		{Mode: EntryModeCommit.String(), Filename: "new-dir", Object: MustIDFromString("1234567890123456789012345678901234567890")},
+		{Mode: EntryModeCommit.String(), Filename: "sub/ä b", Object: MustIDFromString("d2932de67963f23d43e1c7ecf20173e92ee6c43c")},
+	}
+	err = AddObjectsToIndex(ctx, mockRepository(tmpDir), objects...)
 	require.NoError(t, err)
 	_, _, err = gitcmd.NewCommand("add", "--all").WithDir(tmpDir).RunStdString(ctx)
 	require.NoError(t, err)
@@ -50,7 +55,5 @@ func TestAddTemplateSubmoduleIndexes(t *testing.T) {
 	require.NoError(t, err)
 	submodules, err := GetTemplateSubmoduleCommits(t.Context(), mockRepository(tmpDir))
 	require.NoError(t, err)
-	assert.Len(t, submodules, 1)
-	assert.Equal(t, "new-dir", submodules[0].Path)
-	assert.Equal(t, "1234567890123456789012345678901234567890", submodules[0].Commit)
+	assert.Equal(t, objects, submodules)
 }

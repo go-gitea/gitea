@@ -25,9 +25,9 @@
 							<a class="muted issue-dependency-title gt-ellipsis" href="{{.Issue.Link}}" data-tooltip-content="#{{.Issue.Index}} {{.Issue.Title | ctx.RenderUtils.RenderEmoji}}">
 								#{{.Issue.Index}} {{.Issue.Title | ctx.RenderUtils.RenderEmoji}}
 							</a>
-							<div class="tw-text-xs gt-ellipsis" data-tooltip-content="{{.Repository.OwnerName}}/{{.Repository.Name}}">
+							<a class="muted tw-text-xs gt-ellipsis" href="{{.Repository.Link}}" data-tooltip-content="{{.Repository.OwnerName}}/{{.Repository.Name}}">
 								{{.Repository.OwnerName}}/{{.Repository.Name}}
-							</div>
+							</a>
 						</div>
 						<div class="item-right">
 							{{if and $.CanCreateIssueDependencies (not $.Repository.IsArchived)}}
@@ -59,9 +59,9 @@
 							<a class="muted issue-dependency-title gt-ellipsis" href="{{.Issue.Link}}" data-tooltip-content="#{{.Issue.Index}} {{.Issue.Title | ctx.RenderUtils.RenderEmoji}}">
 								#{{.Issue.Index}} {{.Issue.Title | ctx.RenderUtils.RenderEmoji}}
 							</a>
-							<div class="tw-text-xs gt-ellipsis" data-tooltip-content="{{.Repository.OwnerName}}/{{.Repository.Name}}">
+							<a class="muted tw-text-xs gt-ellipsis" href="{{.Repository.Link}}" data-tooltip-content="{{.Repository.OwnerName}}/{{.Repository.Name}}">
 								{{.Repository.OwnerName}}/{{.Repository.Name}}
-							</div>
+							</a>
 						</div>
 						<div class="item-right">
 							{{if and $.CanCreateIssueDependencies (not $.Repository.IsArchived)}}
@@ -111,7 +111,7 @@
 			<div>
 				<form method="post" action="{{.Issue.Link}}/dependency/add" id="addDependencyForm" class="form-fetch-action">
 					<div class="ui fluid action input">
-						<div class="ui search selection dropdown custom" id="new-dependency-drop-list" data-issue-id="{{.Issue.ID}}" data-issue-cross-repo-search="{{.AllowCrossRepositoryDependencies}}">
+						<div class="ui search selection dropdown custom" id="new-dependency-drop-list" data-query-url="{{.Issue.Link}}/dependency/candidates?q={query}">
 							<input name="newDependency" type="hidden">
 							{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 							<input type="text" class="search">

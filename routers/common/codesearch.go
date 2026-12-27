@@ -13,7 +13,6 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/services/codesearch"
 	"gitea.dev/services/context"
-	wiki_service "gitea.dev/services/wiki"
 )
 
 func SearchCode(ctx *context.Context, opts *codesearch.Options) {
@@ -38,9 +37,9 @@ func SearchCode(ctx *context.Context, opts *codesearch.Options) {
 	}
 	ctx.Data["Language"] = result.Query.Language
 	ctx.Data["KeywordWithoutLanguage"] = result.Query.WithoutLanguage()
-	results := make([]*codeSearchResult, len(result.Results))
+	results := make([]*CodeSearchResult, len(result.Results))
 	for i, hit := range result.Results {
-		results[i] = &codeSearchResult{Result: hit}
+		results[i] = &CodeSearchResult{Result: hit}
 		for _, fragment := range code_indexer.BuildResultFragments(hit.Content, hit.ContentMatches) {
 			content := strings.TrimSuffix(fragment.Content, "\n")
 			lineNumbers := make([]int, 1+strings.Count(content, "\n"))
@@ -57,21 +56,8 @@ func SearchCode(ctx *context.Context, opts *codesearch.Options) {
 	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(result.Total).PerPageLimit(opts.Paginator.PageSize).CurPage(opts.Paginator.Page).Build()
 }
 
-type codeSearchResult struct {
+// CodeSearchResult is a search hit with its highlighted fragments, stored in ctx.Data["SearchResults"]
+type CodeSearchResult struct {
 	*code_indexer.Result
 	Fragments [][]*code_indexer.ResultLine
-}
-
-// WikiPageName returns the display name of the wiki page the result file belongs to
-func (r *codeSearchResult) WikiPageName() string {
-	return wiki_service.GitPathToUserTitle(r.Filename)
-}
-
-// WikiPageURLPath returns the URL path (relative to "/wiki/") of the wiki page the result file belongs to
-func (r *codeSearchResult) WikiPageURLPath() string {
-	webPath, err := wiki_service.GitPathToWebPath(r.Filename)
-	if err != nil {
-		return ""
-	}
-	return wiki_service.WebPathToURLPath(webPath)
 }

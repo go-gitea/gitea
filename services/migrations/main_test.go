@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/egress/policy"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
 
@@ -16,8 +17,13 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	setting.Migrations.AllowedHostList = "private:*, loopback:*"
-	unittest.MainTest(m)
+	unittest.MainTest(m, &unittest.TestOptions{
+		SetUp: func() error {
+			// SetUp runs after the test config is loaded, which resets setting.Egress
+			setting.Egress.Migrations.Allow = []policy.Rule{mustEgressRule(policy.RuleSpec{CIDRs: []string{"private", "loopback"}, Ports: []string{"*"}})}
+			return nil
+		},
+	})
 }
 
 func assertTimeEqual(t *testing.T, expected, actual time.Time) {
@@ -263,4 +269,12 @@ func assertReviewCommentsEqual(t *testing.T, expected, actual []*base.ReviewComm
 			assertReviewCommentEqual(t, expected[i], actual[i])
 		}
 	}
+}
+
+func mustEgressRule(spec policy.RuleSpec) policy.Rule {
+	rule, err := policy.NewRule(spec)
+	if err != nil {
+		panic(err)
+	}
+	return rule
 }

@@ -28,7 +28,7 @@ func TreeList(ctx *context.Context) {
 		return
 	}
 
-	entries, err := tree.ListEntriesRecursiveFast(ctx, ctx.Repo.GitRepo)
+	entries, _, err := tree.ListEntriesRecursiveFast(ctx, ctx.Repo.GitRepo) // the frontend can not show that the list is truncated
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -75,12 +75,14 @@ type WebDiffFileItem struct {
 
 // WebDiffFileTree is used by frontend, check the field names in frontend before changing
 type WebDiffFileTree struct {
-	TreeRoot WebDiffFileItem
+	TreeRoot    WebDiffFileItem
+	IsTruncated bool
 }
 
 // transformDiffTreeForWeb transforms a gitdiff.DiffTree into a WebDiffFileTree for Web UI rendering
 // it also takes a map of file names to their viewed state, which is used to mark files as viewed
 func transformDiffTreeForWeb(renderedIconPool *fileicon.RenderedIconPool, diffTree *gitdiff.DiffTree, filesViewedState map[string]pull_model.ViewedState) (dft WebDiffFileTree) {
+	dft.IsTruncated = diffTree.IsTruncated
 	dirNodes := map[string]*WebDiffFileItem{"": &dft.TreeRoot}
 	addItem := func(item *WebDiffFileItem) {
 		var parentPath string

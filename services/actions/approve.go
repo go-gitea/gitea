@@ -80,7 +80,7 @@ func ApproveRuns(ctx context.Context, repo *repo_model.Repository, doer *user_mo
 					continue // cancelled by a sibling's concurrency in this loop
 				}
 				// a skipped job must neither cancel its group peers nor take a slot
-				shouldStart, err := evaluateJobIf(ctx, run, nil, job, vars, true)
+				shouldStart, err := evaluateJobIf(ctx, run, nil, job, nil, vars, true)
 				if err != nil {
 					return fmt.Errorf("evaluate job %d if on approval: %w", job.ID, err)
 				}

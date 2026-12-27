@@ -80,6 +80,9 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 				if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), user, opts); err != nil {
 					return err
 				}
+				if err := auth.DeleteAuthTokensByUserID(ctx, user.ID); err != nil { // reactivation needs a new OAuth2 sign-in
+					return err
+				}
 
 				// HINT: OAUTH-AUTO-SYNC-USER-ACTIVATION
 				// Deleting all stored tokens marks the user as disabled by this sync, so an OAuth2 sign-in reactivates them.

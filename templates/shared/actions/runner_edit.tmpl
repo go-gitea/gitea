@@ -8,7 +8,7 @@
 			<div class="runner-basic-info">
 				<div class="field tw-inline-block tw-mr-4">
 					<label>{{ctx.Locale.Tr "actions.runners.status"}}</label>
-					<span class="ui {{if .Runner.IsOnline}}green{{else}}basic{{end}} label">{{.Runner.StatusLocaleName ctx.Locale}}</span>
+					{{template "shared/actions/runner_status_label" .Runner}}
 				</div>
 				<div class="field tw-inline-block tw-mr-4">
 					<label>{{ctx.Locale.Tr "actions.runners.availability"}}</label>
@@ -19,6 +19,11 @@
 							{{ctx.Locale.Tr "enabled"}}
 						{{end}}
 					</span>
+					{{if .Runner.Ephemeral}}<span class="ui label">{{ctx.Locale.Tr "actions.runners.ephemeral"}}</span>{{end}}
+				</div>
+				<div class="field tw-inline-block tw-mr-4">
+					<label>{{ctx.Locale.Tr "actions.runners.version"}}</label>
+					<span>{{or .Runner.Version (ctx.Locale.Tr "unknown")}}</span>
 				</div>
 				<div class="field tw-inline-block tw-mr-4">
 					<label>{{ctx.Locale.Tr "actions.runners.last_online"}}</label>
@@ -34,8 +39,14 @@
 				</div>
 				<div class="field tw-inline-block tw-mr-4">
 					<label>{{ctx.Locale.Tr "actions.runners.owner_type"}}</label>
-					<span data-tooltip-content="{{.Runner.BelongsToOwnerName}}">{{.Runner.BelongsToOwnerType.LocaleString ctx.Locale}}</span>
+					<span>{{.Runner.BelongsToOwnerType.LocaleString ctx.Locale}}{{with .Runner.BelongsToOwnerLink}}: <a href="{{.}}">{{$.Runner.BelongsToOwnerName}}</a>{{end}}</span>
 				</div>
+				{{if .Runner.Group}}
+				<div class="field tw-inline-block tw-mr-4">
+					<label>{{ctx.Locale.Tr "actions.runners.groups.column"}}</label>
+					<span>{{.Runner.Group.Name}}</span>
+				</div>
+				{{end}}
 			</div>
 
 			<div class="divider"></div>
@@ -69,18 +80,20 @@
 					<th>{{ctx.Locale.Tr "actions.runners.task_list.status"}}</th>
 					<th>{{ctx.Locale.Tr "actions.runners.task_list.repository"}}</th>
 					<th>{{ctx.Locale.Tr "actions.runners.task_list.commit"}}</th>
+					<th>{{ctx.Locale.Tr "actions.runners.task_list.duration"}}</th>
 					<th>{{ctx.Locale.Tr "actions.runners.task_list.done_at"}}</th>
 				</tr>
 			</thead>
 			<tbody>
 				{{range .Tasks}}
 				<tr>
-					<td>{{if .Job}}<a href="{{.GetRunJobLink}}" target="_blank">{{.Job.ID}}</a>{{else}}{{.ID}}{{end}}</td>
+					<td>{{if .Job}}<a href="{{.GetRunJobLink}}" target="_blank">{{.Job.Name}}{{if .Job.Run}} <span class="text grey">#{{.Job.Run.Index}}</span>{{end}}</a>{{else}}{{.ID}}{{end}}</td>
 					<td><span class="ui label task-status-{{.Status.String}}">{{.Status.LocaleString ctx.Locale}}</span></td>
 					<td><a href="{{.GetRepoLink}}" target="_blank">{{.GetRepoName}}</a></td>
 					<td>
 						<a class="ui sha label" href="{{.GetCommitLink}}" target="_blank">{{ShortSha .CommitSHA}}</a>
 					</td>
+					<td>{{.Duration}}</td>
 					<td>{{if .IsStopped}}
 						<span>{{DateUtils.TimeSince .Stopped}}</span>
 						{{else}}-{{end}}</td>
@@ -88,7 +101,7 @@
 				{{end}}
 				{{if not .Tasks}}
 				<tr>
-					<td colspan="5">{{ctx.Locale.Tr "actions.runners.task_list.no_tasks"}}</td>
+					<td colspan="6">{{ctx.Locale.Tr "actions.runners.task_list.no_tasks"}}</td>
 				</tr>
 				{{end}}
 			</tbody>

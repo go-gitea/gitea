@@ -2,11 +2,8 @@
 
 This document is used as aria/accessibility(a11y) reference for future developers.
 
-There are a lot of a11y problems in the Fomantic UI library. Files in 
-`web_src/js/modules/fomantic/` are used as a workaround to make the UI more accessible.
-
-The aria-related code is designed to avoid touching the official Fomantic UI library,
-and to be as independent as possible, so it can be easily modified/removed in the future.
+The templates use Fomantic UI style markup, which has a lot of a11y problems. Files in
+`web_src/js/modules/fomantic/` and `web_src/js/modules/dropdown.ts` work around them to make the UI more accessible.
 
 To test the aria/accessibility with screen readers, developers can use the following steps:
 
@@ -55,9 +52,9 @@ label etc. work. There is still a problem: These checkboxes are not friendly to 
 so we add IDs to all the Fomantic UI checkboxes automatically by JS. If the `label` part is empty,
 then the checkbox needs to get the `aria-label` attribute manually.
 
-# Fomantic Dropdown
+# Dropdown
 
-Fomantic Dropdown is designed to be used for many purposes:
+The dropdown (`web_src/js/modules/dropdown.ts`, with the Fomantic UI dropdown markup) is designed to be used for many purposes:
 
 * Menu (the profile menu in navbar, the language menu in footer)
 * Popup (the branch/tag panel, the review box)
@@ -67,8 +64,13 @@ Fomantic Dropdown is designed to be used for many purposes:
 * Searchable multiple selection option-list with dynamic items: the repo topic setting
 * More complex usages, like the Issue Label selector
 
-Fomantic Dropdown requires that the focus must be on its primary element.
-If the focus changes, it hides or panics.
+The focus stays on the dropdown or its search input, the menu hides when the focus leaves.
+
+Expected keyboard interactions:
+
+* Tab moves the focus to the next focusable element (not a menu item) and hides the menu
+* ArrowUp/ArrowDown open the menu and move between the items
+* Enter opens the menu or clicks the highlighted item, Escape hides the menu
 
 At the moment, the aria-related code only tries to partially resolve the a11y problems for dropdowns with items.
 
@@ -98,7 +100,7 @@ Some important pages for dropdown testing:
 <div class="ui dropdown"> <!-- focused here, then it's not perfect to use aria-activedescendant to point to the menu item -->
   <input type="hidden" ...>
   <div class="text">Default</div>
-  <div class="menu" tabindex="-1"> <!-- "transition hidden|visible" classes will be added by $.dropdown() and when the dropdown is working -->
+  <div class="menu"> <!-- "transition visible" classes are added when the menu is shown -->
     <div class="item active selected">Default</div>
     <div class="item">...</div>
   </div>
@@ -109,7 +111,7 @@ Some important pages for dropdown testing:
   <input type="hidden" ...>
   <input class="search" autocomplete="off" tabindex="0"> <!-- focused here -->
   <div class="text"></div>
-  <div class="menu" tabindex="-1"> <!-- "transition hidden|visible" classes will be added by $.dropdown() and when the dropdown is working -->
+  <div class="menu"> <!-- "transition visible" classes are added when the menu is shown -->
     <div class="item selected">...</div>
     <div class="item">...</div>
   </div>

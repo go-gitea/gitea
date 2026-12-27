@@ -73,6 +73,7 @@ func TestSource(t *testing.T) {
 		})
 
 		t.Run("expired", func(t *testing.T) {
+			assert.NoError(t, auth.InsertAuthToken(t.Context(), &auth.AuthToken{ID: "remembered", UserID: user.ID}))
 			for range 2 {
 				assert.NoError(t, source.refresh(t.Context(), provider, &user_model.ExternalLoginUser{
 					ExternalID:    "external",
@@ -82,6 +83,7 @@ func TestSource(t *testing.T) {
 				}))
 			}
 			unittest.AssertCount(t, &audit_model.Event{Action: audit_model.UserActive, ScopeID: user.ID, ActorID: user_model.AuthSourceUserID}, 1)
+			unittest.AssertNotExistsBean(t, &auth.AuthToken{UserID: user.ID})
 
 			e, ok, err := user_model.GetExternalLogin(t.Context(), e.LoginSourceID, e.ExternalID)
 			assert.NoError(t, err)

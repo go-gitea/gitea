@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -24,8 +25,8 @@ import (
 	pull_service "gitea.dev/services/pull"
 )
 
-// PreReceiveOptions are the pushed refs and the pusher with its loaded permission
-type PreReceiveOptions struct {
+// ReceiveOptions are the pushed refs and the pusher with its loaded permission, for the pre-receive and post-receive hooks
+type ReceiveOptions struct {
 	private.HookOptions
 
 	Repo       *repo_model.Repository
@@ -36,12 +37,13 @@ type PreReceiveOptions struct {
 
 type preReceiveContext struct {
 	context.Context
-	*PreReceiveOptions
+	*ReceiveOptions
 	env []string
 
 	// this context should only contain shared variables, mutable variables like "current branch name" shouldn't be put here
 	canWriteCodeUnitCached *bool
 	protectedTags          []*git_model.ProtectedTag
+	hasImmutableTagsCached *bool
 }
 
 func (ctx *preReceiveContext) canWriteCodeUnit() bool {
@@ -49,6 +51,32 @@ func (ctx *preReceiveContext) canWriteCodeUnit() bool {
 		ctx.canWriteCodeUnitCached = new(ctx.Permission.CanWrite(unit.TypeCode))
 	}
 	return *ctx.canWriteCodeUnitCached
+}
+
+// compared in the database like the other reservation checks, so case-insensitive collations reserve case variants everywhere
+func (ctx *preReceiveContext) isImmutableTagName(name string) (bool, error) {
+	if ctx.hasImmutableTagsCached == nil {
+		has, err := repo_model.HasImmutableTags(ctx, ctx.Repo.ID)
+		if err != nil {
+			return false, fmt.Errorf("Unable to get immutable tags: %v", err)
+		}
+		ctx.hasImmutableTagsCached = &has
+	}
+	if !*ctx.hasImmutableTagsCached {
+		return false, nil
+	}
+	if err := repo_model.CheckTagMutable(ctx, ctx.Repo.ID, name); !errors.Is(err, repo_model.ErrImmutableTag) {
+		return false, err
+	}
+	return true, nil
+}
+
+// checkNameNotReserved rejects creating a ref whose short name is reserved, since short refs like "@v1" resolve to it
+func (ctx *preReceiveContext) checkNameNotReserved(name string, refFullName git.RefName) error {
+	if reserved, err := ctx.isImmutableTagName(name); err != nil || !reserved {
+		return err
+	}
+	return util.NewPermissionDeniedErrorf("Ref %s is reserved by an immutable release", refFullName)
 }
 
 // canWriteCodeRef returns true if pusher can write to the code ref (branch/tag/commit)
@@ -71,20 +99,24 @@ func (ctx *preReceiveContext) checkCanWriteRef(refFullName git.RefName) error {
 }
 
 // CheckCanCreatePullRequest checks whether the pusher may create a pull request by pushing to refs/for/
-func CheckCanCreatePullRequest(perm access_model.Permission, isWiki bool) error {
+func CheckCanCreatePullRequest(doer *user_model.User, perm access_model.Permission, isWiki bool) error {
 	canReadPullRequests := perm.CanRead(unit.TypePullRequests)
 	if !canReadPullRequests || isWiki {
 		return util.NewPermissionDeniedErrorf("%s", util.Iif(canReadPullRequests, "Pull requests are not supported on the wiki.", "User permission denied for creating pull-request."))
+	}
+	// a push updates the pusher's pull request of the same topic, but system users are shared, so they need write access
+	if doer.ID <= 0 && !perm.CanWrite(unit.TypePullRequests) && !perm.CanWrite(unit.TypeCode) {
+		return util.NewPermissionDeniedErrorf("User permission denied for writing to pull-request.")
 	}
 	return nil
 }
 
 // PreReceive checks whether the pushed refs are acceptable
-func PreReceive(ctx context.Context, opts *PreReceiveOptions) error {
+func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
 	ourCtx := &preReceiveContext{
-		Context:           ctx,
-		PreReceiveOptions: opts,
-		env:               generateGitEnv(&opts.HookOptions), // Generate git environment for checking commits
+		Context:        ctx,
+		ReceiveOptions: opts,
+		env:            generateGitEnv(&opts.HookOptions), // Generate git environment for checking commits
 	}
 
 	// Iterate across the provided old commit IDs
@@ -98,11 +130,17 @@ func PreReceive(ctx context.Context, opts *PreReceiveOptions) error {
 		case refFullName.IsBranch():
 			err = preReceiveBranch(ourCtx, oldCommitID, newCommitID, refFullName)
 		case refFullName.IsTag():
-			err = preReceiveTag(ourCtx, refFullName)
+			err = preReceiveTag(ourCtx, refFullName, git.IsEmptyObjectID(newCommitID))
 		case refFullName.IsFor():
 			err = preReceiveFor(ourCtx, refFullName)
 		default:
 			err = ourCtx.checkCanWriteRef(refFullName)
+			if err == nil && !git.IsEmptyObjectID(newCommitID) {
+				err = ourCtx.checkNameNotReserved(strings.TrimPrefix(refFullName.String(), "refs/"), refFullName)
+				if err == nil && refFullName.IsRemote() {
+					err = ourCtx.checkNameNotReserved(strings.TrimSuffix(refFullName.RemoteName(), "/HEAD"), refFullName) // short names also resolve to refs/remotes/<name>[/HEAD]
+				}
+			}
 		}
 		if err != nil {
 			return err
@@ -131,6 +169,11 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 		}
 		if isUpdate && ctx.PullRequestID == 0 {
 			if err := issues_model.CheckBranchNotQueuedForMerge(ctx, repo.ID, branchName); err != nil {
+				return err
+			}
+		}
+		if !isUpdate && !isDeletingBranch {
+			if err := ctx.checkNameNotReserved(branchName, refFullName); err != nil {
 				return err
 			}
 		}
@@ -214,12 +257,16 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 				return util.NewPermissionDeniedErrorf("Branch %s is protected from changing file %s", branchName, protectedFilePath)
 			}
 
+			if isForcePush {
+				return util.NewPermissionDeniedErrorf("Not allowed to force-push to protected branch %s", branchName)
+			}
+
 			// Allow commits that only touch unprotected files
 			globs := protectBranch.GetUnprotectedFilePatterns()
 			if len(globs) > 0 {
 				unprotectedFilesOnly, err := pull_service.CheckUnprotectedFiles(ctx, gitRepo, branchName, oldCommitID, newCommitID, globs, ctx.env)
 				if err != nil {
-					return fmt.Errorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
+					return fmt.Errorf("Unable to check file protection for commits from %s to %s: %w", oldCommitID, newCommitID, err)
 				}
 				if unprotectedFilesOnly {
 					// Commit only touches unprotected files, this is allowed
@@ -228,9 +275,6 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 			}
 
 			// Or we're simply not able to push to this protected branch
-			if isForcePush {
-				return util.NewPermissionDeniedErrorf("Not allowed to force-push to protected branch %s", branchName)
-			}
 			return util.NewPermissionDeniedErrorf("Not allowed to push to protected branch %s", branchName)
 		}
 		// 6b. Merge (from UI or API)
@@ -299,7 +343,7 @@ func checkProtectedFiles(ctx *preReceiveContext, protectBranch *git_model.Protec
 	}
 	errFilePathProtected, isProtected := errors.AsType[pull_service.ErrFilePathProtected](err)
 	if !isProtected {
-		return false, "", fmt.Errorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
+		return false, "", fmt.Errorf("Unable to check file protection for commits from %s to %s: %w", oldCommitID, newCommitID, err)
 	}
 	return true, errFilePathProtected.Path, nil
 }
@@ -345,15 +389,28 @@ func checkSignedCommits(ctx *preReceiveContext, protectBranch *git_model.Protect
 	return nil
 }
 
-func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName) error {
+func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName, isDelete bool) error {
 	if err := ctx.checkCanWriteRef(refFullName); err != nil {
 		return err
 	}
 
 	tagName := refFullName.TagName()
 
+	// reserved names cannot be created or moved, deleting is allowed once the release is gone
+	immutable, err := ctx.isImmutableTagName(tagName)
+	if err != nil {
+		return err
+	}
+	if immutable && isDelete {
+		if immutable, err = repo_model.IsImmutableReleaseTag(ctx, ctx.Repo.ID, tagName); err != nil {
+			return fmt.Errorf("Unable to check immutable release %s: %v", tagName, err)
+		}
+	}
+	if immutable {
+		return util.NewPermissionDeniedErrorf("Tag %s is immutable", tagName)
+	}
+
 	if ctx.protectedTags == nil {
-		var err error
 		ctx.protectedTags, err = git_model.GetProtectedTags(ctx, ctx.Repo.ID)
 		if err != nil {
 			return fmt.Errorf("Unable to get protected tags: %v", err)
@@ -372,7 +429,7 @@ func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName) error {
 }
 
 func preReceiveFor(ctx *preReceiveContext, refFullName git.RefName) error {
-	if err := CheckCanCreatePullRequest(ctx.Permission, ctx.IsWiki); err != nil {
+	if err := CheckCanCreatePullRequest(ctx.Doer, ctx.Permission, ctx.IsWiki); err != nil {
 		return err
 	} else if ctx.Repo.IsEmpty {
 		return util.NewPermissionDeniedErrorf("Can't create pull request for an empty repository.")

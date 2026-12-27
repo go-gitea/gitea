@@ -184,11 +184,11 @@ func LoadCommentPushCommits(ctx context.Context, c *issues_model.Comment) error 
 			return err
 		}
 
-		gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, c.Issue.Repo)
+		gitRepo, err := git.OpenRepositoryFromContext(ctx, c.Issue.Repo)
 		if err != nil {
 			return err
 		}
-		defer closer.Close()
+		defer gitRepo.Close()
 
 		c.Commits, err = git_service.ConvertFromGitCommit(ctx, gitRepo.GetCommitsFromIDs(ctx, data.CommitIDs), c.Issue.Repo, "") // no current ref sub path for PR commit list
 		if err != nil {

@@ -34,7 +34,7 @@ import (
 const maxChecksumSize = sha512.Size*2 + 1
 
 const (
-	mavenMetadataFile = "maven-metadata.xml"
+	mavenMetadataFile = maven_module.MetadataFileName
 	extensionMD5      = ".md5"
 	extensionSHA1     = ".sha1"
 	extensionSHA256   = ".sha256"
@@ -230,8 +230,8 @@ func servePackageFile(ctx *context.Context, params parameters, serveContent bool
 	helper.ServePackageFile(ctx, s, u, pf, opts)
 }
 
-func mavenPkgNameKey(packageName string) string {
-	return "pkg_maven_" + packageName
+func mavenPkgNameKey(ownerID int64, packageName string) string {
+	return "pkg_maven_" + strconv.FormatInt(ownerID, 10) + "_" + packageName
 }
 
 // UploadPackageFile adds a file to the package. If the package does not exist, it gets created.
@@ -254,14 +254,6 @@ func UploadPackageFile(ctx *context.Context) {
 		packageName = params.toInternalPackageNameLegacy()
 	}
 
-	// for the same package, only one upload at a time
-	releaser, err := globallock.Lock(ctx, mavenPkgNameKey(packageName))
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
-	defer releaser()
-
 	ext := path.Ext(params.Filename)
 	reader := io.Reader(ctx.Req.Body)
 	if isChecksumExtension(ext) {
@@ -277,6 +269,14 @@ func UploadPackageFile(ctx *context.Context) {
 		apiError(ctx, http.StatusRequestEntityTooLarge, "checksum is too large")
 		return
 	}
+
+	// for the same package, only one upload at a time
+	releaser, err := globallock.Lock(ctx, mavenPkgNameKey(ctx.Package.Owner.ID, packageName))
+	if err != nil {
+		apiError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+	defer releaser()
 
 	pvci := &packages_service.PackageCreationInfo{
 		PackageInfo: packages_service.PackageInfo{

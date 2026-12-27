@@ -345,16 +345,27 @@ func buildPrimary(ctx context.Context, pv *packages_model.PackageVersion, pfs []
 	}
 
 	type Format struct {
-		License   string             `xml:"rpm:license"`
-		Vendor    string             `xml:"rpm:vendor"`
-		Group     string             `xml:"rpm:group"`
-		Buildhost string             `xml:"rpm:buildhost"`
-		Sourcerpm string             `xml:"rpm:sourcerpm"`
-		Provides  EntryList          `xml:"rpm:provides"`
-		Requires  EntryList          `xml:"rpm:requires"`
-		Conflicts EntryList          `xml:"rpm:conflicts"`
-		Obsoletes EntryList          `xml:"rpm:obsoletes"`
-		Files     []*rpm_module.File `xml:"file"`
+		License     string             `xml:"rpm:license"`
+		Vendor      string             `xml:"rpm:vendor"`
+		Group       string             `xml:"rpm:group"`
+		Buildhost   string             `xml:"rpm:buildhost"`
+		Sourcerpm   string             `xml:"rpm:sourcerpm"`
+		Provides    EntryList          `xml:"rpm:provides"`
+		Requires    EntryList          `xml:"rpm:requires"`
+		Conflicts   EntryList          `xml:"rpm:conflicts"`
+		Obsoletes   EntryList          `xml:"rpm:obsoletes"`
+		Suggests    *EntryList         `xml:"rpm:suggests"`
+		Enhances    *EntryList         `xml:"rpm:enhances"`
+		Recommends  *EntryList         `xml:"rpm:recommends"`
+		Supplements *EntryList         `xml:"rpm:supplements"`
+		Files       []*rpm_module.File `xml:"file"`
+	}
+
+	optionalEntryList := func(entries []*rpm_module.Entry) *EntryList {
+		if len(entries) == 0 {
+			return nil
+		}
+		return &EntryList{Entries: entries}
 	}
 
 	type Package struct {
@@ -440,7 +451,11 @@ func buildPrimary(ctx context.Context, pv *packages_model.PackageVersion, pfs []
 				Obsoletes: EntryList{
 					Entries: pd.FileMetadata.Obsoletes,
 				},
-				Files: files,
+				Suggests:    optionalEntryList(pd.FileMetadata.Suggests),
+				Enhances:    optionalEntryList(pd.FileMetadata.Enhances),
+				Recommends:  optionalEntryList(pd.FileMetadata.Recommends),
+				Supplements: optionalEntryList(pd.FileMetadata.Supplements),
+				Files:       files,
 			},
 		})
 	}
@@ -562,62 +577,19 @@ func collectUpdateInfoUpdates(pfs []*packages_model.PackageFile, c packageCache)
 // buildUpdateInfo builds the updateinfo.xml file
 func buildUpdateInfo(ctx context.Context, pv *packages_model.PackageVersion, updates []*rpm_module.Update, group string) (*repoData, error) {
 	// Group updates by ID to merge package lists
-	type updateKey struct {
-		ID string
-	}
-	updateMap := make(map[updateKey]*rpm_module.Update)
+	updateMap := make(map[string]*rpm_module.UpdateMerger)
+	var mergedUpdates []*rpm_module.Update
 
 	for _, u := range updates {
-		key := updateKey{ID: u.ID}
-		if existing, ok := updateMap[key]; ok {
-			for _, newColl := range u.PkgList {
-				collFound := false
-				for j, existingColl := range existing.PkgList {
-					if existingColl.Short == newColl.Short {
-						for _, newPkg := range newColl.Packages {
-							pkgFound := false
-							for _, existingPkg := range existingColl.Packages {
-								if existingPkg.Name == newPkg.Name &&
-									existingPkg.Version == newPkg.Version &&
-									existingPkg.Release == newPkg.Release &&
-									existingPkg.Arch == newPkg.Arch {
-									pkgFound = true
-									break
-								}
-							}
-							if !pkgFound {
-								existing.PkgList[j].Packages = append(existing.PkgList[j].Packages, newPkg)
-							}
-						}
-						collFound = true
-						break
-					}
-				}
-				if !collFound {
-					collCopy := *newColl
-					collCopy.Packages = append([]*rpm_module.UpdatePackage(nil), newColl.Packages...)
-					existing.PkgList = append(existing.PkgList, &collCopy)
-				}
-			}
+		if existing, ok := updateMap[u.ID]; ok {
+			existing.MergePkgList(u.PkgList)
 		} else {
-			// Create a shallow copy so we don't mutate the original cached pointer
-			uCopy := *u
-			// Deep copy PkgList and Collections to avoid mutating cache
-			// Note: References is shallow-copied, but safe as long as it remains immutable
-			uCopy.PkgList = make([]*rpm_module.Collection, len(u.PkgList))
-			for i, coll := range u.PkgList {
-				collCopy := *coll
-				collCopy.Packages = append([]*rpm_module.UpdatePackage(nil), coll.Packages...)
-				uCopy.PkgList[i] = &collCopy
-			}
-			updateMap[key] = &uCopy
+			// This is the last use of the cache, so the update and its collections need no copies.
+			updateMap[u.ID] = &rpm_module.UpdateMerger{Update: u}
+			mergedUpdates = append(mergedUpdates, u)
 		}
 	}
 
-	var mergedUpdates []*rpm_module.Update
-	for _, u := range updateMap {
-		mergedUpdates = append(mergedUpdates, u)
-	}
 	slices.SortFunc(mergedUpdates, func(a, b *rpm_module.Update) int {
 		return strings.Compare(a.ID, b.ID)
 	})

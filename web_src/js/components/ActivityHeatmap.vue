@@ -1,22 +1,29 @@
 <script lang="ts" setup>
-import {computed, onBeforeUnmount, onMounted} from 'vue';
+import {computed, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'vue';
 import tippy, {createSingleton} from 'tippy.js';
 import type {CreateSingletonInstance, Instance} from 'tippy.js';
-import {getCurrentLocale} from '../utils.ts';
+import {getCurrentLocale, parseDom} from '../utils.ts';
 import {html} from '../utils/html.ts';
+import {GET} from '../modules/fetch.ts';
+import {showErrorToast} from '../modules/toast.ts';
+import SvgIcon from './SvgIcon.vue';
 
-type HeatmapValue = {date: Date; count: number};
+type HeatmapData = {year: number; values: Array<{date: Date; count: number}>; textTotalContributions: string};
 type HeatmapCell = {date: Date; colorIndex: number; ariaLabel: string; tooltip: string};
 type MonthLabel = {monthIdx: number; weekIdx: number};
 type DayLabel = {dayIdx: number; rowIdx: number};
 
 const props = defineProps<{
-  values: HeatmapValue[];
+  years: number[];
+  initialData: HeatmapData;
+  loadData: (year: number) => Promise<HeatmapData>;
   locale: {
-    textTotalContributions: string;
     heatMapLocale: {months: string[]; days: string[]; on: string; more: string; less: string};
     noDataText: string;
     tooltipUnit: string;
+    last12Months: string;
+    previous: string;
+    next: string;
   };
 }>();
 
@@ -38,6 +45,59 @@ const gridLeft = Math.ceil(squareSize * 2.5);
 const gridTop = squareSize + squareSize / 2;
 
 const now = new Date();
+const data = shallowRef(props.initialData);
+const year = computed(() => data.value.year);
+const isLoading = ref(false);
+
+const container = document.querySelector('#user-heatmap')!;
+const getWeeksWidth = () => container.clientWidth - gridLeft - squareBorder;
+const weeksWidth = ref(getWeeksWidth());
+const resizeObserver = new ResizeObserver(() => requestAnimationFrame(() => weeksWidth.value = getWeeksWidth())); // deferred to avoid ResizeObserver loop errors
+
+let latestFilterId = 0;
+
+async function loadFeed(params: URLSearchParams) {
+  const resp = await GET(`?${params}`);
+  const elFeed = parseDom(await resp.text(), 'text/html').querySelector('#activity-feed'); // missing on error and signed-out pages
+  if (!elFeed) throw new Error(`Failed to load activity feed: ${resp.status} ${resp.statusText}`);
+  return elFeed;
+}
+
+async function applyFilter(params: URLSearchParams, newYear: number) {
+  const filterId = ++latestFilterId;
+  params.set('page', '1'); // keeps the dashboard on the Activity tab
+  const elFeed = document.querySelector('#activity-feed')!;
+  elFeed.classList.add('is-loading');
+  isLoading.value = true;
+  try {
+    const [elNewFeed, newData] = await Promise.all([
+      loadFeed(params),
+      newYear === year.value ? data.value : props.loadData(newYear),
+    ]);
+    if (filterId !== latestFilterId) return;
+    elFeed.replaceWith(elNewFeed);
+    data.value = newData;
+    window.history.replaceState(null, '', `?${params}`);
+  } catch (err) {
+    if (filterId === latestFilterId) showErrorToast(String(err));
+  } finally {
+    if (filterId === latestFilterId) {
+      elFeed.classList.remove('is-loading');
+      isLoading.value = false;
+    }
+  }
+}
+
+function changeYear(newYear: number) {
+  const params = new URLSearchParams(window.location.search);
+  if (newYear) {
+    params.set('year', String(newYear));
+  } else {
+    params.delete('year');
+  }
+  params.delete('date');
+  applyFilter(params, newYear);
+}
 
 function dateKey(d: Date): string {
   return `${d.getFullYear()}${String(d.getMonth()).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
@@ -64,18 +124,19 @@ function getWeekFirstDay() {
   }
 }
 
-const grid = computed(() => {
-  const start = shiftDate(now, -trailingDays);
-  const firstDayIdx = getWeekFirstDay() % daysInWeek; // 0 to 6
-  const padStart = (start.getDay() - firstDayIdx + daysInWeek) % daysInWeek;
-  const padEnd = (firstDayIdx - now.getDay() - 1 + daysInWeek) % daysInWeek;
-  const weekCount = (trailingDays + 1 + padStart + padEnd) / daysInWeek;
+const firstDayIdx = getWeekFirstDay() % daysInWeek; // 0 to 6
 
-  const maxCount = props.values.length ? Math.max(...props.values.map((v) => v.count)) : 0;
+const yearWeeks = computed(() => {
+  const start = year.value ? new Date(year.value, 0, 1) : shiftDate(now, -trailingDays);
+  const end = year.value ? new Date(year.value + 1, 0, 1) : now;
+  const padStart = (start.getDay() - firstDayIdx + daysInWeek) % daysInWeek;
+
+  const {values} = data.value;
+  const maxCount = values.length ? Math.max(...values.map((v) => v.count)) : 0;
   const max = maxCount > 0 ? Math.ceil(maxCount / 5 * 4) : 1;
 
   const activities = new Map<string, {count: number; colorIndex: number}>();
-  for (const {date, count} of props.values) {
+  for (const {date, count} of values) {
     const colorIndex = count >= max ? 4 : Math.max(1, Math.ceil((count / max) * 3));
     activities.set(dateKey(date), {count, colorIndex});
   }
@@ -87,7 +148,7 @@ const grid = computed(() => {
   const cursorStart = shiftDate(start, -padStart);
   const cursor = new Date(cursorStart.getFullYear(), cursorStart.getMonth(), cursorStart.getDate());
   const calendar: HeatmapCell[][] = [];
-  for (let w = 0; w < weekCount; w++) {
+  while (cursor.getTime() < end.getTime()) {
     const week: HeatmapCell[] = [];
     for (let d = 0; d < daysInWeek; d++) {
       const hit = activities.get(dateKey(cursor));
@@ -103,6 +164,17 @@ const grid = computed(() => {
     }
     calendar.push(week);
   }
+  return calendar;
+});
+
+const weeksPerPage = computed(() => Math.min(yearWeeks.value.length, Math.max(1, Math.floor(weeksWidth.value / cellSize))));
+const weekCount = computed(() => Math.max(weeksPerPage.value, yearWeeks.value.filter((week) => week[0].date <= now).length)); // future weeks only show when all fit
+const weeksBack = ref(0);
+watch([yearWeeks, weeksPerPage], () => weeksBack.value = 0);
+const pageStart = computed(() => Math.max(0, weekCount.value - weeksPerPage.value - weeksBack.value));
+
+const grid = computed(() => {
+  const calendar = yearWeeks.value.slice(pageStart.value, pageStart.value + weeksPerPage.value);
 
   const monthLabels: MonthLabel[] = [];
   for (let w = 1; w < calendar.length; w++) {
@@ -112,6 +184,7 @@ const grid = computed(() => {
       monthLabels.push({monthIdx: curr.getMonth(), weekIdx: w});
     }
   }
+  if (monthLabels[0]?.weekIdx > 2) monthLabels.unshift({monthIdx: calendar[0][6].date.getMonth(), weekIdx: 0});
 
   const dayLabels: DayLabel[] = [];
   for (let i = 0; i < daysInWeek; i++) {
@@ -121,9 +194,10 @@ const grid = computed(() => {
     dayLabels.push({dayIdx, rowIdx: i});
   }
 
-  const width = gridLeft + (cellSize * weekCount) + squareBorder;
-  const height = gridTop + (cellSize * daysInWeek);
-  return {calendar, monthLabels, dayLabels, width, height};
+  const dayCellSize = Math.max(cellSize, weeksWidth.value / calendar.length);
+  const width = gridLeft + (dayCellSize * calendar.length) + squareBorder;
+  const height = gridTop + (dayCellSize * daysInWeek);
+  return {calendar, monthLabels, dayLabels, cellSize: dayCellSize, width, height};
 });
 
 const legendViewBox = `${cellSize} 0 ${squareSize * (colorRange.length + 2)} ${squareSize}`;
@@ -139,10 +213,15 @@ onMounted(() => {
     theme: 'tooltip',
     role: 'tooltip',
     placement: 'top',
+    onTrigger: (instance, event) => instance.setContent((event.currentTarget as Element).getAttribute('data-tooltip')!), // cells are reused for other days
   });
+  resizeObserver.observe(container);
+  const elActiveYear = document.querySelector<HTMLElement>('#heatmap-year-nav > .active');
+  if (elActiveYear) elActiveYear.parentElement!.scrollLeft = elActiveYear.offsetLeft;
 });
 
 onBeforeUnmount(() => {
+  resizeObserver.disconnect();
   singleton?.destroy();
   for (const instance of cellInstances.values()) instance.destroy();
   cellInstances.clear();
@@ -166,22 +245,34 @@ function handleDayClick(date: Date) {
   } else {
     params.set('date', clickedDate);
   }
-
-  params.delete('page');
-
-  const newSearch = params.toString();
-  window.location.search = newSearch.length ? `?${newSearch}` : '';
+  applyFilter(params, year.value);
 }
 </script>
 <template>
-  <div>
-    <svg class="heatmap-svg" :viewBox="`0 0 ${grid.width} ${grid.height}`">
+  <Teleport to="#heatmap-year-nav">
+    <template v-if="container.closest('.user.profile')">
+      <a v-for="optionYear in years" :key="optionYear" class="item" :class="{'active': optionYear === year}" :href="`?tab=activity&year=${optionYear}`" @click.exact.prevent="changeYear(optionYear)">
+        {{ optionYear || locale.last12Months }}
+      </a>
+    </template>
+    <div v-else class="ui scrolling dropdown jump item">
+      <span>{{ year || locale.last12Months }}</span>
+      <SvgIcon name="octicon-triangle-down" :size="14" class="dropdown icon"/>
+      <div class="menu">
+        <div v-for="optionYear in years" :key="optionYear" class="item js-aria-clickable" :class="{'selected': optionYear === year}" @click="changeYear(optionYear)">
+          {{ optionYear || locale.last12Months }}
+        </div>
+      </div>
+    </div>
+  </Teleport>
+  <div :class="{'is-loading': isLoading}">
+    <svg class="heatmap-svg" :width="grid.width" :height="grid.height" :viewBox="`0 0 ${grid.width} ${grid.height}`">
       <g class="heatmap-month-labels" :transform="`translate(${gridLeft}, 0)`">
         <text
           v-for="m in grid.monthLabels"
           :key="m.weekIdx"
           class="heatmap-month-label"
-          :x="cellSize * m.weekIdx"
+          :x="grid.cellSize * m.weekIdx"
           :y="cellSize - squareBorder"
         >
           {{ locale.heatMapLocale.months[m.monthIdx] }}
@@ -193,7 +284,7 @@ function handleDayClick(date: Date) {
           :key="day.dayIdx"
           class="heatmap-day-label"
           :x="0"
-          :y="day.rowIdx * cellSize + squareSize - squareBorder"
+          :y="(day.rowIdx + 1) * grid.cellSize - squareBorder * 2"
         >
           {{ locale.heatMapLocale.days[day.dayIdx] }}
         </text>
@@ -203,15 +294,15 @@ function handleDayClick(date: Date) {
           v-for="(week, w) in grid.calendar"
           :key="w"
           class="heatmap-week"
-          :transform="`translate(${w * cellSize}, 0)`"
+          :transform="`translate(${w * grid.cellSize}, 0)`"
         >
           <template v-for="(day, d) in week" :key="d">
             <rect
-              v-if="day.date < now"
+              v-if="year ? day.date.getFullYear() === year : day.date < now"
               class="heatmap-day"
-              :transform="`translate(0, ${d * cellSize})`"
-              :width="squareSize"
-              :height="squareSize"
+              :transform="`translate(0, ${d * grid.cellSize})`"
+              :width="grid.cellSize - squareBorder"
+              :height="grid.cellSize - squareBorder"
               :style="{fill: colorRange[day.colorIndex]}"
               :aria-label="day.ariaLabel"
               :data-tooltip="day.tooltip"
@@ -222,7 +313,15 @@ function handleDayClick(date: Date) {
       </g>
     </svg>
     <div class="heatmap-footer">
-      <div>{{ locale.textTotalContributions }}</div>
+      <div>{{ data.textTotalContributions }}</div>
+      <div v-if="weekCount > weeksPerPage" class="heatmap-pager">
+        <button class="btn interact-bg" type="button" :aria-label="locale.previous" :data-tooltip-content="locale.previous" :disabled="pageStart === 0" @click="weeksBack += weeksPerPage">
+          <SvgIcon name="octicon-chevron-left" :size="12"/>
+        </button>
+        <button class="btn interact-bg" type="button" :aria-label="locale.next" :data-tooltip-content="locale.next" :disabled="weeksBack === 0" @click="weeksBack -= weeksPerPage">
+          <SvgIcon name="octicon-chevron-right" :size="12"/>
+        </button>
+      </div>
       <div class="heatmap-legend">
         <div>{{ locale.heatMapLocale.less }}</div>
         <svg class="heatmap-legend-svg" :viewBox="legendViewBox" :height="squareSize">

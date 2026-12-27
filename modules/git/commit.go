@@ -209,20 +209,15 @@ func (c *Commit) GetFileContent(ctx context.Context, gitRepo *Repository, filena
 		return "", err
 	}
 
+	if limit > 0 {
+		return entry.Blob(gitRepo).GetBlobContent(ctx, int64(limit))
+	}
+
 	r, err := entry.Blob(gitRepo).DataAsync(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer r.Close()
-
-	if limit > 0 {
-		bs := make([]byte, limit)
-		n, err := util.ReadAtMost(r, bs)
-		if err != nil {
-			return "", err
-		}
-		return string(bs[:n]), nil
-	}
 
 	bytes, err := io.ReadAll(r)
 	if err != nil {

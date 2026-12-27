@@ -12,11 +12,11 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// ErrRenderedContentTooLarge is a 422 and not a 413, it is the response that is too large and not the request
-var ErrRenderedContentTooLarge = util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "rendered content too large"), "repo.file_too_large")
+// ErrRenderedContentTooLarge uses 422 because 413 is reserved for oversized request bodies.
+var ErrRenderedContentTooLarge = util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "rendered content is too large"), "repo.file_too_large")
 
 func MaxRenderedContentSize() int64 {
-	return setting.UI.MaxDisplayFileSize * 3
+	return setting.UI.MaxDisplayFileSize * 3 // Keep Markdown's allowance for HTML expansion (8 MiB to 24 MiB by default).
 }
 
 type LimitWriter struct {

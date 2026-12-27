@@ -65,7 +65,7 @@ func TestResolveMergeMessageTemplate(t *testing.T) {
 				files = append(files, git.FastImportFile{Path: ".gitea/default_merge_message/DEFAULT_TEMPLATE.md", Content: tt.want})
 			}
 			files = append(files, git.FastImportFile{Path: ".gitea/default_merge_message/REBASE_TEMPLATE.md", Content: "rebase template"})
-			repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+			repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 				{Ref: "refs/heads/master", Files: files},
 			})
 			require.NoError(t, err)

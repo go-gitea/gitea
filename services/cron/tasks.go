@@ -72,6 +72,10 @@ func (t *Task) Run() {
 	}, t.config)
 }
 
+func isManualRun(doer *user_model.User) bool {
+	return doer != nil && doer.ID != -1
+}
+
 func getCronTaskLockKey(name string) string {
 	return "cron_task:" + name
 }
@@ -112,7 +116,7 @@ func (t *Task) RunWithUser(doer *user_model.User, config Config) {
 
 		pm := process.GetManager()
 		doerName := ""
-		if doer != nil && doer.ID != -1 {
+		if isManualRun(doer) {
 			doerName = doer.Name
 		}
 

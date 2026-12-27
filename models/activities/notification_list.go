@@ -413,28 +413,11 @@ func (nl NotificationList) LoadComments(ctx context.Context) ([]int, error) {
 
 // LoadIssuePullRequests loads all issues' pull requests if possible
 func (nl NotificationList) LoadIssuePullRequests(ctx context.Context) error {
-	issues := make(map[int64]*issues_model.Issue, len(nl))
+	var issues issues_model.IssueList
 	for _, notification := range nl {
 		if notification.Issue != nil && notification.Issue.IsPull && notification.Issue.PullRequest == nil {
-			issues[notification.Issue.ID] = notification.Issue
+			issues = append(issues, notification.Issue)
 		}
 	}
-
-	if len(issues) == 0 {
-		return nil
-	}
-
-	pulls, err := issues_model.GetPullRequestByIssueIDs(ctx, util.KeysOfMap(issues))
-	if err != nil {
-		return err
-	}
-
-	for _, pull := range pulls {
-		if issue := issues[pull.IssueID]; issue != nil {
-			issue.PullRequest = pull
-			issue.PullRequest.Issue = issue
-		}
-	}
-
-	return nil
+	return issues.LoadPullRequests(ctx)
 }

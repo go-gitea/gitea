@@ -25,6 +25,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -50,7 +51,11 @@ func TestOAuth2AvatarFromPicture(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	defer test.MockVariableValue(&setting.OAuth2Client.UpdateAvatar, true)()
 	// the SSRF-protected avatar client blocks loopback by default; allow the loopback mock server here
-	defer test.MockVariableValue(&setting.Security.AllowedHostList, "loopback,external")()
+	defer test.MockVariableValue(&setting.Egress, setting.Egress)()
+	// lax mode allows public targets by default, allow the loopback mock server
+	rule, err := policy.NewRule(policy.RuleSpec{CIDRs: []string{"loopback"}})
+	assert.NoError(t, err)
+	setting.Egress.Default = setting.EgressPolicy{Mode: policy.Lax, Allow: []policy.Rule{rule}}
 
 	mockServer := createOAuth2MockProvider()
 	defer mockServer.Close()
@@ -164,14 +169,14 @@ func testOAuth2PrepareTestCode(t *testing.T) {
 	require.NoError(t, db.TruncateBeans(t.Context(), &auth_model.OAuth2AuthorizationCode{}))
 	err := db.Insert(t.Context(), &auth_model.OAuth2AuthorizationCode{
 		GrantID:             1,
-		Code:                "authcode",
+		CodeHash:            base.EncodeSha256("authcode"),
 		CodeChallenge:       "CjvyTLSdR47G5zYenDA-eDWW4lRrO8yvjcWwbD_deOg", // Code Verifier: N1Zo9-8Rfwhkt68r1r29ty8YwIraXR8eh_1Qwxg7yQXsonBt
 		CodeChallengeMethod: "S256",
 		RedirectURI:         "https://example.com",
 		ValidUntil:          timeutil.TimeStampNow() + 86400,
 	}, &auth_model.OAuth2AuthorizationCode{
 		GrantID:             4,
-		Code:                "authcodepublic",
+		CodeHash:            base.EncodeSha256("authcodepublic"),
 		CodeChallenge:       "CjvyTLSdR47G5zYenDA-eDWW4lRrO8yvjcWwbD_deOg", //# Code Verifier: N1Zo9-8Rfwhkt68r1r29ty8YwIraXR8eh_1Qwxg7yQXsonBt
 		CodeChallengeMethod: "S256",
 		RedirectURI:         "http://127.0.0.1/",
@@ -206,18 +211,9 @@ func issueOAuthAuthorizationCode(t *testing.T, user *user_model.User, app *api.O
 
 	verifier := "phase3-verifier-" + util.FastCryptoRandomHex(12)
 	challengeBytes := sha256.Sum256([]byte(verifier))
-	code := "phase3-code-" + util.FastCryptoRandomHex(10)
-
-	require.NoError(t, db.Insert(t.Context(), &auth_model.OAuth2AuthorizationCode{
-		GrantID:             grant.ID,
-		Code:                code,
-		CodeChallenge:       base64.RawURLEncoding.EncodeToString(challengeBytes[:]),
-		CodeChallengeMethod: "S256",
-		RedirectURI:         redirectURI,
-		ValidUntil:          timeutil.TimeStampNow() + 86400,
-	}))
-
-	return code, verifier
+	code, err := grant.GenerateNewAuthorizationCode(t.Context(), redirectURI, base64.RawURLEncoding.EncodeToString(challengeBytes[:]), "S256")
+	require.NoError(t, err)
+	return code.Code, verifier
 }
 
 func TestOAuth2(t *testing.T) {
@@ -1547,6 +1543,7 @@ func testOAuthGrantScopesClaimAllGroups(t *testing.T) {
 func testOAuth2WellKnown(t *testing.T) {
 	defer test.MockVariableValue(&setting.AppURL, "https://try.gitea.io/")()
 	urlOpenidConfiguration := "/.well-known/openid-configuration"
+	urlWebfinger := "/.well-known/webfinger?resource=acct:user1@example.com"
 
 	t.Run("WellKnown", func(t *testing.T) {
 		req := NewRequest(t, "GET", urlOpenidConfiguration)
@@ -1572,8 +1569,19 @@ func testOAuth2WellKnown(t *testing.T) {
 		assert.Equal(t, "https://try.gitea.io/login/oauth/authorize", respMap["authorization_endpoint"])
 	})
 
+	t.Run("Webfinger", func(t *testing.T) {
+		resp := MakeRequest(t, NewRequest(t, "GET", urlWebfinger), http.StatusOK)
+		// only the issuer of openid-configuration, nothing about the user
+		assert.Equal(t, map[string]any{
+			"subject": "acct:user1@example.com",
+			"links":   []any{map[string]any{"rel": "http://openid.net/specs/connect/1.0/issuer", "href": "https://try.gitea.io"}},
+		}, DecodeJSON(t, resp, map[string]any{}))
+		MakeRequest(t, NewRequest(t, "GET", "/.well-known/webfinger"), http.StatusBadRequest)
+	})
+
 	defer test.MockVariableValue(&setting.OAuth2.Enabled, false)()
 	MakeRequest(t, NewRequest(t, "GET", urlOpenidConfiguration), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "GET", urlWebfinger), http.StatusNotFound)
 }
 
 func addOAuth2Source(t *testing.T, authName string, cfg oauth2.Source) {

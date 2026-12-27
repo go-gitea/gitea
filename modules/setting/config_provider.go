@@ -332,20 +332,16 @@ func (p *iniConfigProvider) Save() error {
 			return fmt.Errorf("failed to create %q: %v", filename, err)
 		}
 	}
-	if err := p.ini.SaveTo(filename); err != nil {
+	file, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE, 0o600) // restrict access before any secret is written
+	if err != nil {
 		return fmt.Errorf("failed to save %q: %v", filename, err)
 	}
-
-	// Change permissions to be more restrictive
-	fi, err := os.Stat(filename)
-	if err != nil {
-		return fmt.Errorf("failed to determine current conf file permissions: %v", err)
+	defer file.Close()
+	if err := file.Chmod(0o600); err != nil {
+		log.Warn("Failed changing conf file permissions to -rw-------. Consider changing them manually.")
 	}
-
-	if fi.Mode().Perm() > 0o600 {
-		if err = os.Chmod(filename, 0o600); err != nil {
-			log.Warn("Failed changing conf file permissions to -rw-------. Consider changing them manually.")
-		}
+	if err := p.ini.SaveTo(filename); err != nil {
+		return fmt.Errorf("failed to save %q: %v", filename, err)
 	}
 	return nil
 }
@@ -402,6 +398,13 @@ func deprecatedSetting(rootCfg ConfigProvider, oldSection, oldKey, newSection, n
 func deprecatedSettingDB(rootCfg ConfigProvider, oldSection, oldKey string) {
 	if rootCfg.Section(oldSection).HasKey(oldKey) {
 		LogStartupProblem(1, log.ERROR, "Deprecation: config option `[%s].%s` present but it won't take effect because it has been moved to admin panel -> config setting", oldSection, oldKey)
+	}
+}
+
+// removedSection warns that a whole config section no longer has any effect
+func removedSection(rootCfg ConfigProvider, section, reason string) {
+	if _, err := rootCfg.GetSection(section); err == nil { // also catches a section whose keys are all commented out
+		LogStartupProblem(1, log.ERROR, "Removed: config section `[%s]` present but it won't take effect because %s, please remove it from app.ini", section, reason)
 	}
 }
 

@@ -19,7 +19,7 @@ func HookPreReceive(ctx *gitea_context.PrivateContext) {
 		return
 	}
 
-	if err := githook.PreReceive(ctx, &githook.PreReceiveOptions{
+	if err := githook.PreReceive(ctx, &githook.ReceiveOptions{
 		HookOptions: *opts,
 		Repo:        ctx.Repo.Repository,
 		GitRepo:     ctx.Repo.GitRepo,

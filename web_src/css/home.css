@@ -80,9 +80,7 @@
   gap: 0.5em;
 }
 
-/* Fomantic UI dropdown "remote items by API" can't change parent "item" element,
-so we use "theme-menu-item" in the "item" and add tooltip to the inner one.
-Then the inner one needs to get padding and parent "item" padding needs to be removed */
+/* the inner "theme-menu-item" carries the tooltip, so it gets the padding instead of the "item" */
 .page-footer .menu.theme-menu > .item {
   padding: 0 !important;
 }

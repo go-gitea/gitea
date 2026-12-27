@@ -304,7 +304,15 @@ func UpdateIssueContent(ctx *context.Context) {
 		return
 	}
 
-	if err := issue_service.ChangeContent(ctx, issue, ctx.Doer, ctx.Req.FormValue("content"), ctx.FormInt("content_version")); err != nil {
+	var err error
+	newContent := ctx.Req.FormValue("content")
+	contentVersion := ctx.FormInt("content_version")
+	if contentVersion != issue.ContentVersion {
+		err = issues_model.ErrIssueAlreadyChanged
+	} else if util.NormalizeStringEOL(newContent) != util.NormalizeStringEOL(issue.Content) { // the new-issue form submits CRLF, the edit box LF
+		err = issue_service.ChangeContent(ctx, issue, ctx.Doer, newContent, contentVersion)
+	}
+	if err != nil {
 		if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.JSONError(ctx.Tr("repo.issues.edit.blocked_user"))
 		} else if errors.Is(err, issues_model.ErrIssueAlreadyChanged) {

@@ -1,16 +1,15 @@
 {{template "base/head" .}}
 <div role="main" aria-label="{{.Title}}" class="page-content repository wiki revisions">
 	{{template "repo/header" .}}
-	{{$title := .title}}
 	<div class="ui container">
 		<div class="ui dividing header flex-left-right">
 			<div class="flex-text-block">
-				<a class="ui basic button tw-px-3" title="{{ctx.Locale.Tr "repo.wiki.back_to_wiki"}}" href="{{.RepoLink}}/wiki/{{.PageURL}}">{{svg "octicon-home"}}</a>
+				<a class="ui basic button tw-px-3" title="{{ctx.Locale.Tr "repo.wiki.back_to_wiki"}}" href="{{.RepoLink}}/wiki/{{$.CurrentWikiPage.WebLink}}">{{svg "octicon-home"}}</a>
 				<div class="tw-flex-1 gt-ellipsis">
-					{{$title}}
+					{{$.CurrentWikiPage.WebTitle}}
 					<div class="ui sub header gt-ellipsis">
-						{{$timeSince := DateUtils.TimeSince .Committer.When}}
-						{{ctx.Locale.Tr "repo.wiki.last_commit_info" .Committer.Name $timeSince}}
+						{{$committer := $.CurrentWikiPage.LastCommit.Committer}}
+						{{ctx.Locale.Tr "repo.wiki.last_commit_info" $committer.Name (DateUtils.TimeSince $committer.When)}}
 					</div>
 				</div>
 			</div>

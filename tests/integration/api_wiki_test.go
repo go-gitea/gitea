@@ -10,14 +10,25 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
+	"gitea.dev/models/unittest"
+	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIGetWikiPage(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	wikiUnit, err := repo.GetUnit(t.Context(), unit.TypeWiki)
+	require.NoError(t, err)
+	wikiUnit.WikiConfig().FileTitleFormat = repo_model.WikiFileTitleFormatV1
+	require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), wikiUnit))
 
 	t.Run("GetWikiPage", func(t *testing.T) {
 		username := "user2"
@@ -207,15 +218,87 @@ func testAPICreateWikiPage(t *testing.T, session *TestSession, userName, repoNam
 	MakeRequest(t, req, status)
 }
 
-func TestAPINewWikiPage(t *testing.T) {
+func TestAPIWikiPages(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	session := loginUser(t, "user2")
 	for title, status := range map[string]int{
-		"New page": http.StatusCreated,
-		"&&&&":     http.StatusCreated,
-		"":         http.StatusUnprocessableEntity,
-		" ":        http.StatusUnprocessableEntity,
+		"":  http.StatusUnprocessableEntity,
+		" ": http.StatusUnprocessableEntity,
 	} {
 		testAPICreateWikiPage(t, session, "user2", "repo1", title, status)
+	}
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	wikiUnit, err := repo.GetUnit(t.Context(), unit.TypeWiki)
+	require.NoError(t, err)
+	assert.Equal(t, repo_model.WikiFileTitleFormatV2, wikiUnit.WikiConfig().FileTitleFormat)
+
+	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
+	t.Run("ExactPathTakesPrecedence", func(t *testing.T) {
+		const wikiAPI = "/api/v1/repos/user2/repo1/wiki"
+		req := NewRequestWithJSON(t, "POST", wikiAPI+"/new", &api.CreateWikiPageOptions{
+			Title:         "Home.md",
+			ContentBase64: base64.StdEncoding.EncodeToString([]byte("Another page")),
+		}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+
+		resp := MakeRequest(t, NewRequest(t, "GET", wikiAPI+"/page/Home.md"), http.StatusOK)
+		page := DecodeJSON(t, resp, &api.WikiPage{})
+		assert.Equal(t, "Home", page.Title)
+	})
+
+	for _, test := range []struct {
+		format   string
+		title    string
+		fileName string
+		webPaths []string
+	}{
+		{repo_model.WikiFileTitleFormatV1, "2020-01-01 会议", "2020-01-01 %E4%BC%9A%E8%AE%AE.-.md", []string{
+			"2020-01-01-%E4%BC%9A%E8%AE%AE",
+			"2020-01-01+%E4%BC%9A%E8%AE%AE.-",
+			"2020-01-01%20%E4%BC%9A%E8%AE%AE",
+			"2020-01-01%20%25E4%25BC%259A%25E8%25AE%25AE.-.md",
+		}},
+		{repo_model.WikiFileTitleFormatV2, "2020-01-02 会议", "2020-01-02 会议.md", []string{
+			"2020-01-02-%E4%BC%9A%E8%AE%AE",
+			"2020-01-02+%E4%BC%9A%E8%AE%AE.-",
+			"2020-01-02%20%E4%BC%9A%E8%AE%AE",
+			"2020-01-02%20%E4%BC%9A%E8%AE%AE.md",
+		}},
+	} {
+		t.Run(test.format, func(t *testing.T) {
+			wikiUnit.WikiConfig().FileTitleFormat = test.format
+			require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), wikiUnit))
+
+			const wikiAPI = "/api/v1/repos/user2/repo1/wiki"
+			content := base64.StdEncoding.EncodeToString([]byte("Wiki content"))
+			req := NewRequestWithJSON(t, "POST", wikiAPI+"/new", &api.CreateWikiPageOptions{
+				Title: test.title, ContentBase64: content,
+			}).AddTokenAuth(token)
+			created := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.WikiPage{})
+			assert.Equal(t, test.title, created.Title)
+			assert.Equal(t, test.webPaths[0], created.SubURL)
+
+			wikiRepo, err := git.OpenRepositoryFromContext(t.Context(), repo.WikiStorageRepo())
+			require.NoError(t, err)
+			defer wikiRepo.Close()
+			commit, err := wikiRepo.GetBranchCommit(t.Context(), repo.DefaultWikiBranch)
+			require.NoError(t, err)
+			_, err = commit.GetTreeEntryByPath(t.Context(), wikiRepo, test.fileName)
+			require.NoError(t, err)
+
+			for _, webPath := range test.webPaths {
+				t.Run("GetWikiPage "+webPath, func(t *testing.T) {
+					req = NewRequest(t, "GET", wikiAPI+"/page/"+webPath)
+					resp := MakeRequest(t, req, http.StatusOK)
+					if resp.Code == http.StatusOK {
+						page := DecodeJSON(t, resp, &api.WikiPage{})
+						assert.Equal(t, test.title, page.Title)
+						assert.Equal(t, test.webPaths[0], page.SubURL)
+						assert.Equal(t, content, page.ContentBase64)
+					}
+				})
+			}
+		})
 	}
 }

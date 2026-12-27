@@ -64,6 +64,7 @@ func GetSuggestion(ctx context.Context, repo *repo_model.Repository, isPull opti
 			suggestion.PullRequest = &structs.PullRequestMeta{
 				HasMerged:        issue.PullRequest.HasMerged,
 				IsWorkInProgress: issue.PullRequest.IsWorkInProgress(ctx),
+				InMergeQueue:     issue.PullRequest.InMergeQueue(ctx),
 			}
 		}
 		suggestions = append(suggestions, suggestion)

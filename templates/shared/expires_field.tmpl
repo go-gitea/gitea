@@ -1,0 +1,18 @@
+<div class="field" data-global-init="initExpiresField">
+	<label>{{ctx.Locale.Tr "settings.expires"}}</label>
+	<div class="flex-text-block tw-flex-wrap">
+		<input type="hidden" name="expires">
+		<div class="native-select">
+			<select class="tw-py-[10px]" aria-label="{{ctx.Locale.Tr "settings.expires"}}">
+				<option value="">{{ctx.Locale.Tr "settings.valid_forever"}}</option>
+				<option value="1-week">{{ctx.Locale.Tr "repo.activity.period.weekly"}}</option>
+				<option value="1-month">{{ctx.Locale.Tr "repo.activity.period.monthly"}}</option>
+				<option value="6-month">{{ctx.Locale.Tr "repo.activity.period.semiyearly"}}</option>
+				<option value="1-year">{{ctx.Locale.Tr "repo.activity.period.yearly"}}</option>
+				<option value="custom">{{ctx.Locale.Tr "settings.expires_custom"}}</option>
+			</select>
+		</div>
+		<input type="date" max="9999-12-31" class="tw-w-auto tw-hidden" aria-label="{{ctx.Locale.Tr "settings.expires_custom"}}">
+		<span class="expires-preview tw-text-text-light-2 tw-hidden">{{ctx.Locale.Tr "settings.valid_until_date" (DateUtils.AbsoluteShort ctx.RootData.PageStartTime)}}</span>
+	</div>
+</div>

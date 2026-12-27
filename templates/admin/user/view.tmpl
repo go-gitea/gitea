@@ -27,6 +27,7 @@
 	</div>
 	{{if .BotAccessTokens}}
 		{{template "shared/user/access_tokens" .BotAccessTokens}}
+		{{template "user/settings/keys_ssh" .}}
 	{{end}}
 	<h4 class="ui top attached header">
 		{{ctx.Locale.Tr "admin.repositories"}} ({{ctx.Locale.Tr "admin.total" .ReposTotal}})

@@ -53,7 +53,7 @@ func TestEmailAddresses(t *testing.T) {
 
 	t.Run("ListEmails", func(t *testing.T) {
 		search := func(opts *user_model.SearchEmailOptions) ([]*user_model.SearchEmailResult, int64) {
-			emails, count, err := user_model.SearchEmails(t.Context(), opts)
+			emails, count, err := user_model.AdminSearchEmails(t.Context(), opts)
 			assert.NoError(t, err)
 			return emails, count
 		}
@@ -69,6 +69,12 @@ func TestEmailAddresses(t *testing.T) {
 		assert.True(t, contains(func(s *user_model.SearchEmailResult) bool { return s.UID == 18 }))
 		// 'org3' is an organization
 		assert.False(t, contains(func(s *user_model.SearchEmailResult) bool { return s.UID == 3 }))
+
+		// bot accounts must be listed too, so that admins can manage their emails
+		bot := &user_model.User{Name: "email-list-bot", Email: "email-list-bot@example.com", Type: user_model.UserTypeBot}
+		assert.NoError(t, user_model.CreateUser(t.Context(), bot, &user_model.Meta{}))
+		emails, _ = search(&user_model.SearchEmailOptions{Keyword: bot.Email})
+		assert.True(t, contains(func(s *user_model.SearchEmailResult) bool { return s.UID == bot.ID }))
 
 		// Must find no records
 		emails, count = search(&user_model.SearchEmailOptions{Keyword: "NOTFOUND"})

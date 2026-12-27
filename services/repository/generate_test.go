@@ -75,20 +75,20 @@ func TestFilePathSanitize(t *testing.T) {
 	assert.Equal(t, "a", filePathSanitize("//a/"))
 	assert.Equal(t, "_a", filePathSanitize(`\a`))
 	assert.Equal(t, "__/a/__", filePathSanitize(".. /a/ .."))
-	assert.Equal(t, "__/a/_git/b_", filePathSanitize("./../a/.git/ b: "))
+	assert.Equal(t, "_/__/a/_git/b_", filePathSanitize("./../a/.git/ b: "))
 
 	// Windows reserved names
-	assert.Equal(t, "_", filePathSanitize("CoN"))
-	assert.Equal(t, "_", filePathSanitize("LpT1"))
-	assert.Equal(t, "_", filePathSanitize("CoM1"))
+	assert.Equal(t, "___", filePathSanitize("CoN"))
+	assert.Equal(t, "____", filePathSanitize("LpT1"))
+	assert.Equal(t, "____", filePathSanitize("CoM1"))
 	assert.Equal(t, "test_CON", filePathSanitize("test_CON"))
 	assert.Equal(t, "test CON", filePathSanitize("test CON "))
 
 	// special chars
 	assert.Equal(t, "_", filePathSanitize("\u0000"))
-	assert.Equal(t, ".", filePathSanitize(""))
-	assert.Equal(t, ".", filePathSanitize("."))
-	assert.Equal(t, ".", filePathSanitize("/"))
+	assert.Equal(t, "_", filePathSanitize(""))
+	assert.Equal(t, "_", filePathSanitize("."))
+	assert.Equal(t, "_", filePathSanitize("/"))
 }
 
 func TestProcessGiteaTemplateFileGenerate(t *testing.T) {
@@ -324,7 +324,7 @@ func TestGenerateRepoCommitAttributes(t *testing.T) {
 	templateRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	generateRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 	require.NoError(t, generateRepo.LoadOwner(ctx))
-	require.NoError(t, git.ForceFastImport(ctx, templateRepo, []git.FastImportCommit{{Ref: "refs/heads/master", Files: []git.FastImportFile{
+	require.NoError(t, git.ForceFastImport(ctx, templateRepo, []git.FastImportCommand{{Ref: "refs/heads/master", Files: []git.FastImportFile{
 		{Path: ".gitattributes", Content: "a.txt working-tree-encoding=UTF-16LE\n"}, {Path: "a.txt", Content: "a\n"},
 	}}}))
 

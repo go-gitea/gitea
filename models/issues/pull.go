@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -163,7 +164,8 @@ type PullRequest struct {
 	Merger         *user_model.User   `xorm:"-"`
 	MergedUnix     timeutil.TimeStamp `xorm:"updated INDEX"`
 
-	isHeadRepoLoaded bool `xorm:"-"`
+	isHeadRepoLoaded bool                  `xorm:"-"`
+	isInMergeQueue   optional.Option[bool] `xorm:"-"`
 
 	Flow PullRequestFlow `xorm:"NOT NULL DEFAULT 0"`
 }
@@ -296,8 +298,9 @@ func (pr *PullRequest) LoadRequestedReviewersTeams(ctx context.Context) error {
 		return err
 	}
 
+	pr.RequestedReviewersTeams = nil
 	for _, review := range reviews {
-		if review.ReviewerTeamID != 0 {
+		if review.ReviewerTeam != nil { // nil if the team has been deleted
 			pr.RequestedReviewersTeams = append(pr.RequestedReviewersTeams, review.ReviewerTeam)
 		}
 	}
@@ -672,6 +675,18 @@ func (pr *PullRequest) IsWorkInProgress(ctx context.Context) bool {
 		return false
 	}
 	return HasWorkInProgressPrefix(pr.Issue.Title)
+}
+
+func (pr *PullRequest) InMergeQueue(ctx context.Context) bool {
+	if !pr.isInMergeQueue.Has() {
+		queued, err := pull_model.GetQueuedPullIDs(ctx, []int64{pr.ID})
+		if err != nil {
+			log.Error("GetQueuedPullIDs: %v", err)
+			return false
+		}
+		pr.isInMergeQueue = optional.Some(queued.Contains(pr.ID))
+	}
+	return pr.isInMergeQueue.Value()
 }
 
 // HasWorkInProgressPrefix determines if the given PR title has a Work In Progress prefix

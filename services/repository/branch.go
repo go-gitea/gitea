@@ -500,6 +500,9 @@ func RenameBranch(ctx context.Context, repo *repo_model.Repository, doer *user_m
 	if exist, _ := git_model.IsBranchExist(ctx, repo.ID, to); exist {
 		return "target_exist", nil
 	}
+	if err := repo_model.CheckTagMutable(ctx, repo.ID, to); err != nil {
+		return "", err
+	}
 
 	fromBranch, err := git_model.GetBranchExisting(ctx, repo.ID, from)
 	if err != nil {
@@ -870,7 +873,7 @@ func GetBranchDivergingInfo(ctx reqctx.RequestContext, baseRepo *repo_model.Repo
 			return info, nil
 		}
 		// if the base's update time is before the fork, check whether the base's head is in the fork
-		headGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, headRepo)
+		headGitRepo, err := git.RepositoryFromRequestContext(ctx, headRepo)
 		if err != nil {
 			return nil, err
 		}
@@ -954,17 +957,17 @@ func DeleteBranchAfterMerge(ctx context.Context, doer *user_model.User, prID int
 		return err
 	}
 
-	gitBaseRepo, gitBaseCloser, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitBaseRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return err
 	}
-	defer gitBaseCloser.Close()
+	defer gitBaseRepo.Close()
 
-	gitHeadRepo, gitHeadCloser, err := git.RepositoryFromContextOrOpen(ctx, pr.HeadRepo)
+	gitHeadRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
 	if err != nil {
 		return err
 	}
-	defer gitHeadCloser.Close()
+	defer gitHeadRepo.Close()
 
 	// Check if branch has no new commits
 	headCommitID, err := gitBaseRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())

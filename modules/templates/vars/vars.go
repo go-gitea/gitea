@@ -79,7 +79,7 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	regexpShellLike *regexp.Regexp
 },
 ) {
-	ret.regexpShellLike = regexp.MustCompile(`(\$\{[a-zA-Z_]\w*\}|\$[a-zA-Z_]\w*)`)
+	ret.regexpShellLike = regexp.MustCompile(`\$\$|\$\{[a-zA-Z_]\w*\}|\$[a-zA-Z_]\w*`)
 	return ret
 })
 
@@ -87,11 +87,10 @@ var globalVars = sync.OnceValue(func() (ret struct {
 func ExpandShellLike(template string, vars map[string]string) string {
 	re := globalVars().regexpShellLike
 	return re.ReplaceAllStringFunc(template, func(s string) string {
-		key := s[1:]
-		if strings.HasPrefix(key, "{") && strings.HasSuffix(key, "}") {
-			key = key[1 : len(key)-1]
+		if s == "$$" {
+			return "$"
 		}
-		if val, ok := vars[key]; ok {
+		if val, ok := vars[strings.Trim(s[1:], "{}")]; ok {
 			return val
 		}
 		return s

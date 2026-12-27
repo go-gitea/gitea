@@ -39,12 +39,14 @@ func TestAPIAdminOrgCreate(t *testing.T) {
 				testToken = getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeAll)
 			}
 			org := api.CreateOrgOption{
-				UserName:    "user2_org",
-				FullName:    "User2's organization",
-				Description: "This organization created by admin for user2",
-				Website:     "https://try.gitea.io",
-				Location:    "Shanghai",
-				Visibility:  testCase.visibility,
+				UserName:                  "user2_org",
+				FullName:                  "User2's organization",
+				Email:                     "user2_org@example.com",
+				Description:               "This organization created by admin for user2",
+				Website:                   "https://try.gitea.io",
+				Location:                  "Shanghai",
+				Visibility:                testCase.visibility,
+				RepoAdminChangeTeamAccess: true,
 			}
 			req := NewRequestWithJSON(t, "POST", "/api/v1/admin/users/user2/orgs", &org).
 				AddTokenAuth(testToken)
@@ -53,10 +55,12 @@ func TestAPIAdminOrgCreate(t *testing.T) {
 				apiOrg := DecodeJSON(t, resp, &api.Organization{})
 				assert.Equal(t, org.UserName, apiOrg.Name)
 				assert.Equal(t, org.FullName, apiOrg.FullName)
+				assert.Equal(t, org.Email, apiOrg.Email)
 				assert.Equal(t, org.Description, apiOrg.Description)
 				assert.Equal(t, org.Website, apiOrg.Website)
 				assert.Equal(t, org.Location, apiOrg.Location)
 				assert.Equal(t, org.Visibility, apiOrg.Visibility)
+				assert.True(t, apiOrg.RepoAdminChangeTeamAccess)
 
 				unittest.AssertExistsAndLoadBean(t, &user_model.User{
 					Name:      org.UserName,

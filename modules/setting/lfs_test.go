@@ -85,6 +85,7 @@ func Test_LFSClientServerConfigs(t *testing.T) {
 	iniStr := `
 [server]
 LFS_MAX_BATCH_SIZE = 100
+LFS_LOCKS_PAGING_NUM = -1
 [lfs_client]
 # will default to 20
 BATCH_SIZE = 0
@@ -94,6 +95,7 @@ BATCH_SIZE = 0
 
 	assert.NoError(t, loadLFSFrom(cfg))
 	assert.Equal(t, 100, LFS.MaxBatchSize)
+	assert.Equal(t, 50, LFS.LocksPagingNum)
 	assert.Equal(t, 20, LFSClient.BatchSize)
 	assert.Equal(t, 8, LFSClient.BatchOperationConcurrency)
 

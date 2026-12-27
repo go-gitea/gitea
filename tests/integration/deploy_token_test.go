@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	lfs_module "gitea.dev/modules/lfs"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,9 +27,9 @@ func TestDeployTokenGitHTTP(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 		otherRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
-		readKey, err := deploykey_model.AddDeployKeyToken(t.Context(), repo.ID, "read", perm.AccessModeRead)
+		readKey, err := deploykey_model.AddDeployKey(t.Context(), &deploykey_model.DeployKey{RepoID: repo.ID, KeyType: deploykey_model.KeyTypeToken, Name: "read", Mode: perm.AccessModeRead}, "")
 		require.NoError(t, err)
-		writeKey, err := deploykey_model.AddDeployKeyToken(t.Context(), repo.ID, "write", perm.AccessModeWrite)
+		writeKey, err := deploykey_model.AddDeployKey(t.Context(), &deploykey_model.DeployKey{RepoID: repo.ID, KeyType: deploykey_model.KeyTypeToken, Name: "write", Mode: perm.AccessModeWrite}, "")
 		require.NoError(t, err)
 
 		requestAs := func(t *testing.T, token, path string, expected int) {
@@ -76,4 +78,25 @@ func TestDeployTokenGitHTTP(t *testing.T) {
 			batchAs(t, readKey.Token, otherRepo.FullName(), "download", http.StatusNotFound)
 		})
 	})
+}
+
+func TestDeployKeyExpiryWeb(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	const link = "/user2/repo1/settings/keys"
+	session := loginUser(t, "user2")
+	post := func(path string, values map[string]string) {
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", link+path, values), http.StatusOK)
+	}
+
+	post("", map[string]string{"title": "ssh", "content": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICV0MGX/W9IvLA4FXpIuUcdDcbj5KX4syHgsTy7soVgf", "expires": "4070908800"})
+	unittest.AssertExistsAndLoadBean(t, &deploykey_model.DeployKey{RepoID: 1, Name: "ssh", ExpiresUnix: 4070908800})
+
+	post("/generate-token", map[string]string{"title": "token", "expires": "4070908800"})
+	token := unittest.AssertExistsAndLoadBean(t, &deploykey_model.DeployKey{RepoID: 1, Name: "token", ExpiresUnix: 4070908800})
+	regenerateLink := fmt.Sprintf("/regenerate-token?id=%d", token.ID)
+	doc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body)
+	AssertHTMLElement(t, doc, fmt.Sprintf(`button[data-modal-form\.url="%s%s"][data-modal-expires="4070908800"]`, link, regenerateLink), 1)
+
+	post(regenerateLink, map[string]string{"expires": "4070908801"})
+	unittest.AssertExistsAndLoadBean(t, &deploykey_model.DeployKey{ID: token.ID, ExpiresUnix: 4070908801})
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -24,13 +25,29 @@ func NewMigrationPolicy() *policy.Policy {
 	return newMigrationPolicy(proxy.Proxy())
 }
 
-// NewGitPolicy is the migration policy for the git proxy, which keeps git's own proxy choice
+// NewGitPolicy returns the migrations policy for the git proxy, keeping git's own proxy choice
 func NewGitPolicy() (*policy.Policy, error) {
 	selectProxy, err := gitProxySelector()
 	if err != nil {
 		return nil, err
 	}
-	return newMigrationPolicy(selectProxy), nil
+	// local targets are dialed directly: through an operator proxy they would name the proxy's own host
+	return newMigrationPolicy(func(req *http.Request) (*url.URL, error) {
+		if isLocalHost(req.URL.Hostname()) {
+			return nil, nil //nolint:nilnil // a nil URL selects a direct connection, per the http.Transport.Proxy contract
+		}
+		return selectProxy(req)
+	}), nil
+}
+
+// isLocalHost reports loopback names and addresses, which an operator proxy would resolve as its own host
+func isLocalHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && (ip.Unmap().IsLoopback() || ip.IsUnspecified())
 }
 
 // gitProxySelector picks proxies like git did: [git.config] http.proxy, else a [proxy] PROXY_URL, else the environment incl. ALL_PROXY
@@ -76,44 +93,28 @@ func normalizeGitProxy(rawURL string) (string, error) {
 }
 
 func newMigrationPolicy(selectProxy func(*http.Request) (*url.URL, error)) *policy.Policy {
-	return policy.NewPolicy("migrations", policyMode(setting.Migrations.EgressMode),
-		policy.WithAllow(setting.Migrations.AllowedHostList, "migrations.ALLOWED_HOST_LIST"),
-		policy.WithBlock(setting.Migrations.BlockedHostList, "migrations.BLOCKED_HOST_LIST"),
-		policy.WithLocalNeedsIPAllow(),
-		policy.WithProxy(selectProxy))
+	mig := setting.Egress.Migrations
+	return policy.NewPolicy("migrations", mig.Mode,
+		policy.WithAllowRules(mig.Allow, mig.AllowKey),
+		policy.WithBlockRules(mig.Deny, mig.DenyKey),
+		policy.WithProxy(selectProxy),
+		policy.WithPreresolve(setting.EgressPreresolve))
 }
 
 func NewWebhookPolicy() *policy.Policy {
-	var p *policy.Policy
-	selectProxy := proxy.WebHookProxy()
-	if webhookProxy := setting.Webhook.ProxyURLFixed; webhookProxy != nil {
-		next := selectProxy
-		selectProxy = func(req *http.Request) (*url.URL, error) {
-			u, err := next(req)
-			if err == nil && u == webhookProxy {
-				err = p.CheckHost(req.URL) // the webhook proxy resolves the target, so only its name can be checked
-			}
-			return u, err
-		}
-	}
-	p = policy.NewPolicy("webhook", policyMode(setting.Security.EgressMode),
-		policy.WithAllow(setting.Webhook.AllowedHostList, "security.ALLOWED_HOST_LIST"),
-		policy.WithLocalNeedsIPAllow(),
-		policy.WithProxy(selectProxy))
-
-	return p
+	hook := setting.Egress.Webhook
+	return policy.NewPolicy("webhook", hook.Mode,
+		policy.WithAllowRules(hook.Allow, hook.AllowKey),
+		policy.WithBlockRules(hook.Deny, hook.DenyKey),
+		policy.WithProxy(proxy.WebHookProxy()),
+		policy.WithPreresolve(setting.EgressPreresolve))
 }
 
 func NewSecurityPolicy(usage string) *policy.Policy {
-	return policy.NewPolicy(usage, policyMode(setting.Security.EgressMode),
-		policy.WithAllow(setting.Security.AllowedHostList, "security.ALLOWED_HOST_LIST"),
-		policy.WithLocalNeedsIPAllow(),
-		policy.WithProxy(proxy.Proxy()))
-}
-
-func policyMode(mode string) policy.Mode {
-	if mode == "strict" {
-		return policy.Strict
-	}
-	return policy.Lax
+	def := setting.Egress.Default
+	return policy.NewPolicy(usage, def.Mode,
+		policy.WithAllowRules(def.Allow, def.AllowKey),
+		policy.WithBlockRules(def.Deny, def.DenyKey),
+		policy.WithProxy(proxy.Proxy()),
+		policy.WithPreresolve(setting.EgressPreresolve))
 }

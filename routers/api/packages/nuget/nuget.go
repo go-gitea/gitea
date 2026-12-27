@@ -702,6 +702,7 @@ func DeletePackage(ctx *context.Context) {
 			return
 		}
 		apiError(ctx, http.StatusInternalServerError, err)
+		return
 	}
 
 	ctx.Status(http.StatusNoContent)

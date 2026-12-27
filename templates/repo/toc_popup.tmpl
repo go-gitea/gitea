@@ -1,0 +1,18 @@
+{{if .TocHeadingItems}}
+<span data-tooltip-content="{{ctx.Locale.Tr "toc"}}">
+	<button type="button" class="{{.ButtonClass}}" data-global-init="initTocPopup" aria-label="{{ctx.Locale.Tr "toc"}}">{{svg "octicon-list-unordered"}}</button>
+	<div class="tippy-target">
+		{{if ge (len .TocHeadingItems) 8}}
+			<div class="ui small fluid left icon input toc-filter">
+				<i class="icon">{{svg "octicon-filter"}}</i>
+				<input type="text" placeholder="{{ctx.Locale.Tr "toc_filter"}}" aria-label="{{ctx.Locale.Tr "toc_filter"}}">
+			</div>
+		{{end}}
+		<div class="toc-menu" role="menu">
+			{{range .TocHeadingItems}}
+				<a class="item" role="menuitem" style="--depth: {{.HeadingLevel}}" href="#{{.AnchorID}}">{{ctx.RenderUtils.RenderEmoji .InnerText}}</a>
+			{{end}}
+		</div>
+	</div>
+</span>
+{{end}}

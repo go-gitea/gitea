@@ -6,6 +6,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -62,6 +63,7 @@ func TestIfNeedApproval(t *testing.T) {
 		{"fork PR with write permission does not need approval", forkRun, normalUser, alwaysWrite, noMerged, assert.False},
 		{"fork PR with merged PR but no write permission does not need approval", forkRun, normalUser, neverWrite, hasMerged, assert.False},
 		{"fork PR with no write and no merged PR needs approval", forkRun, normalUser, neverWrite, noMerged, assert.True},
+		{"fork PR by the actions user is not trusted by its merged PRs", forkRun, user_model.NewActionsUser(), neverWrite, hasMerged, assert.True},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			need, err := ifNeedApprovalWith(t.Context(), tt.run, repo, tt.user, tt.canWrite, tt.hasMerged)
@@ -145,6 +147,30 @@ func TestDetectAndHandleSchedulesDropsRemovedWorkflows(t *testing.T) {
 	unittest.AssertNotExistsBean(t, &actions_model.ActionSchedule{RepoID: repo.ID})
 }
 
+func TestNotifySkipsLongRefName(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	doer := repo.MustOwner(ctx)
+	defer test.MockVariableValue(&EmitJobsIfReadyByRun, func(_runID int64) error { return nil })()
+
+	const workflowRef = "refs/heads/long-ref-name"
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{{
+		Ref:   workflowRef,
+		Files: []git.FastImportFile{{Path: ".gitea/workflows/create.yml", Content: "on: create\njobs: {check: {runs-on: linux, steps: [{run: echo}]}}\n"}},
+	}}))
+	defer func() { assert.NoError(t, git.RemoveRef(ctx, repo, workflowRef)) }()
+	commitID, err := git.GetFullCommitID(ctx, repo, workflowRef)
+	require.NoError(t, err)
+
+	for _, length := range []int{245, 246} {
+		new(actionsNotifier).CreateRef(ctx, doer, repo, git.RefNameFromTag(strings.Repeat("a", length)), commitID)
+	}
+	run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: repo.ID, WorkflowID: "create.yml"})
+	assert.Len(t, run.Ref, 255)
+	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, WorkflowID: "create.yml"}, 1)
+}
+
 func TestMergeQueueWorkflowEvents(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
@@ -160,7 +186,7 @@ func TestMergeQueueWorkflowEvents(t *testing.T) {
 
 	const groupRef = "refs/heads/gitea-merge-queue/master/pr-1"
 	const touchingRef, laterRef = "refs/heads/gitea-merge-queue/master/pr-2", "refs/heads/gitea-merge-queue/master/pr-3"
-	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{
 		{
 			Ref: groupRef,
 			Files: []git.FastImportFile{{Path: ".gitea/workflows/queue.yml", Content: `
@@ -175,8 +201,8 @@ on: {merge_group: {paths-ignore: [README.md, '.gitea/**']}}
 jobs: {test: {runs-on: linux, steps: [{run: echo done}]}}
 `}},
 		},
-		{Ref: touchingRef, Parent: ":1", Files: []git.FastImportFile{{Path: "deploy/app.yml", Content: "app"}}},
-		{Ref: laterRef, Parent: ":2", Files: []git.FastImportFile{{Path: "README.md", Content: "later"}}},
+		{Ref: touchingRef, From: ":1", Files: []git.FastImportFile{{Path: "deploy/app.yml", Content: "app"}}},
+		{Ref: laterRef, From: ":2", Files: []git.FastImportFile{{Path: "README.md", Content: "later"}}},
 	}))
 	defer func() {
 		assert.NoError(t, git.RemoveRef(ctx, repo, touchingRef))

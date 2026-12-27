@@ -27,11 +27,11 @@ func DownloadDiffOrPatch(ctx context.Context, pr *issues_model.PullRequest, w io
 		return err
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return fmt.Errorf("OpenRepository: %w", err)
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	compareArg := pr.MergeBase + "..." + pr.GetGitHeadRefName()
 	switch {
@@ -216,7 +216,7 @@ func AttemptThreeWayMerge(ctx context.Context, gitPath string, gitRepo *git.Repo
 	if err := gitRepo.RemoveFilesFromIndex(ctx, filesToRemove...); err != nil {
 		return false, err
 	}
-	if err := gitRepo.AddObjectsToIndex(ctx, filesToAdd...); err != nil {
+	if err := git.AddObjectsToIndex(ctx, gitRepo, filesToAdd...); err != nil {
 		return false, err
 	}
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"gitea.dev/modules/consts"
@@ -72,6 +73,11 @@ func syncGitConfig(ctx context.Context) (err error) {
 		return err
 	}
 
+	// a push can add a .keep pack mid-repack, whose objects a repack would otherwise drop
+	if err := configSet(ctx, "repack.packKeptObjects", "true"); err != nil {
+		return err
+	}
+
 	// set support for AGit flow
 	if err := configAddNonExist(ctx, "receive.procReceiveRefs", "refs/for"); err != nil {
 		return err
@@ -104,6 +110,10 @@ func syncGitConfig(ctx context.Context) (err error) {
 
 	if !setting.Git.DisablePartialClone {
 		if err = configSet(ctx, "uploadpack.allowfilter", "true"); err != nil {
+			return err
+		}
+		// "sparse:oid" matches the patterns of a client-chosen blob against every path, crafted patterns take exponential time
+		if err = configSet(ctx, "uploadpackfilter.sparse:oid.allow", strconv.FormatBool(setting.Git.EnablePartialCloneSparseOid)); err != nil {
 			return err
 		}
 		err = configSet(ctx, "uploadpack.allowAnySHA1InWant", "true")

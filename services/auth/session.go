@@ -64,6 +64,6 @@ func ClearSessionKeysForSignIn(sess SessionStore) {
 	_ = sess.Delete("twofaUid")
 	_ = sess.Delete("twofaRemember")
 	_ = sess.Delete("webauthnAssertion")
-	_ = sess.Delete("linkAccount")
 	_ = sess.Delete("linkAccountData")
+	_ = sess.Delete(session.KeyOAuth2PendingSignIn)
 }

@@ -5,11 +5,11 @@ package markup
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"html/template"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -41,8 +41,9 @@ type globalVarsType struct {
 	issueFullPattern    *regexp.Regexp
 	codePreviewPattern  *regexp.Regexp
 
-	tagCleaner *regexp.Regexp
-	nulCleaner *strings.Replacer
+	tagCleaner        *regexp.Regexp
+	nulCleaner        *strings.Replacer
+	plainAttrsPattern *regexp.Regexp
 }
 
 var globalVars = sync.OnceValue(func() *globalVarsType {
@@ -85,6 +86,9 @@ var globalVars = sync.OnceValue(func() *globalVarsType {
 	// cleans: "<foo/bar", "<any words/", ("<html", "<head", "<script", "<style", "<?", "<%")
 	v.tagCleaner = regexp.MustCompile(`(?i)<(/?\w+/\w+|/[\w ]+/|/?(html|head|script|style|%|\?)\b)`)
 	v.nulCleaner = strings.NewReplacer("\000", "")
+
+	const attr = `[^\s"'<>/=]+(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=]+))?`
+	v.plainAttrsPattern = regexp.MustCompile(`^(?:[\s/]+` + attr + `(?:[\s/]*` + attr + `)*)?[\s/]*$`)
 	return v
 })
 
@@ -110,6 +114,11 @@ func PostProcessDefault(ctx *RenderContext, input io.Reader, output io.Writer) e
 		emojiShortCodeProcessor,
 	}
 	return postProcess(ctx, procs, input, output)
+}
+
+// PostProcessHTMLNodes resolves links in elements and leaves text nodes intact.
+func PostProcessHTMLNodes(ctx *RenderContext, input io.Reader, output io.Writer) error {
+	return postProcess(ctx, nil, input, output)
 }
 
 // PostProcessCommitMessage will use the same logic as PostProcess, but will disable the shortLinkProcessor.
@@ -164,7 +173,7 @@ func PostProcessCommitMessageSubject(ctx *RenderContext, defaultLink, content st
 		node.Attr = []html.Attribute{{Key: "href", Val: defaultLink}, {Key: "class", Val: "muted title-full-link"}}
 		node.FirstChild, node.LastChild = ch, ch
 		for n := node.FirstChild; n != nil; {
-			n = visitNode(ctx, emojiProcessors, n, false)
+			n = visitNode(ctx, emojiProcessors, n)
 		}
 	})
 	rendered := postProcessHTML(ctx, procs, htmlutil.EscapeString(content))
@@ -207,13 +216,12 @@ func postProcessHTML(ctx *RenderContext, procs []processor, content template.HTM
 	return template.HTML(buf.String())
 }
 
-func RenderTocHeadingItems(ctx *RenderContext, nodeDetailsAttrs map[string]string, out io.Writer) {
+func renderTocHeadingItems(ctx *RenderContext, out io.Writer) {
 	locale, ok := ctx.Value(translation.ContextKey).(translation.Locale)
 	if !ok {
 		locale = translation.NewLocale("")
 	}
-	_, _ = htmlutil.HTMLPrintTag(out, "details", nodeDetailsAttrs)
-	_, _ = htmlutil.HTMLPrintf(out, "<summary>%s</summary>\n", locale.TrString("toc"))
+	_, _ = htmlutil.HTMLPrintf(out, "<details><summary>%s</summary>\n", locale.TrString("toc"))
 
 	baseLevel := 6
 	for _, header := range ctx.TocHeadingItems {
@@ -262,12 +270,17 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
 	}
 
+	// strip out NULLs (they're always invalid), and escape known tags
+	cleanedHTML := globalVars().tagCleaner.ReplaceAllString(globalVars().nulCleaner.Replace(string(rawHTML)), "&lt;$1")
+	if estimateReopenedHTMLNodes(cleanedHTML) > maxReopenedHTMLNodes {
+		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
+	}
+
 	// parse the HTML
 	node, err := html.Parse(io.MultiReader(
 		// prepend "<html><body>"
 		strings.NewReader("<html><body>"),
-		// strip out NULLs (they're always invalid), and escape known tags
-		bytes.NewReader(globalVars().tagCleaner.ReplaceAll([]byte(globalVars().nulCleaner.Replace(string(rawHTML))), []byte("&lt;$1"))),
+		strings.NewReader(cleanedHTML),
 		// close the tags
 		strings.NewReader("</body></html>"),
 	))
@@ -280,7 +293,7 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	}
 
 	ctx.postProcessSize = 0
-	visitNode(ctx, procs, node, false)
+	visitNode(ctx, procs, node)
 	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
 		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
 	}
@@ -308,7 +321,7 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	// Render everything to buf.
 	writer := bufio.NewWriter(&internal.LimitWriter{Writer: output})
 	if ctx.TocShowInSection == TocShowInMain && len(ctx.TocHeadingItems) > 0 {
-		RenderTocHeadingItems(ctx, nil, writer)
+		renderTocHeadingItems(ctx, writer)
 	}
 	for _, node := range newNodes {
 		if err := html.Render(writer, node); err != nil {
@@ -319,28 +332,18 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 }
 
 func approxNodeSize(node *html.Node) int64 {
-	size := len(node.Data)
-	if node.Type == html.ElementNode {
-		size = 2*len(node.Data) + len("<></>")
-	}
+	size := util.Iif(node.Type == html.TextNode, len(node.Data), 0) // Counting closing tags would overestimate void elements like <br/>.
 	for _, attr := range node.Attr {
 		size += len(attr.Key) + len(attr.Val) + len(` =""`)
 	}
 	return int64(size)
 }
 
-func isEmojiNode(node *html.Node) bool {
-	if node.Type == html.ElementNode && node.Data == atom.Span.String() {
-		for _, attr := range node.Attr {
-			if (attr.Key == "class" || attr.Key == "data-attr-class") && strings.Contains(attr.Val, "emoji") {
-				return true
-			}
-		}
-	}
-	return false
+func isEmojiNode(ctx *RenderContext, node *html.Node) bool {
+	return node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji"))
 }
 
-func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHeading bool) *html.Node {
+func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Node {
 	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
 		return nil // stop the traversal, postProcess reports the error
 	}
@@ -355,34 +358,35 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHea
 		return node.NextSibling
 	}
 
-	processNodeHeadingAndID(ctx, node, insideHeading)
+	processNodeHeadingAndID(ctx, node)
 	processFootnoteNode(ctx, node) // FIXME: the footnote processing should be done in the "footnote.go" renderer directly
 
-	if isEmojiNode(node) {
+	if isEmojiNode(ctx, node) {
 		// TextNode emoji will be converted to `<span class="emoji">`, then the next iteration will visit the "span"
 		// if we don't stop it, it will go into the TextNode again and create an infinite recursion
 		return node.NextSibling
-	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
-		return node.NextSibling // ignore code, pre and math nodes
+	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" || slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "code-inner")) {
+		procs = nil // their text is literal, only the elements inside are processed
 	} else if node.Data == "img" {
 		return visitNodeImg(ctx, node)
 	} else if node.Data == "video" {
-		return visitNodeVideo(ctx, node)
+		visitNodeVideo(ctx, node)
 	} else if node.Data == "source" {
 		return visitNodePictureSource(ctx, node)
 	}
 
 	if node.Data == "a" {
-		shortenCommitLink(ctx, node)
+		if procs != nil {
+			shortenCommitLink(ctx, node)
+			// only use emoji processors for the content in the "A" tag,
+			// because the content there is not processable, for example: the content is a commit id or a full URL.
+			procs = emojiProcessors
+		}
 		processNodeA(ctx, node)
-		// only use emoji processors for the content in the "A" tag,
-		// because the content there is not processable, for example: the content is a commit id or a full URL.
-		procs = emojiProcessors
 	}
 	next := node.NextSibling
-	insideHeading = insideHeading || isHeadingTag(node)
 	for n := node.FirstChild; n != nil; {
-		n = visitNode(ctx, procs, n, insideHeading)
+		n = visitNode(ctx, procs, n)
 	}
 	return next
 }

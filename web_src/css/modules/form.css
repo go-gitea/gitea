@@ -321,10 +321,6 @@ textarea:focus,
   border-color: var(--color-error-border) !important;
 }
 
-.ui.form .field.error .dropdown .menu {
-  border-color: var(--color-error-border) !important;
-}
-
 input:-webkit-autofill,
 input:-webkit-autofill:focus,
 input:-webkit-autofill:hover,

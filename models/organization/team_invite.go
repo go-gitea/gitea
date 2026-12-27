@@ -9,6 +9,7 @@ import (
 
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -72,7 +73,8 @@ func (err ErrUserEmailAlreadyAdded) Unwrap() error {
 // TeamInvite represents an invite to a team
 type TeamInvite struct {
 	ID          int64              `xorm:"pk autoincr"`
-	Token       string             `xorm:"UNIQUE(token) INDEX NOT NULL DEFAULT ''"`
+	Token       string             `xorm:"-"`
+	TokenHash   string             `xorm:"VARCHAR(64) UNIQUE NOT NULL DEFAULT ''"`
 	InviterID   int64              `xorm:"NOT NULL DEFAULT 0"`
 	OrgID       int64              `xorm:"INDEX NOT NULL DEFAULT 0"`
 	TeamID      int64              `xorm:"UNIQUE(team_mail) INDEX NOT NULL DEFAULT 0"`
@@ -120,6 +122,7 @@ func CreateTeamInvite(ctx context.Context, doer *user_model.User, team *Team, em
 
 	invite := &TeamInvite{
 		Token:     token,
+		TokenHash: base.EncodeSha256(token),
 		InviterID: doer.ID,
 		OrgID:     team.OrgID,
 		TeamID:    team.ID,
@@ -145,9 +148,7 @@ func GetInvitesByTeamID(ctx context.Context, teamID int64) ([]*TeamInvite, error
 }
 
 func GetInviteByToken(ctx context.Context, token string) (*TeamInvite, error) {
-	invite := &TeamInvite{}
-
-	has, err := db.GetEngine(ctx).Where("token=?", token).Get(invite)
+	invite, has, err := db.Get[TeamInvite](ctx, builder.Eq{"token_hash": base.EncodeSha256(token)})
 	if err != nil {
 		return nil, err
 	}

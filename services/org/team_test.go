@@ -16,6 +16,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	repo_service "gitea.dev/services/repository"
 
 	"github.com/stretchr/testify/assert"
@@ -61,6 +62,7 @@ func TestTeam_RemoveMember(t *testing.T) {
 
 	err := RemoveTeamMember(t.Context(), team1, user2)
 	assert.True(t, organization.IsErrLastOrgOwner(err))
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
 }
 
 func TestRemoveTeamMemberRemovesSubscriptionsAndStopwatches(t *testing.T) {

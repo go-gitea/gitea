@@ -21,7 +21,7 @@ test('wiki search', async ({page, request}) => {
   const results = page.locator('.repo-search-result');
   await expect(results).toHaveCount(1);
   await expect(results.locator('mark')).toHaveText(keyword);
-  await results.getByRole('button', {name: 'View Page'}).click();
+  await results.getByRole('link', {name: 'View Page'}).click();
   await expect(page).toHaveURL(new RegExp(`/${repoName}/wiki/Backup-and-Restore$`));
 
   await page.goto(`/${owner}/${repoName}/wiki?action=_search&q=${encodeURIComponent('"backup and restore"')}`);
