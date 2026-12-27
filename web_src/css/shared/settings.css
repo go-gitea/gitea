@@ -41,7 +41,8 @@
 }
 
 .ui.vertical.menu > details.item > .menu.items-full-width > .item {
-  padding: 16px 13px; /* match Fomantic menu item padding */
+  padding: 16px 13px 16px 29px; /* match Fomantic menu item padding, plus the nested item indent */
+  text-indent: 0; /* indent the whole row, so an icon before the text is indented with it */
 }
 
 .ui.vertical.menu > details.item > .menu.items-full-width > .item.active {

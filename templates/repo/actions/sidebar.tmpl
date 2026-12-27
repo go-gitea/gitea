@@ -13,6 +13,7 @@
 		{{end}}{{end}}
 		{{range .workflows}}{{if not .Reusable}}
 			<a class="item flex-text-block {{if and (eq .EntryName $.CurWorkflow) (not $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.EntryName}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
+				{{template "repo/actions/sidebar_run_status" (index $.LatestWorkflowRuns $.RepoID .EntryName)}}
 				<span class="gt-ellipsis" data-tooltip-content="{{.DisplayName}}">{{.DisplayName}}</span>
 
 				{{if .ErrMsg}}
@@ -37,6 +38,7 @@
 				<div class="menu items-full-width">
 					{{range .ReusableWorkflows}}
 						<a class="item flex-text-block {{if and (eq .EntryName $.CurWorkflow) (not $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.EntryName}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
+							{{template "repo/actions/sidebar_run_status" (index $.LatestWorkflowRuns $.RepoID .EntryName)}}
 							<span class="gt-ellipsis" data-tooltip-content="{{.DisplayName}}">{{.DisplayName}}</span>
 							{{if .ErrMsg}}
 								<span class="flex-text-inline tw-shrink-0" data-tooltip-content="{{.ErrMsg}}">{{svg "octicon-alert" 16 "tw-text-red"}}</span>
@@ -57,6 +59,7 @@
 				</summary>
 				{{range .Workflows}}
 					<a class="item flex-text-block {{if and (eq .EntryName $.CurWorkflow) (eq .SourceRepoID $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.EntryName}}&scoped_workflow_source_repo_id={{.SourceRepoID}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
+						{{template "repo/actions/sidebar_run_status" (index $.LatestWorkflowRuns .SourceRepoID .EntryName)}}
 						<span class="gt-ellipsis tw-min-w-0" data-tooltip-content="{{.EntryName}}">{{.DisplayName}}</span>
 						{{if .Required}}
 							<span class="ui label">{{ctx.Locale.Tr "actions.workflow.required"}}</span>
@@ -80,7 +83,8 @@
 				</summary>
 				<div class="menu items-full-width">
 					{{range .OtherWorkflows}}
-						<a class="item {{if eq . $.CurWorkflow}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.}}&actor={{$.CurActor}}&status={{$.CurStatus}}">
+						<a class="item flex-text-block {{if eq . $.CurWorkflow}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{.}}&actor={{$.CurActor}}&status={{$.CurStatus}}">
+							{{template "repo/actions/sidebar_run_status" (index $.LatestWorkflowRuns $.RepoID .)}}
 							<span class="gt-ellipsis" data-tooltip-content="{{.}}">{{.}}</span>
 						</a>
 					{{end}}
