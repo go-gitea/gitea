@@ -11,6 +11,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/git"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -70,7 +71,7 @@ func TestRepository_HasWiki(t *testing.T) {
 	assert.False(t, HasWiki(t.Context(), repo2))
 }
 
-func TestMakeRepoPrivateClearsWatches(t *testing.T) {
+func TestMakeRepoPrivate(t *testing.T) {
 	for _, name := range []string{"MakeRepoPrivate", "updateRepository"} {
 		t.Run(name, func(t *testing.T) {
 			assert.NoError(t, unittest.PrepareTestDatabase())
@@ -82,6 +83,10 @@ func TestMakeRepoPrivateClearsWatches(t *testing.T) {
 			require.NoError(t, err)
 			require.NotEmpty(t, watchers)
 
+			marker, err := git.CreateRepoFile(t.Context(), repo, "git-daemon-export-ok")
+			require.NoError(t, err)
+			require.NoError(t, marker.Close())
+
 			if name == "MakeRepoPrivate" {
 				assert.NoError(t, MakeRepoPrivate(t.Context(), repo, true))
 			} else {
@@ -92,6 +97,10 @@ func TestMakeRepoPrivateClearsWatches(t *testing.T) {
 			watchers, _, err = repo_model.GetRepoWatchers(t.Context(), repo.ID, nil, db.ListOptions{Page: 1})
 			assert.NoError(t, err)
 			assert.Empty(t, watchers)
+
+			exported, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
+			assert.NoError(t, err)
+			assert.False(t, exported)
 
 			updatedRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
 			if name == "MakeRepoPrivate" {

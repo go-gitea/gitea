@@ -53,11 +53,12 @@ func TestGitPush(t *testing.T) {
 			u.User = url.UserPassword(user.LowerName, userPassword)
 			doGitAddRemote(gitPath, "origin", u)(t)
 
-			// The first push into an empty repository is a "push-to-create", so the
-			// repo.private push option is honored to set the initial visibility.
 			marker, err := git.CreateRepoFile(t.Context(), repo, "git-daemon-export-ok")
 			require.NoError(t, err)
 			require.NoError(t, marker.Close())
+
+			// The first push into an empty repository is a "push-to-create", so the
+			// repo.private push option is honored to set the initial visibility.
 			doGitPushTestRepository(gitPath, "origin", "master", "-o", "repo.private=true")(t)
 			repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
 			assert.True(t, repo.IsPrivate, "repo.private option should apply on push-to-create")

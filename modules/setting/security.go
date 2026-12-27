@@ -155,9 +155,6 @@ func loadSecurityFrom(rootCfg ConfigProvider) {
 	MinPasswordLength = sec.Key("MIN_PASSWORD_LENGTH").MustInt(8)
 	DisableGitHooks = sec.Key("DISABLE_GIT_HOOKS").MustBool(true)
 	DisableWebhooks = sec.Key("DISABLE_WEBHOOKS").MustBool(false)
-	if sec.HasKey("ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET") && !sec.Key("ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET").MustBool(true) {
-		LogStartupProblem(1, log.WARN, "Removed: `[security].ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET` no longer has any effect. Pushes now require the Gitea environment. Remove this setting from app.ini.")
-	}
 
 	// Ensure that the provided default hash algorithm is a valid hash algorithm
 	var algorithm *hash.PasswordHashAlgorithm

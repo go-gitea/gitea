@@ -101,9 +101,9 @@ func postReceiveUpdateRepoByOptions(ctx context.Context, opts *ReceiveOptions) {
 		return
 	}
 
-	// The repo is empty and being initialized by this push, so there is no
-	// dependent state (webhooks, notifications, visibility fan-out) to reconcile
-	// yet; setting the flags directly is sufficient in this push-to-create case.
+	// The repo is empty and being initialized by this push, so apart from a legacy
+	// daemon export there is no dependent state (webhooks, notifications, visibility
+	// fan-out) to reconcile yet; setting the flags directly is otherwise sufficient.
 	if isPrivate.Has() && repo.IsPrivate != isPrivate.Value() &&
 		(isPrivate.Value() || !setting.Repository.ForcePrivate || opts.Doer.IsAdmin) {
 		repo.IsPrivate = isPrivate.Value()

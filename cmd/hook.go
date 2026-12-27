@@ -168,7 +168,7 @@ func parseGitHookCommitRefLine(line string) (oldCommitID, newCommitID string, re
 
 func checkHookEnvironment(ctx context.Context) error {
 	if os.Getenv("SSH_ORIGINAL_COMMAND") == "" {
-		return fail(ctx, "Gitea environment not set. Push through Gitea's SSH or HTTP interface.", "")
+		return fail(ctx, "Rejecting changes as Gitea environment not set. Push through Gitea over HTTP, or over SSH with a key managed by Gitea.", "")
 	}
 	return nil
 }
