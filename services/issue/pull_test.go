@@ -119,7 +119,7 @@ func TestPullRequestCodeOwnersReview(t *testing.T) {
 
 func TestMatchCodeOwnerRules(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	rules, warnings := issues_model.GetCodeOwnersFromContent(t.Context(), strings.TrimSpace(`
+	rules, warnings, err := issues_model.GetCodeOwnersFromContent(t.Context(), strings.TrimSpace(`
 *.md @user1
 [Docs] @user5
 *.md
@@ -129,6 +129,7 @@ other.md
 [Independent] @user1
 *.md
 `))
+	require.NoError(t, err)
 	require.Empty(t, warnings)
 	for _, tc := range []struct {
 		paths    []string
@@ -181,7 +182,8 @@ func TestPullRequestCodeOwnersReviewWatch(t *testing.T) {
 			require.NoError(t, repo_model.WatchRepoWithOptions(ctx, reviewer, pr.BaseRepo, repo_model.WatchOptions{
 				Mode: tc.mode, WatchPullRequests: tc.includePullRequests, WatchIssues: true,
 			}))
-			rules, warnings := issues_model.GetCodeOwnersFromContent(ctx, tc.content)
+			rules, warnings, err := issues_model.GetCodeOwnersFromContent(ctx, tc.content)
+			require.NoError(t, err)
 			require.Empty(t, warnings)
 			notifiers, err := pullRequestCodeOwnersReview(ctx, pr, rules)
 			require.NoError(t, err)

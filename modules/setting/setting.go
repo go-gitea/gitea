@@ -231,6 +231,7 @@ func LoadSettings() {
 	loadProxyFrom(CfgProvider)
 	loadWebhookFrom(CfgProvider)
 	loadMigrationsFrom(CfgProvider)
+	loadEgressFrom(CfgProvider)
 	loadIndexerFrom(CfgProvider)
 	loadTaskFrom(CfgProvider)
 	LoadQueueSettings()

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
@@ -24,6 +25,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 )
 
 func cloneWiki(ctx context.Context, repo *repo_model.Repository, opts migration.MigrateOptions, migrateTimeout time.Duration, envs []string) (string, error) {
@@ -125,6 +127,12 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 		repo.Owner = u
 	}
 
+	latestRepo, err := repo_model.GetRepositoryByID(ctx, repo.ID)
+	if err != nil {
+		return repo, err
+	}
+	repo.IsPrivate = latestRepo.IsPrivate // may have been changed during the clone
+
 	if err := CheckDaemonExportOK(ctx, repo); err != nil {
 		return nil, fmt.Errorf("CheckDaemonExportOK: %w", err)
 	}
@@ -159,7 +167,6 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 		// if releases migration are not requested, we will sync all tags here
 		// otherwise, the releases sync will be done out of this function
 		if !opts.Releases {
-			repo.IsMirror = opts.Mirror
 			if _, err = repo_module.SyncReleasesWithTags(ctx, repo, gitRepo); err != nil {
 				log.Error("Failed to synchronize tags to releases for repository: %v", err)
 			}
@@ -224,15 +231,6 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 				return repo, fmt.Errorf("InsertOne: %w", err)
 			}
 
-			repo.IsMirror = true
-			if err = repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "num_watches", "is_empty", "default_branch", "default_wiki_branch", "is_mirror"); err != nil {
-				return nil, err
-			}
-
-			if err = repo_module.UpdateRepoSize(ctx, repo); err != nil {
-				log.Error("Failed to update size for repository: %v", err)
-			}
-
 			// this is necessary for sync local tags from remote
 			configName := fmt.Sprintf("remote.%s.fetch", mirrorModel.GetRemoteName())
 			stdout, _, err := gitcmd.NewCommand("config").
@@ -242,13 +240,15 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 				log.Error("MigrateRepositoryGitData(git config --add <remote> +refs/tags/*:refs/tags/*) in %v: Stdout: %s\nError: %v", repo, stdout, err)
 				return repo, fmt.Errorf("error in MigrateRepositoryGitData(git config --add <remote> +refs/tags/*:refs/tags/*): %w", err)
 			}
-		} else {
-			if err = repo_module.UpdateRepoSize(ctx, repo); err != nil {
-				log.Error("Failed to update size for repository: %v", err)
-			}
-			if repo, err = CleanUpMigrateInfo(ctx, repo); err != nil {
-				return nil, err
-			}
+		} else if err := cleanUpMigrateInfo(ctx, repo); err != nil {
+			return nil, err
+		}
+
+		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "num_watches", "is_empty", "default_branch", "default_wiki_branch"); err != nil {
+			return nil, err
+		}
+		if err := repo_module.UpdateRepoSize(ctx, repo); err != nil {
+			log.Error("Failed to update size for repository: %v", err)
 		}
 
 		var enableRepoUnits []repo_model.RepoUnit
@@ -268,30 +268,38 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 	})
 }
 
-// CleanUpMigrateInfo finishes migrating repository and/or wiki with things that don't need to be done for mirrors.
-func CleanUpMigrateInfo(ctx context.Context, repo *repo_model.Repository) (*repo_model.Repository, error) {
-	if err := git.CreateDelegateHooks(ctx, repo); err != nil {
-		return repo, fmt.Errorf("createDelegateHooks: %w", err)
+func ConvertMirrorToNormalRepository(ctx context.Context, repo *repo_model.Repository) error {
+	if err := cleanUpMigrateInfo(ctx, repo); err != nil {
+		return err
 	}
 
-	hasWiki := HasWiki(ctx, repo)
-	if hasWiki {
-		if err := git.CreateDelegateHooks(ctx, repo.WikiStorageRepo()); err != nil {
-			return repo, fmt.Errorf("createDelegateHooks.(wiki): %w", err)
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
+		repo.IsMirror = false
+		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_mirror"); err != nil {
+			return err
+		}
+		return repo_model.DeleteRepoPullMirror(ctx, repo.ID)
+	}); err != nil {
+		return err
+	}
+
+	audit.Record(ctx, audit_model.RepositoryConvertMirror, repo)
+	return nil
+}
+
+// cleanUpMigrateInfo finishes migrating repository and/or wiki with things that don't need to be done for mirrors.
+func cleanUpMigrateInfo(ctx context.Context, repo *repo_model.Repository) error {
+	storageRepos := []git.RepositoryFacade{repo}
+	if HasWiki(ctx, repo) {
+		storageRepos = append(storageRepos, repo.WikiStorageRepo())
+	}
+	for _, storageRepo := range storageRepos {
+		if err := git.CreateDelegateHooks(ctx, storageRepo); err != nil {
+			return fmt.Errorf("cleanUpMigrateInfo: createDelegateHooks: %w", err)
+		}
+		if err := git.ManagedRemoteRemove(ctx, storageRepo, "origin"); err != nil && !git.IsRemoteNotExistError(err) {
+			return fmt.Errorf("cleanUpMigrateInfo: %w", err)
 		}
 	}
-
-	err := git.ManagedRemoteRemove(ctx, repo, "origin")
-	if err != nil && !git.IsRemoteNotExistError(err) {
-		return repo, fmt.Errorf("CleanUpMigrateInfo: %w", err)
-	}
-
-	if hasWiki {
-		err = git.ManagedRemoteRemove(ctx, repo.WikiStorageRepo(), "origin")
-		if err != nil && !git.IsRemoteNotExistError(err) {
-			return repo, fmt.Errorf("cleanUpMigrateGitConfig (wiki): %w", err)
-		}
-	}
-
-	return repo, UpdateRepository(ctx, repo, false)
+	return nil
 }

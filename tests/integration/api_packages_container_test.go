@@ -194,6 +194,16 @@ func TestPackageContainer(t *testing.T) {
 			testCase(auth_model.AccessTokenScopeReadNotification, http.StatusUnauthorized, http.StatusUnauthorized)
 			testCase(auth_model.AccessTokenScopeWritePackage, http.StatusOK, http.StatusOK)
 		})
+
+		t.Run("ActionsTaskToken", func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
+
+			for taskID, expectedStatus := range map[int64]int{47: http.StatusOK, 49: http.StatusUnauthorized} {
+				token, err := package_service.CreateAuthorizationToken(user_model.NewActionsUserWithTaskID(taskID), auth_model.AccessTokenScopeAll)
+				require.NoError(t, err)
+				MakeRequest(t, NewRequest(t, "GET", setting.AppURL+"v2").AddTokenAuth(token), expectedStatus)
+			}
+		})
 	})
 
 	t.Run("DetermineSupport", func(t *testing.T) {

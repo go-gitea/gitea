@@ -17,6 +17,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -151,7 +152,8 @@ func testMirrorPush(t *testing.T, u *url.URL) {
 	assert.False(t, git.IsBranchExist(t.Context(), mirrorRepo, queueBranch))
 	assert.True(t, git.IsBranchExist(t.Context(), mirrorRepo, ordinaryBranch))
 
-	defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
+	defer test.MockVariableValue(&setting.Egress, setting.Egress)()
+	setting.Egress.Migrations = setting.EgressPolicy{Mode: policy.Lax}
 	assert.False(t, mirror_service.SyncPushMirror(t.Context(), mirrors[0].ID))
 	assert.NotEmpty(t, unittest.AssertExistsAndLoadBean(t, &repo_model.PushMirror{ID: mirrors[0].ID}).LastError)
 

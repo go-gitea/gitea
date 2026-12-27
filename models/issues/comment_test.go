@@ -13,6 +13,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -100,7 +101,7 @@ func TestCreateComment(t *testing.T) {
 
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 2})
 		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
-		res, err := issues_model.FetchCodeComments(t.Context(), issue, user, false)
+		res, err := issues_model.FetchCodeComments(t.Context(), issue, user, "", false)
 		assert.NoError(t, err)
 		assert.Contains(t, res, "README.md")
 		assert.Contains(t, res["README.md"], int64(4))
@@ -108,7 +109,7 @@ func TestCreateComment(t *testing.T) {
 		assert.Equal(t, int64(4), res["README.md"][4][0].ID)
 
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-		res, err = issues_model.FetchCodeComments(t.Context(), issue, user2, false)
+		res, err = issues_model.FetchCodeComments(t.Context(), issue, user2, "", false)
 		assert.NoError(t, err)
 		assert.Len(t, res, 1)
 	})
@@ -131,6 +132,14 @@ func TestCreateComment(t *testing.T) {
 		assert.Equal(t, attachment.Name, attachment2.Name)
 		assert.Equal(t, comment.ID, attachment2.CommentID)
 		assert.Equal(t, comment.IssueID, attachment2.IssueID)
+
+		assert.NoError(t, issues_model.UpdateCommentAttachments(t.Context(), comment, []string{attachment.UUID}), "resubmit")
+
+		otherComment := &issues_model.Comment{ID: 3, IssueID: comment.IssueID}
+		issueAttachment := unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ID: 1, IssueID: comment.IssueID})
+		for _, uuid := range []string{attachment.UUID, issueAttachment.UUID} {
+			assert.ErrorIs(t, issues_model.UpdateCommentAttachments(t.Context(), otherComment, []string{uuid}), util.ErrPermissionDenied)
+		}
 	})
 
 	t.Run("UpdateIssueNumComments", func(t *testing.T) {
@@ -190,6 +199,14 @@ func TestCreateComment(t *testing.T) {
 			SpecialDoerName:      issues_model.SpecialDoerNameProjectWorkflow,
 		}, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: comment.ID}).CommentMetaData)
 	})
+}
+
+func TestCodeConversations(t *testing.T) {
+	newComment := func(id, threadID int64, commitID string) *issues_model.Comment {
+		return &issues_model.Comment{ID: id, CommentMetaData: &issues_model.CommentMetaData{CodeCommitID: commitID, CodeThreadID: threadID}}
+	}
+	comments := issues_model.CommentList{newComment(1, 0, ""), newComment(2, 0, "sha"), newComment(3, 0, ""), newComment(4, 0, "sha"), newComment(5, 2, "sha")}
+	assert.Equal(t, []issues_model.CommentList{{comments[0], comments[2]}, {comments[1], comments[4]}, {comments[3]}}, comments.CodeConversations())
 }
 
 func TestAsCommentType(t *testing.T) {

@@ -145,3 +145,8 @@ func UserSignIn(ctx context.Context, username, password string) (*user_model.Use
 
 	return nil, nil, user_model.ErrUserNotExist{Name: username}
 }
+
+// SkipTwoFactorForPasswordSignIn reports whether a password sign-in through the source skips local 2FA
+func SkipTwoFactorForPasswordSignIn(source *auth.Source) bool {
+	return !source.IsOAuth2() && source.TwoFactorShouldSkip()
+}

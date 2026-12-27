@@ -59,7 +59,7 @@
 			<div class="inline field">
 				{{template "shared/avatar_upload_crop" dict "LabelText" (ctx.Locale.Tr "settings.choose_new_avatar")}}
 			</div>
-			<div class="field">
+			<div class="field flex-text-block tw-flex-wrap">
 				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.update_avatar"}}</button>
 				<button type="button" class="ui red button link-action" data-url="{{.Link}}/avatar/delete">{{ctx.Locale.Tr "settings.delete_current_avatar"}}</button>
 			</div>

@@ -279,7 +279,7 @@ func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
 		pemBytes, err := os.ReadFile(keyFile)
 		if err == nil {
 			var signer gossh.Signer
-			if signer, err = gossh.ParsePrivateKey(pemBytes); err == nil {
+			if signer, err = parseHostSigner(pemBytes); err == nil {
 				log.Info("Adding SSH host key: %s", keyFile)
 				hostSigners = append(hostSigners, signer)
 				continue
@@ -295,7 +295,7 @@ func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
 	srv := &sshServer{
 		addr:        net.JoinHostPort(host, strconv.Itoa(port)),
 		hostSigners: hostSigners,
-		config:      gossh.Config{Ciphers: ciphers, KeyExchanges: keyExchanges, MACs: macs},
+		config:      withSecureDefaults(gossh.Config{Ciphers: ciphers, KeyExchanges: keyExchanges, MACs: macs}),
 	}
 
 	go func() {
@@ -326,6 +326,28 @@ func writeKeyPair(keyPath string, publicKey gossh.PublicKey, privateKeyPEM *pem.
 		return err
 	}
 	return os.WriteFile(keyPath+".pub", gossh.MarshalAuthorizedKey(publicKey), 0o644)
+}
+
+// withSecureDefaults drops SHA-1 from x/crypto's defaults, remove once https://github.com/golang/go/issues/56561 does
+func withSecureDefaults(config gossh.Config) gossh.Config {
+	var defaults gossh.Config
+	defaults.SetDefaults()
+	isSHA1 := func(algo string) bool { return strings.Contains(algo, "sha1") }
+	config.KeyExchanges = util.IfEmpty(config.KeyExchanges, slices.DeleteFunc(defaults.KeyExchanges, isSHA1))
+	config.MACs = util.IfEmpty(config.MACs, slices.DeleteFunc(defaults.MACs, isSHA1))
+	return config
+}
+
+// parseHostSigner drops SHA-1 from RSA host keys, remove once https://github.com/golang/go/issues/56561 does
+func parseHostSigner(pemBytes []byte) (gossh.Signer, error) {
+	signer, err := gossh.ParsePrivateKey(pemBytes)
+	if err != nil {
+		return nil, err
+	}
+	if algoSigner, ok := signer.(gossh.AlgorithmSigner); ok && signer.PublicKey().Type() == gossh.KeyAlgoRSA {
+		return gossh.NewSignerWithAlgorithms(algoSigner, []string{gossh.KeyAlgoRSASHA256, gossh.KeyAlgoRSASHA512})
+	}
+	return signer, nil
 }
 
 var defaultHostKeyTypes = []generate.SSHKeyType{generate.SSHKeyRSA, generate.SSHKeyECDSA, generate.SSHKeyED25519, generate.SSHKeyMLDSA44Ed25519}

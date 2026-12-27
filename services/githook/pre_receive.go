@@ -266,7 +266,7 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 			if len(globs) > 0 {
 				unprotectedFilesOnly, err := pull_service.CheckUnprotectedFiles(ctx, gitRepo, branchName, oldCommitID, newCommitID, globs, ctx.env)
 				if err != nil {
-					return fmt.Errorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
+					return fmt.Errorf("Unable to check file protection for commits from %s to %s: %w", oldCommitID, newCommitID, err)
 				}
 				if unprotectedFilesOnly {
 					// Commit only touches unprotected files, this is allowed
@@ -343,7 +343,7 @@ func checkProtectedFiles(ctx *preReceiveContext, protectBranch *git_model.Protec
 	}
 	errFilePathProtected, isProtected := errors.AsType[pull_service.ErrFilePathProtected](err)
 	if !isProtected {
-		return false, "", fmt.Errorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
+		return false, "", fmt.Errorf("Unable to check file protection for commits from %s to %s: %w", oldCommitID, newCommitID, err)
 	}
 	return true, errFilePathProtected.Path, nil
 }

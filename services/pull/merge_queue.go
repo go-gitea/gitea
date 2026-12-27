@@ -78,7 +78,7 @@ func (entry *MergeQueueEntry) IsBlocked(ctx context.Context, gitRepo *git.Reposi
 		return false, nil
 	}
 	_, err = CheckFileProtection(ctx, gitRepo, pr.BaseBranch, entry.BaseSHA, entry.GroupHeadSHA, rule.GetProtectedFilePatterns(), 1, nil) // the final push skips this check when the last enqueuer can bypass protection
-	if IsErrFilePathProtected(err) {
+	if IsErrFilePathProtected(err) || errors.Is(err, git.ErrTooManyChangedFiles) {
 		return true, nil
 	}
 	return false, err

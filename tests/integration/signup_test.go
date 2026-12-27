@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
 	"gitea.dev/routers"
+	"gitea.dev/services/mailer"
 	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
@@ -192,6 +193,7 @@ func TestSignupEmailActive(t *testing.T) {
 	user = unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "Test-User-1"})
 	assert.True(t, user.IsActive)
 	unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserActive, ScopeID: user.ID, ActorID: user.ID})
+	assert.False(t, mailer.IsVerificationMailCooldownActive(user))
 
 	t.Run("Deactivated", func(t *testing.T) {
 		code := user_model.GenerateUserTimeLimitCode(&user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeActivateAccount}, user)

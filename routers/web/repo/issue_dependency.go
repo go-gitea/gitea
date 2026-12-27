@@ -4,9 +4,17 @@
 package repo
 
 import (
+	"net/http"
+	"slices"
+
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	issue_indexer "gitea.dev/modules/indexer/issues"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	"gitea.dev/routers/common"
 	"gitea.dev/services/context"
+	"gitea.dev/services/convert"
 )
 
 // getReadableDependency returns the same error for an issue the doer can't read as for a missing one
@@ -26,6 +34,60 @@ func getReadableDependency(ctx *context.Context, issueID int64) (*issues_model.I
 		return nil, issues_model.ErrIssueNotExist{ID: issueID}
 	}
 	return dep, nil
+}
+
+// IssueDependencyCandidates searches the open issues and pull requests that can be added as a dependency of the issue
+func IssueDependencyCandidates(ctx *context.Context) {
+	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if !ctx.Repo.CanCreateIssueDependencies(ctx, ctx.Doer, issue.IsPull) {
+		ctx.NotFound()
+		return
+	}
+
+	excludedIDs, err := issues_model.GetLinkedDependencyIssueIDs(ctx, issue.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	excludedIDs = append(excludedIDs, issue.ID)
+
+	repoIDs := []int64{ctx.Repo.Repository.ID}
+	isPull, _ := common.ParseIssueFilterTypeIsPullWithPermission(ctx.Repo.Permission, "")
+	if setting.Service.AllowCrossRepositoryDependencies {
+		repoIDs, _, err = common.SearchIssuesRepoIDs(ctx, common.SearchIssuesRepoIDsOptions{
+			Doer:      ctx.Doer,
+			OwnerName: ctx.Repo.Repository.OwnerName,
+			IsPull:    isPull,
+		})
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
+
+	ids, _, err := issue_indexer.SearchIssues(ctx, &issue_indexer.SearchOptions{
+		Paginator: &db.ListOptions{PageSize: setting.UI.IssuePagingNum + len(excludedIDs)}, // the indexers can't exclude issues
+		Keyword:   ctx.FormTrim("q"),
+		RepoIDs:   repoIDs,
+		IsPull:    isPull,
+		IsClosed:  optional.Some(false),
+		SortBy:    issue_indexer.SortByCreatedDesc,
+	})
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ids = slices.DeleteFunc(ids, func(id int64) bool { return slices.Contains(excludedIDs, id) })
+	issues, err := common.GetSearchedIssues(ctx, ctx.Doer, ids[:min(len(ids), setting.UI.IssuePagingNum)])
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.JSON(http.StatusOK, convert.ToIssueList(ctx, ctx.Doer, issues))
 }
 
 // AddDependency adds new dependencies
@@ -61,9 +123,15 @@ func AddDependency(ctx *context.Context) {
 	}
 
 	// Check if both issues are in the same repo if cross repository dependencies is not enabled
-	if issue.RepoID != dep.RepoID && !setting.Service.AllowCrossRepositoryDependencies {
-		ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_dep_not_same_repo"))
-		return
+	if issue.RepoID != dep.RepoID {
+		if !setting.Service.AllowCrossRepositoryDependencies {
+			ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_dep_not_same_repo"))
+			return
+		}
+		if issue.Repo.OwnerID != dep.Repo.OwnerID {
+			ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_dep_not_same_owner"))
+			return
+		}
 	}
 
 	// Check if issue and dependency is the same

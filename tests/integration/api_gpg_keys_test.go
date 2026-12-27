@@ -127,6 +127,13 @@ func TestGPGKeys(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("VerifyLeadingZero", func(t *testing.T) {
+		key := &asymkey_model.GPGKey{OwnerID: 2, KeyID: "0000000000000042"}
+		require.NoError(t, db.Insert(t.Context(), key))
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/user/gpg_key_verify", api.VerifyGPGKeyOption{KeyID: key.KeyID, Signature: "invalid"}).
+			AddTokenAuth(tokenWithGPGKeyScope), http.StatusUnprocessableEntity)
+	})
 }
 
 func TestGPGKeyExternallyManaged(t *testing.T) {
