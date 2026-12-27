@@ -62,6 +62,32 @@ func TestUpdateRepositoryVisibilityChanged(t *testing.T) {
 	assert.True(t, act.IsPrivate)
 }
 
+func TestRemoveLegacyDaemonExport(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	for _, tc := range []struct {
+		repoID       int64 // public repo
+		private      bool
+		wantExported bool
+	}{
+		{repoID: 1, wantExported: true},
+		{repoID: 1, private: true},
+		{repoID: 38}, // limited owner
+	} {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: tc.repoID})
+		repo.IsPrivate = tc.private
+		marker, err := git.CreateRepoFile(t.Context(), repo, "git-daemon-export-ok")
+		require.NoError(t, err)
+		require.NoError(t, marker.Close())
+
+		require.NoError(t, RemoveLegacyDaemonExport(t.Context(), repo))
+		exported, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
+		require.NoError(t, err)
+		assert.Equal(t, tc.wantExported, exported)
+
+		require.NoError(t, RemoveLegacyDaemonExport(t.Context(), repo)) // no marker is not an error
+	}
+}
+
 func TestRepository_HasWiki(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})

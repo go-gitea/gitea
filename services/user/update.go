@@ -206,10 +206,11 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
 			return err
 		}
-		if u.Visibility == oldVisibility || u.Visibility.IsPublic() {
+		if u.Visibility == oldVisibility {
 			return nil
 		}
 		return db.Iterate(ctx, builder.Eq{"owner_id": u.ID}, func(ctx context.Context, repo *repo_model.Repository) error {
+			repo.Owner = u
 			return repo_service.RemoveLegacyDaemonExport(ctx, repo)
 		})
 	}); err != nil {

@@ -151,13 +151,18 @@ func MakeRepoPrivate(ctx context.Context, repo *repo_model.Repository, private b
 	return nil
 }
 
-// RemoveLegacyDaemonExport revokes anonymous access granted by older Gitea versions.
-func RemoveLegacyDaemonExport(ctx context.Context, repo git.RepositoryFacade) error {
-	err := git.RemoveRepoFileOrDir(ctx, repo, "git-daemon-export-ok")
-	if errors.Is(err, fs.ErrNotExist) {
+// RemoveLegacyDaemonExport revokes the anonymous access older Gitea versions granted to git-daemon, unless the repository is still public.
+func RemoveLegacyDaemonExport(ctx context.Context, repo *repo_model.Repository) error {
+	if err := repo.LoadOwner(ctx); err != nil {
+		return err
+	}
+	if !repo.IsPrivate && repo.Owner.Visibility.IsPublic() {
 		return nil
 	}
-	return err
+	if err := git.RemoveRepoFileOrDir(ctx, repo, "git-daemon-export-ok"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("RemoveLegacyDaemonExport: %w", err)
+	}
+	return nil
 }
 
 func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private bool) (err error) {
@@ -177,11 +182,12 @@ func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private
 			}
 		}
 
+		if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
+			return err
+		}
+
 		// If repo has become private, we need to set its actions to private, and clear stars and watches.
 		if private {
-			if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
-				return err
-			}
 			_, err = db.GetEngine(ctx).
 				Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true})
 			if err != nil {
@@ -269,9 +275,6 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 
 		// If repo has become private, we need to set its actions to private.
 		if repo.IsPrivate {
-			if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
-				return err
-			}
 			_, err = e.Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{
 				IsPrivate: true,
 			})
@@ -287,6 +290,10 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 			if err = repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
 				return err
 			}
+		}
+
+		if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
+			return err
 		}
 
 		forkRepos, err := repo_model.GetRepositoriesByForkID(ctx, repo.ID)
