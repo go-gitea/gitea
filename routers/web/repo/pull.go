@@ -50,7 +50,6 @@ import (
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
-	user_service "gitea.dev/services/user"
 )
 
 const (
@@ -601,7 +600,6 @@ func ViewPullCommits(ctx *context.Context) {
 	ctx.Data["Commits"] = commits
 	ctx.Data["CommitCount"] = len(commits)
 
-	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
 	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
 
 	// For PR commits page
@@ -882,7 +880,6 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	ctx.Data["PendingCodeCommentNumber"] = numPendingCodeComments
 
 	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
-	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
 
 	// For files changed page
 	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
@@ -895,9 +892,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	ctx.Data["AllowedIssueReactions"] = setting.UI.Reactions
 	upload.AddUploadContext(ctx, "comment")
 
-	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
-		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
-	}
+	prepareConvContentPermissions(ctx, issue)
 	if isShowAllCommits && pull.Flow == issues_model.PullRequestFlowGithub && pull.HeadRepo != nil && !pull.HasMerged && ctx.Doer != nil {
 		headPerm, err := ctx.DoerRepoPermission(pull.HeadRepo)
 		if err != nil {

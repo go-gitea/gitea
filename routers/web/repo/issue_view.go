@@ -16,6 +16,7 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
 	pull_model "gitea.dev/models/pull"
@@ -405,9 +406,7 @@ func ViewIssue(ctx *context.Context) {
 		ctx.Data["Tags"] = tags
 	}
 
-	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
-		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
-	}
+	prepareConvContentPermissions(ctx, issue)
 
 	if !setting.IsProd && issue.PullRequest != nil && prViewInfo.MergeBoxData != nil && prViewInfo.MergeBoxData.ReloadingInterval == 0 {
 		prViewInfo.MergeBoxData.ReloadingInterval = 1 // in dev env, force using the reloading logic to make sure it won't break
@@ -438,6 +437,16 @@ func ViewPullMergeBox(ctx *context.Context) {
 	// TODO: it should use a dedicated struct to render the pull merge box, to make sure all data is prepared correctly
 	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
 	ctx.HTML(http.StatusOK, tplPullMergeBox)
+}
+
+// prepareConvContentPermissions prepares the permission checks of the comment templates, every handler that renders comments needs it
+func prepareConvContentPermissions(ctx *context.Context, issue *issues_model.Issue) {
+	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
+		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
+	}
+	ctx.Data["CanEditComment"] = func(comment *issues_model.Comment) bool {
+		return issue_service.CanSelfChangeOrAccessContent(ctx.Doer, ctx.Repo.Permission, issue, comment.PosterID, perm.AccessModeWrite)
+	}
 }
 
 func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model.Issue) {
