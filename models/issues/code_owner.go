@@ -232,7 +232,7 @@ func parseCodeOwnersLine(tokens []string, lookup *codeOwnerLookup) (rule *CodeOw
 	}
 
 	var err error
-	rule.Rule, err = regexp2.Compile(expr, regexp2.None)
+	rule.Rule, err = regexp2.Compile(expr, regexp2.Singleline) // a file name can contain a line feed, "." must match it
 	if err != nil {
 		warnings = append(warnings, fmt.Sprintf("incorrect codeowner regexp: %s", err))
 		return nil, warnings
