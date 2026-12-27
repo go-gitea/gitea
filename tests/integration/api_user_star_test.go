@@ -39,6 +39,7 @@ func TestAPIStar(t *testing.T) {
 			assert.Equal(t, "user5/repo4", repos[0].FullName)
 			assert.Equal(t, "Go", repos[0].Language)
 		}
+		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
 
 		req = NewRequest(t, "GET", "/api/v1/users/user2/starred").
 			AddTokenAuth(token)
@@ -46,6 +47,7 @@ func TestAPIStar(t *testing.T) {
 		repos = DecodeJSON(t, resp, []api.Repository{})
 		require.Len(t, repos, 1)
 		assert.Equal(t, "user5/repo4", repos[0].FullName)
+		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
 	})
 
 	for _, testCase := range []struct {

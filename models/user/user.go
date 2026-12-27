@@ -996,16 +996,6 @@ func UpdateUserCols(ctx context.Context, u *User, cols ...string) error {
 	return err
 }
 
-// UpdateUserColsNoAutoTime update user according special columns
-func UpdateUserColsNoAutoTime(ctx context.Context, u *User, cols ...string) error {
-	if err := ValidateUser(u, cols...); err != nil {
-		return err
-	}
-
-	_, err := db.GetEngine(ctx).ID(u.ID).Cols(cols...).NoAutoTime().Update(u)
-	return err
-}
-
 // UpdateAllUsersKeepActivityPrivate sets the activity visibility of all users, organizations excluded
 func UpdateAllUsersKeepActivityPrivate(ctx context.Context, keepActivityPrivate bool) error {
 	_, err := db.GetEngine(ctx).Where(builder.Neq{"keep_activity_private": keepActivityPrivate, "type": UserTypeOrganization}).

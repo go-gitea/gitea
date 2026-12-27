@@ -393,7 +393,7 @@ func oauth2SignInApply(ctx *context.Context, source *oauth2.Source, u *user_mode
 		// or OIDC without offline_access), which would otherwise reactivate admin-disabled users
 		isDisabledByAutoSync := hasExt && extLogin.AccessToken == "" && extLogin.RefreshToken == "" && extLogin.ExpiresAt.IsZero()
 		if isDisabledByAutoSync {
-			opts := &user_service.UpdateOptions{IsActive: optional.Some(true)}
+			opts := &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromSync(true)}
 			if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), u, opts); err != nil {
 				return err
 			}

@@ -208,6 +208,10 @@ func CheckFollowing(ctx *context.APIContext) {
 	if ctx.Written() {
 		return
 	}
+	if !context.IsProfileVisibleToDoer(ctx, target, ctx.Doer) {
+		ctx.APIErrorNotFound()
+		return
+	}
 	checkUserFollowing(ctx, ctx.ContextUser, target.ID)
 }
 
