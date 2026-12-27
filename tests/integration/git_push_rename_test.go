@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -22,6 +23,9 @@ import (
 )
 
 func TestGitPushWhileRepositoryIsRenamed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows can't rename a repository directory that git has open")
+	}
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
 		ctx := NewAPITestContext(t, "user2", "push-rename", auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
 		doAPICreateRepository(ctx, false)(t)
