@@ -212,8 +212,9 @@ func GetFeeds(ctx context.Context, opts GetFeedsOptions) (ActionList, int64, err
 	if scope, ok := user_model.GetDoerTokenScope(opts.Actor); ok {
 		if canReadIssues, err := scope.HasScope(auth.AccessTokenScopeReadIssue); err != nil {
 			return nil, 0, err
-		} else if !canReadIssues { // the same content needs the issue scope on its own API routes
-			cond = cond.And(builder.NotIn("`action`.op_type", ActionCreateIssue, ActionCommentIssue, ActionCloseIssue, ActionReopenIssue, ActionCommentPull))
+		} else if !canReadIssues { // issues and comments need the issue scope, the actions of reviews contain comments too
+			cond = cond.And(builder.NotIn("`action`.op_type", ActionCreateIssue, ActionCommentIssue, ActionCloseIssue, ActionReopenIssue,
+				ActionCommentPull, ActionApprovePullRequest, ActionRejectPullRequest, ActionPullReviewDismissed))
 		}
 	}
 

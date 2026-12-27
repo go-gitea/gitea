@@ -182,6 +182,13 @@ func TestFeedUser(t *testing.T) {
 			req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/comments", index), &api.CreateIssueCommentOption{Body: body})
 			MakeRequest(t, req.AddTokenAuth(writeIssue), http.StatusCreated)
 		}
+		writeRepo := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
+		for event, body := range map[api.ReviewStateType]string{api.ReviewStateApproved: "comment of an approval", api.ReviewStateRequestChanges: "comment of a rejection"} {
+			req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/reviews", &api.CreatePullReviewOptions{Event: event, Body: body})
+			review := DecodeJSON(t, MakeRequest(t, req.AddTokenAuth(writeRepo), http.StatusOK), &api.PullReview{})
+			req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/3/reviews/%d/dismissals", review.ID), &api.DismissPullReviewOptions{Message: "reason of a dismissal"})
+			MakeRequest(t, req.AddTokenAuth(writeRepo), http.StatusOK)
+		}
 
 		for _, tc := range []struct {
 			name, password string
@@ -196,8 +203,9 @@ func TestFeedUser(t *testing.T) {
 			for _, link := range []string{"/user2/repo1.rss", "/user2/repo1.atom", "/api/v1/repos/user2/repo1/activities/feeds", "/user2.rss", "/api/v1/users/user2/activities/feeds"} {
 				resp := MakeRequest(t, NewRequest(t, "GET", link).AddBasicAuth("user2", tc.password), http.StatusOK)
 				body := resp.Body.String()
-				assert.Equal(t, tc.visible, strings.Contains(body, "comment on a pull request"), "%s %s", tc.name, link)
-				assert.Equal(t, tc.visible, strings.Contains(body, "comment on an issue"), "%s %s", tc.name, link)
+				for _, content := range []string{"comment on a pull request", "comment on an issue", "comment of an approval", "comment of a rejection", "reason of a dismissal"} {
+					assert.Equal(t, tc.visible, strings.Contains(body, content), "%s %s %s", tc.name, link, content)
+				}
 				if strings.HasPrefix(link, "/api/") {
 					assert.Equal(t, strconv.Itoa(len(DecodeJSON(t, resp, []*api.Activity{}))), resp.Header().Get("X-Total-Count"), tc.name)
 				}
