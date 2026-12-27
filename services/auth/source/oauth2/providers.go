@@ -250,7 +250,7 @@ func createProvider(providerName string, source *Source) (goth.Provider, error) 
 func LoginNameFromNickName(providerName string, gothUser *goth.User) string {
 	switch providerName {
 	case "gplus", "facebook", "azuread", "azureadv2", "microsoftonline":
-		return ""
+		return "" // goth copies the display name into NickName for these
 	case "openidConnect", ProviderNameAwsCognito:
 		// goth prefers the "nickname" claim, a casual name that some providers derive from the email
 		loginName, _ := gothUser.RawData["preferred_username"].(string)
