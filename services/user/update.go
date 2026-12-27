@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/system"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
+	"gitea.dev/services/mailer"
 )
 
 type UpdateOptionField[T any] struct {
@@ -56,6 +57,7 @@ type UpdateOptions struct {
 	DiffViewStyle                optional.Option[string]
 	AllowCreateOrganization      optional.Option[bool]
 	IsActive                     optional.Option[bool]
+	NotifyActivation             bool // for changes by an administrator: email the user if the account becomes active
 	IsAdmin                      optional.Option[UpdateOptionField[bool]]
 	UserType                     optional.Option[user_model.UserType]
 	EmailNotificationsPreference optional.Option[string]
@@ -203,6 +205,9 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 
 	if u.IsActive != oldIsActive {
 		audit.Record(ctx, audit_model.UserActive, u, "active", u.IsActive)
+		if u.IsActive && opts.NotifyActivation {
+			mailer.SendAccountActivatedMail(u)
+		}
 	}
 	if u.IsAdmin != oldIsAdmin {
 		audit.Record(ctx, audit_model.UserAdmin, u, "admin", u.IsAdmin)

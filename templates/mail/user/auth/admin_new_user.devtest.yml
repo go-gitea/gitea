@@ -1,0 +1,7 @@
+Subject: New user username just signed up
+DisplayName: Admin Display Name
+Username: username
+Email: user@example.com
+Created: 2006-01-02 15:04:05 UTC
+ManualConfirm: true
+Link: http://localhost/-/admin/users/1

@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/templates"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
+	"gitea.dev/services/mailer"
 	"gitea.dev/services/user"
 )
 
@@ -123,7 +124,11 @@ func ActivateEmail(ctx *context.Context) {
 
 	log.Info("Changing activation for User ID: %d, email: %s, primary: %v to %v", uid, email, primary, activate)
 
-	if err := user_model.ActivateUserEmail(ctx, uid, email, activate); err != nil {
+	oldUser, err := user_model.GetUserByID(ctx, uid)
+	if err == nil {
+		err = user_model.ActivateUserEmail(ctx, uid, email, activate)
+	}
+	if err != nil {
 		log.Error("ActivateUserEmail(%v,%v,%v): %v", uid, email, activate, err)
 		if user_model.IsErrEmailAlreadyUsed(err) {
 			ctx.Flash.Error(ctx.Tr("admin.emails.duplicate_active"))
@@ -136,6 +141,9 @@ func ActivateEmail(ctx *context.Context) {
 			log.Error("GetUserByID(%d) for audit: %v", uid, err)
 		} else {
 			audit.Record(ctx, audit_model.UserEmailActivate, u, "email", email, "activated", activate)
+			if !oldUser.IsActive && u.IsActive { // the account follows its primary email
+				mailer.SendAccountActivatedMail(u)
+			}
 		}
 
 		log.Info("Activation for User ID: %d, email: %s, primary: %v changed to %v", uid, email, primary, activate)
