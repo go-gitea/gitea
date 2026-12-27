@@ -6378,6 +6378,11 @@
             "type": "string",
             "x-go-name": "Note"
           },
+          "clear_body": {
+            "description": "Whether to clear the release body. When true, body must be omitted or empty; otherwise the request returns 422.",
+            "type": "boolean",
+            "x-go-name": "ClearBody"
+          },
           "draft": {
             "description": "Whether to change the draft status",
             "type": "boolean",

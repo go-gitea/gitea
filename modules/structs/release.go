@@ -84,6 +84,8 @@ type EditReleaseOption struct {
 	Title string `json:"name"`
 	// The new release notes or description
 	Note string `json:"body"`
+	// Whether to clear the release body. When true, body must be omitted or empty; otherwise the request returns 422.
+	ClearBody bool `json:"clear_body"`
 	// Whether to change the draft status
 	IsDraft *bool `json:"draft"`
 	// Whether to change the prerelease status

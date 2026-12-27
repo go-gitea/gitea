@@ -255,6 +255,73 @@ func TestAPICreateAndUpdateRelease(t *testing.T) {
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID}).IsImmutableReleasesEnabled(t.Context()))
 }
 
+func TestAPIEditReleaseClearBody(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+	session := loginUser(t, owner.LowerName)
+	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
+
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	newRelease := func(t *testing.T, tag, title, body string) string {
+		t.Helper()
+		require.NoError(t, gitRepo.CreateTag(t.Context(), tag, "master"))
+		target, err := gitRepo.GetTagCommitID(t.Context(), tag)
+		require.NoError(t, err)
+
+		release := createNewReleaseUsingAPI(t, token, owner, repo, tag, target, title, body)
+		return fmt.Sprintf("/api/v1/repos/%s/%s/releases/%d", owner.Name, repo.Name, release.ID)
+	}
+
+	t.Run("LegacySDKRequestPreservesTitleAndBody", func(t *testing.T) {
+		urlStr := newRelease(t, "v0.0.1-legacy-sdk", "v0.0.1", "legacy body")
+		req := NewRequestWithJSON(t, "PATCH", urlStr, map[string]any{
+			"name":  "",
+			"body":  "",
+			"draft": true,
+		}).AddTokenAuth(token)
+		resp := MakeRequest(t, req, http.StatusOK)
+		updated := DecodeJSON(t, resp, &api.Release{})
+		assert.True(t, updated.IsDraft)
+		assert.Equal(t, "v0.0.1", updated.Title)
+		assert.Equal(t, "legacy body", updated.Note)
+	})
+
+	t.Run("ClearBody", func(t *testing.T) {
+		urlStr := newRelease(t, "v0.0.2-clear-body", "v0.0.2", "body to clear")
+		req := NewRequestWithJSON(t, "PATCH", urlStr, map[string]any{
+			"clear_body": true,
+		}).AddTokenAuth(token)
+		resp := MakeRequest(t, req, http.StatusOK)
+		updated := DecodeJSON(t, resp, &api.Release{})
+		assert.Empty(t, updated.Note)
+		assert.Equal(t, "v0.0.2", updated.Title)
+
+		resp = MakeRequest(t, NewRequest(t, "GET", urlStr).AddTokenAuth(token), http.StatusOK)
+		updated = DecodeJSON(t, resp, &api.Release{})
+		assert.Empty(t, updated.Note)
+		assert.Equal(t, "v0.0.2", updated.Title)
+	})
+
+	t.Run("ClearBodyConflictsWithNonEmptyBody", func(t *testing.T) {
+		urlStr := newRelease(t, "v0.0.3-clear-conflict", "v0.0.3", "original body")
+		req := NewRequestWithJSON(t, "PATCH", urlStr, map[string]any{
+			"clear_body": true,
+			"body":       "replacement",
+		}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusUnprocessableEntity)
+
+		resp := MakeRequest(t, NewRequest(t, "GET", urlStr).AddTokenAuth(token), http.StatusOK)
+		updated := DecodeJSON(t, resp, &api.Release{})
+		assert.Equal(t, "original body", updated.Note)
+		assert.Equal(t, "v0.0.3", updated.Title)
+	})
+}
+
 func TestAPICreateRelease(t *testing.T) {
 	for _, scenario := range []string{"InvalidTarget", "DefaultBranch", "ExistingTag"} {
 		t.Run(scenario, func(t *testing.T) {

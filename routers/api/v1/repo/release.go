@@ -328,6 +328,11 @@ func EditRelease(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	form := web.GetForm[*api.EditReleaseOption](ctx)
+	if form.ClearBody && form.Note != "" {
+		ctx.APIError(http.StatusUnprocessableEntity, "clear_body cannot be combined with a non-empty body")
+		return
+	}
+
 	id := ctx.PathParamInt64("id")
 	rel, err := repo_model.GetReleaseForRepoByID(ctx, ctx.Repo.Repository.ID, id)
 	if err != nil && !repo_model.IsErrReleaseNotExist(err) {
@@ -348,7 +353,9 @@ func EditRelease(ctx *context.APIContext) {
 	if len(form.Title) > 0 {
 		rel.Title = form.Title
 	}
-	if len(form.Note) > 0 {
+	if form.ClearBody {
+		rel.Note = ""
+	} else if len(form.Note) > 0 {
 		rel.Note = form.Note
 	}
 	if form.IsDraft != nil {
