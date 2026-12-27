@@ -19,7 +19,7 @@ func HashAppToken(_ context.Context, x base.EngineMigration) error {
 		ID             int64 `xorm:"pk autoincr"`
 		UID            int64 `xorm:"INDEX"`
 		Name           string
-		Sha1           string
+		Sha1           string `xorm:"VARCHAR(40)"`
 		Token          string `xorm:"-"`
 		TokenHash      string // sha256 of token - we will ensure UNIQUE later
 		TokenSalt      string
