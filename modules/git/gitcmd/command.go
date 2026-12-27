@@ -35,17 +35,11 @@ type Command struct {
 	prog       string
 	args       []string
 	preErrors  []error
-	configArgs []string
+	globalArgs []string
 
-	// Dir is the working dir for the git command, however:
-	// FIXME: GIT-DIR-ARGUMENT: this could be incorrect in many cases, for example:
-	// * /some/path/.git
-	// * /some/path/.git/gitea-data/data/repositories/user/repo.git
-	// If "user/repo.git" is invalid/broken, then running git command in it will use "/some/path/.git", and produce unexpected results
-	// The correct approach is to use `--git-dir" global argument or "GIT_DIR=..." environment variable.
 	// Actually, when working with a bare repo, the current directory should not be the git dir,
 	// otherwise some git commands might overwrite git dir internal files by a repo file.
-	gitDir string
+	workDir string
 
 	cmd *process.Cmd
 
@@ -220,7 +214,7 @@ func (c *Command) AddConfig(key, value string) *Command {
 	if !isSafeArgumentValue(kv) {
 		c.handlePreErrorBrokenCommand(kv)
 	} else {
-		c.configArgs = append(c.configArgs, "-c", kv)
+		c.globalArgs = append(c.globalArgs, "-c", kv)
 	}
 	return c
 }
@@ -279,12 +273,18 @@ func CommonCmdServEnvs() []string {
 var ErrBrokenCommand = errors.New("git command is broken")
 
 func (c *Command) WithDir(dir string) *Command {
-	c.gitDir = dir
+	c.workDir = dir
 	return c
 }
 
 func (c *Command) WithRepo(repo gitrepo.RepositoryFacade) *Command {
-	c.gitDir = gitrepo.RepoLocalPath(repo)
+	c.workDir = gitrepo.RepoLocalPath(repo)
+	// Avoid repository discovery even when the requested repository is missing or broken.
+	gitDir := filepath.Join(c.workDir, ".git")
+	if _, err := os.Lstat(gitDir); os.IsNotExist(err) {
+		gitDir = c.workDir
+	}
+	c.globalArgs = append(c.globalArgs, "--git-dir="+gitDir)
 	return c
 }
 
@@ -436,7 +436,7 @@ func (c *Command) Start(ctx context.Context) (retErr error) {
 	}
 
 	// these logs are for debugging purposes only, so no guarantee of correctness or stability
-	desc := fmt.Sprintf("git.Run(by:%s, repo:%s): %s", c.callerInfo, logArgSanitize(c.gitDir), cmdLogString)
+	desc := fmt.Sprintf("git.Run(by:%s, repo:%s): %s", c.callerInfo, logArgSanitize(c.workDir), cmdLogString)
 	log.Debug("git.Command: %s", desc)
 
 	_, span := gtprof.GetTracer().Start(ctx, gtprof.TraceSpanGitRun)
@@ -456,7 +456,7 @@ func (c *Command) Start(ctx context.Context) (retErr error) {
 
 	c.cmdStartTime = time.Now()
 
-	c.cmd = process.CommandContext(c.cmdCtx, c.prog, append(c.configArgs, c.args...)...)
+	c.cmd = process.CommandContext(c.cmdCtx, c.prog, append(c.globalArgs, c.args...)...)
 	if c.cmdEnv == nil {
 		c.cmd.Env = os.Environ()
 	} else {
@@ -464,7 +464,7 @@ func (c *Command) Start(ctx context.Context) (retErr error) {
 	}
 
 	c.cmd.Env = append(c.cmd.Env, CommonGitCmdEnvs()...)
-	c.cmd.Dir = c.gitDir
+	c.cmd.Dir = c.workDir
 	c.cmd.Stdout = c.cmdStdout
 	c.cmd.Stdin = c.cmdStdin
 	c.cmd.Stderr = c.cmdStderr

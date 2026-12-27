@@ -161,9 +161,7 @@ func InitRepositoryLocal(ctx context.Context, localRepoPath string, bare bool, o
 
 // IsEmpty Check if repository is empty.
 func (repo *Repository) IsEmpty(ctx context.Context) (bool, error) {
-	stdout, _, err := gitcmd.NewCommand().
-		AddOptionFormat("--git-dir=%s", gitrepo.RepoLocalPath(repo)). // TODO: all git commands should use "--git-dir" or "GIT_DIR=..."
-		AddArguments("rev-list", "-n", "1", "--all").
+	stdout, _, err := gitcmd.NewCommand("rev-list", "-n", "1", "--all").
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
