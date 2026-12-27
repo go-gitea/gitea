@@ -64,7 +64,7 @@ func newDoctorCheckCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:  "log-file",
-				Usage: `Name of the log file (no verbose log output by default). Set to "-" to output to stdout`,
+				Usage: `Write the log to this file instead of stderr, with all details unless a log level is set. Set to "-" to output to stdout`,
 			},
 			&cli.BoolFlag{
 				Name:    "color",
@@ -80,33 +80,26 @@ func newRecreateTableCommand() *cli.Command {
 		Name:      "recreate-table",
 		Usage:     "Recreate tables from XORM definitions and copy the data.",
 		ArgsUsage: "[TABLE]... : (TABLEs to recreate - leave blank for all)",
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name:  "debug",
-				Usage: "Print SQL commands sent",
-			},
-		},
 		Description: `The database definitions Gitea uses change across versions, sometimes changing default values and leaving old unused columns.
 
 This command will cause Xorm to recreate tables, copying over the data and deleting the old table.
 
-You should back-up your database before doing this and ensure that your database is up-to-date first.`,
+You should back-up your database before doing this and ensure that your database is up-to-date first.
+
+Use --debug to print the SQL commands.`,
 		Action: runRecreateTable,
 	}
 }
 
 func runRecreateTable(ctx context.Context, cmd *cli.Command) error {
-	debug := cmd.Bool("debug")
 	setting.MustInstalled()
 	setting.LoadDBSetting()
 
-	if debug {
-		setting.InitSQLLoggersForCli(log.DEBUG)
-	} else {
-		setting.InitSQLLoggersForCli(log.INFO)
-	}
+	level := consoleLogLevel(cmd, log.INFO) // the shared code logs the progress
+	log.SetupStderrLogger(log.DEFAULT, "console-stderr", level)
+	setting.InitSQLLoggersForCli(level)
 
-	setting.Database.LogSQL = debug
+	setting.Database.LogSQL = level <= log.DEBUG
 	if err := db.InitEngine(ctx); err != nil {
 		cprintln(cmd, err)
 		cprintln(cmd, "Check if you are using the right config file. You can use a --config directive to specify one.")
@@ -134,19 +127,16 @@ func runRecreateTable(ctx context.Context, cmd *cli.Command) error {
 }
 
 func setupDoctorDefaultLogger(cmd *cli.Command, colorize bool) {
-	// Silence the default loggers
-	log.SetupStderrLogger(log.DEFAULT, "console-stderr", log.FATAL)
-
 	logFile := cmd.String("log-file")
+	level := consoleLogLevel(cmd, log.TRACE) // the log file is verbose by default
 	switch logFile {
 	case "":
-		return // if no doctor log-file is set, do not show any log from default logger
+		return // keep the logger from app.Before
 	case "-":
-		writeMode := log.WriterMode{Level: log.TRACE, Colorize: colorize, WriterOption: log.WriterConsoleOption{}}
-		log.GetManager().GetLogger(log.DEFAULT).ReplaceAllWriters(log.NewEventWriterConsole("console-default", writeMode))
+		log.SetupStdoutLogger(log.DEFAULT, "console-stdout", level, colorize)
 	default:
 		logFile, _ = filepath.Abs(logFile)
-		writeMode := log.WriterMode{Level: log.TRACE, WriterOption: log.WriterFileOption{FileName: logFile}}
+		writeMode := log.WriterMode{Level: level, WriterOption: log.WriterFileOption{FileName: logFile}}
 		writer, err := log.NewEventWriter("console-to-file", "file", writeMode)
 		if err != nil {
 			log.FallbackErrorf("unable to create file log writer: %v", err)

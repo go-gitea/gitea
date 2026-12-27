@@ -33,16 +33,6 @@ func newDumpCommand() *cli.Command {
 				Aliases: []string{"f"},
 				Usage:   `Name of the dump file which will be created, default to "gitea-dump-{time}.zip". Supply '-' for stdout. See type for available types.`,
 			},
-			&cli.BoolFlag{
-				Name:    "verbose",
-				Aliases: []string{"V"},
-				Usage:   "Show process details",
-			},
-			&cli.BoolFlag{
-				Name:    "quiet",
-				Aliases: []string{"q"},
-				Usage:   "Only display warnings and errors",
-			},
 			&cli.StringFlag{
 				Name:    "tempdir",
 				Aliases: []string{"t"},
@@ -103,12 +93,6 @@ func fatal(format string, args ...any) {
 func runDump(ctx context.Context, cmd *cli.Command) error {
 	setting.MustInstalled()
 
-	quite := cmd.Bool("quiet")
-	verbose := cmd.Bool("verbose")
-	if verbose && quite {
-		fatal("Option --quiet and --verbose cannot both be set")
-	}
-
 	// outFileName is either "-" or a file name (will be made absolute)
 	outFileName, outType := dump.PrepareFileNameAndType(cmd.String("file"), cmd.String("type"))
 	if outType == "" {
@@ -127,8 +111,6 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 		defer outFile.Close()
 	}
 
-	log.SetupStderrLogger(log.DEFAULT, "console-stderr", util.Iif(quite, log.WARN, log.INFO))
-
 	setting.LoadSettings() // cannot access session settings otherwise
 
 	err := db.InitEngine(ctx)
@@ -145,7 +127,6 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 		fatal("Failed to create archive %q: %v", outFile, err)
 		return err
 	}
-	dumper.Verbose = verbose
 	dumper.GlobalExcludeAbsPath(outFileName)
 	defer func() {
 		if err := dumper.Close(); err != nil {
@@ -154,17 +135,17 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 	}()
 
 	if cmd.IsSet("skip-repository") && cmd.Bool("skip-repository") {
-		log.Info("Skip dumping local repositories")
+		printMessage(cmd, "Skip dumping local repositories")
 	} else {
-		log.Info("Dumping local repositories... %s", setting.RepoRootPath)
+		printMessage(cmd, "Dumping local repositories... %s", setting.RepoRootPath)
 		if err := dumper.AddRecursiveExclude("repos", setting.RepoRootPath, nil); err != nil {
 			fatal("Failed to include repositories: %v", err)
 		}
 
 		if cmd.IsSet("skip-lfs-data") && cmd.Bool("skip-lfs-data") {
-			log.Info("Skip dumping LFS data")
+			printMessage(cmd, "Skip dumping LFS data")
 		} else if !setting.LFS.StartServer {
-			log.Info("LFS isn't enabled. Skip dumping LFS data")
+			printMessage(cmd, "LFS isn't enabled. Skip dumping LFS data")
 		} else if err := storage.LFS.IterateObjects("", func(objPath string, object storage.Object) error {
 			info, err := object.Stat()
 			if err != nil {
@@ -179,7 +160,7 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 	if cmd.Bool("skip-db") {
 		// Ensure that we don't dump the database file that may reside in setting.AppDataPath or elsewhere.
 		dumper.GlobalExcludeAbsPath(setting.Database.Path)
-		log.Info("Skipping database")
+		printMessage(cmd, "Skipping database")
 	} else {
 		tmpDir := cmd.String("tempdir")
 		if _, err := os.Stat(tmpDir); os.IsNotExist(err) {
@@ -199,9 +180,9 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 
 		targetDBType := setting.DatabaseType(cmd.String("database"))
 		if targetDBType != "" && targetDBType != setting.Database.Type {
-			log.Info("Dumping database %s => %s...", setting.Database.Type, targetDBType)
+			printMessage(cmd, "Dumping database %s => %s...", setting.Database.Type, targetDBType)
 		} else {
-			log.Info("Dumping database...")
+			printMessage(cmd, "Dumping database...")
 		}
 
 		if err := db.DumpDatabase(dbDump.Name(), targetDBType); err != nil {
@@ -213,13 +194,13 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
-	log.Info("Adding custom configuration file from %s", setting.CustomConf)
+	printMessage(cmd, "Adding custom configuration file from %s", setting.CustomConf)
 	if err = dumper.AddFileByPath("app.ini", setting.CustomConf); err != nil {
 		fatal("Failed to include specified app.ini: %v", err)
 	}
 
 	if cmd.IsSet("skip-custom-dir") && cmd.Bool("skip-custom-dir") {
-		log.Info("Skipping custom directory")
+		printMessage(cmd, "Skipping custom directory")
 	} else {
 		customDir, err := os.Stat(setting.CustomPath)
 		if err == nil && customDir.IsDir() {
@@ -228,10 +209,10 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 					fatal("Failed to include custom: %v", err)
 				}
 			} else {
-				log.Info("Custom dir %s is inside data dir %s, skipped", setting.CustomPath, setting.AppDataPath)
+				printMessage(cmd, "Custom dir %s is inside data dir %s, skipped", setting.CustomPath, setting.AppDataPath)
 			}
 		} else {
-			log.Info("Custom dir %s doesn't exist, skipped", setting.CustomPath)
+			printMessage(cmd, "Custom dir %s doesn't exist, skipped", setting.CustomPath)
 		}
 	}
 
@@ -240,7 +221,7 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 		log.Error("Unable to check if %s exists. Error: %v", setting.AppDataPath, err)
 	}
 	if isExist {
-		log.Info("Packing data directory...%s", setting.AppDataPath)
+		printMessage(cmd, "Packing data directory...%s", setting.AppDataPath)
 
 		var excludes []string
 		if setting.SessionConfig.Provider == "file" {
@@ -263,7 +244,7 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	if cmd.IsSet("skip-attachment-data") && cmd.Bool("skip-attachment-data") {
-		log.Info("Skip dumping attachment data")
+		printMessage(cmd, "Skip dumping attachment data")
 	} else if err := storage.Attachments.IterateObjects("", func(objPath string, object storage.Object) error {
 		info, err := object.Stat()
 		if err != nil {
@@ -275,9 +256,9 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	if cmd.IsSet("skip-package-data") && cmd.Bool("skip-package-data") {
-		log.Info("Skip dumping package data")
+		printMessage(cmd, "Skip dumping package data")
 	} else if !setting.Packages.Enabled {
-		log.Info("Packages isn't enabled. Skip dumping package data")
+		printMessage(cmd, "Packages isn't enabled. Skip dumping package data")
 	} else if err := storage.Packages.IterateObjects("", func(objPath string, object storage.Object) error {
 		info, err := object.Stat()
 		if err != nil {
@@ -292,7 +273,7 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 	// ensuring that it's clear the dump is skipped whether the directory's initialized
 	// yet or not.
 	if cmd.IsSet("skip-log") && cmd.Bool("skip-log") {
-		log.Info("Skip dumping log files")
+		printMessage(cmd, "Skip dumping log files")
 	} else {
 		isExist, err := util.IsExist(setting.Log.RootPath)
 		if err != nil {
@@ -306,9 +287,9 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	if outFileName == "-" {
-		log.Info("Finish dumping to stdout")
+		printMessage(cmd, "Finish dumping to stdout")
 	} else {
-		log.Info("Finish dumping in file %s", outFileName)
+		printMessage(cmd, "Finish dumping in file %s", outFileName)
 	}
 	return nil
 }

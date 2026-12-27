@@ -70,7 +70,7 @@ func IsLoggerEnabled(name string) bool {
 // SetupStderrLogger makes a logger print plain messages directly to stderr.
 // All commands start with it, only the web server replaces it by the loggers from config.
 func SetupStderrLogger(loggerName, writerName string, level Level) {
-	writer := NewEventWriterConsole(writerName, WriterMode{
+	setupDirectLogger(loggerName, writerName, WriterMode{
 		Level:    level,
 		Colorize: CanColorStderr,
 
@@ -79,6 +79,15 @@ func SetupStderrLogger(loggerName, writerName string, level Level) {
 		// many existing users depend on such behavior to collect web logs (e.g. fail2ban).
 		WriterOption: WriterConsoleOption{Stderr: true},
 	})
+}
+
+// SetupStdoutLogger is like SetupStderrLogger, but for a user who explicitly asks for the log on stdout
+func SetupStdoutLogger(loggerName, writerName string, level Level, colorize bool) {
+	setupDirectLogger(loggerName, writerName, WriterMode{Level: level, Colorize: colorize, WriterOption: WriterConsoleOption{}})
+}
+
+func setupDirectLogger(loggerName, writerName string, mode WriterMode) {
+	writer := NewEventWriterConsole(writerName, mode)
 	writer.Base().direct = true
 	writer.Base().FormatMessage = eventFormatCliMessage
 	GetManager().GetLogger(loggerName).ReplaceAllWriters(writer)

@@ -62,15 +62,6 @@ and it takes care of all the other things for you`,
 				Value:   PIDFile,
 				Usage:   "Custom pid file path",
 			},
-			&cli.BoolFlag{
-				Name:    "quiet",
-				Aliases: []string{"q"},
-				Usage:   "Only display Fatal logging errors until logging is set-up",
-			},
-			&cli.BoolFlag{
-				Name:  "verbose",
-				Usage: "Set initial logging to TRACE level until logging is properly set-up",
-			},
 		},
 	}
 }

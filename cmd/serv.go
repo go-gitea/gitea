@@ -28,7 +28,6 @@ import (
 	"gitea.dev/modules/process"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/util"
 	"gitea.dev/services/agit"
 	"gitea.dev/services/lfs"
 
@@ -48,15 +47,11 @@ func newServCommand() *cli.Command {
 			&cli.BoolFlag{
 				Name: "enable-pprof",
 			},
-			&cli.BoolFlag{
-				Name: "debug",
-			},
 		},
 	}
 }
 
-func setup(ctx context.Context, debug bool) {
-	log.SetupStderrLogger(log.DEFAULT, "console-stderr", util.Iif(debug, log.TRACE, log.FATAL))
+func setup(ctx context.Context) {
 	setting.MustInstalled()
 	if _, err := os.Stat(setting.RepoRootPath); err != nil {
 		_ = fail(ctx, "Unable to access repository path", "Unable to access repository path %q, err: %v", setting.RepoRootPath, err)
@@ -136,7 +131,7 @@ func getAccessMode(verb, lfsVerb string) (mode perm.AccessMode, ok bool) {
 
 func runServ(ctx context.Context, c *cli.Command) error {
 	// FIXME: This needs to internationalised
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 
 	if setting.SSH.Disabled {
 		cprintln(c, "Gitea: SSH has been disabled")
@@ -185,9 +180,8 @@ func runServ(ctx context.Context, c *cli.Command) error {
 			"Gitea does not provide shell access. If this is unexpected, please setup Gitea under another SSH user or use container to deploy.",
 		)
 		return nil
-	} else if c.Bool("debug") {
-		log.Debug("SSH_ORIGINAL_COMMAND: %s", os.Getenv("SSH_ORIGINAL_COMMAND"))
 	}
+	log.Debug("SSH_ORIGINAL_COMMAND: %s", cmd)
 
 	sshCmdArgs, err := shellquote.Split(cmd)
 	if err != nil {
