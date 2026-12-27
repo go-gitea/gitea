@@ -64,7 +64,7 @@ func TestUpdateRepositoryVisibilityChanged(t *testing.T) {
 }
 
 func TestRemoveLegacyDaemonExport(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
+	unittest.PrepareTestEnv(t)
 	for repoID, wantExported := range map[int64]bool{
 		1:  true,  // public repo and owner
 		38: false, // public repo, limited owner
@@ -89,7 +89,7 @@ func TestRepository_HasWiki(t *testing.T) {
 func TestMakeRepoPrivate(t *testing.T) {
 	for _, name := range []string{"MakeRepoPrivate", "updateRepository"} {
 		t.Run(name, func(t *testing.T) {
-			assert.NoError(t, unittest.PrepareTestDatabase())
+			unittest.PrepareTestEnv(t)
 
 			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 			assert.False(t, repo.IsPrivate)
