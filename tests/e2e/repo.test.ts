@@ -93,3 +93,12 @@ test('file tree, go to file and tag selector navigate nested files', async ({pag
   await expect(guideContent).toBeVisible();
   await expect(tagText).toBeVisible();
 });
+
+test('search combo tooltip shows when hovering the search field', async ({page, request}) => {
+  const repoName = `e2e-search-tooltip-${randomString(8)}`;
+  const owner = env.GITEA_TEST_E2E_USER;
+  await Promise.all([apiCreateRepo(request, {name: repoName}), login(page)]);
+  await page.goto(`/${owner}/${repoName}/tags`);
+  await page.getByPlaceholder('Search tags…').hover();
+  await expect(page.getByRole('tooltip')).toContainText('Search for matching tags.');
+});
