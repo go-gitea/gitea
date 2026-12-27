@@ -8,11 +8,11 @@ h1, h2 {
 }
 
 .button-sample-groups .sample-group {
-  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-block);
 }
 
-.button-sample-groups .sample-group .ui.button {
-  margin-bottom: 5px;
+.button-sample-groups .sample-group > h2 {
+  width: 100%;
 }
 
 .fetch-action-demo-forms .form-fetch-action {

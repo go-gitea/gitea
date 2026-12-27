@@ -10,7 +10,7 @@
 {{$isCommentPoster := and ctx.RootData.IsSigned (eq ctx.RootData.SignedUserID $item.PosterID) -}}
 {{$canEditContent := or ctx.RootData.Permission.IsAdmin ctx.RootData.HasIssuesOrPullsWritePermission $isCommentPoster -}}
 
-<div class="item action ui dropdown pointing top right">
+<div class="ui pointing dropdown interact-bg tw-p-1 tw-rounded">
 	{{svg "octicon-kebab-horizontal"}}
 	<div class="menu">
 		<div class="item" data-clipboard-text="{{$referenceHTMLURL}}">{{ctx.Locale.Tr "copy_link"}}</div>

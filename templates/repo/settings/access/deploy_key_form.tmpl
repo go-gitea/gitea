@@ -19,8 +19,10 @@
 				<small class="tw-pl-[20px]">{{ctx.Locale.Tr "repo.settings.is_writable_info"}}</small>
 			</div>
 		</div>
-		<button type="submit" class="ui primary button">{{.SubmitText}}</button>
-		<button type="button" class="ui hide-panel button" data-panel="#{{.PanelID}}">{{ctx.Locale.Tr "cancel"}}</button>
+		<div class="field flex-text-block tw-flex-wrap">
+			<button type="submit" class="ui primary button">{{.SubmitText}}</button>
+			<button type="button" class="ui hide-panel button" data-panel="#{{.PanelID}}">{{ctx.Locale.Tr "cancel"}}</button>
+		</div>
 	</form>
 	<div class="divider"></div>
 </div>
