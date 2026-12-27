@@ -8,7 +8,7 @@
 	<p>{{.locale.Tr "mail.hi_user_x" (.DisplayName|DotEscape)}}</p>
 	<p>{{.locale.Tr "mail.admin_new_user.text" AppName}}</p>
 	<ul>
-		<li>{{.locale.Tr "username"}}: {{.Username}}</li>
+		<li>{{.locale.Tr "username"}}: {{.Username|DotEscape}}</li>
 		<li>{{.locale.Tr "email"}}: {{.Email}}</li>
 		<li>{{.locale.Tr "admin.users.created"}}: {{.Created}}</li>
 	</ul>
