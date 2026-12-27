@@ -270,7 +270,8 @@ func updateReposForOwnerVisibility(ctx context.Context, owner *user_model.User) 
 	}
 	for _, repo := range repos {
 		repo.Owner = owner
-		if owner.IsOrganization() && owner.Visibility.IsPrivate() { // not for users, their stars and watches would be lost for good
+		// an organization clears stars and watches like a repository that becomes private, users never did and it can't be undone
+		if owner.IsOrganization() && owner.Visibility.IsPrivate() {
 			if err := repo_service.MakeRepoActivityPrivate(ctx, repo.ID); err != nil {
 				return nil, err
 			}
