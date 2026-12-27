@@ -74,10 +74,6 @@
   max-width: 820px;
 }
 
-.comment-code-cloud .comments .comment {
-  padding: 0;
-}
-
 .comment-code-cloud .editor-statusbar {
   display: none;
 }
@@ -147,11 +143,6 @@
 .review-box-panel .combo-markdown-editor {
   width: 730px; /* this width matches current EasyMDE's toolbar's width */
   max-width: calc(100vw - 70px); /* leave enough space on left, and align the page content */
-}
-
-.ui.button.review-box-button {
-  position: relative;
-  padding-right: 0.5em !important; /* override .repository .diff-detail-box .ui.button */
 }
 
 .review-box-button .review-comments-counter {

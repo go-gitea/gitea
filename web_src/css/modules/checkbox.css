@@ -1,13 +1,17 @@
 /* based on Fomantic UI checkbox module, with just the parts extracted that we use. If you find any
    unused rules here after refactoring, please remove them. */
 
-input[type="radio"] {
+input[type="radio"],
+input[type="checkbox"] {
   appearance: none;
   width: var(--checkbox-size);
   height: var(--checkbox-size);
   border: 1px solid var(--color-input-border);
-  border-radius: 50%;
   background: var(--color-input-background);
+}
+
+input[type="radio"] {
+  border-radius: 50%;
 }
 
 input[type="radio"]:checked {
@@ -16,14 +20,9 @@ input[type="radio"]:checked {
 }
 
 input[type="checkbox"] {
-  appearance: none;
   display: inline-grid;
   place-content: center;
-  width: var(--checkbox-size);
-  height: var(--checkbox-size);
-  border: 1px solid var(--color-input-border);
   border-radius: 3px;
-  background: var(--color-input-background);
   overflow: hidden;
   print-color-adjust: exact;
 }
@@ -46,7 +45,8 @@ input[type="checkbox"]:indeterminate {
   border-color: var(--color-primary);
 }
 
-input[type="checkbox"]:checked::before {
+input[type="checkbox"]:checked::before,
+input[type="checkbox"]:indeterminate::before {
   clip-path: inset(0);
 }
 
@@ -61,15 +61,12 @@ input[type="radio"]:disabled:checked {
 }
 
 input[type="checkbox"]:indeterminate::before {
-  clip-path: inset(0);
   mask-image: var(--checkbox-mask-indeterminate);
-  mask-size: 75%;
 }
 
 .ui.checkbox {
   position: relative;
   display: inline-block;
-  vertical-align: baseline;
   min-height: var(--checkbox-size);
   line-height: var(--checkbox-size);
   min-width: var(--checkbox-size);
@@ -81,8 +78,6 @@ input[type="checkbox"]:indeterminate::before {
   position: absolute;
   top: 1px;
   left: 0;
-  width: var(--checkbox-size);
-  height: var(--checkbox-size);
 }
 
 .ui.checkbox label {
@@ -120,7 +115,6 @@ input[type="checkbox"]:indeterminate::before {
   padding-top: 0.15em;
 }
 .ui.toggle.checkbox label::before {
-  display: block;
   position: absolute;
   content: "";
   z-index: 1;
@@ -135,7 +129,6 @@ input[type="checkbox"]:indeterminate::before {
   box-shadow: 1px 1px 4px 1px var(--color-shadow);
   position: absolute;
   content: "";
-  opacity: 1;
   z-index: 2;
   width: 18px;
   height: 18px;
@@ -143,9 +136,6 @@ input[type="checkbox"]:indeterminate::before {
   left: 1.5px;
   border-radius: 500rem;
   transition: background 0.3s ease, left 0.3s ease;
-}
-.ui.toggle.checkbox input ~ label::after {
-  left: 1.5px;
 }
 .ui.toggle.checkbox input:checked ~ label::after {
   left: 29px;

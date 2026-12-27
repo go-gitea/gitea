@@ -18,7 +18,7 @@ function showContentHistoryDetail(issueBaseUrl: string, commentId: string, histo
     <dialog class="modal-dialog content-history-detail-dialog">
       <div class="header flex-left-right">
         <div>${htmlRaw(itemTitleHtml)}</div>
-        <div class="ui dropdown dialog-header-options tw-mx-4 tw-hidden">
+        <div class="ui dropdown tiny btn interact-bg dialog-header-options tw-mx-4 tw-hidden">
           ${i18nTextOptions}
           ${svgRaw('octicon-triangle-down', 14, 'dropdown icon')}
           <div class="menu">
