@@ -22,7 +22,7 @@ import (
 
 // checkCanApproveRun refuses job tokens: approval means that a person has looked at the code of the fork
 func checkCanApproveRun(doer *user_model.User) error {
-	if doer.IsGiteaActions() {
+	if _, isJob := user_model.GetActionsUserTaskID(doer); isJob {
 		return util.NewPermissionDeniedErrorf("a workflow can't approve workflow runs")
 	}
 	return nil

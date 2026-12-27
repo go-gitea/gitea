@@ -6,6 +6,8 @@ package session
 const (
 	KeyUID = "uid"
 
+	KeyPasswordSalt = "passwordSalt" // changes with the password, so a password change ends the session
+
 	KeyImpersonatorData = "impersonatorData"
 
 	KeyUserHasTwoFactorAuth = "userHasTwoFactorAuth"

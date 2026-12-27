@@ -109,13 +109,13 @@ func SignInOAuthCallback(ctx *context.Context) {
 	u, gothUser, err := oAuth2UserLoginCallback(ctx, authSource, ctx.Req, ctx.Resp)
 	if err != nil {
 		if uplerr, ok := err.(user_model.ErrUserProhibitLogin); ok {
-			log.Info("Failed authentication attempt for %s from %s: %v", uplerr.Name, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, uplerr.Name, err)
 			ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 			ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
 			return
 		}
 		if callbackErr, ok := err.(errCallback); ok {
-			log.Info("Failed OAuth callback: (%v) %v", callbackErr.Code, callbackErr.Description)
+			log.Info("Failed OAuth callback: (%q) %q", callbackErr.Code, callbackErr.Description)
 			switch callbackErr.Code {
 			case "access_denied":
 				ctx.Flash.Error(ctx.Tr("auth.oauth.signin.error.access_denied"))

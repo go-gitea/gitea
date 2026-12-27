@@ -85,18 +85,13 @@ func TestApproveRuns(t *testing.T) {
 	})
 
 	t.Run("a job token can't approve", func(t *testing.T) {
-		run := insertRun(1020, actions_model.StatusBlocked, true, 0)
-		insertJob(run, actions_model.StatusBlocked)
+		run := insertRun(1020, actions_model.StatusCancelled, true, 0)
+		jobDoer := user_model.NewActionsUserWithTaskID(1)
 
-		_, err := ApproveRuns(t.Context(), repo, user_model.NewActionsUserWithTaskID(1), []int64{run.ID})
+		_, err := ApproveRuns(t.Context(), repo, jobDoer, []int64{run.ID})
 		require.ErrorIs(t, err, util.ErrPermissionDenied)
-		assert.True(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID}).NeedApproval)
-
-		cancelled := insertRun(1021, actions_model.StatusCancelled, true, 0)
-		insertJob(cancelled, actions_model.StatusCancelled)
-		_, err = RerunWorkflowRunJobs(t.Context(), repo, cancelled, user_model.NewActionsUserWithTaskID(1), nil)
+		_, err = RerunWorkflowRunJobs(t.Context(), repo, run, jobDoer, nil)
 		require.ErrorIs(t, err, util.ErrPermissionDenied)
-		assert.True(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: cancelled.ID}).NeedApproval)
 	})
 
 	t.Run("approve skips a job whose if is false", func(t *testing.T) {

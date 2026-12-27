@@ -135,6 +135,7 @@ func autoSignIn(ctx *context.Context) (bool, error) {
 
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
+		session.KeyPasswordSalt:         u.Salt,
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
 		session.KeySignInMethod:         t.SignInMethod,
 	}); err != nil {
@@ -299,14 +300,9 @@ func SignIn(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplSignIn)
 }
 
-// logFailedSignIn escapes line breaks from the request, because Fail2ban and CrowdSec read the log line by line.
 func logFailedSignIn(ctx *context.Context, userName string, err error) {
-	escape := func(s string) string {
-		quoted := strconv.Quote(s)
-		return quoted[1 : len(quoted)-1] // the CrowdSec parser doesn't accept quotes around the values
-	}
-	// UserSignIn trims the name too
-	log.Warn("Failed authentication attempt for %s from %s: %s", escape(strings.TrimSpace(userName)), ctx.RemoteAddr(), escape(err.Error()))
+	quoted := strconv.Quote(strings.TrimSpace(userName))
+	log.Warn("Failed authentication attempt for %s from %s: %v", quoted[1:len(quoted)-1], ctx.RemoteAddr(), err) // CrowdSec doesn't match a quoted name
 }
 
 // SignInPost response for sign in request
@@ -425,6 +421,7 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
+		session.KeyPasswordSalt:         u.Salt,
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
 	}); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -939,7 +936,7 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 	log.Trace("User activated: %s", user.Name)
 	mailer.ResetVerificationMailCooldown(user)
 
-	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID}); err != nil {
+	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID, session.KeyPasswordSalt: user.Salt}); err != nil {
 		log.Error("Unable to regenerate session for user: %-v with email: %s: %v", user, user.Email, err)
 		ctx.ServerErrorAuto(err)
 		return
