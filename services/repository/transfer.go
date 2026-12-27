@@ -326,6 +326,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	}
 	repoRenamed = true
 
+	if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
+		return err
+	}
+
 	// Rename remote wiki repository to new path and delete local copy.
 	oldWikiRepo := gitrepo.WikiRepoByName(oldOwner.Name, repo.Name)
 	if isExist, err := git.IsRepositoryExist(ctx, oldWikiRepo); err != nil {

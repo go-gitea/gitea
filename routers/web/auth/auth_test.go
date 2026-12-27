@@ -9,10 +9,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -226,4 +228,17 @@ func TestAutoSignIn(t *testing.T) {
 		SignIn(ctx)
 		unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{UserID: 2, SignInMethod: "sspi"})
 	})
+}
+
+func TestLogFailedSignIn(t *testing.T) {
+	lc, cleanup := test.NewLogChecker(log.DEFAULT)
+	defer cleanup()
+	lc.StopMark(`Failed authentication attempt for user2\nforged from 1.2.3.4:5555: user does not exist [name: "user2\nforged\n"]`)
+
+	ctx, _ := contexttest.MockContext(t, "/user/login")
+	ctx.Req.RemoteAddr = "1.2.3.4:5555"
+	name := "user2\nforged\n"
+	logFailedSignIn(ctx, name, user_model.ErrUserNotExist{Name: name})
+	_, logged := lc.Check(time.Second)
+	assert.True(t, logged)
 }

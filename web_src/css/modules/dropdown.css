@@ -3,8 +3,13 @@
 .ui.dropdown {
   cursor: pointer;
   position: relative;
-  display: inline-block;
-  outline: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-block);
+  vertical-align: middle;
+  min-width: 0;
+  max-width: 100%; /* the inner part might have "gt-ellipsis" */
+  font-size: 14px;
   line-height: var(--line-height-default);
   text-align: left;
   user-select: none;
@@ -15,19 +20,16 @@
   cursor: auto;
   position: absolute;
   display: none;
-  outline: none;
   top: 100%;
+  left: 0;
   min-width: max-content;
-  margin: 0;
-  padding: 4px 0;
+  margin: 4px 0;
+  padding: 4px;
   background: var(--color-menu);
-  font-size: 1em;
-  text-align: left;
   box-shadow: 0 6px 18px var(--color-shadow);
   border: 1px solid var(--color-secondary);
-  border-radius: 0.28571429rem;
+  border-radius: var(--border-radius);
   z-index: 11;
-  left: 0;
 }
 
 .ui.dropdown .menu > * {
@@ -39,40 +41,24 @@
   display: none !important;
 }
 
-.ui.dropdown > .dropdown.icon {
-  backface-visibility: hidden;
-  text-align: center;
-}
-
-.ui.dropdown:not(.labeled) > .dropdown.icon {
-  position: relative;
-  width: auto;
-  font-size: 0.85714286em;
-}
-
-.ui.dropdown > .text {
-  display: inline-block;
+.ui.dropdown .menu > .item,
+.ui.dropdown .menu > .header,
+.ui.dropdown .menu > .message {
+  padding: var(--menu-item-padding);
 }
 
 .ui.dropdown .menu > .item {
   position: relative;
   cursor: pointer;
   display: block;
-  border: none;
-  height: auto;
-  min-height: 2.57142857rem;
+  min-height: var(--menu-item-height);
   text-align: left;
-  border-top: none;
-  line-height: var(--line-height-default);
+  line-height: 20px;
   font-size: 1rem;
   color: var(--color-text);
-  width: calc(100% - 8px); /* button items do not stretch on their own */
-  margin: 0 4px;
-  padding: 0.78571429rem 0.85714286rem !important; /* 12px, the margin adds the remaining 4px */
+  width: 100%; /* button items do not stretch on their own */
   border-radius: var(--border-radius);
-  text-transform: none;
   font-weight: var(--font-weight-normal);
-  box-shadow: none;
   -webkit-touch-callout: none;
 }
 
@@ -81,41 +67,19 @@
 }
 
 .ui.dropdown .menu > .header {
-  padding: 0.78571429rem 1.14285714rem; /* same row height as the items */
+  line-height: 20px;
+  font-size: 1rem;
   font-weight: var(--font-weight-medium);
-  text-transform: none;
 }
 
 .ui.dropdown .menu > .header:not(.ui) {
   color: var(--color-text);
 }
 
-.ui.dropdown .menu > .divider {
-  border-top: 1px solid var(--color-secondary);
-  height: 0;
-  margin: 4px 0;
-}
-
-.ui.dropdown.dropdown .menu > .input {
-  width: auto;
+.ui.dropdown .menu > .input {
   display: flex;
-  margin: 1.14285714rem 0.78571429rem;
+  margin: 4px 4px 8px;
   min-width: 10rem;
-}
-
-.ui.dropdown .menu > .header + .input {
-  margin-top: 0;
-}
-
-.ui.dropdown .menu > .input:not(.transparent) input {
-  padding: 0.5em 1em;
-}
-
-.ui.dropdown .menu > .input:not(.transparent) .button,
-.ui.dropdown .menu > .input:not(.transparent) i.icon,
-.ui.dropdown .menu > .input:not(.transparent) .label {
-  padding-top: 0.5em;
-  padding-bottom: 0.5em;
 }
 
 .ui.dropdown > .text > .description,
@@ -126,7 +90,6 @@
 }
 
 .ui.dropdown .menu > .message {
-  padding: 0.78571429rem 1.14285714rem;
   font-weight: var(--font-weight-normal);
 }
 
@@ -134,105 +97,51 @@
   color: var(--color-text-light-2);
 }
 
-/* Remove Menu Item Divider */
-.ui.menu .ui.dropdown .menu > .item::before {
-  display: none;
-}
-
-/* Prevent Menu Item Border */
-.ui.menu .ui.dropdown .menu .active.item {
-  border-left: none;
-}
-
-/* Automatically float dropdown menu right on last menu item */
-.ui.buttons > .ui.dropdown:last-child > .menu:not(.left) {
-  left: auto;
-  right: 0;
-}
-
-.ui.button.dropdown .menu {
+.ui.button.dropdown .menu,
+.ui.dropdown.item > .menu {
   min-width: 100%;
 }
 
 select.ui.dropdown {
-  height: 38px;
-  padding: 0.5em;
+  height: var(--control-height);
+  padding: 5px;
   border: 1px solid var(--color-input-border);
   visibility: visible;
 }
 
 .ui.selection.dropdown {
-  cursor: pointer;
-  overflow-wrap: break-word;
-  white-space: normal;
   outline: 0;
   transform: rotateZ(0deg);
-  min-height: 2.71428571em;
-  background: var(--color-input-background);
-  display: inline-block;
-  padding: 0.43em 3.2em 0.43em 1em;
-  color: var(--color-input-text);
-  box-shadow: none;
-  border: 1px solid var(--color-input-border);
-  border-radius: 0.28571429rem;
+  min-width: 14em;
+  min-height: var(--control-height);
+  padding: 4px 3.2em 4px var(--control-padding-inline);
+  border-radius: var(--border-radius);
 }
 
-.ui.selection.dropdown.visible,
 .ui.selection.dropdown.active {
   z-index: 10;
 }
 
-.ui.selection.dropdown > .dropdown.icon {
-  cursor: pointer;
+.ui.selection.dropdown > .icon {
   position: absolute;
-  width: auto;
-  line-height: 1.21428571em;
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 3;
   opacity: 0.8;
 }
+.ui.selection.dropdown > .dropdown.icon {
+  right: 8px;
+}
+.ui.selection.dropdown > .remove.icon {
+  right: 28px;
+  opacity: 0.6;
+}
 
 .ui.selection.dropdown .menu {
-  overflow-x: hidden;
-  overflow-y: auto;
-  backface-visibility: hidden;
-  outline: none;
-  margin: 4px -1px 0;
+  margin: 4px -1px;
   padding: 0;
-  min-width: calc(100% + 2px);
   width: calc(100% + 2px);
-}
-
-.ui.selection.dropdown .menu::after,
-.ui.selection.dropdown .menu::before {
-  display: none;
-}
-
-.ui.selection.dropdown .menu > .message {
-  padding: 0.78571429rem 1.14285714rem;
-}
-
-@media only screen and (max-width: 767.98px) {
-  .ui.selection.dropdown .menu {
-    max-height: 8.01428571rem;
-  }
-}
-
-@media only screen and (min-width: 768px) {
-  .ui.selection.dropdown .menu {
-    max-height: 10.68571429rem;
-  }
-}
-
-@media only screen and (min-width: 992px) {
-  .ui.selection.dropdown .menu {
-    max-height: 16.02857143rem;
-  }
-}
-
-@media only screen and (min-width: 1920px) {
-  .ui.selection.dropdown .menu {
-    max-height: 21.37142857rem;
-  }
+  min-width: 0;
 }
 
 .ui.selection.dropdown .menu > .item:not(.filtered) ~ .item {
@@ -240,15 +149,13 @@ select.ui.dropdown {
 }
 
 .ui.selection.dropdown .menu > .item {
-  width: 100%;
-  margin: 0;
-  padding: 0.78571429rem 1.14285714rem !important;
+  padding-inline: var(--control-padding-inline);
   border-radius: 0;
   white-space: normal;
-  overflow-wrap: normal;
 }
 
-.ui.selection.active.dropdown {
+.ui.selection.active.dropdown,
+.ui.selection.dropdown:focus {
   border-color: var(--color-primary);
 }
 
@@ -256,30 +163,16 @@ select.ui.dropdown {
   border-left-color: var(--color-primary);
 }
 
-.ui.selection.dropdown:focus {
-  border-color: var(--color-primary);
-}
-
-.ui.selection.visible.dropdown > .text:not(.default) {
-  font-weight: var(--font-weight-normal);
-  color: var(--color-text);
-}
-
-.ui.active.selection.dropdown > .dropdown.icon,
-.ui.visible.selection.dropdown > .dropdown.icon {
-  z-index: 3;
-}
-
 .ui.search.dropdown > input.search {
-  background: none transparent !important;
+  background: none !important;
   border: none !important;
   box-shadow: none !important;
-  cursor: text;
   top: 0;
-  left: 1px;
+  left: 0;
   width: 100%;
+  height: 100%;
+  min-height: 0;
   outline: none;
-  -webkit-tap-highlight-color: transparent;
   padding: inherit;
   position: absolute;
   z-index: 2;
@@ -287,66 +180,14 @@ select.ui.dropdown {
 
 .ui.search.dropdown > .text {
   cursor: text;
-  position: relative;
-  left: 1px;
-  z-index: auto;
 }
 
-.ui.search.selection.dropdown > input.search {
-  line-height: 1.21428571em;
-  padding: 0.67857143em 3.2em 0.67857143em 1em;
-}
-
-.ui.search.dropdown.active > input.search,
-.ui.search.dropdown.visible > input.search {
-  cursor: auto;
-}
-
-.ui.search.dropdown.active > .text,
-.ui.search.dropdown.visible > .text {
+.ui.search.dropdown.active > .text {
   pointer-events: none;
 }
 
 .ui.active.search.dropdown input.search:focus + .text {
   color: var(--color-placeholder-text) !important;
-}
-
-.ui.search.dropdown .menu {
-  overflow-x: hidden;
-  overflow-y: auto;
-  backface-visibility: hidden;
-}
-
-@media only screen and (max-width: 767.98px) {
-  .ui.search.dropdown .menu {
-    max-height: 8.01428571rem;
-  }
-}
-
-@media only screen and (min-width: 768px) {
-  .ui.search.dropdown .menu {
-    max-height: 10.68571429rem;
-  }
-}
-
-@media only screen and (min-width: 992px) {
-  .ui.search.dropdown .menu {
-    max-height: 16.02857143rem;
-  }
-}
-
-@media only screen and (min-width: 1920px) {
-  .ui.search.dropdown .menu {
-    max-height: 21.37142857rem;
-  }
-}
-
-.ui.dropdown > .remove.icon {
-  cursor: pointer;
-  font-size: 0.85714286em;
-  position: absolute;
-  opacity: 0.6;
-  z-index: 3;
 }
 
 .ui.clearable.dropdown .text,
@@ -359,19 +200,17 @@ select.ui.dropdown {
   display: none;
 }
 
-.ui.ui.multiple.dropdown {
-  padding: 0.22619048em 3.2em 0.22619048em 0.35714286em;
-}
-
-.ui.multiple.dropdown .menu {
-  cursor: auto;
+.ui.multiple.selection.dropdown {
+  flex-wrap: wrap;
+  gap: var(--gap-inline);
+  padding: 2px 3.2em 2px 4px;
 }
 
 .ui.multiple.dropdown > .label {
   white-space: normal;
   font-size: 1em;
-  padding: 0.35714286em 0.78571429em;
-  margin: 0.14285714rem 0.28571429rem 0.14285714rem 0;
+  padding: 2px 8px;
+  margin: 1px 4px 1px 0;
   box-shadow: 0 0 0 1px var(--color-secondary) inset;
 }
 
@@ -382,11 +221,8 @@ select.ui.dropdown {
 
 /* Text */
 .ui.multiple.dropdown > .text {
-  position: static;
-  padding: 0;
   max-width: 100%;
-  margin: 0.45238095em 0 0.45238095em 0.64285714em;
-  line-height: 1.21428571em;
+  margin-left: 8px;
 }
 
 .ui.multiple.dropdown > .text.default {
@@ -395,49 +231,46 @@ select.ui.dropdown {
   text-overflow: ellipsis;
 }
 
-.ui.multiple.dropdown > .label ~ input.search {
-  margin-left: 0.14285714em !important;
+.ui.multiple.search.dropdown > .label ~ input.search {
+  margin-left: 0.14285714em;
 }
 
 .ui.multiple.dropdown > .label ~ .text {
   display: none;
 }
 
-.ui.multiple.search.dropdown,
-.ui.multiple.search.dropdown > input.search {
+.ui.multiple.search.dropdown {
   cursor: text;
 }
 
 .ui.multiple.search.dropdown > .text {
-  display: inline-block;
   position: absolute;
-  top: 0;
+  top: 50%;
   left: 0;
+  transform: translateY(-50%);
   padding: inherit;
-  margin: 0.45238095em 0 0.45238095em 0.64285714em;
-  line-height: 1.21428571em;
-}
-
-.ui.multiple.search.dropdown > .label ~ .text {
-  display: none;
 }
 
 .ui.multiple.search.dropdown > input.search {
   position: static;
+  height: auto;
   padding: 0;
   max-width: 100%;
-  margin: 0.45238095em 0 0.45238095em 0.64285714em;
+  margin: 3px 0 3px 8px;
   flex: 1 1 2.2em; /* grow on the line of the labels, the basis also overrides the 100% width of form inputs */
   min-width: 0;
-  line-height: 1.21428571em;
 }
 
-.ui.dropdown .menu .active.item {
-  background: var(--color-active);
-  font-weight: var(--font-weight-normal);
+.ui.dropdown .menu > .item:hover {
   color: var(--color-text);
-  box-shadow: none;
-  z-index: 12;
+  background: var(--color-hover);
+}
+
+.ui.dropdown .menu .active.item,
+.ui.dropdown .menu .selected.item,
+.ui.dropdown .menu > .item:active {
+  color: var(--color-text);
+  background: var(--color-active);
 }
 
 .ui.dropdown.keyboard-nav .menu .selected.item {
@@ -445,28 +278,8 @@ select.ui.dropdown {
   outline-offset: -2px;
 }
 
-.ui.dropdown .menu > .item:hover {
-  background: var(--color-hover);
-  color: var(--color-text);
-  z-index: 13;
-}
-
-.ui.dropdown .menu > .item:active {
-  color: var(--color-text);
-  background: var(--color-active);
-}
-
 .ui.dropdown:not(.button) > .default.text {
   color: var(--color-placeholder-text);
-}
-
-.ui.dropdown:not(.button) > input:focus ~ .default.text {
-  color: var(--color-placeholder-text);
-}
-
-.ui.dropdown .menu .selected.item {
-  color: var(--color-text);
-  background: var(--color-active);
 }
 
 .ui.dropdown > .filtered.text {
@@ -484,195 +297,61 @@ select.ui.dropdown {
   opacity: var(--opacity-disabled);
 }
 
-.ui.dropdown > .left.menu {
-  left: auto !important;
-  right: 0 !important;
+.ui.dropdown > .left.menu,
+.ui.pointing.dropdown > .menu,
+.ui.buttons > .ui.dropdown:last-child > .menu {
+  left: auto;
+  right: 0;
 }
 
 .ui.upward.dropdown > .menu {
   top: auto;
   bottom: 100%;
-  box-shadow: 0 6px 18px var(--color-shadow);
-  border-radius: 0.28571429rem 0.28571429rem 0 0;
-}
-
-.ui.upward.selection.dropdown .menu {
-  margin: 0 -1px 4px;
-  border-radius: 0.28571429rem;
-}
-
-.ui.scrolling.dropdown .menu,
-.ui.dropdown .scrolling.menu {
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.ui.scrolling.dropdown .menu {
-  overflow-x: hidden;
-  overflow-y: auto;
-  backface-visibility: hidden;
-  min-width: 100% !important;
-  width: auto !important;
 }
 
 .ui.dropdown .scrolling.menu {
   position: static;
-  overflow-y: auto;
-  border: none;
-  box-shadow: none !important;
-  margin: 0 !important;
-  min-width: 100% !important;
-  width: auto !important;
-  border-top: 1px solid var(--color-secondary);
-  border-color: var(--color-secondary);
-  border-radius: 0 0 var(--border-radius) var(--border-radius) !important;
-}
-
-.ui.dropdown .menu > .header + .scrolling.menu {
-  margin-top: 4px !important; /* same spacing as a divider, overrides the reset above */
-}
-
-.ui.dropdown .menu > .scrolling.menu:last-child {
-  padding-bottom: 0; /* the outer menu padding already ends the list */
-}
-
-.ui.dropdown .menu > .scrolling.menu + .divider {
-  margin-top: 0; /* the list padding already spaces it */
-}
-
-.ui.scrolling.dropdown .menu .item.item.item,
-.ui.dropdown .scrolling.menu > .item.item.item {
-  border-top: none;
-}
-
-.ui.scrolling.dropdown .menu .item:first-child,
-.ui.dropdown .scrolling.menu .item:first-child {
-  border-top: none;
-}
-
-.ui.dropdown > .visible.menu .scrolling.menu {
   display: block;
+  min-width: 0;
+  margin: 0 -4px;
+  padding-bottom: 0;
+  border: none;
+  border-top: 1px solid var(--color-secondary);
+  border-radius: 0 0 var(--border-radius) var(--border-radius);
+  box-shadow: none;
 }
 
-@media only screen and (max-width: 767.98px) {
-  .ui.scrolling.dropdown .menu,
-  .ui.dropdown .scrolling.menu {
-    max-height: 10.28571429rem;
-  }
-}
-
-@media only screen and (min-width: 768px) {
-  .ui.scrolling.dropdown .menu,
-  .ui.dropdown .scrolling.menu {
-    max-height: 15.42857143rem;
-  }
-}
-
-@media only screen and (min-width: 992px) {
-  .ui.scrolling.dropdown .menu,
-  .ui.dropdown .scrolling.menu {
-    max-height: 20.57142857rem;
-  }
-}
-
-@media only screen and (min-width: 1920px) {
-  .ui.scrolling.dropdown .menu,
-  .ui.dropdown .scrolling.menu {
-    max-height: 20.57142857rem;
-  }
+.ui.selection.dropdown .menu,
+.ui.scrolling.dropdown .menu,
+.ui.dropdown .scrolling.menu {
+  max-height: min(10 * var(--menu-item-height), 40vh);
+  overflow: hidden auto;
 }
 
 .ui.fluid.dropdown {
-  display: block;
-  width: 100% !important;
-  min-width: 0;
-}
-
-.ui.fluid.dropdown > .dropdown.icon {
-  float: right;
-}
-
-.ui.floating.dropdown .menu {
-  left: 0;
-  right: auto;
-  box-shadow: 0 6px 18px var(--color-shadow) !important;
-  border-radius: 0.28571429rem !important;
-}
-
-.ui.floating.dropdown > .menu {
-  border-radius: 0.28571429rem !important;
-}
-
-.ui:not(.upward).floating.dropdown > .menu {
-  margin-top: 0.5em;
-}
-
-.ui.upward.floating.dropdown > .menu {
-  margin-bottom: 0.5em;
+  width: 100%;
 }
 
 .ui.pointing.dropdown > .menu {
-  top: 100%;
-  margin-top: 0.78571429rem;
-  border-radius: 0.28571429rem;
+  margin-top: 1em;
 }
 
-.ui.pointing.dropdown > .menu::after {
-  display: block;
+.ui.pointing.dropdown:not(.upward) > .menu::after {
   position: absolute;
-  pointer-events: none;
   content: "";
-  visibility: visible;
   transform: rotate(45deg);
   width: 0.5em;
   height: 0.5em;
   box-shadow: -1px -1px 0 0 var(--color-secondary);
   background: var(--color-menu);
-  z-index: 2;
   top: -0.25em;
-  left: 50%;
-  margin: 0 0 0 -0.25em;
-}
-
-.ui.top.right.pointing.dropdown > .menu {
-  inset: 100% 0 auto auto;
-  margin: 1em 0 0;
-}
-
-.ui.top.pointing.dropdown > .left.menu::after,
-.ui.top.right.pointing.dropdown > .menu::after {
-  top: -0.25em;
-  left: auto !important;
-  right: 1em !important;
-  margin: 0;
-  transform: rotate(45deg);
-}
-
-.ui.dropdown,
-.ui.dropdown .menu > .item {
-  font-size: 1rem;
-}
-
-.ui.mini.dropdown,
-.ui.mini.dropdown .menu > .item {
-  font-size: 0.78571429rem;
-}
-
-.ui.tiny.dropdown,
-.ui.tiny.dropdown .menu > .item {
-  font-size: 0.85714286rem;
-}
-
-.ui.small.dropdown,
-.ui.small.dropdown .menu > .item {
-  font-size: 0.92857143rem;
+  right: 1em;
 }
 
 /* Icons / Flags / Labels / Image */
 .ui.dropdown > .text > img,
 .ui.dropdown .menu > .item > img {
   margin: -0.25rem 0.78571429rem -0.25rem 0;
-  float: none;
   display: inline-block;
   vertical-align: top;
   width: auto;
@@ -681,89 +360,26 @@ select.ui.dropdown {
 
 /* extend fomantic style '.ui.dropdown > .text > img' to include svg.img */
 .ui.dropdown > .text > .img {
-  margin-left: 0;
-  float: none;
   margin-right: 0.78571429rem;
-}
-
-/* Gitea uses SVG images instead of Fomantic builtin "<i>" font icons, so we need to reset the icon styles */
-.ui.ui.dropdown > .icon.icon {
-  position: initial;
-  padding: 0;
-  margin: 0;
-  height: auto;
 }
 
 .ui.ui.dropdown > .icon.icon:hover {
   opacity: 1;
 }
 
-.ui.ui.button.dropdown > .icon.icon,
-.ui.ui.selection.dropdown > .icon.icon {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.ui.ui.dropdown > .dropdown.icon {
-  right: 0.5em;
-}
-
-.ui.ui.dropdown > .remove.icon {
-  right: 2em;
-}
-
-.ui.dropdown.mini.button,
-.ui.dropdown.tiny.button {
-  padding-right: 20px;
-}
-
-.ui.dropdown.button {
-  padding-right: 22px;
-}
-
-.ui.multiple.selection.dropdown {
-  flex-wrap: wrap;
-}
-
-.ui.ui.dropdown.selection {
-  min-width: 14em;
-}
-
-.ui.dropdown .ui.label .svg {
-  vertical-align: middle;
-}
-
-.ui.dropdown > .ui.button {
-  margin: 0;
-}
-
-/* popover box shadow for menu dropdown */
-.ui.menu .dropdown.item .menu {
-  box-shadow: 0 6px 18px var(--color-shadow);
-}
-
 .ui.dropdown .menu.context-user-switch .scrolling.menu {
   max-width: 80vw;
 }
 
-/* to override Fomantic's default display: block for ".menu .item", and use a slightly larger gap for menu item content
-the "!important" is necessary to override Fomantic UI menu item styles, meanwhile we should keep the "filtered" and "tw-hidden" items still hidden
-TODO: rename it to "flex-items-dropdown" in the future since it is only used for dropdown menu items, not for other menu items */
-.ui.dropdown .menu.flex-items-menu > .item:not(.filtered, .tw-hidden) {
-  display: flex !important;
+/* TODO: rename it to "flex-items-dropdown" in the future since it is only used for dropdown menu items, not for other menu items */
+.ui.dropdown .menu.flex-items-menu > .item {
+  display: flex;
   align-items: center;
   gap: var(--gap-block);
-  min-width: 0;
-}
-
-/* TODO: MENU-ITEM-FLEX-MARGIN: need to refactor: flex menu items don't need svg margin, too many patches (see below ...) */
-.ui.dropdown .menu:not(.flex-items-menu) > .item:not(.flex-text-block, .flex-text-inline) > .svg {
-  margin-right: 10px;
 }
 
 .ui.dropdown .menu.flex-items-menu > .item img,
-.ui.dropdown .menu.flex-items-menu > .item svg {
+.ui.dropdown .menu.flex-items-menu > .item .svg {
   margin: 0;
 }
 
@@ -781,11 +397,11 @@ TODO: rename it to "flex-items-dropdown" in the future since it is only used for
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  line-height: 2.71;
+  line-height: 30px;
 }
 
 .ui.dropdown.ellipsis-text-items .menu > .item {
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

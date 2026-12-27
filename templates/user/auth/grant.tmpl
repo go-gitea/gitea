@@ -19,7 +19,7 @@
 			<p>{{ctx.Locale.Tr "auth.authorize_redirect_notice" .ApplicationRedirectDomainHTML}}</p>
 		</div>
 		<div class="ui attached segment tw-text-center">
-			<form method="post" action="{{AppSubUrl}}/login/oauth/grant">
+			<form class="flex-text-block tw-flex-wrap tw-justify-center" method="post" action="{{AppSubUrl}}/login/oauth/grant">
 				<input type="hidden" name="client_id" value="{{.Application.ClientID}}">
 				<input type="hidden" name="state" value="{{.State}}">
 				<input type="hidden" name="scope" value="{{.Scope}}">

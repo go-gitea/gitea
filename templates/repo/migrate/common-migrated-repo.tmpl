@@ -3,18 +3,18 @@
 	<div class="ui selection owner dropdown ellipsis-text-items">
 		<input type="hidden" name="uid" value="{{ctx.RootData.ContextUser.ID}}" required>
 		<span class="text" title="{{ctx.RootData.ContextUser.Name}}">
-			{{ctx.AvatarUtils.Avatar ctx.RootData.ContextUser 28 "mini"}}
+			{{ctx.AvatarUtils.Avatar ctx.RootData.ContextUser 20 "mini"}}
 			{{ctx.RootData.ContextUser.ShortName 40}}
 		</span>
 		{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 		<div class="menu" title="{{ctx.RootData.SignedUser.Name}}">
 			<div class="item" data-value="{{ctx.RootData.SignedUser.ID}}">
-				{{ctx.AvatarUtils.Avatar ctx.RootData.SignedUser 28 "mini"}}
+				{{ctx.AvatarUtils.Avatar ctx.RootData.SignedUser 20 "mini"}}
 				{{ctx.RootData.SignedUser.ShortName 40}}
 			</div>
 			{{range $org := ctx.RootData.Orgs}}
 				<div class="item" data-value="{{$org.ID}}" title="{{$org.Name}}">
-					{{ctx.AvatarUtils.Avatar $org 28 "mini"}}
+					{{ctx.AvatarUtils.Avatar $org 20 "mini"}}
 					{{$org.ShortName 40}}
 				</div>
 			{{end}}

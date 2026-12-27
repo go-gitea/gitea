@@ -10,8 +10,10 @@ import (
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/util"
 	notify_service "gitea.dev/services/notify"
 )
 
@@ -170,7 +172,7 @@ func validateAssignee(ctx context.Context, issue *issues_model.Issue, doer, assi
 		return user_model.ErrBlockedUser
 	}
 
-	valid, err := access_model.CanBeAssigned(ctx, assignee, issue.Repo)
+	valid, err := access_model.CanBeAssigned(ctx, assignee, issue.Repo, util.Iif(issue.IsPull, unit.TypePullRequests, unit.TypeIssues))
 	if err != nil {
 		return err
 	}

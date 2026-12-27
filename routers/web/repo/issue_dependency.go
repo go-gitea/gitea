@@ -9,7 +9,6 @@ import (
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
-	access_model "gitea.dev/models/perm/access"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -17,6 +16,25 @@ import (
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 )
+
+// getReadableDependency returns the same error for an issue the doer can't read as for a missing one
+func getReadableDependency(ctx *context.Context, issueID int64) (*issues_model.Issue, error) {
+	dep, err := issues_model.GetIssueByID(ctx, issueID)
+	if err != nil {
+		return nil, err
+	}
+	if err := dep.LoadRepo(ctx); err != nil {
+		return nil, err
+	}
+	perm, err := ctx.DoerRepoPermission(dep.Repo)
+	if err != nil {
+		return nil, err
+	}
+	if !perm.CanReadIssuesOrPulls(dep.IsPull) {
+		return nil, issues_model.ErrIssueNotExist{ID: issueID}
+	}
+	return dep, nil
+}
 
 // IssueDependencyCandidates searches the open issues and pull requests that can be added as a dependency of the issue
 func IssueDependencyCandidates(ctx *context.Context) {
@@ -95,9 +113,12 @@ func AddDependency(ctx *context.Context) {
 	}
 
 	// Dependency
-	dep, err := issues_model.GetIssueByID(ctx, depID)
-	if err != nil {
+	dep, err := getReadableDependency(ctx, depID)
+	if issues_model.IsErrIssueNotExist(err) {
 		ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_dep_issue_not_exist"))
+		return
+	} else if err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -105,20 +126,6 @@ func AddDependency(ctx *context.Context) {
 	if issue.RepoID != dep.RepoID {
 		if !setting.Service.AllowCrossRepositoryDependencies {
 			ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_dep_not_same_repo"))
-			return
-		}
-		if err := dep.LoadRepo(ctx); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		// Can ctx.Doer read issues in the dep repo?
-		depRepoPerm, err := access_model.GetDoerRepoPermission(ctx, dep.Repo, ctx.Doer)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if !depRepoPerm.CanReadIssuesOrPulls(dep.IsPull) {
-			ctx.JSONError(ctx.Locale.TrString("error.permission_denied"))
 			return
 		}
 		if issue.Repo.OwnerID != dep.Repo.OwnerID {
@@ -184,30 +191,13 @@ func RemoveDependency(ctx *context.Context) {
 		return
 	}
 
-	// Dependency
-	dep, err := issues_model.GetIssueByID(ctx, depID)
+	// Existing cross-repo dependencies must remain removable even when
+	// AllowCrossRepositoryDependencies is disabled, so only enforce that the
+	// doer can read the dependency.
+	dep, err := getReadableDependency(ctx, depID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
-	}
-
-	// Existing cross-repo dependencies must remain removable even when
-	// AllowCrossRepositoryDependencies is disabled, so only enforce that the
-	// doer can read the dependency's repository.
-	if issue.RepoID != dep.RepoID {
-		if err := dep.LoadRepo(ctx); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		depRepoPerm, err := access_model.GetDoerRepoPermission(ctx, dep.Repo, ctx.Doer)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if !depRepoPerm.CanReadIssuesOrPulls(dep.IsPull) {
-			ctx.JSONError(ctx.Locale.TrString("error.permission_denied"))
-			return
-		}
 	}
 
 	err = issues_model.RemoveIssueDependency(ctx, ctx.Doer, issue, dep, depType)

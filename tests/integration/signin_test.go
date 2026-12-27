@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -25,6 +26,7 @@ import (
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/services/auth/source/sspi"
 	"gitea.dev/services/context"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/markbates/goth"
@@ -254,4 +256,33 @@ func TestSignOut(t *testing.T) {
 		req = NewRequest(t, "GET", "/user2/repo2")
 		session.MakeRequest(t, req, http.StatusNotFound)
 	})
+}
+
+func TestPasswordChangeEndsOtherSessions(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	changePassword := func(t *testing.T, session *TestSession, link, oldPassword, newPassword string) string {
+		t.Helper()
+		resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", link, map[string]string{
+			"old_password": oldPassword,
+			"password":     newPassword,
+			"retype":       newPassword,
+		}), http.StatusSeeOther)
+		return test.RedirectURL(resp)
+	}
+
+	oldSession := loginUser(t, "user2")
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	require.NoError(t, user_service.UpdateAuth(t.Context(), user2, &user_service.UpdateAuthOptions{
+		Password:           optional.Some("temporary-password"),
+		MustChangePassword: optional.Some(true),
+	}))
+	assert.Equal(t, "/user/login?redirect_to=%2Fuser%2Fsettings%2Fchange_password", changePassword(t, oldSession, "/user/settings/change_password", "", "stolen-password"))
+
+	session := loginUserWithPassword(t, "user2", "temporary-password")
+	otherSession := loginUserWithPassword(t, "user2", "temporary-password")
+	assert.Equal(t, "/", changePassword(t, session, "/user/settings/change_password", "", "chosen-password"))
+	assert.Equal(t, "/user/settings/account", changePassword(t, session, "/user/settings/account", "chosen-password", "final-password"))
+	session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+	otherSession.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
 }

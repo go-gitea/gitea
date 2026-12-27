@@ -6,7 +6,7 @@
 		{{template "repo/issue/openclose" .}}
 		<!-- Total Tracked Time -->
 		{{if .TotalTrackedTime}}
-			<div class="ui compact tiny secondary menu">
+			<div class="ui compact secondary menu">
 				<span class="item" data-tooltip-content='{{ctx.Locale.Tr "tracked_time_summary"}}'>
 					{{svg "octicon-clock"}}
 					{{.TotalTrackedTime | Sec2Hour}}
@@ -15,7 +15,7 @@
 		{{end}}
 	</div>
 	<div class="issue-list-toolbar-right">
-		<div class="list-header-filters ui secondary filter menu labels">
+		<div class="list-header-filters ui secondary filter menu">
 			{{if .PageIsMilestones}}
 				{{template "repo/issue/milestone/filter_list" .}}
 			{{else}}

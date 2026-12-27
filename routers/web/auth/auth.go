@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	audit_model "gitea.dev/models/audit"
@@ -134,6 +135,7 @@ func autoSignIn(ctx *context.Context) (bool, error) {
 
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
+		session.KeyPasswordSalt:         u.Salt,
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
 		session.KeySignInMethod:         t.SignInMethod,
 	}); err != nil {
@@ -298,6 +300,11 @@ func SignIn(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplSignIn)
 }
 
+func logFailedSignIn(ctx *context.Context, userName string, err error) {
+	quoted := strconv.Quote(strings.TrimSpace(userName))
+	log.Warn("Failed authentication attempt for %s from %s: %v", quoted[1:len(quoted)-1], ctx.RemoteAddr(), err) // CrowdSec doesn't match a quoted name
+}
+
 // SignInPost response for sign in request
 func SignInPost(ctx *context.Context) {
 	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs CAPTCHA refresh support and navigation for the prohibited-login page.
@@ -324,12 +331,12 @@ func SignInPost(ctx *context.Context) {
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrInvalidArgument) {
 			ctx.RenderWithErrDeprecated(ctx.Tr("form.username_password_incorrect"), tplSignIn, &form)
-			log.Warn("Failed authentication attempt for %s from %s: %v", form.UserName, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, form.UserName, err)
 		} else if user_model.IsErrEmailAlreadyUsed(err) {
 			ctx.RenderWithErrDeprecated(ctx.Tr("form.email_been_used"), tplSignIn, &form)
-			log.Warn("Failed authentication attempt for %s from %s: %v", form.UserName, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, form.UserName, err)
 		} else if user_model.IsErrUserProhibitLogin(err) {
-			log.Warn("Failed authentication attempt for %s from %s: %v", form.UserName, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, form.UserName, err)
 			ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 			ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
 		} else {
@@ -414,6 +421,7 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
+		session.KeyPasswordSalt:         u.Salt,
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
 	}); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -732,7 +740,7 @@ func handleUserCreated(ctx *context.Context, u *user_model.User, possibleLinkAcc
 	if hasUsers.HasOnlyOneUser {
 		// the only user is the one just created, will set it as admin
 		opts := &user_service.UpdateOptions{
-			IsActive:     optional.Some(true),
+			IsActive:     user_service.UpdateOptionFieldFromValue(true),
 			IsAdmin:      user_service.UpdateOptionFieldFromValue(true),
 			SetLastLogin: true,
 		}
@@ -801,7 +809,12 @@ func checkAccountPendingActivation(ctx *context.Context, u *user_model.User) boo
 		ctx.ServerErrorAuto(err)
 		return false
 	}
-	if email.IsActivated { // the account was deactivated after its email was confirmed, so it isn't waiting for the confirmation
+	deactivated, err := user_model.GetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	if deactivated != "" || email.IsActivated { // an inactive account with a confirmed email was deactivated before the setting existed
 		log.Info("Failed activation attempt for %s from %s (prohibited)", u.Name, ctx.RemoteAddr())
 		ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 		ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
@@ -928,7 +941,7 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 	log.Trace("User activated: %s", user.Name)
 	mailer.ResetVerificationMailCooldown(user)
 
-	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID}); err != nil {
+	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID, session.KeyPasswordSalt: user.Salt}); err != nil {
 		log.Error("Unable to regenerate session for user: %-v with email: %s: %v", user, user.Email, err)
 		ctx.ServerErrorAuto(err)
 		return
