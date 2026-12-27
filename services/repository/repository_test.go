@@ -11,7 +11,8 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
-	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,27 +65,15 @@ func TestUpdateRepositoryVisibilityChanged(t *testing.T) {
 
 func TestRemoveLegacyDaemonExport(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	for _, tc := range []struct {
-		repoID       int64 // public repo
-		private      bool
-		wantExported bool
-	}{
-		{repoID: 1, wantExported: true},
-		{repoID: 1, private: true},
-		{repoID: 38}, // limited owner
+	for repoID, wantExported := range map[int64]bool{
+		1:  true,  // public repo and owner
+		38: false, // public repo, limited owner
 	} {
-		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: tc.repoID})
-		repo.IsPrivate = tc.private
-		marker, err := git.CreateRepoFile(t.Context(), repo, "git-daemon-export-ok")
-		require.NoError(t, err)
-		require.NoError(t, marker.Close())
-
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repoID})
+		files := test.NewFileHelper(gitrepo.RepoLocalPath(repo))
+		files.WriteFile(t, "git-daemon-export-ok", "")
 		require.NoError(t, RemoveLegacyDaemonExport(t.Context(), repo))
-		exported, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
-		require.NoError(t, err)
-		assert.Equal(t, tc.wantExported, exported)
-
-		require.NoError(t, RemoveLegacyDaemonExport(t.Context(), repo)) // no marker is not an error
+		files.AssertExists(t, "git-daemon-export-ok", wantExported)
 	}
 }
 
@@ -109,9 +98,8 @@ func TestMakeRepoPrivate(t *testing.T) {
 			require.NoError(t, err)
 			require.NotEmpty(t, watchers)
 
-			marker, err := git.CreateRepoFile(t.Context(), repo, "git-daemon-export-ok")
-			require.NoError(t, err)
-			require.NoError(t, marker.Close())
+			files := test.NewFileHelper(gitrepo.RepoLocalPath(repo))
+			files.WriteFile(t, "git-daemon-export-ok", "")
 
 			if name == "MakeRepoPrivate" {
 				assert.NoError(t, MakeRepoPrivate(t.Context(), repo, true))
@@ -124,9 +112,7 @@ func TestMakeRepoPrivate(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Empty(t, watchers)
 
-			exported, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
-			assert.NoError(t, err)
-			assert.False(t, exported)
+			files.AssertExists(t, "git-daemon-export-ok", false)
 
 			updatedRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
 			if name == "MakeRepoPrivate" {

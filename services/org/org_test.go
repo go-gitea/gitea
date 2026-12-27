@@ -14,8 +14,9 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -91,18 +92,13 @@ func TestOrg(t *testing.T) {
 	})
 
 	t.Run("ChangeVisibilityRevokesLegacyExport", func(t *testing.T) {
-		// org22 is already limited, older versions left the marker when a public repo was transferred to it
-		org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 22})
-		require.Equal(t, structs.VisibleTypeLimited, org.Visibility)
-		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 38, OwnerID: org.ID})
-		f, err := git.CreateRepoFile(t.Context(), repo, "git-daemon-export-ok")
-		require.NoError(t, err)
-		require.NoError(t, f.Close())
-
-		require.NoError(t, ChangeOrganizationVisibility(t.Context(), org, structs.VisibleTypePrivate))
-		exists, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
-		require.NoError(t, err)
-		assert.False(t, exists)
+		// org41 is a public organization owning the public repo61
+		org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 41})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 61, OwnerID: org.ID})
+		files := test.NewFileHelper(gitrepo.RepoLocalPath(repo))
+		files.WriteFile(t, "git-daemon-export-ok", "")
+		require.NoError(t, ChangeOrganizationVisibility(t.Context(), org, structs.VisibleTypeLimited))
+		files.AssertExists(t, "git-daemon-export-ok", false)
 	})
 
 	t.Run("ChangeVisibilityClearsWatchesAndStars", func(t *testing.T) {

@@ -151,20 +151,6 @@ func MakeRepoPrivate(ctx context.Context, repo *repo_model.Repository, private b
 	return nil
 }
 
-// RemoveLegacyDaemonExport revokes the anonymous access older Gitea versions granted to git-daemon, unless the repository is still public.
-func RemoveLegacyDaemonExport(ctx context.Context, repo *repo_model.Repository) error {
-	if err := repo.LoadOwner(ctx); err != nil {
-		return err
-	}
-	if !repo.IsPrivate && repo.Owner.Visibility.IsPublic() {
-		return nil
-	}
-	if err := git.RemoveRepoFileOrDir(ctx, repo, "git-daemon-export-ok"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("RemoveLegacyDaemonExport: %w", err)
-	}
-	return nil
-}
-
 func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private bool) (err error) {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		repo.IsPrivate = private
@@ -246,6 +232,20 @@ func GetAttachmentLinkedTypeAndRepoID(ctx context.Context, a *repo_model.Attachm
 		return unit.TypeReleases, rel.RepoID, nil
 	}
 	return unit.TypeInvalid, 0, nil
+}
+
+// RemoveLegacyDaemonExport revokes the anonymous access older Gitea versions granted to git-daemon, unless the repository is still public.
+func RemoveLegacyDaemonExport(ctx context.Context, repo *repo_model.Repository) error {
+	if err := repo.LoadOwner(ctx); err != nil {
+		return err
+	}
+	if !repo.IsPrivate && repo.Owner.Visibility.IsPublic() {
+		return nil
+	}
+	if err := git.RemoveRepoFileOrDir(ctx, repo, "git-daemon-export-ok"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("RemoveLegacyDaemonExport: %w", err)
+	}
+	return nil
 }
 
 // updateRepository updates a repository with db context
