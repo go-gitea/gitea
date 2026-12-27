@@ -449,7 +449,9 @@
 				<div class="timeline-item event code-comments-list">
 					{{range $filename, $lines := .Review.CodeComments}}
 						{{range $line, $comms := $lines}}
-							{{template "repo/issue/view_content/conversation" dict "comments" $comms}}
+							{{range $conversation := $comms.CodeConversations}}
+								{{template "repo/issue/view_content/conversation" dict "comments" $conversation}}
+							{{end}}
 						{{end}}
 					{{end}}
 				</div>

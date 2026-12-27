@@ -151,6 +151,8 @@
 	{{template "repo/issue/view_content/sidebar" .}}
 </div>
 
+{{template "repo/diff/code_suggestion_modal" dict "HeadCommitID" $.PullHeadCommitID}}
+
 <template id="issue-comment-editor-template">
 	<form class="ui form comment">
 		<div class="field">
@@ -159,6 +161,7 @@
 				"MarkdownEditorContext" (ctx.MiscUtils.MarkdownEditorComment $.Repository)
 				"TextareaName" "content"
 				"DropzoneParentContainer" ".ui.form"
+				"CodeSuggestionButton" .Issue.IsPull
 			)}}
 		</div>
 

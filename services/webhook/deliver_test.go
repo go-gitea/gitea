@@ -221,6 +221,7 @@ func TestWebhookDeliveryErrorType(t *testing.T) {
 		{"blocked", blockedClient, stalled.URL, webhook_model.HookDeliveryErrorBlocked},
 		{"timeout", &timeoutClient, stalled.URL, webhook_model.HookDeliveryErrorTimeout},
 		{"connection", webhookHTTPClient, closed.URL, webhook_model.HookDeliveryErrorConnection},
+		{"invalid request", webhookHTTPClient, "http://[", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer test.MockVariableValue(&webhookHTTPClient, tc.client)()
@@ -234,8 +235,26 @@ func TestWebhookDeliveryErrorType(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, stored.ResponseInfo)
 			assert.Equal(t, tc.errorType, stored.ResponseInfo.ErrorType)
+			assert.NotEmpty(t, stored.ResponseInfo.Body)
 		})
 	}
+}
+
+func TestWebhookDeliverRequestPanic(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	hook := &webhook_model.Webhook{RepoID: 3, Type: webhook_module.SLACK, Meta: "{}", IsActive: true}
+	require.NoError(t, webhook_model.CreateWebhook(t.Context(), hook))
+	task, err := webhook_model.CreateHookTask(t.Context(), &webhook_model.HookTask{
+		HookID:         hook.ID,
+		EventType:      webhook_module.HookEventPullRequest,
+		PayloadContent: `{"pull_request":null}`,
+		PayloadVersion: 2,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, Deliver(t.Context(), task))
+	stored := unittest.AssertExistsAndLoadBean(t, &webhook_model.HookTask{ID: task.ID})
+	assert.False(t, stored.IsDeliveryWaitingForResult())
 }
 
 func TestWebhookDeliverSpecificTypes(t *testing.T) {

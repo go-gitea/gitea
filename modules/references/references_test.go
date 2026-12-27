@@ -580,6 +580,10 @@ func TestRegExp_issueAlphanumericPattern(t *testing.T) {
 }
 
 func TestRenderizableReferenceFinder(t *testing.T) {
+	const mixed = "#1 a/b#2 !3"
+	assert.EqualValues(t, 3, new(RenderizableReferenceFinder).FindNumeric(mixed, 0, true, false).Index)
+	assert.EqualValues(t, 2, new(RenderizableReferenceFinder).FindNumeric(mixed, len("#1"), false, false).Index)
+
 	var finder RenderizableReferenceFinder
 	pattern := regexp.MustCompile(`BUG-(\d+)|TEST-(\d+)`)
 	assert.Equal(t, &RenderizableReference{Issue: "2", RefLocation: &RefSpan{Start: 2, End: 8}},

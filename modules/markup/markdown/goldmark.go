@@ -74,6 +74,7 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 		case *ast.CodeSpan:
 			g.transformCodeSpan(ctx, v, reader)
 		case *ast.FencedCodeBlock:
+			transformCodeSuggestion(ctx, v, reader.Source())
 			g.transformFencedCodeblock(v, reader)
 		case *ast.Blockquote:
 			return g.transformBlockquote(v, reader)
@@ -145,6 +146,9 @@ func (r *HTMLRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 }
 
 func (r *HTMLRenderer) renderCodeBlock(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+	if n.HasChildren() { // a rendered code suggestion
+		return ast.WalkContinue, nil
+	}
 	if entering {
 		var language string
 		if fenced, ok := n.(*ast.FencedCodeBlock); ok {
