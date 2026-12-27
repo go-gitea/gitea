@@ -23,7 +23,6 @@ func TestGetDiffPreview(t *testing.T) {
 	contexttest.LoadRepoCommit(t, ctx)
 	contexttest.LoadUser(t, ctx, 2)
 	contexttest.LoadGitRepo(t, ctx)
-	defer ctx.Repo.GitRepo.Close()
 
 	branch := ctx.Repo.Repository.DefaultBranch
 	treePath := "README.md"
@@ -103,6 +102,7 @@ func TestGetDiffPreview(t *testing.T) {
 								Match:    4,
 								Type:     3,
 								Content:  "-Description for repo1",
+								NoEOL:    true,
 								Comments: nil,
 							},
 							{
@@ -119,6 +119,7 @@ func TestGetDiffPreview(t *testing.T) {
 								Match:    -1,
 								Type:     2,
 								Content:  "+this is a new line",
+								NoEOL:    true,
 								Comments: nil,
 							},
 						},

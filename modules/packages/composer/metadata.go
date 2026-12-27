@@ -58,7 +58,7 @@ type Metadata struct {
 	Homepage    string            `json:"homepage,omitempty"`
 	License     Licenses          `json:"license,omitempty"`
 	Authors     []Author          `json:"authors,omitempty"`
-	Bin         []string          `json:"bin,omitempty"`
+	Bin         Binaries          `json:"bin,omitempty"`
 	Autoload    map[string]any    `json:"autoload,omitempty"`
 	AutoloadDev map[string]any    `json:"autoload-dev,omitempty"`
 	Extra       map[string]any    `json:"extra,omitempty"`
@@ -110,6 +110,18 @@ func (c *Comments) UnmarshalJSON(data []byte) error {
 		*c = values
 	}
 	return nil
+}
+
+// Binaries represents the binaries of a Composer package
+type Binaries []string
+
+// UnmarshalJSON reads from a string or array
+func (b *Binaries) UnmarshalJSON(data []byte) error {
+	if data[0] == '"' {
+		*b = make(Binaries, 1)
+		return json.Unmarshal(data, &(*b)[0])
+	}
+	return json.Unmarshal(data, (*[]string)(b))
 }
 
 // Author represents an author

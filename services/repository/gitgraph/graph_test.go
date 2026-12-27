@@ -40,7 +40,7 @@ func BenchmarkGetCommitGraph(b *testing.B) {
 }
 
 func TestGetCommitGraphFilesAreLiteral(t *testing.T) {
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/main", Files: []git.FastImportFile{{Path: "a.txt", Content: "a\n"}}},
 	})
 	require.NoError(t, err)

@@ -102,16 +102,14 @@ func handleMigrateRemoteAddrError(ctx *context.Context, err error, field string)
 		switch {
 		case addrErr.IsProtocolInvalid:
 			ctx.JSONErrorWithField(ctx.Tr("repo.mirror_address_protocol_invalid"), field)
+		case addrErr.IsAuthNotSupported:
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.ssh_auth_not_supported"), field)
 		case addrErr.IsURLError:
 			ctx.JSONErrorWithField(ctx.Tr("form.url_error", addrErr.Host), field)
+		case addrErr.Reason != nil && ctx.Doer.IsAdmin:
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked_reason", addrErr.Reason.Error()), field)
 		case addrErr.IsPermissionDenied:
-			if addrErr.LocalPath {
-				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied"), field)
-			} else {
-				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked"), field)
-			}
-		case addrErr.IsInvalidPath:
-			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_local_path"), field)
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked"), field)
 		default:
 			log.Error("Error whilst updating url: %v", err)
 			ctx.JSONErrorWithField(ctx.Tr("form.url_error", "unknown"), field)
@@ -145,7 +143,7 @@ func MigratePost(ctx *context.Context) {
 
 	remoteAddr, err := git.ParseRemoteAddr(form.CloneAddr, form.AuthUsername, form.AuthPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowedForService(remoteAddr, form.Service, ctx.Doer)
+		err = migrations.IsMigrateURLAllowedForService(remoteAddr, form.Service)
 	}
 	if err != nil {
 		handleMigrateRemoteAddrError(ctx, err, "clone_addr")
@@ -153,10 +151,16 @@ func MigratePost(ctx *context.Context) {
 	}
 	originalURL, _ := util.SanitizeURL(remoteAddr)
 
+	useOwnerSSHKey, err := repo_service.UseOwnerSSHKey(ctx, ctx.Doer, ctxUser, remoteAddr)
+	if err != nil {
+		ctx.JSONErrorAuto(err)
+		return
+	}
+
 	form.LFS = form.LFS && setting.LFS.StartServer
 
 	if form.LFS && len(form.LFSEndpoint) > 0 {
-		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
+		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint); err != nil {
 			handleMigrateRemoteAddrError(ctx, err, "lfs_endpoint")
 			return
 		}
@@ -175,6 +179,7 @@ func MigratePost(ctx *context.Context) {
 		AuthUsername:   form.AuthUsername,
 		AuthPassword:   form.AuthPassword,
 		AuthToken:      form.AuthToken,
+		UseOwnerSSHKey: useOwnerSSHKey,
 		Wiki:           form.Wiki,
 		Issues:         form.Issues,
 		Milestones:     form.Milestones,

@@ -40,8 +40,3 @@ export function initAriaLabels(container: ParentNode) {
   patchLabels(container, '.ui.checkbox', 'label', 'input', 'data-checkbox-patched');
   patchLabels(container, '.ui.form .field', ':scope > label', ':scope > input, :scope > select, :scope > textarea', 'data-field-patched');
 }
-
-export function fomanticQuery(s: string | Element | NodeListOf<Element>): ReturnType<typeof $> {
-  // intentionally make it only work for query selector, it isn't used for creating HTML elements (for safety)
-  return typeof s === 'string' ? $(document).find(s) : $(s);
-}

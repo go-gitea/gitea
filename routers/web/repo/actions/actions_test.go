@@ -82,7 +82,7 @@ func TestActionRunListData(t *testing.T) {
 		defer test.MockVariableValue(&setting.API.MaxResponseItems, 2)()
 		ctx, _ := contexttest.MockContext(t, "user5/repo4/actions?limit=4&run_ids=792,791,792,793,794")
 		contexttest.LoadRepo(t, ctx, 4)
-		data := prepareWorkflowList(ctx, "")
+		data := prepareWorkflowList(ctx)
 		assert.True(t, data.preparePartialRefreshRuns(ctx))
 		var runIDs []int64
 		for _, run := range data.ActionRuns {

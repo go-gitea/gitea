@@ -24,7 +24,6 @@ func TestHookProcReceiveNeedsPullRequests(t *testing.T) {
 	ctx.SetPathParam("repo", "repo2")
 	RepoAssignment(ctx)
 	require.False(t, ctx.Written())
-	defer ctx.Repo.GitRepo.Close()
 
 	web.SetForm(ctx, &private.HookOptions{
 		UserID:       2,

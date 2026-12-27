@@ -14,9 +14,11 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
+	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func testRepoGenerate(t *testing.T, session *TestSession, templateID, templateOwnerName, templateRepoName, generateOwnerName, generateRepoName string) *httptest.ResponseRecorder {
@@ -90,4 +92,16 @@ func TestRepoGenerateToOrg(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	session := loginUser(t, "user2")
 	testRepoGenerate(t, session, "44", "user27", "template1", "user2", "generated2")
+}
+
+func TestRepoCreateHidesInaccessibleTemplate(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	org := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
+	repo, err := repo_service.CreateRepository(t.Context(), owner, org, repo_service.CreateRepoOptions{Name: "hidden-template", IsPrivate: true})
+	require.NoError(t, err)
+
+	createURL := fmt.Sprintf("/repo/create?org=%d&template_id=%d", org.ID, repo.ID)
+	assert.Contains(t, loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", createURL), http.StatusOK).Body.String(), repo.Name)
+	assert.NotContains(t, loginUser(t, "user28").MakeRequest(t, NewRequest(t, "GET", createURL), http.StatusOK).Body.String(), repo.Name)
 }

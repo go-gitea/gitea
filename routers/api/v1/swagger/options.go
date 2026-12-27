@@ -54,6 +54,9 @@ type swaggerParameterBodies struct {
 	CreateKeyOption api.CreateKeyOption
 
 	// in:body
+	CreateDeployKeyOption api.CreateDeployKeyOption
+
+	// in:body
 	CreateDeployKeyTokenOption api.CreateDeployKeyTokenOption
 
 	// in:body
@@ -134,6 +137,9 @@ type swaggerParameterBodies struct {
 	ApplyDiffPatchFileOptions api.ApplyDiffPatchFileOptions
 
 	// in:body
+	CherryPickOptions api.CherryPickOptions
+
+	// in:body
 	ChangeFilesOptions api.ChangeFilesOptions
 
 	// in:body
@@ -212,6 +218,9 @@ type swaggerParameterBodies struct {
 
 	// in:body
 	CreateWikiPageOptions api.CreateWikiPageOptions
+
+	// in:body
+	EditWikiPageOptions api.EditWikiPageOptions
 
 	// in:body
 	CreatePushMirrorOption api.CreatePushMirrorOption

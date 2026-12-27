@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -13,18 +14,17 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v4"
 )
 
 func createIssueConfig(t *testing.T, user *user_model.User, repo *repo_model.Repository, issueConfig map[string]any) {
 	config, err := yaml.Marshal(issueConfig)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	err = createOrReplaceFileInBranch(user, repo, ".gitea/ISSUE_TEMPLATE/config.yaml", repo.DefaultBranch, string(config))
-	assert.NoError(t, err)
+	require.NoError(t, createOrReplaceFileInBranch(user, repo, ".gitea/ISSUE_TEMPLATE/config.yaml", repo.DefaultBranch, string(config)))
 }
 
 func getIssueConfig(t *testing.T, owner, repo string) api.IssueConfig {
@@ -38,8 +38,10 @@ func getIssueConfig(t *testing.T, owner, repo string) api.IssueConfig {
 }
 
 func TestAPIRepoGetIssueConfig(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
+	onGiteaRun(t, testAPIRepoGetIssueConfig)
+}
 
+func testAPIRepoGetIssueConfig(t *testing.T, _url *url.URL) {
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 49})
 	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
 
@@ -78,10 +80,10 @@ func TestAPIRepoGetIssueConfig(t *testing.T) {
 					configMap["blank_issues_enabled"] = false
 
 					configData, err := yaml.Marshal(configMap)
-					assert.NoError(t, err)
+					require.NoError(t, err)
 
 					_, err = createFile(owner, repo, fullPath, string(configData))
-					assert.NoError(t, err)
+					require.NoError(t, err)
 
 					issueConfig := getIssueConfig(t, owner.Name, repo.Name)
 
@@ -89,7 +91,7 @@ func TestAPIRepoGetIssueConfig(t *testing.T) {
 					assert.Empty(t, issueConfig.ContactLinks)
 
 					_, err = deleteFileInBranch(owner, repo, fullPath, repo.DefaultBranch)
-					assert.NoError(t, err)
+					require.NoError(t, err)
 				})
 			}
 		}
@@ -129,7 +131,7 @@ func TestAPIRepoGetIssueConfig(t *testing.T) {
 			} else {
 				assert.True(t, issueConfig.BlankIssuesEnabled)
 			}
-			assert.Len(t, issueConfig.ContactLinks, 1)
+			require.Len(t, issueConfig.ContactLinks, 1)
 
 			assert.Equal(t, "TestName", issueConfig.ContactLinks[0].Name)
 			assert.Equal(t, "https://example.com", issueConfig.ContactLinks[0].URL)

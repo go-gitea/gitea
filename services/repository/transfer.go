@@ -179,6 +179,11 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		return fmt.Errorf("update owner: %w", err)
 	}
 
+	// mirror addresses were chosen under the old owner, the new owner's key must not follow them unasked
+	if err := repo_model.UnbindOwnerSSHKey(ctx, repo.ID); err != nil {
+		return fmt.Errorf("unbind owner SSH key: %w", err)
+	}
+
 	if err := actions_model.PruneRunnerAccessOutsideOwner(ctx, repo.ID); err != nil {
 		return fmt.Errorf("prune runner access: %w", err)
 	}
@@ -320,6 +325,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		return fmt.Errorf("rename repository directory: %w", err)
 	}
 	repoRenamed = true
+
+	if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
+		return err
+	}
 
 	// Rename remote wiki repository to new path and delete local copy.
 	oldWikiRepo := gitrepo.WikiRepoByName(oldOwner.Name, repo.Name)

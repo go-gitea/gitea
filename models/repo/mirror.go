@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"gitea.dev/models/db"
-	"gitea.dev/modules/log"
+	giturl "gitea.dev/modules/git/url"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -36,6 +36,12 @@ type Mirror struct {
 	LFSEndpoint string `xorm:"lfs_endpoint TEXT"`
 
 	RemoteAddress string `xorm:"VARCHAR(2048)"`
+
+	UseOwnerSSHKey bool `xorm:"NOT NULL DEFAULT false"`
+}
+
+func (m *Mirror) IsSSHRemoteAddress() bool {
+	return giturl.IsSSH(m.RemoteAddress)
 }
 
 func init() {
@@ -50,17 +56,11 @@ func (m *Mirror) BeforeInsert() {
 	}
 }
 
-// GetRepository returns the repository.
-func (m *Mirror) GetRepository(ctx context.Context) *Repository {
-	if m.Repo != nil {
-		return m.Repo
+func (m *Mirror) LoadRepo(ctx context.Context) (err error) {
+	if m.Repo == nil {
+		m.Repo, err = GetRepositoryByID(ctx, m.RepoID)
 	}
-	var err error
-	m.Repo, err = GetRepositoryByID(ctx, m.RepoID)
-	if err != nil {
-		log.Error("getRepositoryByID[%d]: %v", m.ID, err)
-	}
-	return m.Repo
+	return err
 }
 
 // GetRemoteName returns the name of the remote.
@@ -100,7 +100,7 @@ func GetMirrorByRepoID(ctx context.Context, repoID int64) (*Mirror, error) {
 
 // UpdateMirror updates the mirror
 func UpdateMirror(ctx context.Context, m *Mirror) error {
-	_, err := db.GetEngine(ctx).ID(m.ID).AllCols().Update(m)
+	_, err := db.GetEngine(ctx).ID(m.ID).AllCols().Omit("use_owner_ssh_key").Update(m) // a stale struct must not undo a transfer's unbind
 	return err
 }
 
@@ -108,6 +108,24 @@ func UpdateMirror(ctx context.Context, m *Mirror) error {
 func TouchMirror(ctx context.Context, m *Mirror) error {
 	m.UpdatedUnix = timeutil.TimeStampNow()
 	_, err := db.GetEngine(ctx).ID(m.ID).Cols("updated_unix").Update(m)
+	return err
+}
+
+func UpdateMirrorSyncStatus(ctx context.Context, m *Mirror) error {
+	_, err := db.GetEngine(ctx).ID(m.ID).Cols("updated_unix", "next_update_unix", "last_sync_unix").Update(m)
+	return err
+}
+
+func UpdateMirrorUseOwnerSSHKey(ctx context.Context, m *Mirror) error {
+	_, err := db.GetEngine(ctx).ID(m.ID).Cols("use_owner_ssh_key").Update(m)
+	return err
+}
+
+func UnbindOwnerSSHKey(ctx context.Context, repoID int64) error {
+	if _, err := db.GetEngine(ctx).Where("repo_id=?", repoID).Cols("use_owner_ssh_key").Update(&Mirror{}); err != nil {
+		return err
+	}
+	_, err := db.GetEngine(ctx).Where("repo_id=?", repoID).Cols("use_owner_ssh_key").Update(&PushMirror{})
 	return err
 }
 

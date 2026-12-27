@@ -25,7 +25,7 @@ import (
 )
 
 // prepareContextForProfileBigAvatar set the context for big avatar view on the profile page
-func prepareContextForProfileBigAvatar(ctx *context.Context) {
+func prepareContextForProfileBigAvatar(ctx *context.Context) error {
 	ctx.Data["IsFollowing"] = ctx.Doer != nil && user_model.IsFollowing(ctx, ctx.Doer.ID, ctx.ContextUser.ID)
 	ctx.Data["ShowUserEmail"] = setting.UI.ShowUserEmail && ctx.ContextUser.Email != "" && ctx.IsSigned && !ctx.ContextUser.KeepEmailPrivate
 	if setting.Service.UserLocationMapURL != "" {
@@ -34,8 +34,7 @@ func prepareContextForProfileBigAvatar(ctx *context.Context) {
 	if len(ctx.ContextUser.Description) != 0 {
 		content, err := markdown.RenderString(markup.NewRenderContext(ctx).WithMetas(markup.ComposeSimpleDocumentMetas()), ctx.ContextUser.Description)
 		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
+			return err
 		}
 		ctx.Data["RenderedDescription"] = content
 	}
@@ -50,8 +49,7 @@ func prepareContextForProfileBigAvatar(ctx *context.Context) {
 		},
 	})
 	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+		return err
 	}
 	if len(orgs) > setting.UI.User.OrgPagingNum {
 		orgs = orgs[:setting.UI.User.OrgPagingNum]
@@ -62,8 +60,7 @@ func prepareContextForProfileBigAvatar(ctx *context.Context) {
 
 	badges, _, err := user_model.GetUserBadges(ctx, ctx.ContextUser)
 	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+		return err
 	}
 	ctx.Data["Badges"] = badges
 
@@ -78,9 +75,10 @@ func prepareContextForProfileBigAvatar(ctx *context.Context) {
 	if ctx.Doer != nil {
 		ctx.Data["UserBlocking"], err = user_model.GetBlocking(ctx, ctx.Doer.ID, ctx.ContextUser.ID)
 		if err != nil && !errors.Is(err, util.ErrNotExist) {
-			ctx.ServerErrorAuto(err)
+			return err
 		}
 	}
+	return nil
 }
 
 func FindOwnerProfileReadme(ctx *context.Context, doer *user_model.User, optProfileRepoName ...string) (profileDbRepo *repo_model.Repository, profileReadmeBlob *git.Blob) {
@@ -102,7 +100,7 @@ func FindOwnerProfileReadme(ctx *context.Context, doer *user_model.User, optProf
 		return nil, nil
 	}
 
-	profileGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, profileDbRepo)
+	profileGitRepo, err := git.RepositoryFromRequestContext(ctx, profileDbRepo)
 	if err != nil {
 		log.Error("FindOwnerProfileReadme failed to OpenRepository: %v", err)
 		return nil, nil
@@ -150,7 +148,9 @@ func RenderUserOrgHeader(ctx *context.Context) (result *PrepareOwnerHeaderResult
 	} else {
 		_, profileReadmeBlob := FindOwnerProfileReadme(ctx, ctx.Doer)
 		ctx.Data["HasUserProfileReadme"] = profileReadmeBlob != nil
-		prepareContextForProfileBigAvatar(ctx)
+		if err := prepareContextForProfileBigAvatar(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return result, nil
 }

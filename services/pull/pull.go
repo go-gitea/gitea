@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
@@ -30,6 +29,7 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -43,6 +43,11 @@ import (
 
 func getPullWorkingLockKey(prID int64) string {
 	return fmt.Sprintf("pull_working_%d", prID)
+}
+
+// getPullReviewLockKey guards the reviews, the head and the target branch while they are compared, never take the working lock while holding it
+func getPullReviewLockKey(prID int64) string {
+	return fmt.Sprintf("pull_review_%d", prID)
 }
 
 type NewPullRequestOptions struct {
@@ -108,7 +113,6 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 
 	assigneeCommentMap := make(map[int64]*issues_model.Comment)
 	assignees := make(map[int64]*user_model.User)
-	var reviewNotifiers []*issue_service.ReviewRequestNotifier
 	var addedProjectIDs []int64
 	err = db.WithTx(ctx, func(ctx context.Context) error {
 		err := issues_model.NewPullRequest(ctx, repo, issue, labelIDs, uuids, pr)
@@ -156,13 +160,6 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 		if _, _, err := CreatePushPullComment(ctx, issue.Poster, pr, git.BranchPrefix+pr.BaseBranch, pr.GetGitHeadRefName(), false); err != nil {
 			return err
 		}
-
-		if !pr.IsWorkInProgress(ctx) {
-			reviewNotifiers, err = issue_service.PullRequestCodeOwnersReview(ctx, pr)
-			if err != nil {
-				return err
-			}
-		}
 		return nil
 	})
 	if err != nil {
@@ -178,6 +175,10 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 		log.Error("UpdateMergeRef for %-v: %v", pr, err)
 	}
 
+	reviewNotifiers, err := issue_service.PullRequestCodeOwnersReview(ctx, pr)
+	if err != nil { // an invalid CODEOWNERS file must not prevent the pull request that fixes it
+		log.Error("PullRequestCodeOwnersReview: %v", err)
+	}
 	issue_service.ReviewRequestNotify(ctx, issue, issue.Poster, reviewNotifiers)
 
 	// Request reviews, these should be requested before other notifications because they will add request reviews record
@@ -329,6 +330,12 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 		return err
 	}
 
+	releaseReviews, err := globallock.Lock(ctx, getPullReviewLockKey(pr.ID))
+	if err != nil {
+		return err
+	}
+	defer releaseReviews()
+
 	// Set new target branch
 	oldBranch := pr.BaseBranch
 	pr.BaseBranch = targetBranch
@@ -344,6 +351,7 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 		pr.Status = issues_model.PullRequestStatusMergeable
 	}
 
+	var dismissComments []*issues_model.Comment
 	// add first push codes comment
 	err = db.WithTx(ctx, func(ctx context.Context) error {
 		// The UPDATE acquires the transaction lock, if the UPDATE succeeds, it should have updated one row (the "base_branch" is changed)
@@ -369,6 +377,10 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 		pr.Issue.PullRequest = pr
 		if err := issues_model.RecalculateReviewsOfficial(ctx, pr.Issue); err != nil {
 			return fmt.Errorf("RecalculateReviewsOfficial: %w", err)
+		}
+		// even with the same merge base: it can have changed since the reviews if the old target branch was rewound
+		if dismissComments, err = markReviewsStale(ctx, doer, pr); err != nil {
+			return err
 		}
 
 		// Create comment
@@ -398,9 +410,100 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 	if err != nil {
 		return err
 	}
+	releaseReviews()
 	releaser()
+	notifyDismissedReviews(ctx, doer, dismissComments)
+	if err := SyncCodeComments(ctx, pr); err != nil { // comments on old lines refer to the merge base
+		log.Error("SyncCodeComments: %v", err)
+	}
 	notify_service.PullRequestChangeTargetBranch(ctx, doer, pr, oldBranch, oldSHAs[pr.BaseRepoID])
 	return nil
+}
+
+// ReopenPullRequest reopens a closed pull request unless another one is open for the same branches or its head branch is gone
+func ReopenPullRequest(ctx context.Context, issue *issues_model.Issue, doer *user_model.User) error {
+	if err := issue.LoadPullRequest(ctx); err != nil {
+		return err
+	}
+	pr := issue.PullRequest
+	if other, err := issues_model.GetUnmergedPullRequest(ctx, pr.HeadRepoID, pr.BaseRepoID, pr.HeadBranch, pr.BaseBranch, pr.Flow); err == nil {
+		if err := issue.LoadRepo(ctx); err != nil {
+			return err
+		}
+		return util.ErrorWrapTranslatable(issues_model.ErrPullRequestAlreadyExists{
+			ID:         other.ID,
+			IssueID:    other.Index,
+			HeadRepoID: other.HeadRepoID,
+			BaseRepoID: other.BaseRepoID,
+			HeadBranch: other.HeadBranch,
+			BaseBranch: other.BaseBranch,
+		}, "repo.pulls.open_unmerged_pull_exists_link", htmlutil.HTMLFormat(`<a href="%s/pulls/%d">#%d</a>`, issue.Repo.Link(), other.Index, other.Index))
+	} else if !issues_model.IsErrPullRequestNotExist(err) {
+		return err
+	}
+	if pr.Flow == issues_model.PullRequestFlowGithub {
+		headBranch, err := git_model.GetBranchExisting(ctx, pr.HeadRepoID, pr.HeadBranch)
+		if git_model.IsErrBranchNotExist(err) {
+			return util.ErrorWrapTranslatable(err, "repo.pulls.cant_reopen_deleted_branch")
+		} else if err != nil {
+			return err
+		}
+		if err := headBranch.LoadPusher(ctx); err != nil {
+			return err
+		}
+		pusher := headBranch.Pusher
+		if pusher == nil {
+			pusher = doer
+		}
+		if err := syncReopenedPullHead(ctx, pr, pusher); err != nil {
+			return fmt.Errorf("syncReopenedPullHead: %w", err)
+		}
+	}
+	// the last check result may be for an older head
+	if !markPullRequestStatusAsChecking(ctx, pr) {
+		return util.ErrorWrap(util.ErrInvalidArgument, "pull request status has changed")
+	}
+	return issue_service.ReopenIssue(ctx, issue, doer, "")
+}
+
+// syncReopenedPullHead catches up on the pushes to the head branch, they are not processed while the pull request is closed
+func syncReopenedPullHead(ctx context.Context, pr *issues_model.PullRequest, pusher *user_model.User) error {
+	oldCommitID, newCommitID, err := syncPullHead(ctx, pusher, pr)
+	if err != nil || oldCommitID == "" || oldCommitID == newCommitID {
+		return err
+	}
+
+	_, _, err = gitcmd.NewCommand("merge-base", "--is-ancestor").AddDynamicArguments(oldCommitID, newCommitID).WithRepo(pr.BaseRepo).RunStdString(ctx)
+	if err != nil && !gitcmd.IsErrorExitCode(err, 1) {
+		return err
+	}
+	isForcePush := err != nil
+	comment, created, err := CreatePushPullComment(ctx, pusher, pr, oldCommitID, newCommitID, isForcePush)
+	if err != nil {
+		log.Error("CreatePushPullComment: %v", err)
+	} else if created {
+		notify_service.PullRequestPushCommits(ctx, pusher, pr, comment)
+	}
+	if err := SyncCodeComments(ctx, pr); err != nil {
+		log.Error("SyncCodeComments: %v", err)
+	}
+	return nil
+}
+
+// syncReviews marks the reviews as stale and dismisses the approvals if configured, unless both heads have the same content
+func syncReviews(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldHeadCommitID, newHeadCommitID string) ([]*issues_model.Comment, error) {
+	changed, err := checkIfPRContentChanged(ctx, pr, oldHeadCommitID, newHeadCommitID)
+	if ctx.Err() != nil { // a shutdown must not dismiss approvals
+		return nil, ctx.Err()
+	} else if err != nil {
+		log.Error("checkIfPRContentChanged %-v: %v", pr, err) // approvals must not outlive content that couldn't be compared
+	} else if !changed {
+		return nil, nil
+	}
+
+	return db.WithTx2(ctx, func(ctx context.Context) ([]*issues_model.Comment, error) {
+		return markReviewsStale(ctx, doer, pr)
+	})
 }
 
 // RemoveScheduledAutoMerge cancels a previously scheduled pull request
@@ -454,8 +557,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 		// left to the sync task of the push: a conflict check without the sync could make them mergeable too early
 		var headBranchPRs issues_model.PullRequestList
 		if opts.IsSync {
-			// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
-			headBranchPRs, err = issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, opts.RepoID, opts.Branch)
+			headBranchPRs, err = getPullRequestsToSync(ctx, opts.RepoID, opts.Branch)
 			if err != nil {
 				log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", opts.RepoID, opts.Branch, err)
 				return
@@ -464,17 +566,15 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 
 		releasePRLocks := make([]globallock.ReleaseFunc, 0, len(headBranchPRs))
 		checkingPRIDs := make([]int64, 0, len(headBranchPRs))
+		syncedPRs := make(issues_model.PullRequestList, 0, len(headBranchPRs))
 		for _, pr := range headBranchPRs {
 			log.Trace("Updating PR[%d]: composing new test task", pr.ID)
 			pr.HeadRepo = repo // avoid loading again
-			if pr.Flow == issues_model.PullRequestFlowGithub {
-				if err := PushToBaseRepo(ctx, pr); err != nil {
-					log.Error("PushToBaseRepo: %v", err)
-					continue
-				}
-			} else {
+			if _, _, err := syncPullHead(ctx, opts.Doer, pr); err != nil {
+				log.Error("syncPullHead: %v", err)
 				continue
 			}
+			syncedPRs = append(syncedPRs, pr)
 
 			// create push comment before check pull request status,
 			// then when the status is mergeable, the comment is already in database, to make testing easy and stable
@@ -486,7 +586,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			}
 
 			// held until the pull request is synchronized: the conflict check takes this lock, so the pull request
-			// can't become mergeable before stale approvals are dismissed and the status checks of the new head are created
+			// can't become mergeable before the status checks of the new head are created
 			release, err := globallock.Lock(ctx, getPullWorkingLockKey(pr.ID))
 			if err != nil {
 				log.Error("Lock %-v: %v", pr, err) // still checked after the sync, or its conflict status would stay stale
@@ -499,37 +599,24 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 		}
 
 		if opts.IsSync {
-			if err = headBranchPRs.LoadAttributes(ctx); err != nil {
+			if err = syncedPRs.LoadAttributes(ctx); err != nil {
 				log.Error("PullRequestList.LoadAttributes: %v", err)
 			}
-			if invalidationErr := InvalidateCodeComments(ctx, headBranchPRs, repo, opts.Branch); invalidationErr != nil {
-				log.Error("InvalidateCodeComments: %v", invalidationErr)
-			}
 			if err == nil {
-				for _, pr := range headBranchPRs {
+				for _, pr := range syncedPRs {
 					objectFormat := git.ObjectFormatFromName(pr.BaseRepo.ObjectFormatName)
 					if opts.NewCommitID != "" && opts.NewCommitID != objectFormat.EmptyObjectID().String() {
-						changed, newMergeBase, err := checkIfPRContentChanged(ctx, pr, opts.OldCommitID, opts.NewCommitID)
+						newMergeBase, err := git.MergeBase(ctx, pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
 						if err != nil {
-							log.Error("checkIfPRContentChanged: %v", err)
-							changed = true // approvals must not outlive content that couldn't be compared
-						}
-						if newMergeBase != "" && pr.MergeBase != newMergeBase {
+							log.Error("MergeBase %-v: %v", pr, err)
+						} else if pr.MergeBase != newMergeBase {
 							pr.MergeBase = newMergeBase
 							if _, err := pr.UpdateColsIfNotMerged(ctx, "merge_base"); err != nil {
 								log.Error("Update merge base for %-v: %v", pr, err)
 							}
 						}
-						if changed {
-							if err := MarkReviewsAsStale(ctx, opts.Doer, pr); err != nil {
-								log.Error("MarkReviewsAsStale: %v", err)
-							}
-						}
-						if err := issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, opts.NewCommitID); err != nil {
-							log.Error("MarkReviewsAsNotStale: %v", err)
-						}
-						if err = syncCommitDivergence(ctx, pr); err != nil {
-							log.Error("syncCommitDivergence: %v", err)
+						if err := SyncCodeComments(ctx, pr); err != nil {
+							log.Error("SyncCodeComments: %v", err)
 						}
 					}
 
@@ -582,21 +669,11 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 
 // checkIfPRContentChanged checks if diff to target branch has changed by push
 // A commit can be considered to leave the PR untouched if the patch/diff with its merge base is unchanged
-func checkIfPRContentChanged(ctx context.Context, pr *issues_model.PullRequest, oldCommitID, newCommitID string) (hasChanged bool, mergeBase string, err error) {
-	prCtx, cancel, err := createTemporaryRepoForPR(ctx, pr) // FIXME: why it still needs to create a temp repo, since the alongside calls like GetDiverging doesn't do so anymore
-	if err != nil {
-		log.Error("CreateTemporaryRepoForPR %-v: %v", pr, err)
-		return false, "", err
+func checkIfPRContentChanged(ctx context.Context, pr *issues_model.PullRequest, oldCommitID, newCommitID string) (bool, error) {
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		return false, err
 	}
-	defer cancel()
-
-	mergeBase, err = git.MergeBase(ctx, pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
-	if err != nil {
-		return false, "", fmt.Errorf("GetMergeBase: %w", err)
-	}
-
-	hasChanged, err = checkIfHeadContentChanged(ctx, prCtx.tmpRepo, tmpRepoBaseBranch, oldCommitID, newCommitID)
-	return hasChanged, mergeBase, err
+	return checkIfHeadContentChanged(ctx, pr.BaseRepo, git.BranchPrefix+pr.BaseBranch, oldCommitID, newCommitID)
 }
 
 // checkIfHeadContentChanged reports whether a push changed what the head applies to the base branch, undecidable cases count as changed
@@ -639,30 +716,127 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 	}
 }
 
+// canPosterReadHeadRepo reports whether head commits may be copied to the base repository, where the poster could read them
+func canPosterReadHeadRepo(ctx context.Context, pr *issues_model.PullRequest) (bool, error) {
+	if pr.IsSameRepo() || pr.IssueID == 0 { // the doer's permission is checked before a pull request is created
+		return true, nil
+	}
+	if err := pr.LoadHeadRepo(ctx); err != nil {
+		return false, err
+	} else if pr.HeadRepo == nil {
+		return false, repo_model.ErrRepoNotExist{ID: pr.HeadRepoID}
+	}
+	if err := pr.LoadIssue(ctx); err != nil {
+		return false, err
+	}
+	if err := pr.Issue.LoadPoster(ctx); err != nil {
+		return false, err
+	}
+	perm, err := access_model.GetIndividualUserRepoPermission(ctx, pr.HeadRepo, pr.Issue.Poster)
+	return perm.CanRead(unit.TypeCode), err
+}
+
+// getPullRequestsToSync returns the open pull requests that follow pushes to the head branch
+func getPullRequestsToSync(ctx context.Context, headRepoID int64, headBranch string) (issues_model.PullRequestList, error) {
+	prs, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, headRepoID, headBranch)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(prs, func(pr *issues_model.PullRequest) bool {
+		canRead, err := canPosterReadHeadRepo(ctx, pr)
+		if err != nil {
+			log.Error("canPosterReadHeadRepo %-v: %v", pr, err)
+		}
+		return !canRead
+	}), nil
+}
+
 // PushToBaseRepo fetches the head branch commit into the base repository and points the PR head ref at it.
 // FIXME: Only update refs that actually changed?
 func PushToBaseRepo(ctx context.Context, pr *issues_model.PullRequest) error {
 	log.Trace("PushToBaseRepo[%d]: updating base repo ref '%s'", pr.BaseRepoID, pr.GetGitHeadRefName())
 
-	if err := pr.LoadHeadRepo(ctx); err != nil {
+	headCommitID, err := fetchHeadCommit(ctx, pr)
+	if err != nil {
 		return err
+	}
+	return updateHeadRef(ctx, pr, headCommitID)
+}
+
+// syncPullHead points the head ref in the base repo at the head branch commit. The old commit is empty if there was no head ref.
+func syncPullHead(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) (oldCommitID, newCommitID string, err error) {
+	release, err := globallock.Lock(ctx, getPullReviewLockKey(pr.ID))
+	if err != nil {
+		return "", "", err
+	}
+	defer release()
+
+	if newCommitID, err = fetchHeadCommit(ctx, pr); err != nil { // inside the lock, or an older head could replace a newer one
+		return "", "", err
+	}
+	if oldCommitID, err = git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName()); err != nil && !git.IsErrNotExist(err) {
+		return "", "", err
+	}
+	if oldCommitID == newCommitID {
+		return oldCommitID, newCommitID, nil
+	}
+	comments, err := movePullHead(ctx, doer, pr, oldCommitID, newCommitID)
+	release()
+	notifyDismissedReviews(ctx, doer, comments)
+	return oldCommitID, newCommitID, err
+}
+
+// movePullHead handles the reviews first, the moved head can be merged. The caller must hold the review lock and notify about the comments even on error.
+func movePullHead(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldCommitID, newCommitID string) ([]*issues_model.Comment, error) {
+	comments, err := syncReviews(ctx, doer, pr, oldCommitID, newCommitID)
+	if err != nil {
+		return nil, err
+	}
+	if err := updateHeadRef(ctx, pr, newCommitID); err != nil {
+		return comments, err
+	}
+	if err := syncCommitDivergence(ctx, pr); err != nil {
+		log.Error("syncCommitDivergence %-v: %v", pr, err)
+	}
+	return comments, nil
+}
+
+func notifyDismissedReviews(ctx context.Context, doer *user_model.User, comments []*issues_model.Comment) {
+	for _, comment := range comments {
+		notify_service.PullReviewDismiss(ctx, doer, comment.Review, comment)
+	}
+}
+
+// fetchHeadCommit fetches the head branch commit into the base repository without moving the PR head ref
+func fetchHeadCommit(ctx context.Context, pr *issues_model.PullRequest) (string, error) {
+	if err := pr.LoadHeadRepo(ctx); err != nil {
+		return "", err
 	}
 	if err := pr.LoadBaseRepo(ctx); err != nil {
-		return err
+		return "", err
 	}
 	if err := pr.LoadIssue(ctx); err != nil {
-		return err
+		return "", err
+	}
+	if canRead, err := canPosterReadHeadRepo(ctx, pr); err != nil {
+		return "", err
+	} else if !canRead {
+		return "", util.NewPermissionDeniedErrorf("the poster of the pull request can't read the head repository")
 	}
 
 	headCommitID, err := git.GetFullCommitID(ctx, pr.HeadRepo, git.BranchPrefix+pr.HeadBranch)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// fetch, not push: pushing objects FetchRemoteTempCommit already fetched races background repacks
 	if err := git.FetchRemoteTempCommit(ctx, pr.BaseRepo, pr.HeadRepo, headCommitID); err != nil {
-		return fmt.Errorf("unable to fetch head branch %s:%s into base repo %s, err: %w",
+		return "", fmt.Errorf("unable to fetch head branch %s:%s into base repo %s, err: %w",
 			pr.HeadRepo.FullName(), pr.HeadBranch, pr.BaseRepo.FullName(), err)
 	}
+	return headCommitID, nil
+}
+
+func updateHeadRef(ctx context.Context, pr *issues_model.PullRequest, headCommitID string) error {
 	if err := git.UpdateRef(ctx, pr.BaseRepo, pr.GetGitHeadRefName(), headCommitID); err != nil {
 		return err
 	}
@@ -672,28 +846,25 @@ func PushToBaseRepo(ctx context.Context, pr *issues_model.PullRequest) error {
 
 // UpdatePullsRefs update all the PRs head file pointers like /refs/pull/1/head so that it will be dependent by other operations
 func UpdatePullsRefs(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, branch string, pullRequestID int64) {
-	// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
-	prs, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, repo.ID, branch)
+	prs, err := getPullRequestsToSync(ctx, repo.ID, branch)
 	if err != nil {
 		log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", repo.ID, branch, err)
-	} else {
-		for _, pr := range prs {
-			log.Trace("Updating PR[%d]: composing new test task", pr.ID)
-			if pr.Flow == issues_model.PullRequestFlowGithub {
-				if pr.ID != pullRequestID { // "update branch" adds no content of the pusher
-					if err := DisableAutoMergeIfNotWriter(ctx, doer, pr, "pushed_by_non_writer"); err != nil {
-						log.Error("DisableAutoMergeIfNotWriter: %v", err)
-					}
-				}
-				if err := PushToBaseRepo(ctx, pr); err != nil {
-					log.Error("PushToBaseRepo: %v", err)
-				}
+		return
+	}
+	for _, pr := range prs {
+		log.Trace("Updating PR[%d]: composing new test task", pr.ID)
+		if pr.ID != pullRequestID { // "update branch" adds no content of the pusher
+			if err := DisableAutoMergeIfNotWriter(ctx, doer, pr, "pushed_by_non_writer"); err != nil {
+				log.Error("DisableAutoMergeIfNotWriter: %v", err)
 			}
+		}
+		if _, _, err := syncPullHead(ctx, doer, pr); err != nil {
+			log.Error("syncPullHead: %v", err)
 		}
 	}
 }
 
-// UpdateRefForAgit update refs/pull/id/head directly for agit flow pull request
+// UpdateRefForAgit update refs/pull/id/head directly for a new agit flow pull request
 func UpdateRefForAgit(ctx context.Context, pr *issues_model.PullRequest) (err error) {
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return err
@@ -702,7 +873,33 @@ func UpdateRefForAgit(ctx context.Context, pr *issues_model.PullRequest) (err er
 		return fmt.Errorf("unable to update ref %s for base repo %s, err: %w", pr.GetGitHeadRefName(), pr.BaseRepo.FullName(), err)
 	}
 	websocket_service.PublishPullHead(pr.ID)
+	if err := SyncCodeComments(ctx, pr); err != nil {
+		log.Error("SyncCodeComments: %v", err)
+	}
 	return syncCommitDivergence(ctx, pr)
+}
+
+// SyncAgitPullHead moves the head ref of an existing agit flow pull request, it fails if the ref isn't at oldCommitID anymore
+func SyncAgitPullHead(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldCommitID, newCommitID string) error {
+	release, err := globallock.Lock(ctx, getPullReviewLockKey(pr.ID))
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	if _, err := ResolveHeadCommitID(ctx, pr, oldCommitID); err != nil {
+		return err
+	}
+	comments, err := movePullHead(ctx, doer, pr, oldCommitID, newCommitID)
+	release()
+	notifyDismissedReviews(ctx, doer, comments)
+	if err != nil {
+		return err
+	}
+	if err := SyncCodeComments(ctx, pr); err != nil {
+		log.Error("SyncCodeComments: %v", err)
+	}
+	return nil
 }
 
 // retargetBranchPulls change target branch for all pull requests whose base branch is the branch
@@ -848,11 +1045,11 @@ func GetSquashMergeCommitMessages(ctx context.Context, pr *issues_model.PullRequ
 		}
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.HeadRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
 	if err != nil {
 		return "", err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	var headCommitRef git.RefName
 	if pr.Flow == issues_model.PullRequestFlowGithub {
@@ -1064,11 +1261,11 @@ func IsHeadEqualWithBranch(ctx context.Context, pr *issues_model.PullRequest, br
 	if err = pr.LoadBaseRepo(ctx); err != nil {
 		return false, err
 	}
-	baseGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	baseGitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return false, err
 	}
-	defer closer.Close()
+	defer baseGitRepo.Close()
 
 	baseCommit, err := baseGitRepo.GetBranchCommit(ctx, branchName)
 	if err != nil {
@@ -1082,13 +1279,11 @@ func IsHeadEqualWithBranch(ctx context.Context, pr *issues_model.PullRequest, br
 	if pr.HeadRepoID == pr.BaseRepoID {
 		headGitRepo = baseGitRepo
 	} else {
-		var closer io.Closer
-
-		headGitRepo, closer, err = git.RepositoryFromContextOrOpen(ctx, pr.HeadRepo)
+		headGitRepo, err = git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
 		if err != nil {
 			return false, err
 		}
-		defer closer.Close()
+		defer headGitRepo.Close()
 	}
 
 	var headCommit *git.Commit

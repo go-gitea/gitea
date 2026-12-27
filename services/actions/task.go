@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 
 	"go.yaml.in/yaml/v4"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -59,11 +59,21 @@ func TryPickTask(ctx context.Context, runner *actions_model.ActionRunner) (task 
 // releaseTaskForRunnerCleanup releases a claimed task using a fresh, bounded context. The request context
 // is typically already canceled when we reach the release paths below, and a DB transaction on a canceled
 // context fails immediately, which would strand the claimed job in running state.
-func releaseTaskForRunnerCleanup(t *actions_model.ActionTask) {
+// If the payload of the job can never be assembled, the job fails, otherwise every poll would claim it again before all later jobs.
+func releaseTaskForRunnerCleanup(t *actions_model.ActionTask, cause error) {
 	ctx, cancel := context.WithTimeout(graceful.GetManager().ShutdownContext(), 10*time.Second)
 	defer cancel()
-	if relErr := actions_model.ReleaseTaskForRunner(ctx, t); relErr != nil {
-		log.Error("ReleaseTaskForRunner [task_id: %d]: %v", t.ID, relErr)
+	unbuildable := errors.Is(cause, util.ErrInvalidArgument)
+	job, err := actions_model.ReleaseTaskForRunner(ctx, t, util.Iif(unbuildable, actions_model.StatusFailure, actions_model.StatusWaiting))
+	if err != nil {
+		log.Error("ReleaseTaskForRunner [task_id: %d]: %v", t.ID, err)
+		return
+	}
+	if unbuildable {
+		if err := upsertJobErrorSummary(ctx, job, "job", cause); err != nil {
+			log.Error("upsertJobErrorSummary [job_id: %d]: %v", job.ID, err)
+		}
+		notifyAndEmitFinishedJobs(ctx, []*actions_model.ActionRunJob{job})
 	}
 }
 
@@ -110,9 +120,9 @@ func PickTask(ctx context.Context, runner *actions_model.ActionRunner) (*runnerv
 	task, job, err = buildRunnerTask(ctx, t)
 	if err != nil {
 		// The job was already claimed but assembling its payload failed; release the
-		// claim so the job returns to the waiting queue instead of being stranded in
+		// claim so the job returns to the waiting queue or fails instead of being stranded in
 		// running state with no runner ever executing it.
-		releaseTaskForRunnerCleanup(t)
+		releaseTaskForRunnerCleanup(t, err)
 		return nil, false, err
 	}
 	actionTask = t
@@ -128,7 +138,7 @@ func PickTask(ctx context.Context, runner *actions_model.ActionRunner) (*runnerv
 	// The job is claimed and its payload assembled, but if the request context was cancelled meanwhile, response can no longer reach the runner.
 	// Release the claim so another runner can pick the job up.
 	if err := ctx.Err(); err != nil {
-		releaseTaskForRunnerCleanup(t)
+		releaseTaskForRunnerCleanup(t, err)
 		return nil, false, err
 	}
 
@@ -189,7 +199,7 @@ func runnerWorkflowPayload(ctx context.Context, job *actions_model.ActionRunJob)
 	var sourceSHA string
 	for _, step := range parsedJob.Steps {
 		uses, err := model.ParseActionUses(step.Uses)
-		if err != nil || uses.Kind != model.ActionUsesSelfRepo || strings.Contains(step.Uses, "${{") {
+		if err != nil || uses.Kind != model.ActionUsesSelfRepo {
 			continue
 		}
 		if source == nil {

@@ -29,7 +29,7 @@ func TestRepoDownloadArchive(t *testing.T) {
 	defer test.MockVariableValue(&testWebRoutes, routers.NormalRoutes())()
 
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommit{{
+	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommand{{
 		Ref: "refs/heads/archive-test",
 		Files: []git.FastImportFile{
 			{Path: "a.txt", Content: "root text file\n"},

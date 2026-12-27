@@ -37,7 +37,7 @@ func TestRepository_CommitQueries(t *testing.T) {
 			for _, testCase := range testCases {
 				commit, err := bareRepo1.GetCommit(t.Context(), testCase.CommitID)
 				assert.NoError(t, err)
-				branches, err := getCommitBranchNames(t.Context(), bareRepo1, commit.ID.String(), 2, nil)
+				branches, err := getCommitRefNames(t.Context(), bareRepo1, commit.ID.String(), 2, BranchPrefix)
 				assert.NoError(t, err)
 				assert.Equal(t, testCase.ExpectedBranches, branches)
 			}

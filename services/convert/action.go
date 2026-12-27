@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path"
 	"slices"
+	"time"
 
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	actions_model "gitea.dev/models/actions"
@@ -553,7 +554,7 @@ func ToActionArtifact(repo *repo_model.Repository, art *actions_model.ActionArti
 		ArchiveDownloadURL: url + "/zip",
 		CreatedAt:          art.CreatedUnix.AsLocalTime(),
 		UpdatedAt:          art.UpdatedUnix.AsLocalTime(),
-		ExpiresAt:          art.ExpiredUnix.AsLocalTime(),
+		ExpiresAt:          art.ExpiredUnix.AsTimePtrInLocation(time.Local),
 		WorkflowRun: &api.ActionWorkflowRun{
 			ID:           art.RunID,
 			RepositoryID: art.RepoID,

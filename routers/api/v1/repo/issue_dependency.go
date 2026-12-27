@@ -69,8 +69,6 @@ func GetIssueDependencies(ctx *context.APIContext) {
 
 	listOptions := utils.GetListOptions(ctx)
 
-	canWrite := ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
-
 	blockerIssues := make([]*issues_model.Issue, 0, min(listOptions.PageSize, setting.API.MaxResponseItems))
 
 	// Get the issues this issue depends on, i.e. the `<#b>`: `<issue> <- <#b>`
@@ -100,35 +98,11 @@ func GetIssueDependencies(ctx *context.APIContext) {
 			repoPerms[blocker.RepoID] = perm
 		}
 
-		// check permission
-		if !perm.CanReadIssuesOrPulls(blocker.Issue.IsPull) {
-			if !canWrite {
-				hiddenBlocker := &issues_model.DependencyInfo{
-					Issue: issues_model.Issue{
-						Title: "HIDDEN",
-					},
-				}
-				blocker = hiddenBlocker
-			} else {
-				confidentialBlocker := &issues_model.DependencyInfo{
-					Issue: issues_model.Issue{
-						RepoID:   blocker.Issue.RepoID,
-						Index:    blocker.Index,
-						Title:    blocker.Title,
-						IsClosed: blocker.IsClosed,
-						IsPull:   blocker.IsPull,
-					},
-					Repository: repo_model.Repository{
-						ID:        blocker.Issue.Repo.ID,
-						Name:      blocker.Issue.Repo.Name,
-						OwnerName: blocker.Issue.Repo.OwnerName,
-					},
-				}
-				confidentialBlocker.Issue.Repo = &confidentialBlocker.Repository
-				blocker = confidentialBlocker
-			}
+		if perm.CanReadIssuesOrPulls(blocker.Issue.IsPull) {
+			blockerIssues = append(blockerIssues, &blocker.Issue)
+		} else {
+			blockerIssues = append(blockerIssues, &issues_model.Issue{Title: "HIDDEN"})
 		}
-		blockerIssues = append(blockerIssues, &blocker.Issue)
 	}
 	ctx.SetLinkHeader(total, listOptions.PageSize)
 	ctx.SetTotalCountHeader(total)
@@ -311,7 +285,7 @@ func GetIssueBlocks(ctx *context.APIContext) {
 	repoPerms := make(map[int64]access_model.Permission)
 	repoPerms[ctx.Repo.Repository.ID] = ctx.Repo.Permission
 
-	for _, depMeta := range util.PaginateSlice(deps, opts.Page, opts.PageSize) {
+	for _, depMeta := range deps {
 		// Get the permissions for this repository
 		// If the repo ID exists in the map, return the exist permissions
 		// else get the permission and add it to the map
@@ -337,7 +311,9 @@ func GetIssueBlocks(ctx *context.APIContext) {
 		issues = append(issues, &depMeta.Issue)
 	}
 
-	ctx.JSON(http.StatusOK, convert.ToAPIIssueList(ctx, ctx.Doer, issues))
+	ctx.SetLinkHeader(int64(len(issues)), opts.PageSize)
+	ctx.SetTotalCountHeader(int64(len(issues)))
+	ctx.JSON(http.StatusOK, convert.ToAPIIssueList(ctx, ctx.Doer, util.PaginateSlice(issues, opts.Page, opts.PageSize)))
 }
 
 // CreateIssueBlocking block the issue given in the body by the issue in path
@@ -516,6 +492,11 @@ func createIssueDependency(ctx *context.APIContext, target, dependency *issues_m
 	if !dependencyPerm.CanReadIssuesOrPulls(dependency.IsPull) {
 		// We can't read the dependency
 		ctx.APIErrorNotFound()
+		return
+	}
+
+	if target.Repo.OwnerID != dependency.Repo.OwnerID {
+		ctx.APIError(http.StatusBadRequest, "both issues must be in repositories of the same owner")
 		return
 	}
 

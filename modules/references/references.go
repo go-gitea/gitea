@@ -35,9 +35,6 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	ret.validNamePattern = regexp.MustCompile(`^[a-z0-9_.-]+$`)
 
 	// NOTE: All below regex matching do not perform any extra validation.
-	// Thus a link is produced even if the linked entity does not exist.
-	// While fast, this is also incorrect and leads to false positives.
-	// TODO: fix invalid linking issue
 
 	// mentionPattern matches all mentions in the form of "@user" or "@org/team"
 	ret.mentionPattern = regexp.MustCompile(`(?:\s|^|\(|\[)(@[-\w][-.\w]*?|@[-\w][-.\w]*?/[-\w][-.\w]*?)(?:\s|$|[:,;.?!](\s|$)|'|\)|\])`)
@@ -122,6 +119,7 @@ func PrioritizeActions(refs []IssueReference) {
 // is used. Otherwise, `#` and `!` are completely interchangeable.
 type RenderizableReference struct {
 	Issue          string
+	Index          int64
 	Owner          string
 	Name           string
 	CommitSha      string
@@ -420,27 +418,36 @@ type RenderizableReferenceFinder struct {
 
 // FindNumeric returns the first unvalidated reference found in a string.
 func (f *RenderizableReferenceFinder) FindNumeric(content string, start int, prOnly, crossLinkOnly bool) *RenderizableReference {
-	var match []int
-	if !crossLinkOnly {
-		match = f.numeric.find(content, start, func(suffix string) []int {
-			return findValidReferenceIndex(globalVars().issueNumericPattern, util.UnsafeStringToBytes(suffix), 0)
+	find := func(cached *forwardMatch, pattern *regexp.Regexp, requiredChars string) []int {
+		return cached.find(content, start, func(suffix string) []int {
+			if !strings.ContainsAny(suffix, requiredChars) { // the regexp is slow, skip texts which can't match
+				return nil
+			}
+			suffixBytes := util.UnsafeStringToBytes(suffix)
+			match := findValidReferenceIndex(pattern, suffixBytes, 0)
+			for prOnly && match != nil && !bytes.Contains(suffixBytes[match[2]:match[3]], []byte("!")) {
+				match = findValidReferenceIndex(pattern, suffixBytes, match[3])
+			}
+			return match
 		})
 	}
-	if match == nil {
-		match = f.crossNumeric.find(content, start, func(suffix string) []int {
-			return findValidReferenceIndex(globalVars().crossReferenceIssueNumericPattern, util.UnsafeStringToBytes(suffix), 0)
-		})
-		if match == nil {
-			return nil
+	match := find(&f.crossNumeric, globalVars().crossReferenceIssueNumericPattern, "/")
+	if !crossLinkOnly {
+		if numeric := find(&f.numeric, globalVars().issueNumericPattern, "#!"); match == nil || numeric != nil && numeric[2] < match[2] {
+			match = numeric
 		}
 	}
-	r := getCrossReference(util.UnsafeStringToBytes(content[start:]), match[2]-start, match[3]-start, false, prOnly)
+	if match == nil {
+		return nil
+	}
+	r := getCrossReference(util.UnsafeStringToBytes(content[start:]), match[2]-start, match[3]-start, false)
 	if r == nil {
 		return nil
 	}
 
 	return &RenderizableReference{
 		Issue:          r.issue,
+		Index:          r.index,
 		Owner:          r.owner,
 		Name:           r.name,
 		IsPull:         r.isPull,
@@ -521,7 +528,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 	// ...\s#ref1\s#ref2\s...	--> ...`\s#ref1\s`, (not) `#ref2,\s...`
 	for _, pattern := range []*regexp.Regexp{globalVars().issueNumericPattern, globalVars().crossReferenceIssueNumericPattern} {
 		for match := findValidReferenceIndex(pattern, content, 0); match != nil; match = findValidReferenceIndex(pattern, content, match[3]) {
-			if ref := getCrossReference(content, match[2], match[3], false, false); ref != nil {
+			if ref := getCrossReference(content, match[2], match[3], false); ref != nil {
 				if len(ret) == maxIssueReferences {
 					content = content[:match[2]] // An omitted issue's time must not go to an earlier issue.
 					break
@@ -557,7 +564,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 				continue
 			}
 			refBytes := []byte(parts[1] + "/" + parts[2] + sep + parts[4])
-			if ref := getCrossReference(refBytes, 0, len(refBytes), true, false); ref != nil {
+			if ref := getCrossReference(refBytes, 0, len(refBytes), true); ref != nil {
 				ref.refLocation = nil
 				// Detect closing/reopening keywords by finding the URL position in original content
 				if originalContent != nil {
@@ -617,15 +624,12 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 	return ret
 }
 
-func getCrossReference(content []byte, start, end int, fromLink, prOnly bool) *rawReference {
+func getCrossReference(content []byte, start, end int, fromLink bool) *rawReference {
 	sep := bytes.IndexAny(content[start:end], "#!")
 	if sep < 0 {
 		return nil
 	}
 	isPull := content[start+sep] == '!'
-	if prOnly && !isPull {
-		return nil
-	}
 	repo := string(content[start : start+sep])
 	issue := string(content[start+sep+1 : end])
 	index, err := strconv.ParseInt(issue, 10, 64)

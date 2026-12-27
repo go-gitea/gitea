@@ -6,6 +6,7 @@ package pull
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -31,6 +32,7 @@ import (
 	"gitea.dev/modules/gtprof"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/private"
 	"gitea.dev/modules/references"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
@@ -198,7 +200,21 @@ func (err ErrInvalidMergeStyle) Error() string {
 }
 
 func (err ErrInvalidMergeStyle) Unwrap() error {
-	return util.ErrInvalidArgument
+	return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.pulls.invalid_merge_option")
+}
+
+// HookDeclinedMessage excludes Gitea's own hook failures, which pass on retry
+func HookDeclinedMessage(err error) (string, bool) {
+	rejected, ok := errors.AsType[*git.ErrPushRejected](err)
+	if !ok || !strings.Contains(rejected.StdErr, "hook declined") {
+		return "", false
+	}
+	for line := range strings.Lines(rejected.Message) {
+		if strings.HasPrefix(line, private.InternalServerErrorPrefix) {
+			return "", false
+		}
+	}
+	return util.TruncateRunes(rejected.Message, 4096), true
 }
 
 func addTestPullRequestTaskAfterWebOperation(pr *issues_model.PullRequest, doer *user_model.User) {
@@ -319,6 +335,11 @@ func Merge(outerCtx context.Context, prID int64, doer *user_model.User, mergeSty
 		}
 
 		if !hasCommitBeenMerged {
+			// reviews and checks apply to the pull request's head ref, the head branch can be ahead of it
+			expectedHeadCommitID, err := ResolveHeadCommitID(ctx, pr, expectedHeadCommitID)
+			if err != nil {
+				return err
+			}
 			_, err = doMergeAndPush(ctx, pr, doer, mergeStyle, message, mergeAndPushOptions{
 				expectedHeadCommitID: expectedHeadCommitID,
 				onMergeCommitCreated: func(commitID string) error {
@@ -392,6 +413,16 @@ func handleCloseCrossReferences(ctx context.Context, pr *issues_model.PullReques
 		if err = ref.Issue.LoadRepo(ctx); err != nil {
 			return err
 		}
+		if ref.Issue.IsLocked { // the lock can be newer than the reference
+			if err = ref.LoadPoster(ctx); err != nil {
+				return err
+			}
+			if canWrite, err := canAnyWriteIssue(ctx, ref.Issue, doer, ref.Poster); err != nil {
+				return err
+			} else if !canWrite {
+				continue
+			}
+		}
 		if ref.RefAction == references.XRefActionCloses && !ref.Issue.IsClosed {
 			if err = issue_service.CloseIssue(ctx, ref.Issue, doer, pr.MergedCommitID); err != nil {
 				// Allow ErrDependenciesLeft
@@ -406,6 +437,16 @@ func handleCloseCrossReferences(ctx context.Context, pr *issues_model.PullReques
 		}
 	}
 	return nil
+}
+
+func canAnyWriteIssue(ctx context.Context, issue *issues_model.Issue, users ...*user_model.User) (bool, error) {
+	for _, user := range users {
+		perm, err := access_model.GetDoerRepoPermission(ctx, issue.Repo, user)
+		if err != nil || perm.CanWriteIssuesOrPulls(issue.IsPull) {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 type mergeAndPushOptions struct {
@@ -878,11 +919,19 @@ func MarkAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommi
 	return true, nil
 }
 
-func ShouldDeleteBranchAfterMerge(ctx context.Context, userOption *bool, repo *repo_model.Repository, pr *issues_model.PullRequest) (bool, error) {
+func ShouldDeleteBranchAfterMerge(ctx context.Context, doer *user_model.User, userOption *bool, repo *repo_model.Repository, pr *issues_model.PullRequest) (bool, error) {
 	if pr.Flow != issues_model.PullRequestFlowGithub {
 		// only support GitHub workflow (branch-based)
 		// for agit workflow, there is no branch, so nothing to delete
 		// TODO: maybe in the future, it should delete the "agit reference (refs/for/xxxx)"?
+		return false, nil
+	}
+
+	// auto merge and the merge queue delete the branch later without the limits of the doer's token
+	if err := pr.LoadHeadRepo(ctx); err != nil {
+		return false, err
+	}
+	if pr.HeadRepo != nil && !repo_model.DoerTokenAllowsRepo(ctx, doer, pr.HeadRepo) {
 		return false, nil
 	}
 

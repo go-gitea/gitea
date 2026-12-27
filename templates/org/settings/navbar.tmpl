@@ -1,5 +1,5 @@
 <div class="flex-container-nav">
-	<div class="ui fluid vertical menu">
+	<div class="ui vertical menu">
 		<div class="header item">{{ctx.Locale.Tr "org.settings"}}</div>
 		<a class="{{if .PageIsSettingsOptions}}active {{end}}item" href="{{.OrgLink}}/settings">
 			{{ctx.Locale.Tr "org.settings.options"}}
@@ -11,6 +11,9 @@
 		{{end}}
 		<a class="{{if .PageIsOrgSettingsLabels}}active {{end}}item" href="{{.OrgLink}}/settings/labels">
 			{{ctx.Locale.Tr "repo.labels"}}
+		</a>
+		<a class="{{if .PageIsOrgSettingsManagedSSHKey}}active {{end}}item" href="{{.OrgLink}}/settings/managed_ssh_key">
+			{{ctx.Locale.Tr "settings.managed_ssh_title"}}
 		</a>
 		{{if .EnableOAuth2}}
 		<a class="{{if .PageIsSettingsApplications}}active {{end}}item" href="{{.OrgLink}}/settings/applications">

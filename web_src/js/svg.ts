@@ -43,6 +43,7 @@ import octiconGitBranch from '../../public/assets/img/svg/octicon-git-branch.svg
 import octiconGitBranch24 from '../../public/assets/img/svg/octicon-git-branch-24.svg';
 import octiconGitCommit from '../../public/assets/img/svg/octicon-git-commit.svg';
 import octiconGitMerge from '../../public/assets/img/svg/octicon-git-merge.svg';
+import octiconGitMergeQueue from '../../public/assets/img/svg/octicon-git-merge-queue.svg';
 import octiconGitPullRequest from '../../public/assets/img/svg/octicon-git-pull-request.svg';
 import octiconGitPullRequestClosed from '../../public/assets/img/svg/octicon-git-pull-request-closed.svg';
 import octiconGitPullRequestDraft from '../../public/assets/img/svg/octicon-git-pull-request-draft.svg';
@@ -87,6 +88,7 @@ import octiconTable from '../../public/assets/img/svg/octicon-table.svg';
 import octiconTag from '../../public/assets/img/svg/octicon-tag.svg';
 import octiconTrash from '../../public/assets/img/svg/octicon-trash.svg';
 import octiconTriangleDown from '../../public/assets/img/svg/octicon-triangle-down.svg';
+import octiconUnfold from '../../public/assets/img/svg/octicon-unfold.svg';
 import octiconX from '../../public/assets/img/svg/octicon-x.svg';
 import octiconXCircle from '../../public/assets/img/svg/octicon-x-circle.svg';
 import octiconXCircle24 from '../../public/assets/img/svg/octicon-x-circle-24.svg';
@@ -136,6 +138,7 @@ const svgs = {
   'octicon-git-branch': [octiconGitBranch, octiconGitBranch24],
   'octicon-git-commit': octiconGitCommit,
   'octicon-git-merge': octiconGitMerge,
+  'octicon-git-merge-queue': octiconGitMergeQueue,
   'octicon-git-pull-request': octiconGitPullRequest,
   'octicon-git-pull-request-closed': octiconGitPullRequestClosed,
   'octicon-git-pull-request-draft': octiconGitPullRequestDraft,
@@ -179,6 +182,7 @@ const svgs = {
   'octicon-tag': octiconTag,
   'octicon-trash': octiconTrash,
   'octicon-triangle-down': octiconTriangleDown,
+  'octicon-unfold': octiconUnfold,
   'octicon-x': octiconX,
   'octicon-x-circle': [octiconXCircle, octiconXCircle24],
   'octicon-x-circle-fill': octiconXCircleFill,

@@ -11,6 +11,7 @@ import (
 
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -177,23 +178,32 @@ func TestGitDiffTree(t *testing.T) {
 	}
 }
 
-func TestGitDiffTreeRespectsDiffOrderFile(t *testing.T) {
+func TestGitDiffTreeOrderAndLimits(t *testing.T) {
 	gitRepo, err := git.OpenRepositoryLocal(t.Context(), "../../modules/git/tests/repos/repo5_pulls")
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
-	testDiffTree := func(t *testing.T) (filePaths []string) {
+	testDiffTree := func(t *testing.T, truncated bool) (filePaths []string) {
 		t.Helper()
 		diffTree, err := GetDiffTree(t.Context(), gitRepo, false, "72866af952e98d02a73003501836074b286a78f6", "d8e0bbb45f200e67d9a784ce55bd90821af45ebd")
 		require.NoError(t, err)
 		for _, f := range diffTree.Files {
 			filePaths = append(filePaths, f.HeadPath)
 		}
+		assert.Equal(t, truncated, diffTree.IsTruncated)
 		return filePaths
 	}
 
 	t.Run("NoDiffOrderFile", func(t *testing.T) {
-		assert.Equal(t, []string{"LICENSE", "README.md"}, testDiffTree(t))
+		assert.Equal(t, []string{"LICENSE", "README.md"}, testDiffTree(t, false))
+	})
+	t.Run("file limit", func(t *testing.T) {
+		defer test.MockVariableValue(&maxDiffTreeFiles, 1)()
+		assert.Equal(t, []string{"LICENSE"}, testDiffTree(t, true))
+	})
+	t.Run("size limit", func(t *testing.T) {
+		defer test.MockVariableValue(&maxDiffTreeSize, 2*(len("LICENSE")+len("README.md"))-1)()
+		assert.Equal(t, []string{"LICENSE"}, testDiffTree(t, true))
 	})
 
 	t.Run("GlobalDiffOrderFile", func(t *testing.T) {
@@ -210,7 +220,7 @@ func TestGitDiffTreeRespectsDiffOrderFile(t *testing.T) {
 			require.NoError(t, git.InitFull())
 		}()
 
-		assert.Equal(t, []string{"README.md", "LICENSE"}, testDiffTree(t))
+		assert.Equal(t, []string{"README.md", "LICENSE"}, testDiffTree(t, false))
 	})
 }
 
@@ -392,9 +402,13 @@ func TestParseGitDiffTree(t *testing.T) {
 
 	for _, tt := range test {
 		t.Run(tt.Name, func(t *testing.T) {
-			entries, err := parseGitDiffTree(strings.NewReader(tt.GitOutput))
-			assert.NoError(t, err)
-			assert.Equal(t, tt.Expected, entries)
+			lines := strings.FieldsFunc(tt.GitOutput, func(r rune) bool { return r == '\n' })
+			require.Len(t, lines, len(tt.Expected))
+			for i, line := range lines {
+				record, err := parseGitDiffTreeLine(line)
+				require.NoError(t, err)
+				assert.Equal(t, tt.Expected[i], record)
+			}
 		})
 	}
 }
