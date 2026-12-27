@@ -20,7 +20,6 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -766,13 +765,16 @@ func TestAPISearchIssuesAfterOwnerVisibilityChange(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	anonymousTotal := func(visibility api.VisibleType) string {
+	assertFound := func(visibility api.VisibleType, found bool) {
 		require.NoError(t, user_service.UpdateUser(t.Context(), owner, &user_service.UpdateOptions{Visibility: optional.Some(visibility)}))
-		require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second))
-		return MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/issues/search?state=all&q=issue1"), http.StatusOK).Header().Get("X-Total-Count")
+		// Elasticsearch only finds the updated issues after its next refresh
+		assert.Eventually(t, func() bool {
+			resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/issues/search?state=all&q=issue1"), http.StatusOK)
+			return (resp.Header().Get("X-Total-Count") != "0") == found
+		}, 10*time.Second, 100*time.Millisecond, "visibility %s", visibility)
 	}
-	defer anonymousTotal(api.VisibleTypePublic)
-	assert.Equal(t, "0", anonymousTotal(api.VisibleTypePrivate))
-	assert.NotEqual(t, "0", anonymousTotal(api.VisibleTypePublic))
-	assert.Equal(t, "0", anonymousTotal(api.VisibleTypePrivate))
+	defer assertFound(api.VisibleTypePublic, true)
+	assertFound(api.VisibleTypePrivate, false)
+	assertFound(api.VisibleTypePublic, true)
+	assertFound(api.VisibleTypePrivate, false)
 }
