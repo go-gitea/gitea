@@ -893,7 +893,13 @@ func SyncAgitPullHead(ctx context.Context, doer *user_model.User, pr *issues_mod
 	comments, err := movePullHead(ctx, doer, pr, oldCommitID, newCommitID)
 	release()
 	notifyDismissedReviews(ctx, doer, comments)
-	return err
+	if err != nil {
+		return err
+	}
+	if err := SyncCodeComments(ctx, pr); err != nil {
+		log.Error("SyncCodeComments: %v", err)
+	}
+	return nil
 }
 
 // retargetBranchPulls change target branch for all pull requests whose base branch is the branch
