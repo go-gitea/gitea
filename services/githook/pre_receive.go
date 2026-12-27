@@ -214,6 +214,15 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 		return nil
 	}
 
+	// creating the branch at commits already on a branch or tag adds nothing to review
+	if !isUpdate && protectBranch.CanCreateFromExisting {
+		if hasNew, err := hasNewCommits(ctx, newCommitID); err != nil {
+			return err
+		} else if !hasNew {
+			return nil
+		}
+	}
+
 	requiresMergeQueue := isUpdate && !ctx.IsWiki && protectBranch.RequireMergeQueue
 	if requiresMergeQueue && ctx.PullRequestID == 0 && !git_model.CanBypassBranchProtection(ctx, protectBranch, ctx.Doer, ctx.Permission.IsAdmin()) {
 		return util.NewPermissionDeniedErrorf("Changes must be made through the merge queue for branch %s", branchName)
@@ -346,6 +355,17 @@ func checkProtectedFiles(ctx *preReceiveContext, protectBranch *git_model.Protec
 		return false, "", fmt.Errorf("Unable to check file protection for commits from %s to %s: %w", oldCommitID, newCommitID, err)
 	}
 	return true, errFilePathProtected.Path, nil
+}
+
+// hasNewCommits reports whether newCommitID has commits that no branch or tag contains yet
+func hasNewCommits(ctx *preReceiveContext, newCommitID string) (bool, error) {
+	output, _, err := gitcmd.NewCommand("rev-list", "--max-count=1").
+		AddDynamicArguments(newCommitID).AddArguments("--not", "--branches", "--tags").
+		WithEnv(ctx.env).WithRepo(ctx.Repo).RunStdString(ctx)
+	if err != nil {
+		return false, fmt.Errorf("hasNewCommits: %w", err)
+	}
+	return len(output) > 0, nil
 }
 
 // checkForcePush reports whether the push rewrites the branch history. It

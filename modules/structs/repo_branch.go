@@ -42,6 +42,7 @@ type BranchProtection struct {
 	PushWhitelistUsernames        []string `json:"push_whitelist_usernames"`
 	PushWhitelistTeams            []string `json:"push_whitelist_teams"`
 	PushWhitelistDeployKeys       bool     `json:"push_whitelist_deploy_keys"`
+	EnableCreateFromExisting      bool     `json:"enable_create_from_existing"`
 	EnableForcePush               bool     `json:"enable_force_push"`
 	EnableForcePushAllowlist      bool     `json:"enable_force_push_allowlist"`
 	ForcePushAllowlistUsernames   []string `json:"force_push_allowlist_usernames"`
@@ -93,7 +94,9 @@ type CreateBranchProtectionOption struct {
 	PushWhitelistUsernames  []string `json:"push_whitelist_usernames"`
 	PushWhitelistTeams      []string `json:"push_whitelist_teams"`
 	PushWhitelistDeployKeys bool     `json:"push_whitelist_deploy_keys"`
-	EnableForcePush         bool     `json:"enable_force_push"`
+	// EnableCreateFromExisting allows creating matching branches from commits already on a branch or tag, even without push access
+	EnableCreateFromExisting bool `json:"enable_create_from_existing"`
+	EnableForcePush          bool `json:"enable_force_push"`
 	// EnableForcePushAllowlist only takes effect when enable_force_push is true
 	EnableForcePushAllowlist      bool     `json:"enable_force_push_allowlist"`
 	ForcePushAllowlistUsernames   []string `json:"force_push_allowlist_usernames"`
@@ -138,6 +141,7 @@ type EditBranchProtectionOption struct {
 	PushWhitelistUsernames        []string `json:"push_whitelist_usernames"`
 	PushWhitelistTeams            []string `json:"push_whitelist_teams"`
 	PushWhitelistDeployKeys       *bool    `json:"push_whitelist_deploy_keys"`
+	EnableCreateFromExisting      *bool    `json:"enable_create_from_existing"`
 	EnableForcePush               *bool    `json:"enable_force_push"`
 	EnableForcePushAllowlist      *bool    `json:"enable_force_push_allowlist"`
 	ForcePushAllowlistUsernames   []string `json:"force_push_allowlist_usernames"`

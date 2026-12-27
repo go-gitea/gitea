@@ -766,6 +766,7 @@ func CreateBranchProtection(ctx *context.APIContext) {
 		ProtectedBranchConfig: git_model.ProtectedBranchConfig{
 			CanPush:                       form.EnablePush,
 			EnableWhitelist:               form.EnablePush && form.EnablePushWhitelist,
+			CanCreateFromExisting:         form.EnableCreateFromExisting,
 			CanForcePush:                  form.EnableForcePush,
 			EnableForcePushAllowlist:      form.EnableForcePush && form.EnableForcePushAllowlist,
 			CanDelete:                     form.EnablePush && form.EnableDeletion,
@@ -887,6 +888,9 @@ func EditBranchProtection(ctx *context.APIContext) {
 	}
 	if form.PushWhitelistDeployKeys != nil {
 		pushDeployKeys = *form.PushWhitelistDeployKeys
+	}
+	if form.EnableCreateFromExisting != nil {
+		protectBranch.CanCreateFromExisting = *form.EnableCreateFromExisting
 	}
 	protectBranch.EnableWhitelist = protectBranch.CanPush && protectBranch.EnableWhitelist
 

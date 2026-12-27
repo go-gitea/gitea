@@ -2578,6 +2578,8 @@
   "repo.settings.protect_enable_merge_desc": "Anyone with write access will be allowed to merge the pull requests into this branch.",
   "repo.settings.protect_whitelist_committers": "Allowlist Restricted Push",
   "repo.settings.protect_whitelist_committers_desc": "Only allowlisted users or teams will be allowed to push to this branch (but not force push).",
+  "repo.settings.protect_create_from_existing": "Allow Creating From Existing Commits",
+  "repo.settings.protect_create_from_existing_desc": "Anyone with write access will be allowed to create matching branches from commits already on a branch or tag, even when they cannot push. New commits still follow the push settings.",
   "repo.settings.protect_whitelist_deploy_keys": "Allowlist deploy keys with write access to push.",
   "repo.settings.protect_whitelist_users": "Allowlisted users for pushing:",
   "repo.settings.protect_whitelist_teams": "Allowlisted teams for pushing:",

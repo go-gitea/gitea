@@ -152,6 +152,17 @@ func testAPICreateBranches(t *testing.T, giteaURL *url.URL) {
 			testAPICreateBranch(t, session, "user2", "my-noo-repo", test.OldBranch, test.NewBranch, test.ExpectedHTTPStatus)
 		})
 	}
+
+	t.Run("ProtectedFromExisting", func(t *testing.T) {
+		token := getTokenForLoggedInUser(t, ctx.Session, auth_model.AccessTokenScopeWriteRepository)
+		req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/my-noo-repo/branch_protections", &api.CreateBranchProtectionOption{RuleName: "release-*"}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+		testAPICreateBranch(t, ctx.Session, "user2", "my-noo-repo", "master", "release-v1", http.StatusForbidden)
+
+		req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/my-noo-repo/branch_protections/release-*", &api.EditBranchProtectionOption{EnableCreateFromExisting: new(true)}).AddTokenAuth(token)
+		assert.True(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.BranchProtection{}).EnableCreateFromExisting)
+		testAPICreateBranch(t, ctx.Session, "user2", "my-noo-repo", "master", "release-v1", http.StatusCreated)
+	})
 }
 
 func testAPICreateBranch(t testing.TB, session *TestSession, user, repo, oldBranch, newBranch string, status int) bool {
