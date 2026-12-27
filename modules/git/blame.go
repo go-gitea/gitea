@@ -19,7 +19,7 @@ import (
 var BlameTimeout = 55 * time.Second // below the 60 s default read timeout of reverse proxies
 
 func LineBlameCommitID(ctx context.Context, repo RepositoryFacade, revision, file string, line uint) (string, error) {
-	stdout, _, err := gitcmd.NewCommand("blame").WithRepo(repo).
+	stdout, _, err := gitcmd.NewCommand("blame", "--no-ignore-revs-file").WithRepo(repo).
 		AddOptionFormat("-L %d,%d", line, line).
 		AddOptionValues("-p", revision).
 		AddDashesAndList(file).
@@ -162,7 +162,7 @@ func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo Repo
 		done:         make(chan error, 1),
 		objectFormat: objectFormat,
 	}
-	cmd := gitcmd.NewCommand("blame", "--porcelain")
+	cmd := gitcmd.NewCommand("blame", "--porcelain", "--no-ignore-revs-file") // git 2.98 applies HEAD's .git-blame-ignore-revs by default
 
 	if !bypassBlameIgnore {
 		ignoreRevsFileName, ignoreRevsFileCleanup, err := tryCreateBlameIgnoreRevsFile(ctx, gitRepo, commit)
