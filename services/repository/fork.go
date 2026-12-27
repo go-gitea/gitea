@@ -160,17 +160,12 @@ func ForkRepository(ctx context.Context, doer, owner *user_model.User, opts Fork
 		return nil, fmt.Errorf("git clone: %w", err)
 	}
 
-	// 4 - Update git daemon access
-	if err = CheckDaemonExportOK(ctx, repo); err != nil {
-		return nil, fmt.Errorf("CheckDaemonExportOK: %w", err)
-	}
-
-	// 5 - Create hooks
+	// 4 - Create hooks
 	if err = git.CreateDelegateHooks(ctx, repo); err != nil {
 		return nil, fmt.Errorf("createDelegateHooks: %w", err)
 	}
 
-	// 6 - Sync the repository branches and tags
+	// 5 - Sync the repository branches and tags
 	var gitRepo *git.Repository
 	gitRepo, err = git.OpenRepository(ctx, repo)
 	if err != nil {
@@ -185,7 +180,7 @@ func ForkRepository(ctx context.Context, doer, owner *user_model.User, opts Fork
 		return nil, fmt.Errorf("Sync releases from git tags failed: %v", err)
 	}
 
-	// 7 - Update the repository
+	// 6 - Update the repository
 	// even if below operations failed, it could be ignored. And they will be retried
 	if err = repo_module.UpdateRepoSize(ctx, repo); err != nil {
 		log.Error("Failed to update size for repository: %v", err)
@@ -199,7 +194,7 @@ func ForkRepository(ctx context.Context, doer, owner *user_model.User, opts Fork
 		return nil, err
 	}
 
-	// 8 - update repository status to be ready
+	// 7 - update repository status to be ready
 	repo.Status = repo_model.RepositoryReady
 	if err = repo_model.UpdateRepositoryColsWithAutoTime(ctx, repo, "status"); err != nil {
 		return nil, fmt.Errorf("UpdateRepositoryCols: %w", err)

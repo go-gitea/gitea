@@ -15,13 +15,12 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	password_module "gitea.dev/modules/auth/password"
-	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
-	repo_service "gitea.dev/services/repository"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -205,7 +204,8 @@ func TestUpdateUserVisibilityUpdatesRepos(t *testing.T) {
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: tc.repoID, OwnerID: tc.ownerID}, "is_private=false")
 		fork.ForkID = repo.ID
 		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), fork, "fork_id"))
-		require.NoError(t, repo_service.CheckDaemonExportOK(t.Context(), repo))
+		files := test.NewFileHelper(gitrepo.RepoLocalPath(repo))
+		files.MkdirAll(t, "")
 		action := &activities_model.Action{UserID: owner.ID, ActUserID: owner.ID, RepoID: repo.ID, OpType: activities_model.ActionCreateRepo}
 		require.NoError(t, db.Insert(t.Context(), action))
 		for _, r := range []*repo_model.Repository{repo, fork} {
@@ -213,10 +213,9 @@ func TestUpdateUserVisibilityUpdatesRepos(t *testing.T) {
 			require.NoError(t, repo_model.StarRepo(t.Context(), watcher, r, true))
 		}
 		for _, visibility := range []structs.VisibleType{structs.VisibleTypeLimited, structs.VisibleTypePrivate, structs.VisibleTypePublic} {
+			files.WriteFile(t, "git-daemon-export-ok", "")
 			require.NoError(t, UpdateUser(t.Context(), owner, &UpdateOptions{Visibility: optional.Some(visibility)}))
-			exported, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
-			require.NoError(t, err)
-			assert.Equal(t, visibility.IsPublic(), exported, "owner %d, visibility %s", owner.ID, visibility)
+			files.AssertExists(t, "git-daemon-export-ok", visibility.IsPublic())
 			cleared := owner.IsOrganization() && visibility != structs.VisibleTypeLimited
 			assert.Equal(t, !cleared, repo_model.IsStaring(t.Context(), watcher.ID, repo.ID))
 			assert.Equal(t, !cleared, unittest.GetCount(t, &repo_model.Watch{UserID: watcher.ID, RepoID: repo.ID}) == 1)

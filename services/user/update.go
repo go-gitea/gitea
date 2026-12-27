@@ -232,10 +232,7 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		return err
 	}
 
-	for _, repo := range repos { // git daemon and the issue indexer store whether a repository is public
-		if err := repo_service.CheckDaemonExportOK(ctx, repo); err != nil {
-			log.Error("CheckDaemonExportOK[%s]: %v", repo.FullName(), err)
-		}
+	for _, repo := range repos { // the issue indexer stores whether a repository is public
 		issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
 	}
 
@@ -270,6 +267,9 @@ func updateReposForOwnerVisibility(ctx context.Context, owner *user_model.User) 
 	}
 	for _, repo := range repos {
 		repo.Owner = owner
+		if err := repo_service.RemoveLegacyDaemonExport(ctx, repo); err != nil {
+			return nil, err
+		}
 		// an organization clears stars and watches like a repository that becomes private, users never did and it can't be undone
 		if owner.IsOrganization() && owner.Visibility.IsPrivate() {
 			if err := repo_service.MakeRepoActivityPrivate(ctx, repo.ID); err != nil {

@@ -40,6 +40,13 @@ func TestPktLine(t *testing.T) {
 	assert.Equal(t, []byte("0007a\nb"), w.Bytes())
 }
 
+func TestCheckHookEnvironment(t *testing.T) {
+	t.Setenv("SSH_ORIGINAL_COMMAND", "")
+	assert.Error(t, checkHookEnvironment(t.Context()))
+	t.Setenv("SSH_ORIGINAL_COMMAND", "gitea-internal")
+	assert.NoError(t, checkHookEnvironment(t.Context()))
+}
+
 func TestParseGitHookCommitRefLine(t *testing.T) {
 	oldCommitID, newCommitID, refName, ok := parseGitHookCommitRefLine("a b c")
 	assert.True(t, ok)
