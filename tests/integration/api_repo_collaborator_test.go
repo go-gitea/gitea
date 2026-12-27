@@ -142,6 +142,19 @@ func TestAPIRepoCollaboratorPermission(t *testing.T) {
 		assert.Equal(t, repo2Owner.Name, repoPermission.User.UserName)
 		assert.Empty(t, repoPermission.User.LoginName)
 	})
+
+	t.Run("TeamWithUnitPermissions", func(t *testing.T) {
+		orgCtx := NewAPITestContext(t, "user2", "repo3", auth_model.AccessTokenScopeWriteOrganization, auth_model.AccessTokenScopeWriteRepository)
+		teamOption := &api.CreateTeamOption{Name: "code-writers", UnitsMap: map[string]string{"repo.code": "write"}}
+		doAPICreateOrganizationTeam(orgCtx, "org3", teamOption, func(t *testing.T, team api.Team) {
+			doAPIAddUserToOrganizationTeam(orgCtx, team.ID, user11.Name)(t)
+			doAPIAddRepoToOrganizationTeam(orgCtx, team.ID, "org3", "repo3")(t)
+		})(t)
+
+		req := NewRequestf(t, "GET", "/api/v1/repos/org3/repo3/collaborators/%s/permission", user11.Name).AddTokenAuth(orgCtx.Token)
+		repoPermission := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.RepoCollaboratorPermission{})
+		assert.Equal(t, api.AccessLevelNameWrite, repoPermission.Permission)
+	})
 }
 
 func TestAPIRepositoryDelete(t *testing.T) {

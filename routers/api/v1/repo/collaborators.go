@@ -12,6 +12,7 @@ import (
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
@@ -276,7 +277,8 @@ func GetRepoPermissions(ctx *context.APIContext) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, convert.ToUserAndPermission(ctx, collaborator, ctx.Doer, permission.AccessMode))
+	accessMode := max(permission.AccessMode, permission.UnitAccessMode(unit.TypeCode)) // teams can have permissions per unit only
+	ctx.JSON(http.StatusOK, convert.ToUserAndPermission(ctx, collaborator, ctx.Doer, accessMode))
 }
 
 // GetReviewers return all users that can be requested to review in this repo
