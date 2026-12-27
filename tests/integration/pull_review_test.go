@@ -36,8 +36,29 @@ import (
 
 func TestPullReview(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
+	t.Run("TeamReviewerLink", testPullReviewTeamReviewerLink)
 	t.Run("ReviewerMissed", testPullReviewReviewerMissed)
 	t.Run("LockedOrBlocked", testPullReviewLockedOrBlocked)
+}
+
+func testPullReviewTeamReviewerLink(t *testing.T) {
+	// org3/repo3's pull 2 has a review requested from test_team, whose only member is user15
+	teamReviewerHref := func(t *testing.T, userName string) (string, bool) {
+		resp := loginUser(t, userName).MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/pulls/2"), http.StatusOK)
+		teamReviewer := NewHTMLParser(t, resp.Body).Find(`.issue-sidebar-combo .ui.list a:contains("org3/test_team")`)
+		require.Equal(t, 1, teamReviewer.Length())
+		return teamReviewer.Attr("href")
+	}
+
+	// user2 owns org3, so the team's page opens for them
+	href, _ := teamReviewerHref(t, "user2")
+	assert.Equal(t, "/org/org3/teams/test_team", href)
+	loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", href), http.StatusOK)
+
+	// user4 is in org3 but not on the team, so its page is a 404 and the team isn't a link
+	_, hasHref := teamReviewerHref(t, "user4")
+	assert.False(t, hasHref)
+	loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", "/org/org3/teams/test_team"), http.StatusNotFound)
 }
 
 func testPullReviewReviewerMissed(t *testing.T) {

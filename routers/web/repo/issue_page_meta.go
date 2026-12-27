@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"fmt"
 	"html/template"
 	"net/url"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/setting"
 	shared_user "gitea.dev/routers/web/shared/user"
 	"gitea.dev/services/context"
 	issue_service "gitea.dev/services/issue"
@@ -351,6 +353,7 @@ type repoReviewerSelection struct {
 	CanChange      bool
 	Requested      bool
 	ItemID         int64
+	TeamLink       string // the team's page, for a viewer who can open it
 }
 
 type issueSidebarReviewersData struct {
@@ -544,6 +547,42 @@ func (d *IssuePageMetaData) retrieveReviewersData(ctx *context.Context) {
 
 		data.TeamReviewers = teamReviewersResult
 	}
+
+	if err := linkReviewerTeams(ctx, repo, slices.Concat(data.CurrentPullReviewers, data.TeamReviewers)); err != nil {
+		ctx.ServerErrorAuto(err)
+	}
+}
+
+// linkReviewerTeams links each team to its page for a viewer who can open it:
+// the site admin, the organization's owners and the team's own members
+func linkReviewerTeams(ctx *context.Context, repo *repo_model.Repository, items []*repoReviewerSelection) error {
+	hasTeam := slices.ContainsFunc(items, func(item *repoReviewerSelection) bool { return item.Team != nil && item.Team.ID > 0 })
+	if ctx.Doer == nil || !hasTeam {
+		return nil
+	}
+	isOwner := ctx.Doer.IsAdmin
+	if !isOwner {
+		var err error
+		if isOwner, err = organization.IsOrganizationOwner(ctx, repo.OwnerID, ctx.Doer.ID); err != nil {
+			return err
+		}
+	}
+	for _, item := range items {
+		if item.Team == nil || item.Team.ID <= 0 {
+			continue
+		}
+		canOpen := isOwner
+		if !canOpen {
+			var err error
+			if canOpen, err = organization.IsTeamMember(ctx, repo.OwnerID, item.Team.ID, ctx.Doer.ID); err != nil {
+				return err
+			}
+		}
+		if canOpen {
+			item.TeamLink = fmt.Sprintf("%s/org/%s/teams/%s", setting.AppSubURL, url.PathEscape(repo.OwnerName), url.PathEscape(item.Team.LowerName))
+		}
+	}
+	return nil
 }
 
 type issueSidebarLabelsData struct {
