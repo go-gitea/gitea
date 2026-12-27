@@ -53,9 +53,15 @@ type StandalonePageOptions struct {
 	RenderQueryString string
 }
 
+type CodeSuggestionAnchor struct {
+	CommitID, FilePath string
+	StartLine, EndLine uint64
+}
+
 type RenderOptions struct {
 	UseAbsoluteLink bool
 	FeedExcerpt     bool
+	CodeSuggestion  *CodeSuggestionAnchor
 
 	// relative path from tree root of the branch
 	RelativePath string
@@ -102,6 +108,7 @@ type RenderContext struct {
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
 	HeadingIDCounts  map[string]int
+	CodeSuggestions  []string
 
 	RenderHelper   RenderHelper
 	RenderOptions  RenderOptions
@@ -111,11 +118,11 @@ type RenderContext struct {
 }
 
 // RequestLookupCache shares results across renders of one request and falls back to a local map outside requests.
-func RequestLookupCache[K comparable](ctx context.Context, key any) map[K]bool {
-	if cache, ok := ctx.Value(key).(map[K]bool); ok {
+func RequestLookupCache[K comparable, V any](ctx context.Context, key any) map[K]V {
+	if cache, ok := ctx.Value(key).(map[K]V); ok {
 		return cache
 	}
-	cache := make(map[K]bool)
+	cache := make(map[K]V)
 	if store := reqctx.GetRequestDataStore(ctx); store != nil {
 		store.SetContextValue(key, cache)
 	}
@@ -352,11 +359,10 @@ func ComposeSimpleDocumentMetas() map[string]string {
 }
 
 type TestRenderHelper struct {
+	SimpleRenderHelper
 	ctx      *RenderContext
 	BaseLink string
 }
-
-func (r *TestRenderHelper) CleanUp() {}
 
 func (r *TestRenderHelper) IsCommitIDExisting(commitID string) bool {
 	return strings.HasPrefix(commitID, "65f1bf2") //|| strings.HasPrefix(commitID, "88fc37a")

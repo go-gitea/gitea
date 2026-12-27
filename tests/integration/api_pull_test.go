@@ -593,13 +593,15 @@ func TestAPIEditPull(t *testing.T) {
 	newTitle := "edit a this pr"
 	newBody := "edited body"
 	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, apiPull.Index), &api.EditPullRequestOption{
-		Base:  "feature/1",
-		Title: " " + newTitle + " ",
-		Body:  &newBody,
+		Base:      "feature/1",
+		Title:     " " + newTitle + " ",
+		Body:      &newBody,
+		Milestone: optional.Some(new(int64(5))),
 	}).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusCreated)
 	apiPull = DecodeJSON(t, resp, &api.PullRequest{})
 	assert.Equal(t, "feature/1", apiPull.Base.Name)
+	assert.EqualValues(t, 5, apiPull.Milestone.ID)
 
 	// check comment history
 	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: apiPull.ID})
@@ -613,20 +615,23 @@ func TestAPIEditPull(t *testing.T) {
 	}).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusNotFound)
 
-	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, pull.Index), map[string]any{"due_date": "2000-01-02"}).AddTokenAuth(token)
+	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, pull.Index), map[string]any{"due_date": "2000-01-02", "milestone": 0}).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusCreated)
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID})
 	assert.NotZero(t, issue.DeadlineUnix)
+	assert.EqualValues(t, 5, issue.MilestoneID)
 
 	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, pull.Index), map[string]any{}).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusCreated)
 	issue = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID})
 	assert.NotZero(t, issue.DeadlineUnix)
+	assert.EqualValues(t, 5, issue.MilestoneID)
 
-	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, pull.Index), map[string]any{"due_date": nil}).AddTokenAuth(token)
+	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, pull.Index), map[string]any{"due_date": nil, "milestone": nil}).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusCreated)
 	issue = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID})
 	assert.Zero(t, issue.DeadlineUnix)
+	assert.Zero(t, issue.MilestoneID)
 
 	require.NoError(t, db.Insert(t.Context(), &webhook_model.Webhook{
 		RepoID:      repo10.ID,

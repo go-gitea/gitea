@@ -49,7 +49,7 @@
 					</div>
 					<div class="item-trailing">
 						{{template "shared/regenerate_token_button" dict "URL" (print $.Link "/regenerate?id=" $token.ID) "ExpiresUnix" $token.ExpiresUnix}}
-						<button type="button" class="ui red tiny button link-action" data-modal-confirm="#delete-token" data-url="{{$.Link}}/delete?id={{$token.ID}}">
+						<button type="button" class="ui red button link-action" data-modal-confirm="#delete-token" data-url="{{$.Link}}/delete?id={{$token.ID}}">
 							{{svg "octicon-trash"}}
 							{{ctx.Locale.Tr "settings.delete_token"}}
 						</button>

@@ -22,11 +22,11 @@
 		{{if $.ViteModeIsDev}}<span class="ui basic label primary">ViteDevMode</span>{{end}}
 	</div>
 	<div class="right-links" role="group" aria-label="{{ctx.Locale.Tr "aria.footer.links"}}">
-		<div class="ui dropdown upward custom" id="footer-theme-selector">
+		<div class="ui dropdown upward custom interact-bg tw-px-2 tw-py-1 tw-rounded" id="footer-theme-selector">
 			<span class="default-text">{{ctx.RenderUtils.RenderThemeItem ctx.CurrentWebTheme 16}}</span>
 			<div class="menu theme-menu"></div>
 		</div>
-		<div class="ui dropdown upward">
+		<div class="ui dropdown upward interact-bg tw-px-2 tw-py-1 tw-rounded">
 			<span class="flex-text-inline">{{svg "octicon-globe" 14}} {{ctx.Locale.LangName}}</span>
 			<div class="menu language-menu">
 				{{range .AllLangs -}}

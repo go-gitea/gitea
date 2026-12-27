@@ -72,6 +72,7 @@ func TestAPITokens(t *testing.T) {
 		soon := time.Now().Add(time.Hour)
 		past, later := soon.Add(-2*time.Hour), soon.Add(time.Hour)
 		create(userPassword, "parent", &past, http.StatusUnprocessableEntity)
+		create(userPassword, "parent", new(time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("", -12*3600))), http.StatusUnprocessableEntity)
 		parent := DecodeJSON(t, create(userPassword, "parent", &soon, http.StatusCreated), &api.AccessToken{})
 		current := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/token").AddTokenAuth(parent.Token), http.StatusOK), &api.CurrentAccessToken{})
 		assert.Equal(t, soon.Unix(), current.ExpiresAt.Unix())

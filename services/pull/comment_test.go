@@ -17,6 +17,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSpliceCodeSuggestionsRejectsOverlap(t *testing.T) {
+	_, err := spliceCodeSuggestions([]byte("first\nsecond\nthird\n"), []codeSuggestionEdit{
+		{start: 6, end: 19},
+		{start: 0, end: 13},
+	})
+	assert.EqualError(t, err, codeSuggestionReasonPrefix+"overlap")
+}
+
+func TestValidateSuggestionLinesKeepsFileFormat(t *testing.T) {
+	const head = "\ufeffa\r\nb\r\nc"
+	for _, c := range []struct {
+		line                 int64
+		suggestion, expected string
+	}{
+		{1, "A\n", "A\r\n"},
+		{2, "B\nB2\n", "B\r\nB2\r\n"},
+		{3, "C\nC2\n", "C\r\nC2"},
+	} {
+		edit, err := validateSuggestionLines([]byte(head), c.line, c.line, c.suggestion)
+		require.NoError(t, err)
+		assert.Equal(t, c.expected, string(edit.replacement))
+		assert.Equal(t, c.line == 1, edit.start == len("\ufeff"))
+	}
+}
+
 func TestCreatePushPullComment(t *testing.T) {
 	ctx := t.Context()
 	require.NoError(t, unittest.PrepareTestDatabase())

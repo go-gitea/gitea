@@ -64,7 +64,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--gap-inline) var(--gap-block);
   position: relative;
   padding-right: 24px;
 }
@@ -92,11 +92,6 @@
 .code-editor-container .cm-panel.cm-search button,
 .code-editor-container .cm-panel.cm-search label {
   margin: 0;
-}
-
-.code-editor-container .cm-panel.cm-search .cm-button + label,
-.code-editor-container .cm-panel.cm-search label + label {
-  margin-left: 4px;
 }
 
 .code-editor-container .cm-panel.cm-search label {
@@ -251,8 +246,8 @@
   color: var(--color-text);
   border: 1px solid var(--color-secondary);
   border-radius: var(--border-radius);
-  height: 28px;
-  padding: 0 10px;
+  height: var(--control-height-small);
+  padding: 0 var(--control-padding-inline-small);
   cursor: pointer;
   font-size: 12px;
 }
@@ -261,16 +256,17 @@
   background-color: var(--color-hover);
 }
 
-.code-editor-container .cm-textfield {
+.code-editor-container .cm-editor .cm-panel .cm-textfield {
   background-color: var(--color-input-background);
   color: var(--color-input-text);
   border: 1px solid var(--color-input-border);
   border-radius: var(--border-radius);
-  height: 28px;
-  padding: 0 6px;
+  min-height: var(--control-height-small);
+  padding: 0 var(--control-padding-inline-small);
+  font-size: inherit;
 }
 
-.code-editor-container .cm-textfield:focus {
+.code-editor-container .cm-editor .cm-panel .cm-textfield:focus {
   border-color: var(--color-primary);
 }
 
