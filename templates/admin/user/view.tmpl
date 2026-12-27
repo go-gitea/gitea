@@ -21,7 +21,15 @@
 				{{ctx.Locale.Tr "admin.emails"}} ({{ctx.Locale.Tr "admin.total" .EmailsTotal}})
 			</h4>
 			<div class="ui attached segment">
-				{{template "admin/user/view_emails" .}}
+				{{template "admin/user/view_emails" dict "User" .User "Emails" .Emails}}
+			</div>
+			<div class="ui bottom attached segment">
+				<form class="ui form form-fetch-action ignore-dirty tw-flex tw-flex-wrap tw-items-center tw-gap-2" action="{{.Link}}/emails" method="post">
+					<div class="field tw-flex-1 tw-mb-0">
+						<input name="email" type="email" placeholder="{{ctx.Locale.Tr "settings.add_new_email"}}" aria-label="{{ctx.Locale.Tr "settings.add_new_email"}}" required>
+					</div>
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.add_email"}}</button>
+				</form>
 			</div>
 		</div>
 	</div>

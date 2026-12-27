@@ -1,19 +1,30 @@
 <div class="flex-divided-list items-with-main">
-	{{range .Emails}}
-		<div class="item">
+	{{range $email := .Emails}}
+		<div class="item tw-items-center">
 			<div class="item-main">
 				<div class="flex-text-block">
-					<a href="mailto:{{.Email}}">{{.Email}}</a>
-					{{if .IsPrimary}}
+					<a href="mailto:{{$email.Email}}">{{$email.Email}}</a>
+					{{if $email.IsPrimary}}
 						<div class="ui primary label">{{ctx.Locale.Tr "settings.primary"}}</div>
 					{{end}}
-					{{if .IsActivated}}
+					{{if $email.IsActivated}}
 						<div class="ui green label">{{ctx.Locale.Tr "settings.activated"}}</div>
 					{{else}}
 						<div class="ui label">{{ctx.Locale.Tr "settings.requires_activation"}}</div>
 					{{end}}
 				</div>
 			</div>
+			{{if not $email.IsPrimary}}
+				<div class="item-trailing">
+					<button type="button" class="ui red tiny compact icon button link-action"
+						data-url="{{AppSubUrl}}/-/admin/emails/delete?id={{$email.ID}}&uid={{$.User.ID}}"
+						data-modal-confirm-header="{{ctx.Locale.Tr "admin.emails.delete"}}"
+						data-modal-confirm-content="{{ctx.Locale.Tr "admin.emails.delete_desc"}}"
+						data-tooltip-content="{{ctx.Locale.Tr "admin.emails.delete"}}"
+						aria-label="{{ctx.Locale.Tr "admin.emails.delete"}}"
+					>{{svg "octicon-trash"}}</button>
+				</div>
+			{{end}}
 		</div>
 	{{end}}
 </div>

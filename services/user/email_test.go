@@ -8,8 +8,10 @@ import (
 
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/glob"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -62,6 +64,23 @@ func TestUserEmail(t *testing.T) {
 		defer test.MockVariableValue(&setting.Service.NoReplyAddress, "noreply.gitea.internal")()
 		assert.True(t, user_model.IsErrEmailAlreadyUsed(AddEmailAddresses(t.Context(), user, []string{"user4@noreply.gitea.internal"})))
 		assert.NoError(t, AddEmailAddresses(t.Context(), user, []string{user.GetPlaceholderEmail()}))
+	})
+
+	t.Run("AdminAddEmailAddress", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
+		defer test.MockVariableValue(&setting.Service.EmailDomainAllowList, []glob.Glob{glob.MustCompile("allowed.example")})()
+
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		assert.NoError(t, AdminAddEmailAddress(t.Context(), user, "admin-added@other.example"))
+
+		added := unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{UID: user.ID, LowerEmail: "admin-added@other.example"})
+		assert.True(t, added.IsActivated)
+		assert.False(t, added.IsPrimary)
+
+		assert.True(t, user_model.IsErrEmailAlreadyUsed(AdminAddEmailAddress(t.Context(), user, "admin-added@other.example")))
+
+		org := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
+		assert.ErrorIs(t, AdminAddEmailAddress(t.Context(), org, "org-mail@other.example"), util.ErrInvalidArgument)
 	})
 
 	t.Run("DeleteEmailAddresses", func(t *testing.T) {

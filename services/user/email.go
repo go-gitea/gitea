@@ -80,12 +80,28 @@ func ReplacePrimaryEmailAddress(ctx context.Context, u *user_model.User, emailSt
 }
 
 func AddEmailAddresses(ctx context.Context, u *user_model.User, emailsToAdd []string) error {
+	return addEmailAddresses(ctx, u, emailsToAdd, false)
+}
+
+func AdminAddEmailAddress(ctx context.Context, u *user_model.User, emailStr string) error {
+	return addEmailAddresses(ctx, u, []string{emailStr}, true)
+}
+
+func addEmailAddresses(ctx context.Context, u *user_model.User, emailsToAdd []string, isAdmin bool) error {
+	if u.IsOrganization() {
+		return util.NewInvalidArgumentErrorf("user %s is an organization", u.Name)
+	}
+
 	emails := make([]*user_model.EmailAddress, 0, len(emailsToAdd))
 
 	// Audit only after the transaction committed, so a partial batch neither persists nor records.
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		for _, emailStr := range emailsToAdd {
-			if err := user_model.ValidateEmail(emailStr); err != nil {
+			if isAdmin {
+				if err := user_model.ValidateEmailForAdmin(emailStr); err != nil {
+					return err
+				}
+			} else if err := user_model.ValidateEmail(emailStr); err != nil {
 				return err
 			}
 
@@ -102,7 +118,7 @@ func AddEmailAddresses(ctx context.Context, u *user_model.User, emailsToAdd []st
 			email = &user_model.EmailAddress{
 				UID:         u.ID,
 				Email:       emailStr,
-				IsActivated: !setting.Service.RegisterEmailConfirm,
+				IsActivated: isAdmin || !setting.Service.RegisterEmailConfirm,
 				IsPrimary:   false,
 			}
 			if _, err := user_model.InsertEmailAddress(ctx, email); err != nil {
