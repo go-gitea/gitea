@@ -16,6 +16,10 @@ import (
 
 func IssuePullPosters(ctx *context.Context) {
 	isPullList := ctx.PathParam("type") == "pulls"
+	if !ctx.Repo.Permission.CanReadIssuesOrPulls(isPullList) {
+		ctx.NotFound()
+		return
+	}
 	issuePosters(ctx, isPullList)
 }
 

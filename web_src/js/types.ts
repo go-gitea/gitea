@@ -31,9 +31,7 @@ export type IssuePathInfo = {
 
 export type IssuePageInfo = {
   repoLink: string,
-  repoId: number,
   issueNumber: number,
-  issueDependencySearchType: string,
 };
 
 export type Label = {
@@ -66,15 +64,6 @@ export type Issue = {
     full_name: string,
   },
   labels: Array<Label>,
-};
-
-export type JQueryElem<T extends HTMLElement = HTMLElement> = ReturnType<typeof $<T>>;
-
-export type FomanticApiResponse<T> = {success: boolean, results: T[]};
-
-export type FomanticInitFunction = {
-  settings?: Record<string, any>,
-  (...args: any[]): any,
 };
 
 export type GitRefType = 'branch' | 'tag';

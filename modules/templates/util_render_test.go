@@ -74,7 +74,7 @@ func newTestRenderUtils(t *testing.T) *RenderUtils {
 func TestRenderRepoComment(t *testing.T) {
 	defer test.MockVariableValue(&setting.RepoRootPath, t.TempDir())()
 	mockRepo := &repo.Repository{
-		ID: 1, OwnerName: "user13", Name: "repo11",
+		ID: 1, OwnerName: "user13", Name: "repo11", NumIssues: 123,
 		Owner: &user_model.User{ID: 13, Name: "user13"},
 		Units: []*repo.RepoUnit{},
 	}
@@ -197,7 +197,7 @@ mail@domain.com
 func TestRenderIssueTitleCodeSpan(t *testing.T) {
 	defer test.MockVariableValue(&markup.RenderBehaviorForTesting.DisableAdditionalAttributes, true)()
 	mockRepo := &repo.Repository{
-		ID: 1, OwnerName: "user13", Name: "repo11",
+		ID: 1, OwnerName: "user13", Name: "repo11", NumIssues: 123,
 		Owner: &user_model.User{ID: 13, Name: "user13"},
 		Units: []*repo.RepoUnit{},
 	}

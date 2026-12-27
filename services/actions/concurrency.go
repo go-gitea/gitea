@@ -53,7 +53,7 @@ func EvaluateRunConcurrencyFillModel(ctx context.Context, run *actions_model.Act
 // Job-level concurrency may depend on other job's outputs (via `needs`): `concurrency.group: my-group-${{ needs.job1.outputs.out1 }}`
 // If the needed jobs haven't been executed yet, this evaluation will also fail.
 // See https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idconcurrency
-func EvaluateJobConcurrencyFillModel(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, actionRunJob *actions_model.ActionRunJob, vars map[string]string, inputs map[string]any) error {
+func EvaluateJobConcurrencyFillModel(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, actionRunJob *actions_model.ActionRunJob, jobResults map[string]*jobparser.JobResult, vars map[string]string, inputs map[string]any) error {
 	if err := actionRunJob.LoadAttributes(ctx); err != nil {
 		return fmt.Errorf("job LoadAttributes: %w", err)
 	}
@@ -64,11 +64,6 @@ func EvaluateJobConcurrencyFillModel(ctx context.Context, run *actions_model.Act
 	}
 
 	actionsJobCtx := GenerateGiteaContext(ctx, run, attempt, actionRunJob)
-
-	jobResults, err := findJobNeedsAndFillJobResults(ctx, actionRunJob)
-	if err != nil {
-		return fmt.Errorf("find job needs and fill job results: %w", err)
-	}
 
 	if inputs == nil {
 		var err error

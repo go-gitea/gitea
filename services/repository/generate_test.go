@@ -75,20 +75,20 @@ func TestFilePathSanitize(t *testing.T) {
 	assert.Equal(t, "a", filePathSanitize("//a/"))
 	assert.Equal(t, "_a", filePathSanitize(`\a`))
 	assert.Equal(t, "__/a/__", filePathSanitize(".. /a/ .."))
-	assert.Equal(t, "__/a/_git/b_", filePathSanitize("./../a/.git/ b: "))
+	assert.Equal(t, "_/__/a/_git/b_", filePathSanitize("./../a/.git/ b: "))
 
 	// Windows reserved names
-	assert.Equal(t, "_", filePathSanitize("CoN"))
-	assert.Equal(t, "_", filePathSanitize("LpT1"))
-	assert.Equal(t, "_", filePathSanitize("CoM1"))
+	assert.Equal(t, "___", filePathSanitize("CoN"))
+	assert.Equal(t, "____", filePathSanitize("LpT1"))
+	assert.Equal(t, "____", filePathSanitize("CoM1"))
 	assert.Equal(t, "test_CON", filePathSanitize("test_CON"))
 	assert.Equal(t, "test CON", filePathSanitize("test CON "))
 
 	// special chars
 	assert.Equal(t, "_", filePathSanitize("\u0000"))
-	assert.Equal(t, ".", filePathSanitize(""))
-	assert.Equal(t, ".", filePathSanitize("."))
-	assert.Equal(t, ".", filePathSanitize("/"))
+	assert.Equal(t, "_", filePathSanitize(""))
+	assert.Equal(t, "_", filePathSanitize("."))
+	assert.Equal(t, "_", filePathSanitize("/"))
 }
 
 func TestProcessGiteaTemplateFileGenerate(t *testing.T) {

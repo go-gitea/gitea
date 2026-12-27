@@ -177,7 +177,8 @@ func (w *Webhook) HasEvent(evt webhook_module.HookEventType) bool {
 	}
 	checkEvt := evt
 	switch evt {
-	case webhook_module.HookEventPullRequestReviewApproved, webhook_module.HookEventPullRequestReviewRejected, webhook_module.HookEventPullRequestReviewComment:
+	case webhook_module.HookEventPullRequestReviewApproved, webhook_module.HookEventPullRequestReviewRejected, webhook_module.HookEventPullRequestReviewComment,
+		webhook_module.HookEventPullRequestReviewDismissed:
 		checkEvt = webhook_module.HookEventPullRequestReview
 	}
 	return w.HookEvents[checkEvt]

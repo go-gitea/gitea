@@ -49,6 +49,7 @@ type WorkflowInfo struct {
 	ErrMsg    string
 	Workflow  *act_model.Workflow
 	Reusable  bool // only triggered by workflow_call
+	Pinned    bool
 }
 
 type workflowBadge struct {
@@ -293,6 +294,14 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 		return nil, ""
 	}
 
+	actionsConfig := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeActions).ActionsConfig()
+	for i, workflow := range workflows {
+		workflows[i].Pinned = !workflow.Reusable && !actionsConfig.IsWorkflowDisabled(workflow.EntryName) && actionsConfig.IsWorkflowPinned(0, workflow.EntryName)
+	}
+	slices.SortStableFunc(workflows, func(left, right WorkflowInfo) int {
+		return util.Iif(right.Pinned, 1, 0) - util.Iif(left.Pinned, 1, 0)
+	})
+
 	reusableWorkflows := slices.DeleteFunc(slices.Clone(workflows), func(w WorkflowInfo) bool { return !w.Reusable })
 	ctx.Data["workflows"] = workflows
 	ctx.Data["ReusableWorkflows"] = reusableWorkflows
@@ -301,7 +310,6 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 	ctx.Data["RepoLink"] = ctx.Repo.Repository.Link()
 	ctx.Data["RepoID"] = ctx.Repo.Repository.ID
 	ctx.Data["AllowDisableOrEnableWorkflow"] = ctx.Repo.Permission.IsAdmin()
-	actionsConfig := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeActions).ActionsConfig()
 	ctx.Data["ActionsConfig"] = actionsConfig
 	ctx.Data["CurWorkflow"] = curWorkflowID
 	ctx.Data["CurWorkflowDisabled"] = actionsConfig.IsWorkflowDisabled(curWorkflowID)
@@ -326,6 +334,7 @@ type ScopedWorkflowSourceGroup struct {
 	FromInstance        bool   // registered at instance level (owner_id == 0) rather than by the owner
 	IsActive            bool   // the currently-selected workflow belongs to this source; render the group expanded
 	Workflows           []ScopedWorkflowInfo
+	PinnedWorkflows     []ScopedWorkflowInfo
 }
 
 // prepareScopedWorkflows lists the scoped workflows effective for the repo's owner (and instance) for the All-Workflows sidebar.
@@ -379,20 +388,26 @@ func prepareScopedWorkflows(ctx *context.Context, curWorkflowID string, curWorkf
 		for _, e := range entries {
 			scopedNames.Add(e.EntryName)
 			required := actions_model.IsWorkflowRequiredInSources(sources, sourceRepo.ID, e.EntryName)
-			disabled := actionsConfig.IsScopedWorkflowDisabled(sourceRepo.ID, e.EntryName)
-			group.Workflows = append(group.Workflows, ScopedWorkflowInfo{
+			disabled := !required && actionsConfig.IsScopedWorkflowDisabled(sourceRepo.ID, e.EntryName)
+			info := ScopedWorkflowInfo{
 				SourceRepoID: sourceRepo.ID,
 				EntryName:    e.EntryName,
 				DisplayName:  e.DisplayName,
 				Required:     required,
 				Disabled:     disabled,
-			})
+			}
+			pinned := !disabled && actionsConfig.IsWorkflowPinned(sourceRepo.ID, e.EntryName)
+			if pinned {
+				group.PinnedWorkflows = append(group.PinnedWorkflows, info)
+			} else {
+				group.Workflows = append(group.Workflows, info)
+			}
 
 			if curWorkflowID == e.EntryName && curWorkflowRepoID == sourceRepo.ID {
 				ctx.Data["CurWorkflowDisabled"] = disabled
 				ctx.Data["CurWorkflowScopedRepoID"] = sourceRepo.ID
 				ctx.Data["CurWorkflowRequired"] = required
-				group.IsActive = true // keep this group expanded so the selected workflow stays visible
+				group.IsActive = !pinned // keep this group expanded so the selected workflow stays visible
 			}
 		}
 		groups = append(groups, group)

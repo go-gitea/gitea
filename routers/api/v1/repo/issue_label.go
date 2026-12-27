@@ -103,7 +103,7 @@ func AddIssueLabels(ctx *context.APIContext) {
 		return
 	}
 
-	if err = issue_service.AddLabels(ctx, issue, ctx.Doer, labels); err != nil {
+	if err = issue_service.AddRemoveLabels(ctx, issue, ctx.Doer, labels, nil); err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}

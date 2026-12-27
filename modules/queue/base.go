@@ -21,7 +21,7 @@ type baseQueue interface {
 
 func popItemByChan(ctx context.Context, popItemFn func(ctx context.Context) ([]byte, error)) (chanItem chan []byte, chanErr chan error) {
 	chanItem = make(chan []byte)
-	chanErr = make(chan error)
+	chanErr = make(chan error, 1)
 	go func() {
 		for {
 			it, err := popItemFn(ctx)

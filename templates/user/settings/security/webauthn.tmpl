@@ -16,10 +16,10 @@
 					</div>
 				</div>
 				<div class="item-trailing">
-					<button type="button" class="ui tiny button show-modal" data-modal="#rename-webauthn-nickname" data-modal-id="{{.ID}}" data-modal-name="{{.Name}}">
+					<button type="button" class="ui button show-modal" data-modal="#rename-webauthn-nickname" data-modal-id="{{.ID}}" data-modal-name="{{.Name}}">
 					{{ctx.Locale.Tr "rename"}}
 					</button>
-					<button type="button" class="ui red tiny button link-action" data-modal-confirm="#delete-registration" data-url="{{$.Link}}/webauthn/delete?id={{.ID}}">
+					<button type="button" class="ui red button link-action" data-modal-confirm="#delete-registration" data-url="{{$.Link}}/webauthn/delete?id={{.ID}}">
 					{{ctx.Locale.Tr "remove"}}
 					</button>
 				</div>

@@ -5,6 +5,7 @@ package actions
 
 import (
 	"context"
+	"slices"
 
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/git"
@@ -25,6 +26,21 @@ type ParsedScopedWorkflow struct {
 	DisplayName string             // the workflow `name:` or base file name
 	Content     []byte             // raw content of the workflow file
 	Events      []*jobparser.Event // decoded `on:` events
+}
+
+// MemorySize estimates the memory the parse result occupies, decoded events can be much larger than their source.
+func (p *ParsedScopedWorkflow) MemorySize() int {
+	size := 1024 + len(p.EntryName) + len(p.DisplayName) + cap(p.Content)
+	for _, evt := range p.Events {
+		size += 128 + len(evt.Name)
+		for cond, patterns := range evt.Acts() {
+			size += 256 + len(cond)
+			for _, pattern := range patterns {
+				size += 32 + len(pattern)
+			}
+		}
+	}
+	return size
 }
 
 // ParseScopedWorkflows lists and parses the scoped workflow files at sourceCommit (under SCOPED_WORKFLOW_DIRS).
@@ -51,7 +67,7 @@ func ParseScopedWorkflows(ctx context.Context, gitRepo *git.Repository, sourceCo
 			EntryName:   entry.Name(),
 			DisplayName: WorkflowDisplayName(entry.Name(), content),
 			Content:     content,
-			Events:      events,
+			Events:      slices.DeleteFunc(events, (*jobparser.Event).IsSchedule), // not a target for scoped workflows
 		})
 	}
 	return parsed, nil
@@ -71,10 +87,6 @@ func MatchScopedWorkflows(
 ) (matched, filtered []*DetectedWorkflow) {
 	for _, p := range parsed {
 		for _, evt := range p.Events {
-			if evt.IsSchedule() {
-				// schedule is a non-target for scoped workflows
-				continue
-			}
 			dwf := &DetectedWorkflow{
 				EntryName:       p.EntryName,
 				TriggerEvent:    evt,

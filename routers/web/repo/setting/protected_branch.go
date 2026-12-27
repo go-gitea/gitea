@@ -437,7 +437,7 @@ func RenameBranchPost(ctx *context.Context) {
 			ctx.Flash.Error(ctx.Tr("repo.branch.branch_already_exists", form.To))
 		case errors.Is(err, git_model.ErrBranchIsProtected):
 			ctx.Flash.Error(ctx.Tr("repo.branch.rename_protected_branch_failed"))
-		case errors.Is(err, issues_model.ErrQueuedPullHead):
+		case errors.Is(err, issues_model.ErrQueuedPullHead), errors.Is(err, repo_model.ErrImmutableTag):
 			ctx.FlashErrorAuto(err)
 		default:
 			ctx.ServerErrorAuto(err)

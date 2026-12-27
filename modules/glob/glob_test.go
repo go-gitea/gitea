@@ -229,6 +229,8 @@ func TestCompileWorkflowDoubleStar(t *testing.T) {
 		{"**/docs", "docs", true},
 		{"**/docs", "a/b/docs", true},
 		{"**/docs", "mydocs", false},
+		{"!**/docs/**", "docs/a.md", false},
+		{"!**/docs/**", "mydocs/a.md", true},
 		{"**/README.md", "NOT-README.md", false},
 		{"release/**/stable", "release/stable", true},
 		{"release/**/stable", "release/1/2/stable", true},

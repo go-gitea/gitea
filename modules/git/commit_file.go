@@ -6,10 +6,11 @@ package git
 import (
 	"bufio"
 	"context"
-	"io"
+	"errors"
 
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 )
 
 // CommitFileStatus represents status of files in a commit.
@@ -26,24 +27,26 @@ func NewCommitFileStatus() *CommitFileStatus {
 	}
 }
 
-func parseCommitFileStatus(fileStatus *CommitFileStatus, stdout io.Reader) {
-	rd := bufio.NewReader(stdout)
-	for {
-		modifier, err := rd.ReadString('\x00')
-		if err != nil {
-			if err != io.EOF {
-				log.Error("Unexpected error whilst reading from git log --name-status. Error: %v", err)
-			}
-			return
+// Shared trees can make the file list of a commit much larger than the repository.
+var maxCommitFileStatusSize = 2 * 1024 * 1024
+
+// GetCommitFileStatus returns file status of commit in given repository.
+// Only the first files are returned if the commit changes too many.
+func GetCommitFileStatus(ctx context.Context, repo RepositoryFacade, commitID string) (*CommitFileStatus, error) {
+	cmd := gitcmd.NewCommand("log", "--name-status", "-m", "--pretty=format:", "--first-parent", "--no-renames", "-z", "-1").
+		AddDynamicArguments(commitID).WithRepo(repo)
+	fileStatus := NewCommitFileStatus()
+	modifier, size := "", 0
+	err := gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
+		if modifier == "" {
+			modifier = string(chunk)
+			return nil
 		}
-		file, err := rd.ReadString('\x00')
-		if err != nil {
-			if err != io.EOF {
-				log.Error("Unexpected error whilst reading from git log --name-status. Error: %v", err)
-			}
-			return
+		size += len(chunk) + 16 // with the string header
+		if size > maxCommitFileStatusSize {
+			return bufio.ErrTooLong
 		}
-		file = file[:len(file)-1]
+		file := string(chunk)
 		switch modifier[0] {
 		case 'A':
 			fileStatus.Added = append(fileStatus.Added, file)
@@ -52,27 +55,13 @@ func parseCommitFileStatus(fileStatus *CommitFileStatus, stdout io.Reader) {
 		case 'M':
 			fileStatus.Modified = append(fileStatus.Modified, file)
 		}
-	}
-}
-
-// GetCommitFileStatus returns file status of commit in given repository.
-func GetCommitFileStatus(ctx context.Context, repo RepositoryFacade, commitID string) (*CommitFileStatus, error) {
-	cmd := gitcmd.NewCommand("log", "--name-status", "-m", "--pretty=format:", "--first-parent", "--no-renames", "-z", "-1")
-	stdout, stdoutClose := cmd.MakeStdoutPipe()
-	defer stdoutClose()
-	done := make(chan struct{})
-	fileStatus := NewCommitFileStatus()
-	go func() {
-		parseCommitFileStatus(fileStatus, stdout)
-		close(done)
-	}()
-	err := cmd.AddDynamicArguments(commitID).
-		WithRepo(repo).
-		RunWithStderr(ctx)
-	if err != nil {
+		modifier = ""
+		return nil
+	})
+	if errors.Is(err, bufio.ErrTooLong) { // also returned for a path that is too long
+		log.Warn("Only the first files of commit %s in %s are listed", commitID, repo.GitRepoLocation())
+	} else if err != nil {
 		return nil, err
 	}
-
-	<-done
 	return fileStatus, nil
 }

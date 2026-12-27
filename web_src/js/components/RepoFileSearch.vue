@@ -148,7 +148,7 @@ watch([searchQuery, filteredFiles], async () => {
 
 <template>
   <div>
-    <div class="ui small input global-shortcut-wrapper">
+    <div class="ui input global-shortcut-wrapper">
       <input
         ref="searchInput" :placeholder="placeholder" autocomplete="off"
         role="combobox" aria-autocomplete="list" :aria-expanded="searchQuery ? 'true' : 'false'"
@@ -189,6 +189,7 @@ watch([searchQuery, filteredFiles], async () => {
 <style scoped>
 .file-search-popup {
   position: absolute;
+  z-index: 11; /* above the sticky file header */
   background: var(--color-box-body);
   border: 1px solid var(--color-secondary);
   border-radius: var(--border-radius);
@@ -205,7 +206,7 @@ watch([searchQuery, filteredFiles], async () => {
 
 .file-search-results .item {
   align-items: flex-start;
-  padding: 0.5rem 0.75rem;
+  padding: 7px 12px;
   cursor: pointer;
   border-bottom: 1px solid var(--color-secondary);
 }

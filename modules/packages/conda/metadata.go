@@ -112,7 +112,8 @@ func ParsePackageConda(r io.ReaderAt, size int64) (*Package, error) {
 			}
 			defer f.Close()
 
-			dec, err := zstd.NewReader(f)
+			// zstd blocks without content take time but produce no output for the limit below
+			dec, err := zstd.NewReader(packages.NewLimitedReader(f, 2*size+64*1024))
 			if err != nil {
 				return nil, err
 			}

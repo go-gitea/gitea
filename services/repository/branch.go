@@ -500,6 +500,9 @@ func RenameBranch(ctx context.Context, repo *repo_model.Repository, doer *user_m
 	if exist, _ := git_model.IsBranchExist(ctx, repo.ID, to); exist {
 		return "target_exist", nil
 	}
+	if err := repo_model.CheckTagMutable(ctx, repo.ID, to); err != nil {
+		return "", err
+	}
 
 	fromBranch, err := git_model.GetBranchExisting(ctx, repo.ID, from)
 	if err != nil {
@@ -893,7 +896,7 @@ func GetBranchDivergingInfo(ctx reqctx.RequestContext, baseRepo *repo_model.Repo
 }
 
 func DeleteBranchAfterMergeIfNeeded(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, pr *issues_model.PullRequest, userOption *bool) {
-	if shouldDelete, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, userOption, repo, pr); err != nil {
+	if shouldDelete, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, doer, userOption, repo, pr); err != nil {
 		log.Error("ShouldDeleteBranchAfterMerge: %v", err)
 	} else if shouldDelete {
 		if err := DeleteBranchAfterMerge(ctx, doer, pr.ID, nil); err != nil {

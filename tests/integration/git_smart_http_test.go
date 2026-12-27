@@ -32,6 +32,13 @@ func TestGitSmartHTTP(t *testing.T) {
 		testGitArchiveRemote(t, u)
 		t.Run("AnonymousAccess-Repo", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, false) })
 		t.Run("AnonymousAccess-Wiki", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, true) })
+		t.Run("UnitDisabled", func(t *testing.T) {
+			for _, repoName := range []string{"big_test_public_1", "big_test_public_1.wiki"} {
+				link := "/user15/" + repoName + "/info/refs?service=git-upload-pack"
+				MakeRequest(t, NewRequest(t, "GET", link), http.StatusUnauthorized)
+				MakeRequest(t, NewRequest(t, "GET", link).AddBasicAuth("user15"), http.StatusNotFound)
+			}
+		})
 		t.Run("BeingCreated", func(t *testing.T) {
 			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: 1, Status: repo_model.RepositoryBeingMigrated}, "status"))
 			MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/info/refs?service=git-receive-pack").AddBasicAuth("user2"), http.StatusForbidden)
@@ -46,42 +53,23 @@ func testGitSmartHTTP(t *testing.T, u *url.URL) {
 		contains     string
 	}{
 		{
-			path: "user2/repo1/info/refs",
+			path: "user2/repo1/info/refs?service=git-upload-pack",
 			code: http.StatusOK,
 		},
 		{
 			method: "HEAD",
-			path:   "user2/repo1/info/refs",
+			path:   "user2/repo1/info/refs?service=git-upload-pack",
 			code:   http.StatusOK,
 		},
 		{
-			path: "user2/repo1/HEAD",
-			code: http.StatusOK,
+			path:     "user2/repo1.git/info/refs",
+			code:     http.StatusBadRequest,
+			contains: "Use smart HTTP instead.",
 		},
 		{
 			path:     "user2/repo2.wiki/info/refs?service=git-upload-pack",
 			code:     http.StatusOK,
 			contains: "ERR wiki doesn't exist",
-		},
-		{
-			path: "user2/repo1/objects/info/alternates",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1/objects/info/http-alternates",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1/../../custom/conf/app.ini",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1/objects/info/../../../../custom/conf/app.ini",
-			code: http.StatusNotFound,
-		},
-		{
-			path: `user2/repo1/objects/info/..\..\..\..\custom\conf\app.ini`,
-			code: http.StatusBadRequest,
 		},
 	}
 
@@ -140,16 +128,16 @@ func testGitSmartHTTPTokenScopes(t *testing.T) {
 }
 
 func testRenamedRepo(t *testing.T, u *url.URL) {
-	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs"), http.StatusOK)
-	assert.Contains(t, resp.Body.String(), "65f1bf27bc3bf70f64657658635e66094edbcb4d\trefs/tags/v1.1")
+	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs?service=git-upload-pack"), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), "65f1bf27bc3bf70f64657658635e66094edbcb4d refs/tags/v1.1")
 
 	require.NoError(t, repo_model.NewRedirect(t.Context(), 2, unittest.NonexistentID, "broken", "missing"))
 	MakeRequest(t, NewRequest(t, "GET", "/user2/broken/info/refs?service=git-receive-pack").AddBasicAuth("user2"), http.StatusInternalServerError)
 
 	require.NoError(t, repo_model.NewRedirect(t.Context(), 2, 2, "oldrepo2", "repo2"))
 	for _, name := range []string{"oldrepo2", "unused"} {
-		MakeRequest(t, NewRequest(t, "GET", "/user2/"+name+"/info/refs"), http.StatusUnauthorized)
-		resp = MakeRequest(t, NewRequest(t, "GET", "/user2/"+name+"/info/refs").AddBasicAuth("user4"), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", "/user2/"+name+"/info/refs?service=git-upload-pack"), http.StatusUnauthorized)
+		resp = MakeRequest(t, NewRequest(t, "GET", "/user2/"+name+"/info/refs?service=git-upload-pack").AddBasicAuth("user4"), http.StatusNotFound)
 		assert.Equal(t, "Repository not found", resp.Body.String())
 		MakeRequest(t, NewRequest(t, "GET", "/user2/"+name), http.StatusNotFound)
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/"+name).AddBasicAuth("user4"), http.StatusNotFound)
@@ -160,8 +148,8 @@ func testRenamedRepo(t *testing.T, u *url.URL) {
 	require.NoError(t, git.Clone(t.Context(), cloneURL.String(), t.TempDir(), git.CloneRepoOptions{}))
 
 	defer test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)()
-	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs"), http.StatusUnauthorized)
-	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs").AddBasicAuth("user2"), http.StatusOK)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs?service=git-upload-pack"), http.StatusUnauthorized)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs?service=git-upload-pack").AddBasicAuth("user2"), http.StatusOK)
 }
 
 func testGitArchiveRemote(t *testing.T, u *url.URL) {

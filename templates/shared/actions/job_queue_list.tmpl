@@ -6,7 +6,7 @@
 		<strong>{{ctx.Locale.Tr "actions.job_queue.title"}} ({{ctx.Locale.Tr "admin.total" .JobQueueTotal}})</strong>
 		<div class="ui secondary filter menu flex-text-block tw-m-0" id="actions-job-queue-filter">
 			{{if .ShowRepoColumn}}
-			<div class="ui{{if not .JobQueueFilterOwners}} disabled{{end}} dropdown jump item">
+			<div class="ui{{if not .JobQueueFilterOwners}} disabled{{end}} dropdown item">
 				<span class="text">{{if .JobQueueFilterOwnerName}}{{.JobQueueFilterOwnerName}}{{else}}{{ctx.Locale.Tr "repo.owner"}}{{end}}</span>
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 				<div class="menu">
@@ -20,7 +20,7 @@
 					{{end}}
 				</div>
 			</div>
-			<div class="ui{{if not .JobQueueFilterRepos}} disabled{{end}} dropdown jump item">
+			<div class="ui{{if not .JobQueueFilterRepos}} disabled{{end}} dropdown item">
 				<span class="text">{{if .JobQueueFilterRepoName}}{{.JobQueueFilterRepoName}}{{else}}{{ctx.Locale.Tr "repository"}}{{end}}</span>
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 				<div class="menu">
@@ -35,7 +35,7 @@
 				</div>
 			</div>
 			{{end}}
-			<div class="ui dropdown jump item">
+			<div class="ui dropdown item">
 				<span class="text">{{if .JobQueueFilterStatus}}{{ctx.Locale.Tr (printf "actions.status.%s" .JobQueueFilterStatus)}}{{else}}{{ctx.Locale.Tr "actions.runs.status"}}{{end}}</span>
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 				<div class="menu">

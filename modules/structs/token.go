@@ -18,6 +18,8 @@ type CurrentAccessToken struct {
 	CreatedAt time.Time `json:"created_at"`
 	// The timestamp when the token was last used
 	LastUsedAt time.Time `json:"last_used_at"`
+	// The timestamp when the token expires, null if it never expires
+	ExpiresAt *time.Time `json:"expires_at"`
 	// The owner of the access token
 	User *UserMeta `json:"user"`
 }
