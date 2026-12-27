@@ -177,7 +177,7 @@ func TestPullMergeQueueInvalidationAndBranchProtection(t *testing.T) {
 	preReceive := func(ref git.RefName, oldSHA, newSHA string, pullID int64, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		return MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/internal/hook/pre-receive/user2/repo1", private.HookOptions{
-			UserID: repo.OwnerID, PullRequestID: pullID, RefFullNames: []git.RefName{ref}, OldCommitIDs: []string{oldSHA}, NewCommitIDs: []string{newSHA},
+			RepoID: repo.ID, UserID: repo.OwnerID, PullRequestID: pullID, RefFullNames: []git.RefName{ref}, OldCommitIDs: []string{oldSHA}, NewCommitIDs: []string{newSHA},
 		}).SetHeader("X-Gitea-Internal-Auth", "Bearer "+setting.InternalToken), status)
 	}
 	assert.Contains(t, preReceive(git.RefName(next.GroupRef), next.GroupHeadSHA, git.ObjectFormatFromName(repo.ObjectFormatName).EmptyObjectID().String(), 0, http.StatusForbidden).Body.String(), "reserved for the merge queue")

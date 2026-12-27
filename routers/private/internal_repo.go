@@ -4,16 +4,20 @@
 package private
 
 import (
+	"net/http"
+
 	"gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/private"
+	"gitea.dev/modules/web"
 	gitea_context "gitea.dev/services/context"
 )
 
 // This file contains common functions relating to setting the Repository for the internal routes
 
-// RepoAssignment assigns the repository and git repository to the private context
+// RepoAssignment assigns the repository and git repository to the private context, the hook options must be bound before
 func RepoAssignment(ctx *gitea_context.PrivateContext) {
 	ownerName := ctx.PathParam("owner")
 	repoName := ctx.PathParam("repo")
@@ -21,6 +25,12 @@ func RepoAssignment(ctx *gitea_context.PrivateContext) {
 	repo := loadRepository(ctx, ownerName, repoName)
 	if ctx.Written() {
 		// Error handled in loadRepository
+		return
+	}
+
+	// git still writes to the repository it was started for, even if that one was renamed and another one got its name
+	if opts := web.GetForm[*private.HookOptions](ctx); opts.RepoID != repo.ID {
+		ctx.PrivateUserErrorf(http.StatusConflict, "Repository %s/%s was renamed, transferred or replaced during the push", ownerName, repoName)
 		return
 	}
 

@@ -184,8 +184,10 @@ Gitea or set your environment appropriately.`, "")
 	repoName := os.Getenv(repo_module.EnvRepoName)
 	userID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
 	prID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPRID), 10, 64)
+	repoID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvRepoID), 10, 64)
 
 	hookOptions := private.HookOptions{
+		RepoID: repoID,
 		IsWiki: isWiki,
 
 		GitAlternativeObjectDirectories: os.Getenv(private.GitAlternativeObjectDirectories),
@@ -315,8 +317,10 @@ Gitea or set your environment appropriately.`, "")
 	repoName := os.Getenv(repo_module.EnvRepoName)
 	pusherID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
 	prID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPRID), 10, 64)
+	repoID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvRepoID), 10, 64)
 
 	hookOptions := private.HookOptions{
+		RepoID: repoID,
 		IsWiki: isWiki,
 
 		GitAlternativeObjectDirectories: os.Getenv(private.GitAlternativeObjectDirectories),
@@ -441,6 +445,7 @@ Gitea or set your environment appropriately.`, "")
 	isWiki, _ := strconv.ParseBool(os.Getenv(repo_module.EnvRepoIsWiki))
 	repoName := os.Getenv(repo_module.EnvRepoName)
 	pusherID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
+	repoID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvRepoID), 10, 64)
 
 	// 1. Version and features negotiation.
 	// S: PKT-LINE(version=1\0push-options atomic...) / PKT-LINE(version=1\n)
@@ -512,6 +517,7 @@ Gitea or set your environment appropriately.`, "")
 	// S: ... ...
 	// S: flush-pkt
 	hookOptions := private.HookOptions{
+		RepoID: repoID,
 		IsWiki: isWiki,
 
 		GitPushOptions: make(map[string]string),

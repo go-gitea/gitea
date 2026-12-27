@@ -38,6 +38,7 @@ func postReceiveCollectPushUpdates(opts *ReceiveOptions) []*repo_module.PushUpda
 				NewCommitID:  opts.NewCommitIDs[i],
 				PusherID:     opts.UserID,
 				PusherName:   opts.UserName,
+				RepoID:       opts.Repo.ID,
 				RepoUserName: opts.Repo.OwnerName,
 				RepoName:     opts.Repo.Name,
 			}

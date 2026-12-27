@@ -22,13 +22,14 @@ func TestHookProcReceiveNeedsPullRequests(t *testing.T) {
 	ctx, resp := contexttest.MockPrivateContext(t, "/")
 	ctx.SetPathParam("owner", "user2")
 	ctx.SetPathParam("repo", "repo2")
-	RepoAssignment(ctx)
-	require.False(t, ctx.Written())
-
 	web.SetForm(ctx, &private.HookOptions{
+		RepoID:       2,
 		UserID:       2,
 		RefFullNames: []git.RefName{"refs/for/master"},
 	})
+	RepoAssignment(ctx)
+	require.False(t, ctx.Written())
+
 	HookProcReceive(ctx)
 	assert.Equal(t, http.StatusForbidden, resp.Code, resp.Body.String())
 }

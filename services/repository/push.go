@@ -70,9 +70,15 @@ func pushQueueHandleUpdates(optsList []*repo_module.PushUpdateOptions) error {
 	ctx, _, finished := process.GetManager().AddContext(graceful.GetManager().HammerContext(), fmt.Sprintf("PushUpdates: %s/%s", optsList[0].RepoUserName, optsList[0].RepoName))
 	defer finished()
 
-	repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, optsList[0].RepoUserName, optsList[0].RepoName)
+	var repo *repo_model.Repository
+	var err error
+	if optsList[0].RepoID != 0 {
+		repo, err = repo_model.GetRepositoryByID(ctx, optsList[0].RepoID)
+	} else {
+		repo, err = repo_model.GetRepositoryByOwnerAndName(ctx, optsList[0].RepoUserName, optsList[0].RepoName)
+	}
 	if err != nil {
-		return fmt.Errorf("GetRepositoryByOwnerAndName failed: %w", err)
+		return fmt.Errorf("get repository failed: %w", err)
 	}
 
 	gitRepo, err := git.OpenRepository(ctx, repo)
