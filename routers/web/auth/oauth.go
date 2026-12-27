@@ -111,6 +111,12 @@ func SignInOAuthCallback(ctx *context.Context) {
 			ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
 			return
 		}
+		if _, ok := err.(errMissingUserID); ok {
+			log.Info("Failed OAuth callback: %v", err)
+			ctx.Flash.Error(ctx.Tr("auth.oauth.signin.error.general", err.Error()))
+			ctx.Redirect(setting.AppSubURL + util.Iif(ctx.IsSigned, "/user/settings/security", "/user/login"))
+			return
+		}
 		if callbackErr, ok := err.(errCallback); ok {
 			log.Info("Failed OAuth callback: (%v) %v", callbackErr.Code, callbackErr.Description)
 			switch callbackErr.Code {
@@ -121,9 +127,7 @@ func SignInOAuthCallback(ctx *context.Context) {
 			default:
 				ctx.Flash.Error(ctx.Tr("auth.oauth.signin.error.general", callbackErr.Description))
 			}
-			// other errors also occur when another tab completed the sign-in, and any link can set the "error" parameter
-			isLinkingFailed := ctx.IsSigned && callbackErr.Code == "missing_user_id" && ctx.Req.FormValue("error") == ""
-			ctx.Redirect(setting.AppSubURL + util.Iif(isLinkingFailed, "/user/settings/security", "/user/login"))
+			ctx.Redirect(setting.AppSubURL + "/user/login")
 			return
 		}
 		if err, ok := err.(*go_oauth2.RetrieveError); ok {
@@ -500,8 +504,9 @@ func oAuth2UserLoginCallback(ctx *context.Context, authSource *auth.Source, requ
 		}
 	}
 
-	if gothUser.UserID == "" || gothUser.UserID == "0" { // goth's GitHub, GitLab and Gitea providers report a missing ID as "0"
-		return nil, goth.User{}, errCallback{Code: "missing_user_id", Description: fmt.Sprintf("OAuth2 provider %q didn't return a user ID", authSource.Name)}
+	// goth's GitHub, GitLab and Gitea providers report a missing ID as "0", no provider is expected to use it for a real user
+	if gothUser.UserID == "" || gothUser.UserID == "0" {
+		return nil, goth.User{}, errMissingUserID{authSource.Name}
 	}
 
 	user, hasUser, err := user_model.GetIndividualUserByLoginSource(ctx, auth.OAuth2, authSource.ID, gothUser.UserID)

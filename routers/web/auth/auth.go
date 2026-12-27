@@ -223,6 +223,11 @@ func performAutoLogin(ctx *context.Context) bool {
 }
 
 func performAutoLoginOAuth2(ctx *context.Context, data *preparedSignInData) bool {
+	// Show a pending message first: the redirect would drop it, and would loop if the provider sent the user back with an error.
+	if ctx.Data["Flash"] != nil {
+		return false
+	}
+
 	// If only 1 OAuth provider is present and other login methods are disabled, redirect to the OAuth provider.
 	onlySingleOAuth2 := len(data.oauth2Providers) == 1 &&
 		!setting.Service.EnablePasswordSignInForm &&
@@ -277,7 +282,7 @@ func SignIn(ctx *context.Context) {
 		return
 	}
 	data := prepareSignInPageData(ctx)
-	if ctx.Data["Flash"] == nil && performAutoLoginOAuth2(ctx, &data) { // show OAuth2 errors instead of looping to the provider
+	if performAutoLoginOAuth2(ctx, &data) {
 		return
 	}
 	ctx.HTML(http.StatusOK, tplSignIn)
