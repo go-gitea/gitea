@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head>
+	{{template "mail/base/head" (.locale.Tr "mail.security.keys_removed")}}
+</head>
+
+{{$settings_url := printf "%suser/settings/security" AppUrl}}
+<body>
+	<p>{{.locale.Tr "mail.hi_user_x" (.DisplayName|DotEscape)}}</p>
+	<p>{{.locale.TrN (len .KeyNames) "mail.security.keys_removed.text_1" "mail.security.keys_removed.text_n" .Username AppName}}</p>
+	<ul>
+		{{range .KeyNames}}<li>{{.}}</li>{{end}}
+	</ul>
+	<p>{{.locale.Tr "mail.security.not_you" $settings_url}}</p>
+
+	{{template "mail/base/footer"}}
+</body>
+</html>

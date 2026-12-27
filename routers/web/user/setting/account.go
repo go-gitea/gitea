@@ -7,6 +7,7 @@ package setting
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	audit_model "gitea.dev/models/audit"
@@ -107,6 +108,7 @@ func EmailPost(ctx *context.Context) {
 	// Make email address primary.
 	if ctx.FormString("_method") == "PRIMARY" {
 		emailID := ctx.FormInt64("id")
+		oldEmail := ctx.Doer.Email
 		if err := user_model.MakeActiveEmailPrimary(ctx, ctx.Doer.ID, emailID); err != nil {
 			if user_model.IsErrEmailAddressNotExist(err) {
 				ctx.Flash.Error(ctx.Tr("settings.email_primary_not_found"))
@@ -121,6 +123,9 @@ func EmailPost(ctx *context.Context) {
 			log.Error("GetEmailAddressByID: %v", err)
 		} else if email != nil {
 			audit.Record(ctx, audit_model.UserEmailPrimaryChange, ctx.Doer, "email", email.Email)
+			if !strings.EqualFold(oldEmail, email.Email) {
+				mailer.SendPrimaryEmailChangedMail(ctx.Doer, oldEmail, email.Email)
+			}
 		}
 		log.Trace("Email made primary: %s", ctx.Doer.Name)
 		ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")

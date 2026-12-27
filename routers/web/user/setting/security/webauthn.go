@@ -20,6 +20,7 @@ import (
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
+	"gitea.dev/services/mailer"
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -135,6 +136,7 @@ func WebauthnRegisterPost(ctx *context.Context) {
 	_ = ctx.Session.Set(session.KeyUserHasTwoFactorAuth, true)
 
 	audit.Record(ctx, audit_model.UserWebAuthAdd, ctx.Doer, "credential", dbCred.Name)
+	mailer.SendSecurityKeyAddedMail(ctx.Doer, dbCred.Name)
 
 	ctx.JSON(http.StatusCreated, cred)
 }
@@ -186,6 +188,7 @@ func WebauthnDelete(ctx *context.Context) {
 		return
 	} else if ok {
 		audit.Record(ctx, audit_model.UserWebAuthRemove, ctx.Doer, "credential", cred.Name)
+		mailer.SendSecurityKeysRemovedMail(ctx.Doer, cred.Name)
 	}
 	ctx.JSONRedirect(setting.AppSubURL + "/user/settings/security")
 }

@@ -240,16 +240,28 @@ func HasTwoFactorOrWebAuthn(ctx context.Context, id int64) (bool, error) {
 }
 
 // DisableTwoFactor removes every two-factor method of the given user atomically,
-// returning the number of TOTP records and WebAuthn credentials removed.
+// returning the number of TOTP records and the WebAuthn credentials removed.
 // It is a no-op for a user that has no 2FA enrolled.
-func DisableTwoFactor(ctx context.Context, uid int64) (totp, webAuthn int64, err error) {
+func DisableTwoFactor(ctx context.Context, uid int64) (totp int64, webAuthn WebAuthnCredentialList, err error) {
 	err = db.WithTx(ctx, func(ctx context.Context) error {
 		var e error
 		if totp, e = db.GetEngine(ctx).Where("uid = ?", uid).Delete(&TwoFactor{}); e != nil {
 			return e
 		}
-		webAuthn, e = db.GetEngine(ctx).Where("user_id = ?", uid).Delete(&WebAuthnCredential{})
-		return e
+		creds, e := GetWebAuthnCredentialsByUID(ctx, uid)
+		if e != nil {
+			return e
+		}
+		for _, cred := range creds {
+			deleted, e := DeleteCredential(ctx, uid, cred.ID)
+			if e != nil {
+				return e
+			}
+			if deleted { // false if a concurrent request removed it first
+				webAuthn = append(webAuthn, cred)
+			}
+		}
+		return nil
 	})
 	return totp, webAuthn, err
 }

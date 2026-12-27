@@ -68,10 +68,10 @@ func runDisableTwoFactor(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	if totp+webAuthn > 0 {
+	if totp > 0 || len(webAuthn) > 0 {
 		audit.Record(ctx, audit_model.UserTwoFactorDisable, user)
 	}
 
-	cprintf(c, "Disabled 2FA for user %q (removed %d TOTP and %d WebAuthn credential(s))\n", user.Name, totp, webAuthn)
+	cprintf(c, "Disabled 2FA for user %q (removed %d TOTP and %d WebAuthn credential(s))\n", user.Name, totp, len(webAuthn))
 	return nil
 }

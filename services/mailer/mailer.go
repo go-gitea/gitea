@@ -72,6 +72,12 @@ func sendAsync(msgs ...*sender_service.Message) {
 		return
 	}
 
+	if mailQueue == nil {
+		// the queue only exists in the server process, eg: the command line doesn't start it
+		log.Warn("Mailer: the mail queue is not running, %d mail(s) are not sent", len(msgs))
+		return
+	}
+
 	go func() {
 		for _, msg := range msgs {
 			_ = mailQueue.Push(msg)
