@@ -30,10 +30,13 @@ func microcmdUserChangePassword() *cli.Command {
 				Required: true,
 			},
 			&cli.StringFlag{
-				Name:     "password",
-				Aliases:  []string{"p"},
-				Usage:    "New password to set for user",
-				Required: true,
+				Name:    "password",
+				Aliases: []string{"p"},
+				Usage:   "New password to set for user",
+			},
+			&cli.StringFlag{
+				Name:  "password-file",
+				Usage: "Read new password from file or stdin '-'",
 			},
 			&cli.BoolFlag{
 				Name:  "must-change-password",
@@ -45,6 +48,13 @@ func microcmdUserChangePassword() *cli.Command {
 }
 
 func runChangePassword(ctx context.Context, c *cli.Command) error {
+	pw, has, err := cliReadSecret(c, "password-file", "password")
+	if err != nil {
+		return err
+	} else if !has {
+		return errors.New("must set exactly one of --password or --password-file")
+	}
+
 	if !setting.IsInTesting {
 		if err := initDB(ctx); err != nil {
 			return err
@@ -57,7 +67,7 @@ func runChangePassword(ctx context.Context, c *cli.Command) error {
 	}
 
 	opts := &user_service.UpdateAuthOptions{
-		Password:           optional.Some(c.String("password")),
+		Password:           optional.Some(pw),
 		MustChangePassword: optional.Some(c.Bool("must-change-password")),
 	}
 	if err := user_service.UpdateAuth(ctx, user, opts); err != nil {

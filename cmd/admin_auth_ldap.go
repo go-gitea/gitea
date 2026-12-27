@@ -124,6 +124,10 @@ func ldapBindDnCLIFlags() []cli.Flag {
 			Name:  "bind-password",
 			Usage: "The password for the Bind DN, if any.",
 		},
+		&cli.StringFlag{
+			Name:  "bind-password-file",
+			Usage: "Read the password for the Bind DN from file or stdin '-'",
+		},
 		&cli.BoolFlag{
 			Name:  "attributes-in-bind",
 			Usage: "Fetch attributes in bind DN context.",
@@ -281,8 +285,10 @@ func parseLdapConfig(c *cli.Command, config *ldap.Source) error {
 	if c.IsSet("user-dn") {
 		config.UserDN = c.String("user-dn")
 	}
-	if c.IsSet("bind-password") {
-		config.BindPassword = c.String("bind-password")
+	if bindPassword, has, err := cliReadSecret(c, "bind-password-file", "bind-password"); err != nil {
+		return err
+	} else if has {
+		config.BindPassword = bindPassword
 	}
 	if c.IsSet("user-search-base") {
 		config.UserBase = c.String("user-search-base")

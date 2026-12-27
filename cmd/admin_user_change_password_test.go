@@ -5,6 +5,8 @@ package cmd
 
 import (
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -17,6 +19,8 @@ import (
 
 func TestChangePasswordCommand(t *testing.T) {
 	ctx := t.Context()
+	passwordFile := filepath.Join(t.TempDir(), "password")
+	require.NoError(t, os.WriteFile(passwordFile, []byte("filepassword\n"), 0o600))
 
 	defer func() {
 		require.NoError(t, db.TruncateBeans(t.Context(), &user_model.User{}))
@@ -51,6 +55,10 @@ func TestChangePasswordCommand(t *testing.T) {
 		require.NoError(t, microcmdUserChangePassword().Run(ctx, []string{"change-password", "--username", "testuser", "--password", "yetanotherpassword", "--must-change-password"}))
 		user = unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "testuser"})
 		assert.True(t, user.MustChangePassword)
+
+		require.NoError(t, microcmdUserChangePassword().Run(ctx, []string{"change-password", "--username", "testuser", "--password-file", passwordFile}))
+		user = unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "testuser"})
+		assert.True(t, user.ValidatePassword("filepassword"))
 	})
 
 	t.Run("failure cases", func(t *testing.T) {
@@ -72,7 +80,7 @@ func TestChangePasswordCommand(t *testing.T) {
 			{
 				name:        "missing password",
 				args:        []string{"change-password", "--username", "testuser"},
-				expectedErr: `"password" not set`,
+				expectedErr: "must set exactly one of --password or --password-file",
 			},
 			{
 				name:        "too short password",
