@@ -186,7 +186,7 @@ func runCert(_ context.Context, c *cli.Command) error {
 	if err != nil {
 		return fmt.Errorf("failed to write cert: %w", err)
 	}
-	fmt.Fprintf(c.Writer, "Written cert to %s\n", c.String("out"))
+	printMessage(c, "Written cert to %s", c.String("out"))
 
 	keyBlock, err := pemBlockForKey(priv)
 	if err != nil {
@@ -204,6 +204,6 @@ func runCert(_ context.Context, c *cli.Command) error {
 	if err != nil {
 		return fmt.Errorf("failed to write key: %w", err)
 	}
-	fmt.Fprintf(c.Writer, "Written key to %s\n", c.String("keyout"))
+	printMessage(c, "Written key to %s", c.String("keyout"))
 	return nil
 }

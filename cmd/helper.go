@@ -37,10 +37,10 @@ func argsSet(c *cli.Command, args ...string) error {
 }
 
 // confirm waits for user input which confirms an action
-func confirm(stdin io.Reader, stdout io.Writer, msg string, args ...any) bool {
+func confirm(c *cli.Command, prompt string, args ...any) bool {
 	var response string
-	_, _ = fmt.Fprintf(stdout, msg, args...)
-	_, _ = fmt.Fscanln(stdin, &response)
+	_, _ = fmt.Fprintf(c.ErrWriter, prompt, args...)
+	_, _ = fmt.Fscanln(c.Reader, &response)
 	switch strings.ToLower(response) {
 	case "y", "yes":
 		return true
@@ -132,12 +132,27 @@ func isValidDefaultSubCommand(cmd *cli.Command) (string, bool) {
 	return "", true
 }
 
+// The output of a command goes to:
+//   - cprintf, cprintln (stdout): its result, e.g. a list, a token or a report. Nothing else, so that scripts can parse it.
+//   - confirm (stderr): prompts
+//   - printMessage (stderr): messages for the user, e.g. that something has been created
+//   - log.Warn, log.Error (stderr): problems that don't end the command
+//   - the returned error (stderr): the problem that ends the command
+//
+// Shared packages use the logger, which also prints to stderr unless the web server has set up the loggers from config.
+// "serv", "hook" and "keys" are different, git and ssh define their output.
+
 func cprintf(c *cli.Command, format string, args ...any) {
 	_, _ = fmt.Fprintf(c.Writer, format, args...)
 }
 
 func cprintln(c *cli.Command, args ...any) {
 	_, _ = fmt.Fprintln(c.Writer, args...)
+}
+
+// printMessage prints a message for the user and adds a line break
+func printMessage(c *cli.Command, format string, args ...any) {
+	_, _ = fmt.Fprintf(c.ErrWriter, format+"\n", args...)
 }
 
 func cliReadSecret(c *cli.Command, argFile, argInline string) (ret string, has bool, err error) {

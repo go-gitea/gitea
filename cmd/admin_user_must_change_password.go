@@ -58,6 +58,6 @@ func runMustChangePassword(ctx context.Context, c *cli.Command) error {
 	}
 
 	// codeql[disable-next-line=go/clear-text-logging]
-	cprintf(c, "Updated %d users setting MustChangePassword to %t\n", n, mustChangePassword)
+	printMessage(c, "Updated %d users setting MustChangePassword to %t", n, mustChangePassword)
 	return nil
 }

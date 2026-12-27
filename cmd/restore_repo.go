@@ -64,5 +64,5 @@ func runRestoreRepository(ctx context.Context, c *cli.Command) error {
 		units,
 		c.Bool("validation"),
 	)
-	return handleCliResponseExtra(extra)
+	return handleCliResponseExtra(c, extra)
 }

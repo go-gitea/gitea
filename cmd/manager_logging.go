@@ -5,8 +5,6 @@ package cmd
 
 import (
 	"context"
-	"fmt"
-	"os"
 
 	"gitea.dev/modules/private"
 
@@ -65,28 +63,22 @@ func newLoggingCommand() *cli.Command {
 
 func runPauseLogging(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
-	userMsg := private.PauseLogging(ctx)
-	_, _ = fmt.Fprintln(os.Stdout, userMsg)
-	return nil
+	return handleCliResponseExtra(c, private.PauseLogging(ctx))
 }
 
 func runResumeLogging(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
-	userMsg := private.ResumeLogging(ctx)
-	_, _ = fmt.Fprintln(os.Stdout, userMsg)
-	return nil
+	return handleCliResponseExtra(c, private.ResumeLogging(ctx))
 }
 
 func runReleaseReopenLogging(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
-	userMsg := private.ReleaseReopenLogging(ctx)
-	_, _ = fmt.Fprintln(os.Stdout, userMsg)
-	return nil
+	return handleCliResponseExtra(c, private.ReleaseReopenLogging(ctx))
 }
 
 func runSetLogSQL(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
 
 	extra := private.SetLogSQL(ctx, !c.Bool("off"))
-	return handleCliResponseExtra(extra)
+	return handleCliResponseExtra(c, extra)
 }

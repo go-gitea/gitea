@@ -98,14 +98,17 @@ func fail(ctx context.Context, userMessage, logMsgFmt string, args ...any) error
 }
 
 // handleCliResponseExtra handles the extra response from the cli sub-commands
-// If there is a user message it will be printed to stdout
+// If there is a user message it will be printed to stderr
 // If the command failed it will return an error (the error will be printed by cli framework)
-func handleCliResponseExtra(extra private.ResponseExtra) error {
-	if extra.UserMsg != "" {
-		_, _ = fmt.Fprintln(os.Stdout, extra.UserMsg)
-	}
+func handleCliResponseExtra(c *cli.Command, extra private.ResponseExtra) error {
 	if extra.HasError() {
+		if extra.UserMsg != "" {
+			log.Error("%s", extra.UserMsg)
+		}
 		return cli.Exit(extra.Error, 1)
+	}
+	if extra.UserMsg != "" {
+		printMessage(c, "%s", extra.UserMsg)
 	}
 	return nil
 }

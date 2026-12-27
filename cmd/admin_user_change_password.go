@@ -73,6 +73,6 @@ func runChangePassword(ctx context.Context, c *cli.Command) error {
 		}
 	}
 
-	cprintf(c, "%s's password has been successfully updated!\n", user.Name)
+	printMessage(c, "%s's password has been successfully updated!", user.Name)
 	return nil
 }
