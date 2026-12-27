@@ -910,6 +910,7 @@
   "settings.twofa_enroll": "Enroll in Two-Factor Authentication",
   "settings.twofa_disable_note": "You can disable two-factor authentication if needed.",
   "settings.twofa_disable_desc": "Disabling two-factor authentication will make your account less secure. Continue?",
+  "settings.twofa_confirm_passcode": "Enter your passcode or single-use recovery key to confirm",
   "settings.regenerate_scratch_token_desc": "If you misplaced your recovery key or have already used it to sign in, you can reset it here.",
   "settings.twofa_disabled": "Two-factor authentication has been disabled.",
   "settings.scan_this_image": "Scan this image with your authentication application:",
