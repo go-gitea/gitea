@@ -77,8 +77,8 @@ func runMigrateTask(ctx context.Context, t *admin_model.Task) (err error) {
 		return err
 	}
 
-	// if repository is ready, then just finish the task
-	if t.Repo.Status == repo_model.RepositoryReady {
+	// if the repository is already migrated, then just finish the task, it can even have a new owner by now
+	if !t.Repo.IsBeingMigrated() {
 		return nil
 	}
 

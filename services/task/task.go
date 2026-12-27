@@ -139,8 +139,8 @@ func RetryMigrateTask(ctx context.Context, repoID int64) error {
 		log.Error("GetMigratingTask: %v", err)
 		return err
 	}
-	if migratingTask.Status == structs.TaskStatusQueued || migratingTask.Status == structs.TaskStatusRunning {
-		return nil
+	if migratingTask.Status != structs.TaskStatusFailed {
+		return nil // still in progress, or finished: another run would replace the git data
 	}
 
 	// TODO Need to removing the storage/database garbage brought by the failed task

@@ -130,6 +130,22 @@ func TestGiteaUploadRepo(t *testing.T) {
 	assert.Len(t, pulls[0].Issue.Comments, 2)
 }
 
+func TestGiteaUploadKeepsMigratedRepository(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	other := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10})
+	before, err := git.GetBranchCommitID(t.Context(), repo, "master")
+	require.NoError(t, err)
+
+	uploader := NewGiteaLocalUploader(t.Context(), doer, doer.Name, repo.Name)
+	err = uploader.CreateRepo(t.Context(), &base.Repository{CloneURL: gitrepo.RepoLocalPath(other), DefaultBranch: "master"}, base.MigrateOptions{MigrateToRepoID: repo.ID})
+	assert.ErrorContains(t, err, "is not being migrated")
+	after, err := git.GetBranchCommitID(t.Context(), repo, "master")
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
 func TestCreateReleases(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	sourceRelease := &base.Release{Name: "assets", Latest: true, Assets: []*base.ReleaseAsset{
