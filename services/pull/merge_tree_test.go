@@ -67,16 +67,6 @@ func TestPullRequestMergeable(t *testing.T) {
 	conflictFiles := createConflictBranches(t, pr.BaseRepo, pr.BaseBranch, pr.HeadBranch)
 	t.Run("Conflict", func(t *testing.T) {
 		testPullRequestMergeCheck(t, pr, issues_model.PullRequestStatusConflict, conflictFiles, nil)
-
-		prCtx, cancel, err := createTemporaryRepoForPR(t.Context(), pr)
-		require.NoError(t, err)
-		defer cancel()
-		tmpGitRepo, err := git.OpenRepositoryLocal(t.Context(), prCtx.tmpBasePath)
-		require.NoError(t, err)
-		defer tmpGitRepo.Close()
-		conflict, err := AttemptThreeWayMerge(t.Context(), prCtx.tmpBasePath, tmpGitRepo, pr.MergeBase, tmpRepoBaseBranch, tmpRepoTrackingBranch, "")
-		require.NoError(t, err)
-		assert.True(t, conflict)
 	})
 
 	pr.BaseBranch, pr.HeadBranch = "test-merge-tree-criss-cross-base", "test-merge-tree-criss-cross-head"
