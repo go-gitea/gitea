@@ -9,10 +9,10 @@ import (
 	"gitea.dev/services/context"
 )
 
-// ParseExpiresField reads the "shared/expires_field" input and responds with an error if it has passed
+// ParseExpiresField reads the "shared/expires_field" input and responds with an error if it is out of range
 func ParseExpiresField(ctx *context.Context) (expiresUnix timeutil.TimeStamp, ok bool) {
 	expiresUnix = timeutil.TimeStamp(ctx.FormInt64("expires"))
-	if expiresUnix.IsExpired() {
+	if expiresUnix.IsExpired() || expiresUnix.Year() > 9999 { // RFC 3339 only allows 4-digit years
 		ctx.JSONErrorWithField(ctx.Tr("settings.expires_invalid"), "expires")
 		return 0, false
 	}

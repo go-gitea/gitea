@@ -55,6 +55,7 @@ func Render(ctx *markup.RenderContext, input io.Reader, output io.Writer) (err e
 
 	w := &orgWriter{rctx: ctx, HTMLWriter: org.NewHTMLWriter()}
 	w.ExtendingWriter = w
+	w.TopLevelHLevel = 1 // the same as GitHub
 	w.HighlightCodeBlock = w.highlightCode
 	w.AllowedAttrHTML = slices.Concat(markup.GeneralSafeAttrs, []string{ // the sanitizer decides
 		"autoplay", "class", "controls", "id", "loading", "loop", "muted", "name", "playsinline", "style",

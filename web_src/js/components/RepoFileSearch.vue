@@ -189,6 +189,7 @@ watch([searchQuery, filteredFiles], async () => {
 <style scoped>
 .file-search-popup {
   position: absolute;
+  z-index: 11; /* above the sticky file header */
   background: var(--color-box-body);
   border: 1px solid var(--color-secondary);
   border-radius: var(--border-radius);

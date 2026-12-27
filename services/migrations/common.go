@@ -29,6 +29,7 @@ func downloadAsset(ctx context.Context, client *http.Client, assetURL string) (i
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("Accept", mediaTypeDownload)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

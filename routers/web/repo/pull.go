@@ -647,7 +647,6 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	var err error
 
 	ctx.Data["PageIsPullList"] = true
-	ctx.Data["PageIsPullFiles"] = true
 
 	issue, ok := getPullInfo(ctx)
 	if !ok {
@@ -680,7 +679,6 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 
 	// it's questionable why single commit review can be submitted, but the range commits review cannot be submitted
 	ctx.Data["CanSubmitReview"] = isShowAllCommits || isSingleCommit
-	ctx.Data["IsShowingAllCommits"] = isShowAllCommits
 	ctx.Data["SupportRefreshButton"] = isShowAllCommits && ctx.IsSigned && !issue.IsClosed
 
 	// "commits list" is half-open, half-closed: (base, head]
@@ -731,9 +729,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	}
 
 	ctx.Data["CompareInfo"] = prCompareInfo
-	ctx.Data["AfterCommitID"] = afterCommitID
-	ctx.Data["BeforeCommitID"] = beforeCommitID
-	ctx.Data["ReviewCommitID"] = afterCommitID // the review happens on the "after commit" (the latest commit in the range)
+	filesView := preparePullFilesView(ctx, beforeCommitID, afterCommitID, isShowAllCommits)
 
 	if isSingleCommit {
 		setSingleCommitNavContext(ctx, prCompareInfo.Commits, afterCommit)
@@ -796,20 +792,12 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		"numberOfViewedFiles": numViewedFiles,
 	}
 
-	if err = diff.LoadComments(ctx, issue, ctx.Doer, GetShowOutdatedComments(ctx)); err != nil {
+	comments, err := diff.LoadComments(ctx, gitRepo, beforeCommitID, afterCommitID, isShowAllCommits, issue, ctx.Doer, GetShowOutdatedComments(ctx))
+	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	allComments := issues_model.CommentList{}
-	for _, file := range diff.Files {
-		for _, section := range file.Sections {
-			for _, line := range section.Lines {
-				allComments = append(allComments, line.Comments...)
-			}
-		}
-	}
-	if err := allComments.LoadAttachments(ctx); err != nil {
+	if err := renderCodeComments(ctx, issue, comments, filesView.IsCommitView); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -850,6 +838,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		PullIssueIndex: pull.Index,
 		DiffStyle:      GetDiffViewStyle(ctx),
 		AfterCommitID:  afterCommitID,
+		PullFilesQuery: filesView.Query,
 	}
 	ctx.Data["DiffNotAvailable"] = diffShortStat.NumFiles == 0
 	ctx.Data["ShowDiffSummaryInToolbar"] = diffShortStat.NumFiles != 0

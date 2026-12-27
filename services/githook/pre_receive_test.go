@@ -21,6 +21,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/private"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -83,14 +84,17 @@ func testPreReceiveQueuedMergeProtectsFiles(t *testing.T) {
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
 	permission, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
 	require.NoError(t, err)
-	err = PreReceive(ctx, &ReceiveOptions{
+	opts := &ReceiveOptions{
 		HookOptions: private.HookOptions{
 			UserID: repo.OwnerID, PullRequestID: pr.ID, RefFullNames: []git.RefName{git.RefNameFromBranch(pr.BaseBranch)},
 			OldCommitIDs: []string{baseSHA}, NewCommitIDs: []string{groupSHA},
 		},
 		Repo: repo, GitRepo: gitRepo, Doer: doer, Permission: permission,
-	})
-	assertUserError(t, err, http.StatusForbidden, "protected from changing file readme.md")
+	}
+	assertUserError(t, PreReceive(ctx, opts), http.StatusForbidden, "protected from changing file readme.md")
+
+	defer test.MockVariableValue(&git.MaxChangedFilesSize, 1)()
+	assertUserError(t, PreReceive(ctx, opts), http.StatusUnprocessableEntity, "too many files have changed")
 }
 
 func testPreReceiveActionsBranch(t *testing.T) {

@@ -328,7 +328,7 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 
 				if newJob.Status == actions_model.StatusWaiting {
 					jobsToCancel, runsOnErr, err := admitJob(ctx, newJob, slots, func() error { return invalidRunsOn(newJob) }, func() error {
-						return EvaluateJobConcurrencyFillModel(ctx, plan.run, newAttempt, newJob, vars, nil)
+						return EvaluateJobConcurrencyFillModel(ctx, plan.run, newAttempt, newJob, nil, vars, nil)
 					})
 					if err != nil {
 						return err

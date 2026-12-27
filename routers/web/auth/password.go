@@ -22,7 +22,6 @@ import (
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
-	"gitea.dev/services/mailer"
 	user_service "gitea.dev/services/user"
 )
 
@@ -79,19 +78,9 @@ func ForgotPasswdPost(ctx *context.Context) {
 		return
 	}
 
-	if ctx.Cache.IsExist("MailResendLimit_" + u.LowerName) {
-		renderForgotPasswordMessage(ctx, msg)
+	if err := user_service.RequestPasswordReset(ctx, u); err != nil {
+		ctx.ServerErrorAuto(err)
 		return
-	}
-
-	mailer.SendResetPasswordMail(u)
-
-	// the request is unauthenticated, so the affected account is the only actor
-	// we can name; the recorded IP address carries the forensic signal
-	audit.RecordAs(ctx, u, audit_model.UserPasswordResetRequest, u)
-
-	if err = ctx.Cache.Put("MailResendLimit_"+u.LowerName, u.LowerName, 180); err != nil {
-		log.Error("Set cache(MailResendLimit) fail: %v", err)
 	}
 
 	renderForgotPasswordMessage(ctx, msg)
@@ -102,10 +91,7 @@ func commonResetPassword(ctx *context.Context) (*user_model.User, *auth.TwoFacto
 
 	ctx.Data["Title"] = ctx.Tr("auth.reset_password")
 	ctx.Data["Code"] = code
-
-	if nil != ctx.Doer {
-		ctx.Data["user_signed_in"] = true
-	}
+	prepareCommonAuthPageData(ctx, CommonAuthOptions{})
 
 	if len(code) == 0 {
 		ctx.Flash.Error(ctx.Tr("auth.invalid_code_forgot_password", setting.AppSubURL+"/user/forgot_password"), true)
@@ -222,7 +208,7 @@ func ResetPasswdPost(ctx *context.Context) {
 
 	log.Trace("User password reset: %s", u.Name)
 	ctx.Data["IsResetFailed"] = true
-	remember := len(ctx.FormString("remember")) != 0
+	remember := ctx.FormBool("remember")
 
 	if regenerateScratchToken {
 		// Invalidate the scratch token.

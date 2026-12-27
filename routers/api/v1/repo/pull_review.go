@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"gitea.dev/modules/git"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/audit"
@@ -201,12 +203,106 @@ func GetPullReviewComments(ctx *context.APIContext) {
 		return
 	}
 
-	apiComments, err := convert.ToPullReviewCommentList(ctx, review, ctx.Doer)
+	comments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{Type: issues_model.CommentTypeCode, ReviewID: review.ID})
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	apiComments, err := convert.ToPullReviewCommentList(ctx, review.Issue, comments, ctx.Doer)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
 
+	ctx.JSON(http.StatusOK, apiComments)
+}
+
+// ListPullReviewComments lists the review comments of a pull request
+func ListPullReviewComments(ctx *context.APIContext) {
+	// swagger:operation GET /repos/{owner}/{repo}/pulls/{index}/comments repository repoListPullReviewComments
+	// ---
+	// summary: List all review comments of a pull request, except for those of pending reviews
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: index
+	//   in: path
+	//   description: index of the pull request
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: since
+	//   in: query
+	//   description: if provided, only comments updated since the specified time are returned.
+	//   type: string
+	//   format: date-time
+	// - name: before
+	//   in: query
+	//   description: if provided, only comments updated before the provided time are returned.
+	//   type: string
+	//   format: date-time
+	// - name: page
+	//   in: query
+	//   description: page number of results to return (1-based)
+	//   type: integer
+	// - name: limit
+	//   in: query
+	//   description: page size of results
+	//   type: integer
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/PullReviewCommentList"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	before, since, err := context.GetQueryBeforeSince(ctx.Base)
+	if err != nil {
+		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	pr, err := issues_model.GetPullRequestByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	pr.Issue.Repo = ctx.Repo.Repository
+
+	opts := &issues_model.FindCommentsOptions{
+		ListOptions:           utils.GetListOptions(ctx),
+		IssueID:               pr.IssueID,
+		Type:                  issues_model.CommentTypeCode,
+		Since:                 since,
+		Before:                before,
+		ExcludePendingReviews: true,
+	}
+	comments, err := issues_model.FindComments(ctx, opts)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	totalCount, err := issues_model.CountComments(ctx, opts)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	apiComments, err := convert.ToPullReviewCommentList(ctx, pr.Issue, comments, ctx.Doer)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
+	ctx.SetLinkHeader(totalCount, opts.PageSize)
+	ctx.SetTotalCountHeader(totalCount)
 	ctx.JSON(http.StatusOK, apiComments)
 }
 
@@ -272,12 +368,7 @@ func CreatePullReviewCommentReply(ctx *context.APIContext) {
 		return
 	}
 
-	comment, err := pull_service.CreateCodeComment(ctx,
-		ctx.Doer, ctx.Repo.GitRepo, parent.Issue,
-		parent.Line, opts.Body, parent.TreePath,
-		false, parent.ReviewID,
-		"", nil,
-	)
+	comment, err := pull_service.ReplyToCodeComment(ctx, ctx.Doer, parent.Issue, parent, opts.Body, "", nil)
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return
@@ -459,6 +550,19 @@ func DeletePullReview(ctx *context.APIContext) {
 	ctx.Status(http.StatusNoContent)
 }
 
+func reviewCommentLines(comment api.CreatePullReviewComment) issues_model.CodeLines {
+	if comment.Line == 0 && comment.StartLine == 0 {
+		return issues_model.CodeLines{End: cmp.Or(-max(comment.OldLineNum, 0), max(comment.NewLineNum, 0))}
+	}
+	signedLine := func(line uint32, side api.DiffSide) int64 {
+		return util.Iif(side == api.DiffSideLeft, -int64(line), int64(line))
+	}
+	return issues_model.CodeLines{
+		Start: signedLine(comment.StartLine, cmp.Or(comment.StartSide, comment.Side)),
+		End:   signedLine(comment.Line, comment.Side),
+	}
+}
+
 // CreatePullReview create a review to a pull request
 func CreatePullReview(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/pulls/{index}/reviews repository repoCreatePullReview
@@ -496,8 +600,8 @@ func CreatePullReview(ctx *context.APIContext) {
 
 	opts := web.GetForm[*api.CreatePullReviewOptions](ctx)
 	for _, comment := range opts.Comments {
-		if comment.Path == "" || (comment.NewLineNum <= 0 && comment.OldLineNum <= 0) {
-			ctx.APIError(http.StatusUnprocessableEntity, "review comments require a path and a positive new_position or old_position")
+		if comment.Path == "" || !reviewCommentLines(comment).Valid() {
+			ctx.APIError(http.StatusUnprocessableEntity, "review comments require a path and a valid line or range of lines")
 			return
 		}
 	}
@@ -543,20 +647,14 @@ func CreatePullReview(ctx *context.APIContext) {
 
 	// create review comments
 	for _, c := range opts.Comments {
-		line := c.NewLineNum
-		if c.OldLineNum > 0 {
-			line = c.OldLineNum * -1
-		}
-
 		if _, err := pull_service.CreateCodeComment(ctx,
 			ctx.Doer,
 			ctx.Repo.GitRepo,
 			pr.Issue,
-			line,
+			reviewCommentLines(c),
 			c.Body,
 			c.Path,
 			true, // pending review
-			0,    // no reply
 			opts.CommitID,
 			nil,
 		); err != nil {
@@ -829,16 +927,13 @@ func prepareSingleReview(ctx *context.APIContext) (*issues_model.Review, *issues
 	}
 
 	// make sure that the user has access to this review if it is pending
-	if review.Type == issues_model.ReviewTypePending && review.ReviewerID != ctx.Doer.ID && !ctx.Doer.IsAdmin {
+	if review.Type == issues_model.ReviewTypePending && (ctx.Doer == nil || review.ReviewerID != ctx.Doer.ID && !ctx.Doer.IsAdmin) {
 		ctx.APIErrorNotFound()
 		return nil, nil, true
 	}
 
-	if err := review.LoadAttributes(ctx); err != nil && !user_model.IsErrUserNotExist(err) {
-		ctx.APIErrorInternal(err)
-		return nil, nil, true
-	}
-
+	pr.Issue.Repo = ctx.Repo.Repository
+	review.Issue = pr.Issue
 	return review, pr, false
 }
 

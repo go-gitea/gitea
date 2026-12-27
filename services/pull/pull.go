@@ -109,7 +109,6 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 
 	assigneeCommentMap := make(map[int64]*issues_model.Comment)
 	assignees := make(map[int64]*user_model.User)
-	var reviewNotifiers []*issue_service.ReviewRequestNotifier
 	var addedProjectIDs []int64
 	err = db.WithTx(ctx, func(ctx context.Context) error {
 		err := issues_model.NewPullRequest(ctx, repo, issue, labelIDs, uuids, pr)
@@ -157,13 +156,6 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 		if _, _, err := CreatePushPullComment(ctx, issue.Poster, pr, git.BranchPrefix+pr.BaseBranch, pr.GetGitHeadRefName(), false); err != nil {
 			return err
 		}
-
-		if !pr.IsWorkInProgress(ctx) {
-			reviewNotifiers, err = issue_service.PullRequestCodeOwnersReview(ctx, pr)
-			if err != nil {
-				return err
-			}
-		}
 		return nil
 	})
 	if err != nil {
@@ -179,6 +171,10 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 		log.Error("UpdateMergeRef for %-v: %v", pr, err)
 	}
 
+	reviewNotifiers, err := issue_service.PullRequestCodeOwnersReview(ctx, pr)
+	if err != nil { // an invalid CODEOWNERS file must not prevent the pull request that fixes it
+		log.Error("PullRequestCodeOwnersReview: %v", err)
+	}
 	issue_service.ReviewRequestNotify(ctx, issue, issue.Poster, reviewNotifiers)
 
 	// Request reviews, these should be requested before other notifications because they will add request reviews record
@@ -400,6 +396,9 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 		return err
 	}
 	releaser()
+	if err := SyncCodeComments(ctx, pr); err != nil { // comments on old lines refer to the merge base
+		log.Error("SyncCodeComments: %v", err)
+	}
 	notify_service.PullRequestChangeTargetBranch(ctx, doer, pr, oldBranch, oldSHAs[pr.BaseRepoID])
 	return nil
 }
@@ -481,8 +480,8 @@ func syncReopenedPullHead(ctx context.Context, pr *issues_model.PullRequest, pus
 	} else if created {
 		notify_service.PullRequestPushCommits(ctx, pusher, pr, comment)
 	}
-	if err := InvalidateCodeComments(ctx, issues_model.PullRequestList{pr}, pr.HeadRepo, pr.HeadBranch); err != nil {
-		log.Error("InvalidateCodeComments: %v", err)
+	if err := SyncCodeComments(ctx, pr); err != nil {
+		log.Error("SyncCodeComments: %v", err)
 	}
 	return nil
 }
@@ -613,9 +612,6 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			if err = headBranchPRs.LoadAttributes(ctx); err != nil {
 				log.Error("PullRequestList.LoadAttributes: %v", err)
 			}
-			if invalidationErr := InvalidateCodeComments(ctx, headBranchPRs, repo, opts.Branch); invalidationErr != nil {
-				log.Error("InvalidateCodeComments: %v", invalidationErr)
-			}
 			if err == nil {
 				for _, pr := range headBranchPRs {
 					objectFormat := git.ObjectFormatFromName(pr.BaseRepo.ObjectFormatName)
@@ -630,6 +626,9 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 							if _, err := pr.UpdateColsIfNotMerged(ctx, "merge_base"); err != nil {
 								log.Error("Update merge base for %-v: %v", pr, err)
 							}
+						}
+						if err := SyncCodeComments(ctx, pr); err != nil {
+							log.Error("SyncCodeComments: %v", err)
 						}
 						if changed {
 							if err := MarkReviewsAsStale(ctx, opts.Doer, pr); err != nil {
@@ -865,6 +864,9 @@ func UpdateRefForAgit(ctx context.Context, pr *issues_model.PullRequest) (err er
 		return fmt.Errorf("unable to update ref %s for base repo %s, err: %w", pr.GetGitHeadRefName(), pr.BaseRepo.FullName(), err)
 	}
 	websocket_service.PublishPullHead(pr.ID)
+	if err := SyncCodeComments(ctx, pr); err != nil {
+		log.Error("SyncCodeComments: %v", err)
+	}
 	return syncCommitDivergence(ctx, pr)
 }
 

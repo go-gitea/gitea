@@ -121,8 +121,7 @@ func GetCodeOwnerRules(ctx context.Context, repo *git.Repository, commit *git.Co
 	if len(it.warnings) != 0 {
 		return nil, it.warnings, nil
 	}
-	rules, warnings = issues_model.GetCodeOwnersFromContent(ctx, it.content) // it loads database for users and teams, so we can't cache the rules
-	return rules, warnings, nil
+	return issues_model.GetCodeOwnersFromContent(ctx, it.content) // it loads database for users and teams, so we can't cache the rules
 }
 
 // Get the matching code owner rules for a given pr + repo combination. The returned
@@ -174,11 +173,11 @@ func MatchCodeOwnerRules(rules []*issues_model.CodeOwnerRule, paths []string) (_
 	for _, path := range paths {
 		sections := make(map[string]*issues_model.CodeOwnerRule)
 		for _, rule := range rules {
-			if rule.Section == "" && selected[rule] {
-				continue
-			}
 			if time.Now().After(deadline) {
 				return nil, []string{"CODEOWNERS matching exceeded its time budget"}
+			}
+			if rule.Section == "" && selected[rule] {
+				continue
 			}
 			patternMatched, err := rule.Rule.MatchString(path)
 			// err only happens when timeouts, any error can be considered as not matched

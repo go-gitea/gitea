@@ -39,6 +39,7 @@ jobs:
 
 func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 	const validJobs = "\njobs: {test: {runs-on: x, steps: [{run: echo}]}}"
+	matrixJob := "{runs-on: x, name: '${{ github.ref }}', strategy: {matrix: {v: [0" + strings.Repeat(", 0", jobparser.MaxJobNumPerRun/2) + "]}}, steps: [{run: echo}]}"
 	for content, static := range map[string]bool{
 		"on: {push: {branches: [" + strings.Repeat("a", maxFilterSize) + "]}}" + validJobs:                      true,
 		"on: {issues: {types: [" + strings.Repeat("a", maxFilterSize) + "]}}" + validJobs:                       true,
@@ -58,6 +59,7 @@ func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 	}
 	for _, content := range []string{
 		"on: push" + validJobs,
+		"on: push\njobs: {one: " + matrixJob + ", two: " + matrixJob + "}", // above the job limit, reported when triggered
 		"on: {push: {paths: [" + strings.Repeat("a", maxPathFilterSize-1) + "]}}" + validJobs,
 		"on: push\nrun-name: ${{ github.ref }}\njobs: {test: {runs-on: x}}",
 		"on: push\njobs: {call: {uses: ./.gitea/workflows/called.yml}}",

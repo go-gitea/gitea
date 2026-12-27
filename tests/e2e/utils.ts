@@ -79,7 +79,7 @@ export async function apiCreateFiles(requestContext: APIRequestContext, owner: s
     headers: headers || apiHeaders(),
     data: {
       branch, new_branch: newBranch,
-      files: files.map((file) => ({operation: 'create', path: file.path, content: Buffer.from(file.content, 'utf8').toString('base64')})),
+      files: files.map((file) => ({operation: 'upload', path: file.path, content: Buffer.from(file.content, 'utf8').toString('base64')})),
     },
   }), 'apiCreateFiles');
 }

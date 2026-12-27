@@ -25,7 +25,7 @@
 		</div>
 		<div class="diff-detail-actions">
 			{{if .SupportRefreshButton}}
-				<a class="ui tiny orange button tw-hidden" href="{{.Issue.Link}}/files" data-global-init="initDiffRefresh" data-pull-id="{{.Issue.PullRequest.ID}}" data-head="{{.CompareInfo.HeadCommitID}}">
+				<a class="ui tiny orange button diff-refresh-button tw-hidden" href="{{.Issue.Link}}/files" data-global-init="initDiffRefresh" data-pull-id="{{.Issue.PullRequest.ID}}" data-head="{{.CompareInfo.HeadCommitID}}">
 					{{svg "octicon-sync"}}{{ctx.Locale.Tr "repo.pulls.refresh_diff"}}
 				</a>
 			{{end}}
@@ -75,6 +75,7 @@
 				"noFileExtension" (ctx.Locale.Tr "repo.diff.no_file_extension")
 				"dotfileExtension" (ctx.Locale.Tr "repo.diff.dotfile_extension")
 				"allFileExtensions" (ctx.Locale.Tr "repo.diff.all_file_extensions")
+				"fileTreeTruncated" (ctx.Locale.Tr "repo.diff.file_tree_truncated")
 			)}}"></div>
 			<script nonce="{{ctx.CspScriptNonce}}">
 				if (diffTreeVisible) document.getElementById('diff-file-tree').classList.remove('tw-hidden');
@@ -196,7 +197,7 @@
 										{{end}}
 									</div>
 								{{else if $file.Sections}}
-									<table class="chroma" data-paste-markdown-skip data-new-comment-url="{{$.Issue.Link}}/files/reviews/new_comment" data-path="{{$file.Name}}">
+									<table class="chroma diff-review-table" data-global-init="initDiffSelection" data-paste-markdown-skip data-new-comment-url="{{$.Issue.Link}}/files/reviews/new_comment?{{QueryBuild "path" $file.Name}}&{{$.PullFilesQuery}}">
 										{{if $.IsSplitStyle}}
 											{{template "repo/diff/section_split" dict "file" $file}}
 										{{else}}
@@ -233,7 +234,7 @@
 
 				{{if .Diff.IsIncomplete}}
 					<div class="ui segment flex-left-right" id="diff-incomplete">
-						<span id="diff-load-progress" class="tw-text-text-light-2" data-text-too-many-files="{{ctx.Locale.Tr "repo.diff.too_many_files"}}">
+						<span id="diff-load-progress" class="tw-text-text-light-2" data-text-too-many-files="{{ctx.Locale.Tr "repo.diff.too_many_files"}}" data-total-files="{{.DiffShortStat.NumFiles}}">
 							{{ctx.Locale.Tr "repo.diff.too_many_files" (len .Diff.Files) .DiffShortStat.NumFiles}}
 						</span>
 						<button type="button" class="ui basic tiny button" id="diff-show-more-files" data-global-click="diffLoadMoreFiles" data-href="?skip-to={{.Diff.End}}&file-only=true"
@@ -248,6 +249,9 @@
 	</div>
 
 	{{if and (not $.Repository.IsArchived) (not .DiffNotAvailable)}}
+		{{if .PageIsPullFiles}}
+			{{template "repo/diff/code_suggestion_modal" dict "HeadCommitID" $.CompareInfo.HeadCommitID}}
+		{{end}}
 		<template id="issue-comment-editor-template">
 			<form class="ui form comment">
 				<div class="field">
@@ -256,6 +260,7 @@
 					"MarkdownEditorContext" (ctx.MiscUtils.MarkdownEditorComment $.Repository)
 					"TextareaName" "content"
 					"DropzoneParentContainer" ".ui.form"
+					"CodeSuggestionButton" .PageIsPullFiles
 				)}}
 				</div>
 				{{if .IsAttachmentEnabled}}
