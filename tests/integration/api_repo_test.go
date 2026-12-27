@@ -8,16 +8,20 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"testing"
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -25,6 +29,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIRepoFixtureReads(t *testing.T) {
@@ -59,6 +64,7 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 
 				apiRepos := DecodeJSON(t, resp, []*api.Repository{})
 				assert.Len(t, apiRepos, tc.count)
+				assert.Equal(t, strconv.Itoa(tc.count), resp.Header().Get("X-Total-Count"))
 				privateCount := 0
 				for _, repo := range apiRepos {
 					assert.Equal(t, targetUser.ID, repo.Owner.ID)
@@ -68,6 +74,40 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 				}
 				assert.Equal(t, tc.privateCount, privateCount)
 			})
+		}
+	})
+
+	t.Run("PrivateUserReposAsReadCollaborator", func(t *testing.T) {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 33})
+		collaborator := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeRead))
+		require.NoError(t, db.Insert(t.Context(), &user_model.Follow{UserID: repo.OwnerID, FollowID: collaborator.ID}))
+		setOwnerVisibility := func(visibility api.VisibleType) {
+			require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: repo.OwnerID, Visibility: visibility}, "visibility"))
+		}
+		setOwnerVisibility(api.VisibleTypePrivate)
+		defer setOwnerVisibility(api.VisibleTypePublic)
+
+		token := getUserToken(t, collaborator.Name, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadRepository)
+		resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user2/repos").AddTokenAuth(token), http.StatusOK)
+		apiRepos := DecodeJSON(t, resp, []*api.Repository{})
+		if assert.Len(t, apiRepos, 1) {
+			assert.Equal(t, repo.ID, apiRepos[0].ID)
+		}
+		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
+	})
+
+	t.Run("PrivateOrgReposAsCollaborator", func(t *testing.T) {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 40})
+		collaborator := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeWrite))
+		for _, format := range []string{"/api/v1/users/%s/repos", "/api/v1/orgs/%s/repos"} {
+			request := func(user, owner string, status int) string {
+				token := getUserToken(t, user, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadOrganization, auth_model.AccessTokenScopeReadRepository)
+				return MakeRequest(t, NewRequestf(t, "GET", format, owner).AddTokenAuth(token), status).Body.String()
+			}
+			assert.Contains(t, request(collaborator.Name, "privated_org", http.StatusOK), repo.FullName())
+			assert.Equal(t, request("user8", "no-such-owner", http.StatusNotFound), request("user8", "privated_org", http.StatusNotFound))
 		}
 	})
 
@@ -299,6 +339,7 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 	t.Run("OrgRepos", func(t *testing.T) {
 		userOwner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 		userAdmin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+		userTeamMember := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
 		userOther := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
 
 		// org3 is an Org. Try to log in as different doers to list its repos.
@@ -313,6 +354,7 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 			{name: "Anonymous", doer: nil, count: 1},
 			{name: "UserNormal", doer: userOwner, count: 3, privateCount: 2},
 			{name: "UserAdmin", doer: userAdmin, count: 3, privateCount: 2},
+			{name: "UserTeamMember", doer: userTeamMember, count: 2, privateCount: 1},
 			{name: "UserOther", doer: userOther, count: 1},
 		}
 
@@ -329,6 +371,7 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 
 				apiRepos := DecodeJSON(t, resp, []*api.Repository{})
 				assert.Len(t, apiRepos, tc.count)
+				assert.Equal(t, strconv.Itoa(tc.count), resp.Header().Get("X-Total-Count"))
 				privateCount := 0
 				for _, repo := range apiRepos {
 					assert.Equal(t, targetOrg.ID, repo.Owner.ID)
@@ -472,7 +515,8 @@ func TestAPIRepoMigrate(t *testing.T) {
 		})
 
 		t.Run("DisallowedHost", func(t *testing.T) {
-			defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
+			defer test.MockVariableValue(&setting.Egress, setting.Egress)()
+			setting.Egress.Migrations = setting.EgressPolicy{Mode: policy.Lax}
 			for _, cloneURL := range []string{"https://localhost:3000/user/test_repo.git", "https://10.0.0.1/user/test_repo.git"} {
 				req := NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &api.MigrateRepoOptions{
 					CloneAddr:   cloneURL,

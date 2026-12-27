@@ -174,15 +174,7 @@ func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private
 
 		// If repo has become private, we need to set its actions to private, and clear stars and watches.
 		if private {
-			_, err = db.GetEngine(ctx).
-				Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true})
-			if err != nil {
-				return err
-			}
-			if err = repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
-				return err
-			}
-			if err = repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
+			if err = MakeRepoActivityPrivate(ctx, repo.ID); err != nil {
 				return err
 			}
 		}
@@ -264,6 +256,17 @@ func CheckDaemonExportOK(ctx context.Context, repo *repo_model.Repository) error
 	return nil
 }
 
+// MakeRepoActivityPrivate hides the actions of a repository and removes its stars and watches, watchers could have lost access
+func MakeRepoActivityPrivate(ctx context.Context, repoID int64) error {
+	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true}); err != nil {
+		return err
+	}
+	if err := repo_model.ClearRepoStars(ctx, repoID); err != nil {
+		return err
+	}
+	return repo_model.ClearRepoWatches(ctx, repoID)
+}
+
 // updateRepository updates a repository with db context
 func updateRepository(ctx context.Context, repo *repo_model.Repository, visibilityChanged bool) (err error) {
 	repo.LowerName = strings.ToLower(repo.Name)
@@ -291,19 +294,7 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 
 		// If repo has become private, we need to set its actions to private.
 		if repo.IsPrivate {
-			_, err = e.Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{
-				IsPrivate: true,
-			})
-			if err != nil {
-				return err
-			}
-
-			if err = repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
-				return err
-			}
-
-			// watchers who lost access must not keep watching the now-private repo
-			if err = repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
+			if err = MakeRepoActivityPrivate(ctx, repo.ID); err != nil {
 				return err
 			}
 		}

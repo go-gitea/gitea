@@ -262,11 +262,12 @@ func TestActionsArtifactV4UploadSingleFileWrongChecksum(t *testing.T) {
 	MakeRequest(t, req, http.StatusInternalServerError)
 }
 
-func TestActionsArtifactV4UploadSingleFileWithRetentionDays(t *testing.T) {
+func TestActionsArtifactV4UploadWhileCancellingWithRetentionDays(t *testing.T) {
 	defer prepareTestEnvActionsArtifacts(t)()
 
 	token, err := actions_service.CreateAuthorizationToken(48, 792, 193)
 	assert.NoError(t, err)
+	require.NoError(t, actions_model.UpdateTask(t.Context(), &actions_model.ActionTask{ID: 48, Status: actions_model.StatusCancelling}, "status"))
 
 	// acquire artifact upload url
 	req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact", toProtoJSON(&actions.CreateArtifactRequest{

@@ -38,4 +38,9 @@ func TestEditorUtils(t *testing.T) {
 		longTreePath := strings.Repeat("a/", 1000)
 		assert.LessOrEqual(t, testing.AllocsPerRun(1, func() { getParentTreeFields(longTreePath) }), float64(2))
 	})
+	t.Run("editorContentWithDominantLineEnding", func(t *testing.T) {
+		assert.Equal(t, "a\nb\n", editorContentWithDominantLineEnding("a\r\nb\r\n", ""))
+		assert.Equal(t, "a\nb\n", editorContentWithDominantLineEnding("a\r\nb\r\n", "x\r\ny\n"))
+		assert.Equal(t, "a\r\nb\r\n", editorContentWithDominantLineEnding("a\r\nb\r\n", "x\r\ny\r\nz\n"))
+	})
 }

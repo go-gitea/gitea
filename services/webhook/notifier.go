@@ -6,6 +6,7 @@ package webhook
 import (
 	"context"
 	"errors"
+	"time"
 
 	actions_model "gitea.dev/models/actions"
 	git_model "gitea.dev/models/git"
@@ -976,6 +977,7 @@ func (m *webhookNotifier) CreateCommitStatus(ctx context.Context, repo *repo_mod
 	payload := api.CommitStatusPayload{
 		Context:     status.Context,
 		CreatedAt:   status.CreatedUnix.AsTime().UTC(),
+		UpdatedAt:   status.UpdatedUnix.AsTimePtrInLocation(time.UTC),
 		Description: status.Description,
 		ID:          status.ID,
 		SHA:         commit.Sha1,
@@ -985,10 +987,6 @@ func (m *webhookNotifier) CreateCommitStatus(ctx context.Context, repo *repo_mod
 		Commit: apiCommit,
 		Repo:   convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
 		Sender: apiSender,
-	}
-	if !status.UpdatedUnix.IsZero() {
-		t := status.UpdatedUnix.AsTime().UTC()
-		payload.UpdatedAt = &t
 	}
 	if err := PrepareWebhooks(ctx, EventSource{Repository: repo}, webhook_module.HookEventStatus, &payload); err != nil {
 		log.Error("PrepareWebhooks: %v", err)

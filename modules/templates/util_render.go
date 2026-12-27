@@ -335,6 +335,11 @@ func (ut *RenderUtils) RenderUnicodeEscapeToggleButton(escapeStatus *charset.Esc
 	return htmlutil.HTMLFormat(`<button type="button" class="toggle-escape-button btn interact-bg" title="%s"></button>`, title)
 }
 
+func (ut *RenderUtils) RenderAddCodeCommentButton(side string) template.HTML {
+	return htmlutil.HTMLFormat(`<button type="button" aria-label="%s" class="ui primary button add-code-comment" data-side="%s">%s</button>`,
+		ut.locale().Tr("repo.diff.comment.add_line_comment"), side, svg.RenderHTML("octicon-plus"))
+}
+
 func (ut *RenderUtils) RenderUnicodeEscapeToggleTd(combined, escapeStatus *charset.EscapeStatus) template.HTML {
 	if combined == nil || !combined.Escaped {
 		return ""

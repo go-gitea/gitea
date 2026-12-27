@@ -99,7 +99,7 @@ func TestStarredWatchedReposExcludeNonPublicOwners(t *testing.T) {
 
 	listOpts := db.ListOptions{Page: 1, PageSize: 50}
 
-	starred, err := repo_model.GetStarredRepos(t.Context(), &repo_model.StarredReposOptions{
+	starred, _, err := repo_model.GetStarredRepos(t.Context(), &repo_model.StarredReposOptions{
 		ListOptions: listOpts, StarrerID: viewerID, IncludePrivate: false,
 	})
 	require.NoError(t, err)

@@ -316,7 +316,7 @@ func generateRepoCommit(ctx context.Context, repo, templateRepo, generateRepo *r
 		return err
 	}
 
-	if err = git.AddTemplateSubmoduleIndexes(ctx, tmpDir, submodules); err != nil {
+	if err = git.AddObjectsToIndex(ctx, gitrepo.RepositoryUnmanaged(tmpDir), submodules...); err != nil {
 		return fmt.Errorf("failed to add submodules: %v", err)
 	}
 

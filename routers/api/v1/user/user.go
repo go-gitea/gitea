@@ -112,11 +112,6 @@ func GetInfo(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	if !user_model.IsUserVisibleToViewer(ctx, ctx.ContextUser, ctx.Doer) {
-		// fake ErrUserNotExist error message to not leak information about existence
-		ctx.APIErrorNotFound()
-		return
-	}
 	ctx.JSON(http.StatusOK, convert.ToUser(ctx, ctx.ContextUser, ctx.Doer))
 }
 

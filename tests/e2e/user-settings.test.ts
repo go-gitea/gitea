@@ -11,6 +11,7 @@ test('update profile biography', async ({page, request}) => {
   await page.getByRole('button', {name: 'Update Profile'}).click();
   await expect(page.getByText('Your profile has been updated.', {exact: true})).toBeVisible();
   await expect(page.getByLabel('Biography')).toHaveText(bio);
+  await page.waitForLoadState();
   await page.getByLabel('Biography').fill('');
   await page.getByRole('button', {name: 'Update Profile'}).click();
   await expect(page.getByText('Your profile has been updated.', {exact: true})).toBeVisible();

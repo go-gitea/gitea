@@ -20,8 +20,20 @@ import (
 	"xorm.io/builder"
 )
 
+// checkCanApproveRun refuses job tokens: approval means that a person has looked at the code of the fork
+func checkCanApproveRun(doer *user_model.User) error {
+	if _, isJob := user_model.GetActionsUserTaskID(doer); isJob {
+		return util.NewPermissionDeniedErrorf("a workflow can't approve workflow runs")
+	}
+	return nil
+}
+
 // ApproveRuns returns the approved runs in the same order as runIDs.
 func ApproveRuns(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, runIDs []int64) ([]*actions_model.ActionRun, error) {
+	if err := checkCanApproveRun(doer); err != nil {
+		return nil, err
+	}
+
 	updatedJobs := make([]*actions_model.ActionRunJob, 0)
 	cancelledConcurrencyJobs := make([]*actions_model.ActionRunJob, 0)
 	approvedRunIDs := make(container.Set[int64])
@@ -80,7 +92,7 @@ func ApproveRuns(ctx context.Context, repo *repo_model.Repository, doer *user_mo
 					continue // cancelled by a sibling's concurrency in this loop
 				}
 				// a skipped job must neither cancel its group peers nor take a slot
-				shouldStart, err := evaluateJobIf(ctx, run, nil, job, vars, true)
+				shouldStart, err := evaluateJobIf(ctx, run, nil, job, nil, vars, true)
 				if err != nil {
 					return fmt.Errorf("evaluate job %d if on approval: %w", job.ID, err)
 				}

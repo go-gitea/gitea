@@ -162,7 +162,7 @@ func ArtifactContexter() func(next http.Handler) http.Handler {
 					ctx.HTTPError(http.StatusInternalServerError, "Error runner api getting task by ID")
 					return
 				}
-				if task.Status != actions.StatusRunning {
+				if !task.Status.In(actions.StatusRunning, actions.StatusCancelling) {
 					log.Error("Error runner api getting task: task is not running")
 					ctx.HTTPError(http.StatusInternalServerError, "Error runner api getting task: task is not running")
 					return

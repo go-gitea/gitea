@@ -1,0 +1,12 @@
+<template id="regenerate-token">
+	<dialog class="modal-dialog">
+		<div class="header">{{svg "octicon-sync"}} {{ctx.Locale.Tr "settings.regenerate_token"}}</div>
+		<form class="ui form form-fetch-action" method="post">
+			<div class="content">
+				<p>{{ctx.Locale.Tr "settings.access_token_regeneration_desc"}}</p>
+				{{template "shared/expires_field"}}
+			</div>
+			{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm")}}
+		</form>
+	</dialog>
+</template>

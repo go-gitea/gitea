@@ -22,14 +22,14 @@
 
 	{{if and .PullRequestCtx.CanCreateNewPull .RefFullName.IsBranch}}
 		{{$compareLink := .PullRequestCtx.MakeDefaultCompareLink .BranchName}}
-		<a id="new-pull-request" role="button" class="ui compact basic button" href="{{QueryBuild $compareLink "expand" 1}}"
+		<a id="new-pull-request" role="button" class="ui basic icon button" href="{{QueryBuild $compareLink "expand" 1}}"
 			data-tooltip-content="{{ctx.Locale.Tr "repo.pulls.compare_changes"}}">
 			{{svg "octicon-git-pull-request"}}
 		</a>
 	{{end}}
 
 	{{if and $isTreePathRoot .Repository.IsTemplate}}
-		<a role="button" class="ui primary compact button" href="{{AppSubUrl}}/repo/create?template_id={{.Repository.ID}}">
+		<a role="button" class="ui primary button" href="{{AppSubUrl}}/repo/create?template_id={{.Repository.ID}}">
 			{{ctx.Locale.Tr "repo.use_template"}}
 		</a>
 	{{end}}
@@ -52,14 +52,13 @@
 	</div>
 
 	<div class="repo-button-row-right">
-		<div class="repo-file-search-container"
-				data-global-init="initRepoFileSearch"
+		<div data-global-init="initRepoFileSearch"
 				data-repo-link="{{.RepoLink}}"
 				data-current-ref-name-sub-url="{{.RefTypeNameSubURL}}"
 				data-tree-list-url="{{.RepoLink}}/tree-list/{{.RefTypeNameSubURL}}"
 				data-no-results-text="{{ctx.Locale.Tr "repo.find_file.no_matching"}}"
 				data-placeholder="{{ctx.Locale.Tr "repo.find_file.go_to_file"}}"
-		><div class="ui small input global-shortcut-wrapper"><input placeholder="{{ctx.Locale.Tr "repo.find_file.go_to_file"}}"><kbd>T</kbd></div></div>
+		><div class="ui input global-shortcut-wrapper"><input placeholder="{{ctx.Locale.Tr "repo.find_file.go_to_file"}}"><kbd>T</kbd></div></div>
 
 		{{if .RefFullName.IsBranch}}
 			{{$addFilePath := .TreePath}}
@@ -70,28 +69,28 @@
 					{{$addFilePath = ""}}
 				{{end}}
 			{{end}}
-			<div class="ui dropdown basic compact button repo-add-file{{if not .Repository.CanContentChange}} disabled{{end}}"{{if not .Repository.CanContentChange}} tabindex="-1" aria-disabled="true"{{end}}>
+			<div class="ui dropdown basic button repo-add-file{{if not .Repository.CanContentChange}} disabled{{end}}"{{if not .Repository.CanContentChange}} tabindex="-1" aria-disabled="true"{{end}}>
 				{{ctx.Locale.Tr "repo.editor.add_file"}}
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
-				<div class="menu">
+				<div class="menu flex-items-menu">
 					<a class="item" href="{{.RepoLink}}/_new/{{.BranchName | PathEscapeSegments}}/{{$addFilePath | PathEscapeSegments}}">
-						{{svg "octicon-file-added" 16 "tw-mr-2"}}{{ctx.Locale.Tr "repo.editor.new_file"}}
+						{{svg "octicon-file-added" 16}}{{ctx.Locale.Tr "repo.editor.new_file"}}
 					</a>
 					{{if .RepositoryUploadEnabled}}
 					<a class="item" href="{{.RepoLink}}/_upload/{{.BranchName | PathEscapeSegments}}/{{$addFilePath | PathEscapeSegments}}">
-						{{svg "octicon-upload" 16 "tw-mr-2"}}{{ctx.Locale.Tr "repo.editor.upload_file"}}
+						{{svg "octicon-upload" 16}}{{ctx.Locale.Tr "repo.editor.upload_file"}}
 					</a>
 					{{end}}
 					<a class="item" href="{{.RepoLink}}/_diffpatch/{{.BranchName | PathEscapeSegments}}/{{$addFilePath | PathEscapeSegments}}">
-						{{svg "octicon-diff" 16 "tw-mr-2"}}{{ctx.Locale.Tr "repo.editor.patch"}}
+						{{svg "octicon-diff" 16}}{{ctx.Locale.Tr "repo.editor.patch"}}
 					</a>
 				</div>
 			</div>
 
 			{{if and (not .IsViewFile) (not $isTreePathRoot)}}
-			<div class="ui dropdown basic compact button tw-px-3" data-tooltip-content="{{ctx.Locale.Tr "repo.more_operations"}}">
+			<div class="ui dropdown basic icon button" data-tooltip-content="{{ctx.Locale.Tr "repo.more_operations"}}">
 				{{svg "octicon-kebab-horizontal"}}
-				<div class="menu">
+				<div class="menu flex-items-menu">
 					<a class="item" data-clipboard-text="{{.Repository.HTMLURL ctx}}/src/commit/{{.CommitID}}/{{PathEscapeSegments .TreePath}}">
 						{{svg "octicon-link" 16}}{{ctx.Locale.Tr "repo.file_copy_permalink"}}
 					</a>
@@ -119,7 +118,7 @@
 			)}}
 		{{end}}
 		{{if and (not $isTreePathRoot) (not .IsViewFile) (not .IsBlame)}}{{/* IsViewDirectory (not home), TODO: split the templates, avoid using "if" tricks */}}
-			<a class="ui compact button" href="{{.RepoLink}}/commits/{{.RefTypeNameSubURL}}/{{.TreePath | PathEscapeSegments}}">
+			<a class="ui button" href="{{.RepoLink}}/commits/{{.RefTypeNameSubURL}}/{{.TreePath | PathEscapeSegments}}">
 				{{svg "octicon-history"}}{{ctx.Locale.Tr "repo.file_history"}}
 			</a>
 		{{end}}

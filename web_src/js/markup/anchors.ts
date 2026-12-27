@@ -37,7 +37,18 @@ function scrollToAnchor(encodedId?: string): void {
   // compat for links with old 'user-content-' prefixed hashes
   el = (!el && hasPrefix(elemId)) ? document.querySelector<HTMLElement>(`#${CSS.escape(elemId)}`) : el;
 
+  for (const details of document.querySelectorAll('details')) {
+    if (details.contains(el)) details.open = true;
+  }
   el?.scrollIntoView();
+}
+
+export function initAnchorLinks(container: Element): void {
+  for (const a of container.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
+    const id = removePrefix(a.getAttribute('href')!.substring(1));
+    a.setAttribute('href', `#${id}`);
+    a.addEventListener('click', () => scrollToAnchor(id));
+  }
 }
 
 export function initMarkupAnchors(): void {
@@ -54,13 +65,6 @@ export function initMarkupAnchors(): void {
       heading.prepend(a);
     }
 
-    // remove `user-content-` prefix from links so they don't show in url bar when clicked
-    for (const a of markupEl.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
-      const href = a.getAttribute('href');
-      if (!href?.startsWith('#user-content-')) continue;
-      a.setAttribute('href', `#${removePrefix(href.substring(1))}`);
-    }
-
     // add `user-content-` prefix to user-generated `a[name]` link targets
     // TODO: this prefix should be added in backend instead
     for (const a of markupEl.querySelectorAll<HTMLAnchorElement>('a[name]')) {
@@ -69,11 +73,7 @@ export function initMarkupAnchors(): void {
       a.setAttribute('name', addPrefix(name));
     }
 
-    for (const a of markupEl.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
-      a.addEventListener('click', (e) => {
-        scrollToAnchor((e.currentTarget as HTMLAnchorElement).getAttribute('href')?.substring(1));
-      });
-    }
+    initAnchorLinks(markupEl);
   }
 
   // scroll to anchor unless the browser has already scrolled somewhere during page load

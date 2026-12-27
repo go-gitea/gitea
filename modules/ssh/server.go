@@ -154,8 +154,8 @@ func (srv *sshServer) proveHostKeys(conn *gossh.ServerConn, payload []byte) (pro
 		algo := signer.PublicKey().Type()
 		if algo == gossh.KeyAlgoRSA { // OpenSSH verifies RSA proofs with the negotiated RSA algorithm, else rsa-sha2-512
 			algo = gossh.KeyAlgoRSASHA512
-			if meta, ok := conn.Conn.(gossh.AlgorithmsConnMetadata); ok && slices.Contains([]string{gossh.KeyAlgoRSA, gossh.KeyAlgoRSASHA256}, meta.Algorithms().HostKey) {
-				algo = meta.Algorithms().HostKey
+			if meta, ok := conn.Conn.(gossh.AlgorithmsConnMetadata); ok && meta.Algorithms().HostKey == gossh.KeyAlgoRSASHA256 {
+				algo = gossh.KeyAlgoRSASHA256
 			}
 		}
 		data := gossh.Marshal(struct {

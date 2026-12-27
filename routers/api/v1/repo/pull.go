@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -63,6 +64,14 @@ func ListPullRequests(ctx *context.APIContext) {
 	// - name: base_branch
 	//   in: query
 	//   description: Filter by target base branch of the pull request
+	//   type: string
+	// - name: base
+	//   in: query
+	//   description: Alias of `base_branch`, for GitHub compatibility
+	//   type: string
+	// - name: head
+	//   in: query
+	//   description: Filter by head branch of the pull request, as `branch`, `owner:branch` or `owner/repo:branch`
 	//   type: string
 	// - name: state
 	//   in: query
@@ -127,19 +136,36 @@ func ListPullRequests(ctx *context.APIContext) {
 		}
 		posterID = poster.ID
 	}
-	listOptions := utils.GetListOptions(ctx)
-	prs, maxResults, err := issues_model.PullRequests(ctx, ctx.Repo.Repository.ID, &issues_model.PullRequestsOptions{
-		ListOptions: listOptions,
+	opts := &issues_model.PullRequestsOptions{
+		ListOptions: utils.GetListOptions(ctx),
 		IsClosed:    common.ParseIssueFilterStateIsClosed(ctx.FormTrim("state")),
 		SortType:    ctx.FormTrim("sort"),
 		Labels:      labelIDs,
 		MilestoneID: ctx.FormInt64("milestone"),
 		PosterID:    posterID,
-		BaseBranch:  ctx.FormTrim("base_branch"),
-	})
+		BaseBranch:  cmp.Or(ctx.FormTrim("base_branch"), ctx.FormTrim("base")),
+	}
+	if head := ctx.FormTrim("head"); head != "" {
+		opts.HeadRepoIDs, opts.HeadBranch, err = parsePullRequestHead(ctx, head)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		if len(opts.HeadRepoIDs) == 0 {
+			ctx.SetTotalCountHeader(0)
+			ctx.JSON(http.StatusOK, []*api.PullRequest{})
+			return
+		}
+	}
+	prs, maxResults, err := issues_model.PullRequests(ctx, ctx.Repo.Repository.ID, opts)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
+	}
+	if len(opts.HeadRepoIDs) > 0 {
+		for _, pr := range prs {
+			pull_service.StartPullRequestCheckOnView(ctx, pr)
+		}
 	}
 
 	apiPrs, err := convert.ToAPIPullRequests(ctx, ctx.Repo.Repository, ctx.Repo.Permission, prs, ctx.Doer)
@@ -148,7 +174,7 @@ func ListPullRequests(ctx *context.APIContext) {
 		return
 	}
 
-	ctx.SetLinkHeader(maxResults, listOptions.PageSize)
+	ctx.SetLinkHeader(maxResults, opts.PageSize)
 	ctx.SetTotalCountHeader(maxResults)
 	ctx.JSON(http.StatusOK, &apiPrs)
 }
@@ -215,6 +241,7 @@ func GetPullRequestByBaseHead(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/pulls/{base}/{head} repository repoGetPullRequestByBaseHead
 	// ---
 	// summary: Get a pull request by base and head
+	// deprecated: true
 	// produces:
 	// - application/json
 	// parameters:
@@ -299,6 +326,29 @@ func GetPullRequestByBaseHead(ctx *context.APIContext) {
 	apiPullRequest := convert.ToAPIPullRequest(ctx, pr, ctx.Doer)
 	apiPullRequest.MergeableState = pull_service.MergeableState(ctx, pr)
 	ctx.JSON(http.StatusOK, apiPullRequest)
+}
+
+// parsePullRequestHead treats an inaccessible fork as missing so its existence stays hidden
+func parsePullRequestHead(ctx *context.APIContext, head string) (headRepoIDs []int64, headBranch string, err error) {
+	ownerRepo, headBranch, qualified := strings.Cut(head, ":")
+	if !qualified {
+		return []int64{ctx.Repo.Repository.ID}, head, nil
+	}
+	headOwner, headRepoName, _ := strings.Cut(ownerRepo, "/")
+	headRepos, err := issues_model.FindPullRequestHeadRepos(ctx, ctx.Repo.Repository.ID, headOwner, headRepoName, headBranch)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, headRepo := range headRepos {
+		permHead, err := access_model.GetDoerRepoPermission(ctx, headRepo, ctx.Doer)
+		if err != nil {
+			return nil, "", err
+		}
+		if permHead.HasAnyUnitAccessOrPublicAccess() {
+			headRepoIDs = append(headRepoIDs, headRepo.ID)
+		}
+	}
+	return headRepoIDs, headBranch, nil
 }
 
 // DownloadPullDiffOrPatch render a pull's raw diff or patch
@@ -607,7 +657,7 @@ func EditPullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
+	if !issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -672,14 +722,21 @@ func EditPullRequest(ctx *context.APIContext) {
 		}
 	}
 
-	if ctx.Repo.Permission.CanWrite(unit.TypePullRequests) && form.Milestone != 0 &&
-		issue.MilestoneID != form.Milestone {
+	newMilestoneID := issue.MilestoneID
+	if formID := form.Milestone.Value(); formID != nil && *formID != 0 { // the Go SDK sends 0 when the milestone is not set
+		newMilestoneID = *formID
+	} else if formID == nil && form.Milestone.Has() {
+		newMilestoneID = 0
+	}
+	if ctx.Repo.Permission.CanWrite(unit.TypePullRequests) && issue.MilestoneID != newMilestoneID {
 		oldMilestoneID := issue.MilestoneID
-		issue.MilestoneID = form.Milestone
-		issue.Milestone, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, form.Milestone)
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
+		issue.MilestoneID = newMilestoneID
+		if newMilestoneID != 0 {
+			issue.Milestone, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, newMilestoneID)
+			if err != nil {
+				ctx.APIErrorInternal(err)
+				return
+			}
 		}
 		if err = issue_service.ChangeMilestoneAssign(ctx, issue, ctx.Doer, oldMilestoneID); err != nil {
 			ctx.APIErrorInternal(err)
@@ -752,7 +809,7 @@ func EditPullRequest(ctx *context.APIContext) {
 
 	// update allow edits
 	if form.AllowMaintainerEdit != nil {
-		if err := pull_service.SetAllowEdits(ctx, ctx.Doer, pr, *form.AllowMaintainerEdit); err != nil {
+		if err := pull_service.SetAllowEdits(ctx, ctx.Doer, ctx.Repo.Permission, pr, *form.AllowMaintainerEdit); err != nil {
 			if errors.Is(err, pull_service.ErrUserHasNoPermissionForAction) {
 				ctx.APIError(http.StatusForbidden, fmt.Sprintf("SetAllowEdits: %s", err))
 				return
@@ -973,7 +1030,7 @@ func MergePullRequest(ctx *context.APIContext) {
 		message += "\n\n" + form.MergeMessageField
 	}
 
-	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, form.DeleteBranchAfterMerge, ctx.Repo.Repository, pr)
+	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, ctx.Doer, form.DeleteBranchAfterMerge, ctx.Repo.Repository, pr)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
