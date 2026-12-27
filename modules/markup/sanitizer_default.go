@@ -59,6 +59,9 @@ func (st *Sanitizer) createDefaultPolicy() *bluemonday.Policy {
 	policy.AllowAttrs("data-line-number").OnElements("span")
 	policy.AllowAttrs("data-paste-markdown-skip").OnElements("table")
 
+	// Hidden Unicode characters in code previews and suggestions
+	policy.AllowAttrs("data-escaped").OnElements("span")
+
 	// emoji aliases for dark theme inversion
 	policy.AllowAttrs("data-alias").OnElements("span")
 

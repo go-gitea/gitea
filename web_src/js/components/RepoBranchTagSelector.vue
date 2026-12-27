@@ -216,7 +216,7 @@ async function loadTabItems() {
 </script>
 <template>
   <div class="ui dropdown custom branch-selector-dropdown" ref="elDropdown">
-    <div tabindex="0" class="ui compact button branch-dropdown-button" @click="menuVisible = !menuVisible">
+    <div tabindex="0" class="ui button branch-dropdown-button" @click="menuVisible = !menuVisible">
       <span class="flex-text-block gt-ellipsis">
         <template v-if="dropdownFixedText">{{ dropdownFixedText }}</template>
         <template v-else>
@@ -241,7 +241,6 @@ async function loadTabItems() {
           <svg-icon name="octicon-tag" :size="16" class="tw-mr-1"/>{{ textTags }}
         </button>
       </div>
-      <div class="branch-tag-divider"/>
       <div class="scrolling menu flex-items-menu" ref="elScrollContainer">
         <svg-icon name="octicon-rss" symbol-id="svg-symbol-octicon-rss"/>
         <div class="loading-indicator is-loading" v-if="tabLoadingStates[selectedTab] === 'loading'"/>

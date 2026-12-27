@@ -255,7 +255,7 @@ function handleDayClick(date: Date) {
         {{ optionYear || locale.last12Months }}
       </a>
     </template>
-    <div v-else class="ui scrolling dropdown jump item">
+    <div v-else class="ui scrolling dropdown item">
       <span>{{ year || locale.last12Months }}</span>
       <SvgIcon name="octicon-triangle-down" :size="14" class="dropdown icon"/>
       <div class="menu">
