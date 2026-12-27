@@ -44,12 +44,12 @@ import (
 	"gitea.dev/services/forms"
 	git_service "gitea.dev/services/git"
 	"gitea.dev/services/gitdiff"
+	issue_service "gitea.dev/services/issue"
 	"gitea.dev/services/mergequeue"
 	"gitea.dev/services/notifications"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
-	user_service "gitea.dev/services/user"
 )
 
 const (
@@ -600,8 +600,7 @@ func ViewPullCommits(ctx *context.Context) {
 	ctx.Data["Commits"] = commits
 	ctx.Data["CommitCount"] = len(commits)
 
-	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
-	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
+	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
 
 	// For PR commits page
 	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
@@ -880,8 +879,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	ctx.Data["CurrentReview"] = currentPendingReview
 	ctx.Data["PendingCodeCommentNumber"] = numPendingCodeComments
 
-	ctx.Data["IsIssuePoster"] = ctx.Doer != nil && issue.IsPoster(ctx.Doer.ID)
-	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
+	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
 
 	// For files changed page
 	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
@@ -894,9 +892,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	ctx.Data["AllowedIssueReactions"] = setting.UI.Reactions
 	upload.AddUploadContext(ctx, "comment")
 
-	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
-		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
-	}
+	prepareConvContentPermissions(ctx, issue)
 	if isShowAllCommits && pull.Flow == issues_model.PullRequestFlowGithub && pull.HeadRepo != nil && !pull.HasMerged && ctx.Doer != nil {
 		headPerm, err := ctx.DoerRepoPermission(pull.HeadRepo)
 		if err != nil {
@@ -1087,7 +1083,7 @@ func MergePullRequest(ctx *context.Context) {
 		message += "\n\n" + form.MergeMessageField
 	}
 
-	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, form.DeleteBranchAfterMerge, ctx.Repo.Repository, pr)
+	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, ctx.Doer, form.DeleteBranchAfterMerge, ctx.Repo.Repository, pr)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -1417,7 +1413,7 @@ func UpdatePullRequestTarget(ctx *context.Context) {
 		return
 	}
 
-	if !ctx.IsSigned || !ctx.Repo.Permission.CanRead(unit.TypeCode) || (!issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)) {
+	if !ctx.Repo.Permission.CanRead(unit.TypeCode) || !issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue) {
 		ctx.HTTPError(http.StatusForbidden)
 		return
 	}
@@ -1493,7 +1489,7 @@ func SetAllowEdits(ctx *context.Context) {
 		return
 	}
 
-	if err := pull_service.SetAllowEdits(ctx, ctx.Doer, pr, form.AllowMaintainerEdit); err != nil {
+	if err := pull_service.SetAllowEdits(ctx, ctx.Doer, ctx.Repo.Permission, pr, form.AllowMaintainerEdit); err != nil {
 		if errors.Is(err, pull_service.ErrUserHasNoPermissionForAction) {
 			ctx.HTTPError(http.StatusForbidden)
 			return

@@ -246,7 +246,7 @@ func (opts findForksOptions) ToOrders() string {
 
 func (opts findForksOptions) ToConds() builder.Cond {
 	cond := builder.Eq{"fork_id": opts.RepoID}
-	if opts.Doer != nil && opts.Doer.IsAdmin {
+	if opts.Doer != nil && opts.Doer.IsAdmin && !user_model.IsPublicOnlyDoer(opts.Doer) {
 		return cond
 	}
 	return cond.And(repo_model.AccessibleRepositoryCondition(opts.Doer, unit.TypeInvalid))

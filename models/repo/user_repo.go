@@ -60,8 +60,8 @@ func (opts *StarredReposOptions) ToJoins() []db.JoinFunc {
 }
 
 // GetStarredRepos returns the repos starred by a particular user
-func GetStarredRepos(ctx context.Context, opts *StarredReposOptions) ([]*Repository, error) {
-	return db.Find[Repository](ctx, opts)
+func GetStarredRepos(ctx context.Context, opts *StarredReposOptions) ([]*Repository, int64, error) {
+	return db.FindAndCount[Repository](ctx, opts)
 }
 
 type WatchedReposOptions struct {

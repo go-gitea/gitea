@@ -657,7 +657,7 @@ func EditPullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
+	if !issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -809,7 +809,7 @@ func EditPullRequest(ctx *context.APIContext) {
 
 	// update allow edits
 	if form.AllowMaintainerEdit != nil {
-		if err := pull_service.SetAllowEdits(ctx, ctx.Doer, pr, *form.AllowMaintainerEdit); err != nil {
+		if err := pull_service.SetAllowEdits(ctx, ctx.Doer, ctx.Repo.Permission, pr, *form.AllowMaintainerEdit); err != nil {
 			if errors.Is(err, pull_service.ErrUserHasNoPermissionForAction) {
 				ctx.APIError(http.StatusForbidden, fmt.Sprintf("SetAllowEdits: %s", err))
 				return
@@ -1030,7 +1030,7 @@ func MergePullRequest(ctx *context.APIContext) {
 		message += "\n\n" + form.MergeMessageField
 	}
 
-	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, form.DeleteBranchAfterMerge, ctx.Repo.Repository, pr)
+	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, ctx.Doer, form.DeleteBranchAfterMerge, ctx.Repo.Repository, pr)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return

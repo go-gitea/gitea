@@ -24,13 +24,16 @@
 <div class="ui attached segment">
 	<div class="flex-divided-list items-with-main">
 		{{range .UserBlocks}}
+			{{$isVisible := call $.IsBlockeeVisible .Blockee}}
 			<div class="item">
+				{{if $isVisible}}
 				<div class="item-leading">
 					{{ctx.AvatarUtils.Avatar .Blockee}}
 				</div>
+				{{end}}
 				<div class="item-main">
 					<div class="item-title">
-						<a class="item" href="{{.Blockee.HomeLink}}">{{.Blockee.GetDisplayName}}</a>
+						{{if $isVisible}}<a class="item" href="{{.Blockee.HomeLink}}">{{.Blockee.GetDisplayName}}</a>{{else}}{{.Blockee.Name}}{{end}}
 					</div>
 					{{if .Note}}
 					<div class="item-body">

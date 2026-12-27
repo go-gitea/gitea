@@ -109,13 +109,13 @@ func SignInOAuthCallback(ctx *context.Context) {
 	u, gothUser, err := oAuth2UserLoginCallback(ctx, authSource, ctx.Req, ctx.Resp)
 	if err != nil {
 		if uplerr, ok := err.(user_model.ErrUserProhibitLogin); ok {
-			log.Info("Failed authentication attempt for %s from %s: %v", uplerr.Name, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, uplerr.Name, err)
 			ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 			ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
 			return
 		}
 		if callbackErr, ok := err.(errCallback); ok {
-			log.Info("Failed OAuth callback: (%v) %v", callbackErr.Code, callbackErr.Description)
+			log.Info("Failed OAuth callback: (%q) %q", callbackErr.Code, callbackErr.Description)
 			switch callbackErr.Code {
 			case "access_denied":
 				ctx.Flash.Error(ctx.Tr("auth.oauth.signin.error.access_denied"))
@@ -393,7 +393,7 @@ func oauth2SignInApply(ctx *context.Context, source *oauth2.Source, u *user_mode
 		// or OIDC without offline_access), which would otherwise reactivate admin-disabled users
 		isDisabledByAutoSync := hasExt && extLogin.AccessToken == "" && extLogin.RefreshToken == "" && extLogin.ExpiresAt.IsZero()
 		if isDisabledByAutoSync {
-			opts := &user_service.UpdateOptions{IsActive: optional.Some(true)}
+			opts := &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromSync(true)}
 			if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), u, opts); err != nil {
 				return err
 			}

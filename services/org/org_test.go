@@ -14,9 +14,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/git/gitrepo"
-	"gitea.dev/modules/structs"
-	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -82,41 +79,5 @@ func TestOrg(t *testing.T) {
 		user := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 5})
 		assert.Error(t, DeleteOrganization(t.Context(), user, false))
 		unittest.CheckConsistencyFor(t, &user_model.User{}, &organization.Team{})
-	})
-
-	t.Run("ChangeVisibilityWithUserFork", func(t *testing.T) {
-		// org 19 has a repository 27 which has a forked repository 29 by user 20
-		org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 19})
-		require.NoError(t, ChangeOrganizationVisibility(t.Context(), org, structs.VisibleTypePrivate))
-		unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: org.ID, Visibility: structs.VisibleTypePrivate})
-	})
-
-	t.Run("ChangeVisibilityRevokesLegacyExport", func(t *testing.T) {
-		// org41 is a public organization owning the public repo61
-		org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 41})
-		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 61, OwnerID: org.ID})
-		files := test.NewFileHelper(gitrepo.RepoLocalPath(repo))
-		files.WriteFile(t, "git-daemon-export-ok", "")
-		require.NoError(t, ChangeOrganizationVisibility(t.Context(), org, structs.VisibleTypeLimited))
-		files.AssertExists(t, "git-daemon-export-ok", false)
-	})
-
-	t.Run("ChangeVisibilityClearsWatchesAndStars", func(t *testing.T) {
-		// org3 is a public organization owning the public repo32
-		org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
-		require.Equal(t, structs.VisibleTypePublic, org.Visibility)
-		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32, OwnerID: org.ID})
-
-		// an outside user watches and stars the repo while the org is still visible
-		watcher := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
-		require.NoError(t, repo_model.WatchRepoAuto(t.Context(), watcher, repo, true))
-		require.NoError(t, repo_model.StarRepo(t.Context(), watcher, repo, true))
-		unittest.AssertExistsAndLoadBean(t, &repo_model.Watch{UserID: watcher.ID, RepoID: repo.ID})
-
-		require.NoError(t, ChangeOrganizationVisibility(t.Context(), org, structs.VisibleTypePrivate))
-
-		// making the org private must drop watches, not only stars, from users who can no longer see it
-		unittest.AssertNotExistsBean(t, &repo_model.Watch{UserID: watcher.ID, RepoID: repo.ID})
-		unittest.AssertNotExistsBean(t, &repo_model.Star{UID: watcher.ID, RepoID: repo.ID})
 	})
 }

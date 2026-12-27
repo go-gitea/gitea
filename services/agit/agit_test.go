@@ -6,13 +6,17 @@ package agit
 import (
 	"testing"
 
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
+	pull_service "gitea.dev/services/pull"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -83,4 +87,68 @@ func TestAgitUpdatePermission(t *testing.T) {
 
 	require.NoError(t, UserNameChanged(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1}), "newname"))
 	assert.Equal(t, pr.HeadBranch, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HeadBranch)
+}
+
+func TestAgitUpdateReviews(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&pull_service.AddPullRequestToCheckQueue, func(int64) {})()
+	ctx := t.Context()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: pr.BaseRepoID})
+	poster := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	pr.Flow, pr.HeadBranch = issues_model.PullRequestFlowAGit, poster.LowerName+"/topic"
+	require.NoError(t, pr.UpdateCols(ctx, "flow", "head_branch"))
+	require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: "master", DismissStaleApprovals: true}))
+	gitRepo, err := git.OpenRepository(ctx, repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	headCommitID := func() string {
+		commitID, err := git.GetFullCommitID(ctx, repo, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+		return commitID
+	}
+	defer func(commitID string) {
+		require.NoError(t, git.UpdateRef(ctx, repo, pr.GetGitHeadRefName(), commitID))
+	}(headCommitID())
+	commitTree := func(treeish string) string {
+		signature := poster.NewGitSig()
+		commitID, err := git.CommitTree(ctx, repo, signature, signature, treeish+"^{tree}", git.CommitTreeOpts{Parents: []string{headCommitID()}, Message: "test"})
+		require.NoError(t, err)
+		return commitID.String()
+	}
+	push := func(commitID string) error {
+		_, err := ProcReceive(ctx, repo, gitRepo, access_model.Permission{}, &ProcReceiveOptions{
+			OldCommitIDs: []string{""}, NewCommitIDs: []string{commitID}, RefFullNames: []git.RefName{"refs/for/master/topic"}, Doer: poster,
+		})
+		return err
+	}
+	approval := &issues_model.Review{IssueID: pr.IssueID, ReviewerID: 2, Type: issues_model.ReviewTypeApprove, CommitID: headCommitID()}
+	require.NoError(t, db.Insert(ctx, approval))
+	reload := func() *issues_model.Review {
+		return unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: approval.ID})
+	}
+
+	sameContent := commitTree(headCommitID())
+	require.NoError(t, push(sameContent))
+	assert.Equal(t, sameContent, headCommitID())
+	assert.False(t, reload().Stale || reload().Dismissed)
+
+	otherContent := commitTree("master")
+	_, err = db.GetEngine(ctx).Exec("CREATE TRIGGER test_fail_review BEFORE UPDATE ON review BEGIN SELECT RAISE(ABORT, 'test'); END")
+	require.NoError(t, err)
+	pushErr := push(otherContent)
+	_, err = db.GetEngine(ctx).Exec("DROP TRIGGER test_fail_review")
+	require.NoError(t, err)
+	require.Error(t, pushErr)
+	assert.Equal(t, sameContent, headCommitID())
+
+	require.NoError(t, push(otherContent))
+	assert.Equal(t, otherContent, headCommitID())
+	assert.True(t, reload().Stale)
+	assert.True(t, reload().Dismissed)
+
+	err = pull_service.SyncAgitPullHead(ctx, poster, pr, sameContent, sameContent)
+	assert.True(t, pull_service.IsErrSHADoesNotMatch(err), "the head has moved meanwhile")
+	assert.Equal(t, otherContent, headCommitID())
 }
