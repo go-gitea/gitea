@@ -89,11 +89,12 @@ func TestTwoFactorLifecycle(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, has)
 
-		// Both records are removed and counted separately.
+		// Both records are removed and reported separately.
 		totp, webAuthn, err := auth_model.DisableTwoFactor(ctx, uid)
 		require.NoError(t, err)
 		assert.EqualValues(t, 1, totp)
-		assert.EqualValues(t, 1, webAuthn)
+		require.Len(t, webAuthn, 1)
+		assert.Equal(t, "test-key", webAuthn[0].Name)
 
 		has, err = auth_model.HasTwoFactorOrWebAuthn(ctx, uid)
 		require.NoError(t, err)
@@ -103,6 +104,6 @@ func TestTwoFactorLifecycle(t *testing.T) {
 		totp, webAuthn, err = auth_model.DisableTwoFactor(ctx, uid)
 		require.NoError(t, err)
 		assert.EqualValues(t, 0, totp)
-		assert.EqualValues(t, 0, webAuthn)
+		assert.Empty(t, webAuthn)
 	})
 }

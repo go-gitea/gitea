@@ -553,25 +553,20 @@ func EditUserPost(ctx *context.Context) {
 	log.Trace("Account profile updated by admin (%s): %s", ctx.Doer.Name, u.Name)
 
 	if form.Reset2FA {
-		webAuthnCreds, err := auth.GetWebAuthnCredentialsByUID(ctx, u.ID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
 		totp, webAuthn, err := auth.DisableTwoFactor(ctx, u.ID)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
-		if totp+webAuthn > 0 {
+		if totp > 0 || len(webAuthn) > 0 {
 			audit.Record(ctx, audit_model.UserTwoFactorDisable, u)
 		}
 		if totp > 0 {
 			mailer.SendTwoFactorDisabledMail(u)
 		}
-		if webAuthn > 0 {
-			keyNames := make([]string, 0, len(webAuthnCreds))
-			for _, cred := range webAuthnCreds {
+		if len(webAuthn) > 0 {
+			keyNames := make([]string, 0, len(webAuthn))
+			for _, cred := range webAuthn {
 				keyNames = append(keyNames, cred.Name)
 			}
 			mailer.SendSecurityKeysRemovedMail(u, keyNames...)
