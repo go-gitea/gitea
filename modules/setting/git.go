@@ -28,7 +28,7 @@ var Git = struct {
 	VerbosePushDelay              time.Duration
 	GCArgs                        []string `ini:"GC_ARGS" delim:" "`
 	PullRequestPushMessage        bool
-	DisableCoreProtectNTFS        bool
+	DisableCoreProtectNTFS        bool `ini:"DISABLE_CORE_PROTECT_NTFS"` // the default name mapper would split NTFS
 	DisablePartialClone           bool
 	EnablePartialCloneSparseOid   bool
 	DiffRenameSimilarityThreshold string

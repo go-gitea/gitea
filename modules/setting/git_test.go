@@ -19,6 +19,7 @@ func TestGitConfig(t *testing.T) {
 	cfg, err := NewConfigProviderFromData(`
 [git]
 GC_ARGS = --aggressive --auto
+DISABLE_CORE_PROTECT_NTFS = true
 [git.config]
 a.b = 1
 `)
@@ -26,6 +27,7 @@ a.b = 1
 	loadGitFrom(cfg)
 	assert.Equal(t, []string{"--aggressive"}, Git.GCArgs)
 	assert.Len(t, StartupProblems, 1)
+	assert.True(t, Git.DisableCoreProtectNTFS)
 	assert.Equal(t, "1", GitConfig.Options["a.b"])
 	assert.Equal(t, "histogram", GitConfig.Options["diff.algorithm"])
 	assert.Equal(t, "false", GitConfig.Options["maintenance.auto"])
