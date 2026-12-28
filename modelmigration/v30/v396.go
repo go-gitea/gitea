@@ -52,7 +52,7 @@ SELECT statement FROM (
 ) statements ORDER BY step`
 
 // RepairLegacyColumns gives columns created by old releases the values and types of a new install, which syncing the models never does
-func RepairLegacyColumns(ctx context.Context, x base.EngineMigration) error {
+func RepairLegacyColumns(_ctx context.Context, x base.EngineMigration) error {
 	for _, column := range []struct {
 		table, name string
 		zero        any
@@ -73,15 +73,11 @@ func RepairLegacyColumns(ctx context.Context, x base.EngineMigration) error {
 			return err
 		}
 		return execGenerated(x, legacyJSONColumns)
-	case schemas.MYSQL, schemas.MSSQL:
-		if err := base.ModifyColumn(ctx, x, "review", &schemas.Column{Name: "type", SQLType: schemas.SQLType{Name: schemas.Int}, Nullable: true, DefaultIsEmpty: true}); err != nil {
-			return err
-		}
-		if x.Dialect().URI().DBType == schemas.MSSQL {
-			return execGenerated(x, legacyVarcharColumns)
-		}
+	case schemas.MSSQL:
+		return execGenerated(x, legacyVarcharColumns)
+	default:
+		return nil
 	}
-	return nil
 }
 
 func execGenerated(x base.EngineMigration, query string) error {

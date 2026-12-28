@@ -22,7 +22,7 @@ The backend is split into top-level packages, each with a focused responsibility
 - `models`: data structures and database operations (XORM); keeps external
   dependencies to a minimum
   - `models/db`: core database operations
-  - `models/fixtures`: sample data used by tests, without zero values because old rows can hold `NULL` there
+  - `models/fixtures`: sample data used by tests
 - `modelmigration`: schema migration scripts
 - `modules`: standalone functionality with few dependencies
   - `modules/setting`: configuration handling

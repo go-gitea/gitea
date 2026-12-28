@@ -25,6 +25,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -55,6 +56,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: true
@@ -85,6 +87,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -117,6 +120,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -146,6 +150,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -175,6 +180,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -204,6 +210,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -233,6 +240,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -262,6 +270,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -292,6 +301,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -322,6 +332,7 @@
   is_fork: true
   fork_id: 10
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -351,6 +362,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -380,6 +392,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -410,6 +423,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -440,6 +454,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -470,6 +485,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -499,6 +515,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -528,6 +545,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -557,6 +575,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -586,6 +605,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -615,6 +635,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -644,6 +665,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -673,6 +695,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -702,6 +725,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -731,6 +755,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -760,6 +785,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -789,6 +815,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -818,6 +845,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -847,6 +875,7 @@
   is_fork: true
   fork_id: 27
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -876,6 +905,7 @@
   is_fork: true
   fork_id: 28
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -906,6 +936,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -935,6 +966,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -965,6 +997,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -994,6 +1027,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1023,6 +1057,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1053,6 +1088,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1083,6 +1119,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1113,6 +1150,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1143,6 +1181,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1173,6 +1212,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1203,6 +1243,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1233,6 +1274,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1262,6 +1304,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1292,6 +1335,7 @@
   is_fork: false
   fork_id: 0
   is_template: true
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1321,6 +1365,7 @@
   is_fork: false
   fork_id: 0
   is_template: true
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1351,6 +1396,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1381,6 +1427,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1411,6 +1458,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1441,6 +1489,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1471,6 +1520,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1501,6 +1551,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1531,6 +1582,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1558,6 +1610,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1638,6 +1691,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1668,6 +1722,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1698,6 +1753,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
@@ -1728,6 +1784,7 @@
   is_fork: false
   fork_id: 0
   is_template: false
+  template_id: 0
   size: 0
   is_fsck_enabled: true
   close_issues_via_commit_in_any_branch: false
