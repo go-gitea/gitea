@@ -1548,7 +1548,6 @@
   "repo.issues.dependency.pr_no_dependencies": "Bağımlılık yok.",
   "repo.issues.dependency.no_permission_1": "%d bağımlılığı okuma yetkiniz bulunmamaktadır",
   "repo.issues.dependency.no_permission_n": "%d bağımlılığı okuma yetkiniz bulunmamaktadır",
-  "repo.issues.dependency.no_permission.can_remove": "Bu bağımlılığı okuma yetkiniz bulunmamaktadır ama kaldırabilirsiniz",
   "repo.issues.dependency.add": "Bağımlılık ekle…",
   "repo.issues.dependency.cancel": "İptal",
   "repo.issues.dependency.remove": "Kaldır",
