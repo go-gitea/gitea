@@ -26,6 +26,25 @@ function isValidCssColor(s: string | null): boolean {
   return reHex.test(s) || reRgb.test(s);
 }
 
+// sandboxed pages have no storage, but some reports (e.g.: Playwright, pytest-html) can't load without it
+class MemoryStorage {
+  [key: string]: any;
+  get length() { return Object.keys(this).length }
+  key(index: number) { return Object.keys(this)[index] ?? null }
+  getItem(key: string) { return this[key] ?? null }
+  setItem(key: string, value: unknown) { this[key] = String(value) }
+  removeItem(key: string) { delete this[key] }
+  clear() { for (const key of Object.keys(this)) this.removeItem(key); }
+}
+
+for (const name of ['localStorage', 'sessionStorage'] as const) {
+  try {
+    Reflect.get(window, name);
+  } catch {
+    Object.defineProperty(window, name, {value: new MemoryStorage()});
+  }
+}
+
 const thisScriptElem = document.querySelector('script#gitea-external-render-helper');
 const queryString = thisScriptElem?.getAttribute('data-render-query-string') ?? window.location.search.substring(1);
 const queryParams = new URLSearchParams(queryString);

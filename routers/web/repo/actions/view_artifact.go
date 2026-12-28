@@ -319,23 +319,18 @@ func ServeArtifactPreviewContent(ctx *context_module.Base, filePath string, read
 		ctx.HTTPError(http.StatusInternalServerError)
 		return
 	}
-	st := typesniffer.DetectContentType(headBuf)
-	if !st.IsText() && !st.IsImage() && !st.IsPDF() {
-		ctx.HTTPError(http.StatusUnsupportedMediaType, "artifact preview is not supported for this file type")
-		return
-	}
-
-	contentType := artifactPreviewContentType(filePath, st)
+	contentType := artifactPreviewContentType(filePath, typesniffer.DetectContentType(headBuf))
 	if strings.HasPrefix(contentType, "text/html") {
 		headBuf = insertArtifactPreviewHelperScript(headBuf)
+		size = -1 // unknown after the insertion
 	}
-	httplib.ServeSetHeaders(ctx.Resp, httplib.ServeHeaderOptions{
-		Filename:           filePath,
-		ContentDisposition: httplib.ContentDispositionInline,
-		ContentType:        contentType,
-	})
 	ctx.Resp.Header().Set("Access-Control-Allow-Origin", "*") // module scripts and fetch() from the sandboxed opaque origin need CORS
-	_, _ = io.Copy(ctx.Resp, io.MultiReader(bytes.NewReader(headBuf), reader))
+	httplib.ServeUserContentByReader(ctx.Req, ctx.Resp, size, io.MultiReader(bytes.NewReader(headBuf), reader), httplib.ServeHeaderOptions{
+		Filename:              filePath,
+		ContentDisposition:    httplib.ContentDispositionInline,
+		ContentType:           contentType,
+		ContentSecurityPolicy: "sandbox allow-scripts allow-modals allow-popups allow-downloads", // no "*-src" rules, reports need inline scripts and assets
+	})
 }
 
 func ArtifactsPreviewView(ctx *context_module.Context) {

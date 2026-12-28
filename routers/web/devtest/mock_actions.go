@@ -36,7 +36,7 @@ var mockActionsArtifactFiles = map[string]map[string]string{
 		"report/index.html": `<html><head><link rel="stylesheet" href="style.css"></head><body>
 <a href="./style.css">link to style.css</a><br>
 <p>This line is red, next line is from JS:</p>
-<script>document.write('window origin: ' + window.origin)</script>
+<script>localStorage.demo = 'works'; document.write('window origin: ' + window.origin + ', storage: ' + localStorage.getItem('demo'))</script>
 </body></html>`,
 		"report/style.css": "body {padding: 10px;} p {color: red;}",
 		"demo.svg": `<svg width="200" height="200" xmlns="http://www.w3.org/2000/svg">
