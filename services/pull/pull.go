@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -543,16 +542,7 @@ type TestPullRequestOptions struct {
 	NewCommitID string
 }
 
-var testPullRequestTasks sync.WaitGroup
-
-func StartTestPullRequestTask(opts TestPullRequestOptions) {
-	testPullRequestTasks.Go(func() { AddTestPullRequestTask(opts) })
-}
-
-// WaitTestPullRequestTasks is for testing only
-func WaitTestPullRequestTasks() {
-	testPullRequestTasks.Wait()
-}
+var StartTestPullRequestTask = func(opts TestPullRequestOptions) { go AddTestPullRequestTask(opts) }
 
 // AddTestPullRequestTask adds new test tasks by given head/base repository and head/base branch,
 // and generate new patch for testing as needed.

@@ -5,6 +5,7 @@ package tests
 
 import (
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -24,8 +25,14 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+var PullRequestTasks sync.WaitGroup
+
 func InitIntegrationTest() (workPath string, err error) {
 	testlogger.Init()
+
+	pull_service.StartTestPullRequestTask = func(opts pull_service.TestPullRequestOptions) {
+		PullRequestTasks.Go(func() { pull_service.AddTestPullRequestTask(opts) })
+	}
 
 	workPath, err = setting.PrepareIntegrationTestConfig()
 	if err != nil {
@@ -140,7 +147,7 @@ func PrintCurrentTest(t testing.TB, skip ...int) func() {
 	return func() {
 		if !t.Failed() { // a failed test can leave the tasks blocked on its mocks
 			assert.NoError(t, queue.GetManager().FlushAll(t.Context(), -1)) // queue handlers can start tasks
-			pull_service.WaitTestPullRequestTasks()
+			PullRequestTasks.Wait()
 		}
 		deferFn()
 	}

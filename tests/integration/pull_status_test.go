@@ -21,6 +21,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/pull"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -181,7 +182,7 @@ func TestPullStatusDelayCheck(t *testing.T) {
 				checkedPrID = prID
 			}
 			fn(t)
-			pull.WaitTestPullRequestTasks()
+			tests.PullRequestTasks.Wait()
 			issue3 = unittest.AssertExistsAndLoadBean(t, &issues.Issue{RepoID: 1, Index: 3})
 			_ = issue3.LoadPullRequest(t.Context())
 			return issue3, checkedPrID
