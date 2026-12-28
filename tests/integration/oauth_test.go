@@ -147,11 +147,10 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	for _, form := range []struct{ name, userName, email, errMsg string }{
 		{"FormNamesOtherUser", user2.Name, "new-user@example.com", "The username is already taken."},
-		{"FormNamesOrganization", "org3", "new-user@example.com", "The username is already taken."},
 		{"FormUsesOtherUsersEmail", "new-user", user2.Email, "The email address is already used."},
 	} {
 		t.Run(form.name, func(t *testing.T) {
-			gothUser := goth.User{UserID: form.name, Email: "external@example.com"}
+			gothUser := goth.User{UserID: form.name, NickName: user2.Name, Email: "external@example.com"}
 			_, resp := signUp(t, gothUser, form.userName, form.email, http.StatusOK)
 			assert.Contains(t, resp.Body.String(), form.errMsg)
 			unittest.AssertNotExistsBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID}, unittest.OrderBy("external_id"))
@@ -159,61 +158,13 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 	}
 
 	t.Run("ExternalIdentityMatchesUser", func(t *testing.T) {
-		gothUser := goth.User{UserID: "user2-sub", Email: user2.Email}
-		session, _ := signUp(t, gothUser, user2.Name, user2.Email, http.StatusSeeOther)
-		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user2.ID}, unittest.OrderBy("external_id"))
+		user := &user_model.User{Name: "same-email", Email: "Same.Email@example.com"}
+		require.NoError(t, user_model.CreateUser(t.Context(), user, &user_model.Meta{}))
+		gothUser := goth.User{UserID: "same-email-sub", NickName: user2.Name, Email: "same.email@example.com"}
+		session, _ := signUp(t, gothUser, user2.Name, gothUser.Email, http.StatusSeeOther)
+		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user.ID}, unittest.OrderBy("external_id"))
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 	})
-
-	t.Run("EmailTakesPrecedenceOverName", func(t *testing.T) {
-		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
-		gothUser := goth.User{UserID: "user4-sub", NickName: user2.Name, Email: user4.Email}
-		signUp(t, gothUser, user2.Name, user4.Email, http.StatusSeeOther)
-		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user4.ID}, unittest.OrderBy("external_id"))
-	})
-}
-
-func TestOAuth2AutoLinkingByName(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
-	defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
-	defer test.MockVariableValue(&setting.Service.RequireExternalRegistrationPassword, false)()
-
-	mockServer := createOAuth2MockProvider()
-	defer mockServer.Close()
-
-	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	const otherEmail = "user2@other.example"
-	for _, tc := range []struct {
-		name, provider string
-		username       setting.OAuth2UsernameType
-		gothUser       goth.User
-		linked         bool
-	}{
-		{"login-name", "gitea", setting.OAuth2UsernameNickname, goth.User{NickName: "User2"}, true},
-		{"display-name", "gplus", setting.OAuth2UsernameNickname, goth.User{NickName: "user2"}, false},
-		{"oidc-nickname", "openidConnect", setting.OAuth2UsernameNickname, goth.User{NickName: "user2"}, false},
-		{"oidc-login-name", "openidConnect", setting.OAuth2UsernameNickname, goth.User{NickName: "casual", RawData: map[string]any{"preferred_username": "user2"}}, true},
-		{"normalized-nickname", "gitea", setting.OAuth2UsernameNickname, goth.User{NickName: "úser2"}, false},
-		{"preferred-username", "gitea", setting.OAuth2UsernamePreferredUsername, goth.User{RawData: map[string]any{"preferred_username": "user2"}}, true},
-		{"preferred-username-domain", "gitea", setting.OAuth2UsernamePreferredUsername, goth.User{RawData: map[string]any{"preferred_username": otherEmail}}, false},
-		{"email-domain", "gitea", setting.OAuth2UsernameEmail, goth.User{}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			defer test.MockVariableValue(&setting.OAuth2Client.Username, tc.username)()
-			addOAuth2Source(t, tc.name, oauth2.Source{Provider: tc.provider, OpenIDConnectAutoDiscoveryURL: mockServer.URL + "/.well-known/openid-configuration"})
-			authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), tc.name)
-			require.NoError(t, err)
-
-			tc.gothUser.UserID, tc.gothUser.Email = tc.name, otherEmail
-			defer web.RouteMockReset()
-			web.RouteMock(web.MockAfterMiddlewares, func(ctx *context.Context) {
-				require.NoError(t, auth.Oauth2SetLinkAccountData(ctx, auth.LinkAccountData{AuthSourceID: authSource.ID, GothUser: tc.gothUser}))
-			})
-			req := NewRequestWithValues(t, "POST", "/user/link_account_signup", map[string]string{"user_name": user2.Name, "email": otherEmail})
-			emptyTestSession(t).MakeRequest(t, req, util.Iif(tc.linked, http.StatusSeeOther, http.StatusOK))
-			unittest.AssertCount(t, &user_model.ExternalLoginUser{ExternalID: tc.name, UserID: user2.ID}, util.Iif(tc.linked, 1, 0))
-		})
-	}
 }
 
 func testOAuth2PrepareTestCode(t *testing.T) {

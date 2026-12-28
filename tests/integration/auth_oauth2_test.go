@@ -335,17 +335,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				})
 				addOAuth2Source(t, tc.SourceName, newOIDCSource(srv, tc.IsAdmin, tc.IsRestricted))
 				unittest.AssertNotExistsBean(t, &user_model.User{Name: tc.SourceName})
-				session := emptyTestSession(t)
-				resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+tc.SourceName), http.StatusTemporaryRedirect)
-
-				location := resp.Header().Get("Location")
-				u, err := url.Parse(location)
-				require.NoError(t, err)
-				state := u.Query().Get("state")
-				require.NotEmpty(t, state, "redirect to OIDC provider must include state")
-
-				callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", tc.SourceName, url.QueryEscape(state))
-				session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+				session := doOIDCSignIn(t, tc.SourceName)
 
 				// Submit the form to create a new account
 				linkAccountResp := session.MakeRequest(t, NewRequest(t, "GET", "/user/link_account"), http.StatusOK)
@@ -483,24 +473,16 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
 		defer test.MockVariableValue(&setting.OAuth2Client.Username, setting.OAuth2UsernameEmail)()
 
-		for sourceName, email := range map[string]string{
-			"conflict-user-name":       "user2@other.example",
-			"conflict-org-name":        "org3@other.example",
-			"conflict-secondary-email": "user101@example.com",
+		for sourceName, tc := range map[string]struct{ email, activeTab string }{
+			"conflict-user-name":       {"user2@other.example", "auth-link-signin-tab"},
+			"conflict-org-name":        {"org3@other.example", "auth-link-signup-tab"},
+			"conflict-secondary-email": {"user101@example.com", "auth-link-signin-tab"},
 		} {
 			t.Run(sourceName, func(t *testing.T) {
-				srv := newFakeOIDCServer(t, FakeOIDCConfig{Sub: sourceName, Email: email})
-				addOAuth2Source(t, sourceName, newOIDCSource(srv, false, false))
-
-				session := emptyTestSession(t)
-				resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
-				u, err := url.Parse(resp.Header().Get("Location"))
-				require.NoError(t, err)
-				callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(u.Query().Get("state")))
-				resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
-				assert.Equal(t, "/user/link_account", resp.Header().Get("Location"))
-				session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
-				unittest.AssertNotExistsBean(t, &user_model.ExternalLoginUser{ExternalID: sourceName}, unittest.OrderBy("external_id"))
+				addOAuth2Source(t, sourceName, newOIDCSource(newFakeOIDCServer(t, FakeOIDCConfig{Sub: sourceName, Email: tc.email}), false, false))
+				resp := doOIDCSignIn(t, sourceName).MakeRequest(t, NewRequest(t, "GET", "/user/link_account"), http.StatusOK)
+				AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `.item.active[data-tab="`+tc.activeTab+`"]`, true)
+				unittest.AssertCount(t, &user_model.ExternalLoginUser{ExternalID: sourceName}, 0)
 			})
 		}
 	})
@@ -648,7 +630,7 @@ func newFakeOIDCServer(t *testing.T, cfg FakeOIDCConfig) *httptest.Server {
 }
 
 // doOIDCSignIn runs a mock OIDC sign-in flow for the given auth source.
-func doOIDCSignIn(t *testing.T, sourceName string) {
+func doOIDCSignIn(t *testing.T, sourceName string) *TestSession {
 	t.Helper()
 	session := emptyTestSession(t)
 
@@ -665,6 +647,7 @@ func doOIDCSignIn(t *testing.T, sourceName string) {
 	// Step 3: simulate the provider redirecting back.
 	callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(state))
 	session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+	return session
 }
 
 // newOIDCSource is a helper function to create a configured OAuth2 source for testing

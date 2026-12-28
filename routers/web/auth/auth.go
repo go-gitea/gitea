@@ -476,31 +476,6 @@ func extractUserNameFromOAuth2(gothUser *goth.User) (string, error) {
 	}
 }
 
-// oauth2IdentityMatchesUser reports whether the provider identifies the external user as the given user.
-func oauth2IdentityMatchesUser(ctx *context.Context, linkAccountData *LinkAccountData, u *user_model.User) (bool, error) {
-	gothUser := &linkAccountData.GothUser
-	if gothUser.Email != "" && util.AsciiEqualFold(gothUser.Email, u.Email) {
-		return true, nil
-	}
-
-	// Compare the claim as it was sent. NormalizeUserName maps different external users to one name:
-	// "user2@example.com" and "user2@example.org" both become "user2".
-	var name string
-	switch setting.OAuth2Client.Username {
-	case setting.OAuth2UsernamePreferredUsername:
-		name, _ = gothUser.RawData["preferred_username"].(string)
-	case setting.OAuth2UsernameNickname:
-		source, err := linkAccountData.oauth2Source(ctx)
-		if err != nil {
-			return false, err
-		}
-		name = oauth2.LoginNameFromNickName(source.Provider, gothUser)
-	case setting.OAuth2UsernameUserid:
-		name = gothUser.UserID
-	}
-	return name != "" && util.AsciiEqualFold(name, u.Name), nil
-}
-
 // HandleSignOut resets the session and sets the cookies
 func HandleSignOut(ctx *context.Context) {
 	_ = ctx.Session.Flush()
@@ -686,31 +661,20 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 		if possibleLinkAccountData != nil && (user_model.IsErrUserAlreadyExist(err) || user_model.IsErrEmailAlreadyUsed(err)) {
 			switch setting.OAuth2Client.AccountLinking {
 			case setting.OAuth2AccountLinkingAuto:
-				user, err := user_model.GetIndividualUserByPrimaryEmail(ctx, u.Email) // email first, the name can belong to someone else
-				if user_model.IsErrUserNotExist(err) {
-					user, err = user_model.GetIndividualUserByName(ctx, u.Name)
-				}
+				email := possibleLinkAccountData.GothUser.Email // not the name, it can belong to someone else
+				user, err := user_model.GetIndividualUserByPrimaryEmail(ctx, email)
 				if err != nil && !user_model.IsErrUserNotExist(err) {
 					ctx.ServerErrorAuto(err)
 					return false
 				}
-				matches := false
-				if user != nil { // nil if an organization has the name or the email is a secondary one
-					matches, err = oauth2IdentityMatchesUser(ctx, possibleLinkAccountData, user)
-					if err != nil {
-						ctx.ServerErrorAuto(err)
-						return false
-					}
+				if user != nil && util.AsciiEqualFold(email, user.Email) { // some database collations ignore accents
+					(&pendingOAuth2{LinkAccountData: *possibleLinkAccountData, Link: true}).signIn(ctx, user, false)
+					return false // user is already created here, all redirects are handled
 				}
-				if !matches {
-					if len(tpl) == 0 { // auto registration has no form that could show the conflict
-						showLinkingLogin(ctx, possibleLinkAccountData.AuthSourceID, possibleLinkAccountData.GothUser)
-						return false
-					}
-					break // name or email came from the sign-up form, report the conflict instead of linking
+				if len(tpl) != 0 {
+					break // the sign-up form reports the conflict
 				}
-				(&pendingOAuth2{LinkAccountData: *possibleLinkAccountData, Link: true}).signIn(ctx, user, false)
-				return false // user is already created here, all redirects are handled
+				fallthrough
 			case setting.OAuth2AccountLinkingLogin:
 				showLinkingLogin(ctx, possibleLinkAccountData.AuthSourceID, possibleLinkAccountData.GothUser)
 				return false // user will be created only after linking login
