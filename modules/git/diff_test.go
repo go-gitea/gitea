@@ -186,11 +186,81 @@ func ExampleCutDiffAroundLine() {
 }
 
 func TestParseDiffHunkString(t *testing.T) {
-	leftLine, leftHunk, rightLine, rightHunk := ParseDiffHunkString("@@ -19,3 +19,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER")
-	assert.Equal(t, 19, leftLine)
-	assert.Equal(t, 3, leftHunk)
-	assert.Equal(t, 19, rightLine)
-	assert.Equal(t, 5, rightHunk)
+	cases := []struct {
+		name      string
+		diffHunk  string
+		leftLine  int
+		leftHunk  int
+		rightLine int
+		rightHunk int
+	}{
+		{
+			name:      "standard hunk header",
+			diffHunk:  "@@ -19,3 +19,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
+			leftLine:  19,
+			leftHunk:  3,
+			rightLine: 19,
+			rightHunk: 5,
+		},
+		{
+			name:      "single line hunk without comma",
+			diffHunk:  "@@ -1 +1 @@",
+			leftLine:  1,
+			leftHunk:  0,
+			rightLine: 1,
+			rightHunk: 0,
+		},
+		{
+			name:     "empty string",
+			diffHunk: "",
+		},
+		{
+			name:     "missing @@ delimiters",
+			diffHunk: "invalid",
+		},
+		{
+			name:     "empty hunk header",
+			diffHunk: "@@@@",
+		},
+		{
+			name:     "whitespace-only hunk header",
+			diffHunk: "@@  @@",
+		},
+		{
+			name:      "missing right range",
+			diffHunk:  "@@ -1,2 @@",
+			leftLine:  1,
+			leftHunk:  2,
+			rightLine: 1,
+			rightHunk: 2,
+		},
+		{
+			name:      "empty left range",
+			diffHunk:  "@@ ,1 +1,1 @@",
+			leftLine:  0,
+			leftHunk:  1,
+			rightLine: 1,
+			rightHunk: 1,
+		},
+		{
+			name:      "empty right range",
+			diffHunk:  "@@ -1,1 ,1 @@",
+			leftLine:  1,
+			leftHunk:  1,
+			rightLine: 1,
+			rightHunk: 1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			leftLine, leftHunk, rightLine, rightHunk := ParseDiffHunkString(tc.diffHunk)
+			assert.Equal(t, tc.leftLine, leftLine)
+			assert.Equal(t, tc.leftHunk, leftHunk)
+			assert.Equal(t, tc.rightLine, rightLine)
+			assert.Equal(t, tc.rightHunk, rightHunk)
+		})
+	}
 }
 
 func TestGetAffectedFilesNewBranchWithoutSharedHistory(t *testing.T) {

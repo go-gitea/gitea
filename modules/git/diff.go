@@ -143,15 +143,26 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 // ParseDiffHunkString parse the diff hunk content and return
 func ParseDiffHunkString(diffHunk string) (leftLine, leftHunk, rightLine, rightHunk int) {
 	ss := strings.Split(diffHunk, "@@")
-	ranges := strings.Split(ss[1][1:], " ")
+	if len(ss) < 2 {
+		return 0, 0, 0, 0
+	}
+	hunkHeader := strings.TrimSpace(ss[1])
+	if hunkHeader == "" {
+		return 0, 0, 0, 0
+	}
+	ranges := strings.Split(hunkHeader, " ")
 	leftRange := strings.Split(ranges[0], ",")
-	leftLine, _ = strconv.Atoi(leftRange[0][1:])
+	if len(leftRange[0]) > 1 {
+		leftLine, _ = strconv.Atoi(leftRange[0][1:])
+	}
 	if len(leftRange) > 1 {
 		leftHunk, _ = strconv.Atoi(leftRange[1])
 	}
 	if len(ranges) > 1 {
 		rightRange := strings.Split(ranges[1], ",")
-		rightLine, _ = strconv.Atoi(rightRange[0])
+		if len(rightRange[0]) > 0 {
+			rightLine, _ = strconv.Atoi(rightRange[0])
+		}
 		if len(rightRange) > 1 {
 			rightHunk, _ = strconv.Atoi(rightRange[1])
 		}
