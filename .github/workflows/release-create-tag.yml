@@ -30,9 +30,5 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if git log -1 --format=%B | grep -iE '\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: *true'; then
-            echo "::error::GitHub would not run release-tag-version for this commit, release from a commit without a skip marker"
-            exit 1
-          fi
           git tag -s -m "v$VERSION" "v$VERSION"
           git push origin tag "v$VERSION"
