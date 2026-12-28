@@ -123,11 +123,12 @@ func registerDeleteOldAuditEvents() {
 	})
 }
 
+type UpdateCheckerConfig struct {
+	BaseConfig
+	HTTPEndpoint string `ini:"HTTP_ENDPOINT"` // the default name mapper would use H_T_T_P_ENDPOINT
+}
+
 func registerUpdateGiteaChecker() {
-	type UpdateCheckerConfig struct {
-		BaseConfig
-		HTTPEndpoint string
-	}
 	RegisterTaskFatal("update_checker", &UpdateCheckerConfig{
 		BaseConfig: BaseConfig{
 			Enabled:    true,

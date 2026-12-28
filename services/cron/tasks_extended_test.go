@@ -49,3 +49,19 @@ PROPORTION_TO_CHECK_PER_REPO = 0.1
 	assert.Equal(t, int64(10), config.NumberToCheckPerRepo)
 	assert.InDelta(t, 0.1, config.ProportionToCheckPerRepo, 0.001)
 }
+
+func TestUpdateCheckerConfig(t *testing.T) {
+	cfg, err := setting.NewConfigProviderFromData(`
+[cron.update_checker]
+SCHEDULE = @every 2h
+HTTP_ENDPOINT = https://example.com/version.json
+`)
+	assert.NoError(t, err)
+	defer test.MockVariableValue(&setting.CfgProvider, cfg)()
+
+	config := &UpdateCheckerConfig{HTTPEndpoint: "https://dl.gitea.com/gitea/version.json"}
+	_, err = setting.GetCronSettings("update_checker", config)
+	assert.NoError(t, err)
+	assert.Equal(t, "@every 2h", config.Schedule)
+	assert.Equal(t, "https://example.com/version.json", config.HTTPEndpoint)
+}
