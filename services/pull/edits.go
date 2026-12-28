@@ -12,13 +12,14 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	issue_service "gitea.dev/services/issue"
 )
 
 var ErrUserHasNoPermissionForAction = errors.New("user not allowed to do this action")
 
 // SetAllowEdits allow edits from maintainers to PRs
-func SetAllowEdits(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, allow bool) error {
-	if doer == nil || !pr.Issue.IsPoster(doer.ID) {
+func SetAllowEdits(ctx context.Context, doer *user_model.User, basePerm access_model.Permission, pr *issues_model.PullRequest, allow bool) error {
+	if !issue_service.CanEditIssue(doer, basePerm, pr.Issue) || !pr.Issue.IsPoster(doer.ID) {
 		return ErrUserHasNoPermissionForAction
 	}
 

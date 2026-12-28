@@ -71,14 +71,14 @@ func TestAPIPublicOnlyReadEndpoints(t *testing.T) {
 			{"/api/v1/users/user2/activities/feeds", auth_model.AccessTokenScopeReadUser, []string{"user2", "user1"}},
 			{"/api/v1/orgs/org3/activities/feeds", auth_model.AccessTokenScopeReadOrganization, []string{"user2"}},
 		} {
-			token := getUserToken(t, "user2", testCase.scope)
+			token := getUserToken(t, "user2", testCase.scope, auth_model.AccessTokenScopeReadIssue)
 			req := NewRequest(t, "GET", testCase.url).AddTokenAuth(token)
 			resp := MakeRequest(t, req, http.StatusOK)
 			DecodeJSON(t, resp, &activities)
 			assert.NotEmpty(t, activities)
 
 			for _, tokenOwner := range testCase.tokenOwners {
-				publicToken := getUserToken(t, tokenOwner, testCase.scope, auth_model.AccessTokenScopePublicOnly)
+				publicToken := getUserToken(t, tokenOwner, testCase.scope, auth_model.AccessTokenScopeReadIssue, auth_model.AccessTokenScopePublicOnly)
 				req = NewRequest(t, "GET", testCase.url).AddTokenAuth(publicToken)
 				resp = MakeRequest(t, req, http.StatusOK)
 				DecodeJSON(t, resp, &activities)

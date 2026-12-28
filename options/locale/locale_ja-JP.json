@@ -1710,7 +1710,6 @@
   "repo.issues.dependency.pr_no_dependencies": "依存関係は設定されていません。",
   "repo.issues.dependency.no_permission_1": "%d 個の依存関係への読み取り権限がありません",
   "repo.issues.dependency.no_permission_n": "%d 個の依存関係への読み取り権限がありません",
-  "repo.issues.dependency.no_permission.can_remove": "この依存関係への読み取り権限はありませんが、この依存関係は削除できます",
   "repo.issues.dependency.add": "依存関係を追加...",
   "repo.issues.dependency.cancel": "キャンセル",
   "repo.issues.dependency.remove": "削除",

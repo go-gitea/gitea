@@ -897,7 +897,7 @@ func GetBranchDivergingInfo(ctx reqctx.RequestContext, baseRepo *repo_model.Repo
 }
 
 func DeleteBranchAfterMergeIfNeeded(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, pr *issues_model.PullRequest, userOption *bool) {
-	if shouldDelete, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, userOption, repo, pr); err != nil {
+	if shouldDelete, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, doer, userOption, repo, pr); err != nil {
 		log.Error("ShouldDeleteBranchAfterMerge: %v", err)
 	} else if shouldDelete {
 		if err := DeleteBranchAfterMerge(ctx, doer, pr.ID, nil); err != nil {

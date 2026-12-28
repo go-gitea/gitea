@@ -40,7 +40,7 @@ func IssueStopStopwatch(c *context.Context) {
 		return
 	}
 
-	if !c.Repo.CanUseTimetracker(c, issue, c.Doer) {
+	if !c.Repo.Repository.IsTimetrackerEnabled(c) { // the lock of the issue doesn't matter for a running stopwatch
 		c.NotFound()
 		return
 	}
@@ -60,10 +60,6 @@ func IssueStopStopwatch(c *context.Context) {
 func CancelStopwatch(c *context.Context) {
 	issue := GetActionIssue(c)
 	if c.Written() {
-		return
-	}
-	if !c.Repo.CanUseTimetracker(c, issue, c.Doer) {
-		c.NotFound()
 		return
 	}
 

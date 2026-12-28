@@ -26,6 +26,7 @@ func TestSessionVerify(t *testing.T) {
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	require.NoError(t, sess.Set(session.KeyUID, user.ID))
+	require.NoError(t, sess.Set(session.KeyPasswordSalt, user.Salt))
 	u, err := method.Verify(req, nil, nil, sess)
 	assert.NoError(t, err)
 	require.NotNil(t, u)
