@@ -9,18 +9,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"gitea.dev/modules/setting"
-
-	"modernc.org/sqlite"
 )
 
 // BackupSQLiteDatabase writes a consistent snapshot of the open SQLite
-// database to dstPath. sqlite3_backup runs on the engine's own connection, so
-// the snapshot includes that connection's uncheckpointed WAL frames. Opening
-// the file again would see a different database and can miss those frames.
-// The result is a complete database file, so restoring it does not depend on
-// SQL functions such as unistr() that older sqlite3 shells do not provide.
+// database to dstPath. sqlite3_serialize reads the engine's own connection,
+// including frames that connection has not checkpointed. A second connection,
+// including sqlite3_backup to a newly opened file, sees a different database
+// and can miss those frames. The result is a complete database file, so
+// restoring it does not depend on SQL functions such as unistr() that older
+// sqlite3 shells do not provide.
 func BackupSQLiteDatabase(ctx context.Context, dstPath string) error {
 	if xormEngine == nil {
 		return errors.New("database engine is not initialized")
@@ -35,26 +35,27 @@ func BackupSQLiteDatabase(ctx context.Context, dstPath string) error {
 	}
 	defer conn.Close()
 
-	return conn.Raw(func(driverConn any) error {
-		sqliteConn, ok := driverConn.(sqliteBackupConn)
+	var snapshot []byte
+	if err := conn.Raw(func(driverConn any) error {
+		source, ok := driverConn.(sqliteSerializeConn)
 		if !ok {
 			return errors.New("sqlite backup requires the modernc.org/sqlite driver")
 		}
-		backup, err := sqliteConn.NewBackup(dstPath)
-		if err != nil {
-			return err
-		}
-		if _, err := backup.Step(-1); err != nil {
-			_ = backup.Finish()
-			return err
-		}
-		return backup.Finish()
-	})
+		var serializeErr error
+		snapshot, serializeErr = source.Serialize()
+		return serializeErr
+	}); err != nil {
+		return fmt.Errorf("BackupSQLiteDatabase: %w", err)
+	}
+	if err := os.WriteFile(dstPath, snapshot, 0o600); err != nil {
+		return fmt.Errorf("BackupSQLiteDatabase: %w", err)
+	}
+	return nil
 }
 
-// sqliteBackupConn is the part of modernc.org/sqlite's unexported connection
+// sqliteSerializeConn is the part of modernc.org/sqlite's unexported connection
 // used by database/sql. The concrete type is not part of the driver's public
-// API, so this is a structural match of NewBackup.
-type sqliteBackupConn interface {
-	NewBackup(dstURI string) (*sqlite.Backup, error)
+// API, so this is a structural match of Serialize.
+type sqliteSerializeConn interface {
+	Serialize() ([]byte, error)
 }
