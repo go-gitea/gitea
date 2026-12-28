@@ -17,3 +17,4 @@ runs:
       env:
         TEST_SHARD: ${{ inputs.shard }}
         TEST_TOTAL_SHARDS: ${{ inputs.total-shards }}
+        TEST_PROCESSES: 3

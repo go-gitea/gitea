@@ -14,6 +14,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
@@ -46,6 +47,9 @@ func handleCreateError(owner *user_model.User, err error) error {
 }
 
 func runMigrateTask(ctx context.Context, t *admin_model.Task) (err error) {
+	release, err := globallock.Lock(ctx, fmt.Sprintf("repo_migrate_%d", t.RepoID)) // a canceled run can still be active when the retry starts
+	defer release()
+
 	defer func(ctx context.Context) {
 		if e := recover(); e != nil {
 			err = fmt.Errorf("PANIC whilst trying to do migrate task: %v", e)
@@ -54,7 +58,6 @@ func runMigrateTask(ctx context.Context, t *admin_model.Task) (err error) {
 		if err == nil {
 			err = admin_model.FinishMigrateTask(ctx, t)
 			if err == nil {
-				notify_service.MigrateRepository(ctx, t.Doer, t.Owner, t.Repo)
 				return
 			}
 
@@ -73,12 +76,16 @@ func runMigrateTask(ctx context.Context, t *admin_model.Task) (err error) {
 		// then, do not delete the repository, otherwise the users won't be able to see the last error
 	}(graceful.GetManager().ShutdownContext()) // even if the parent ctx is canceled, this defer-function still needs to update the task record in database
 
+	if err != nil {
+		return err
+	}
+
 	if err = t.LoadRepo(ctx); err != nil {
 		return err
 	}
 
-	// if repository is ready, then just finish the task
-	if t.Repo.Status == repo_model.RepositoryReady {
+	// if the repository is already migrated, then just finish the task
+	if !t.Repo.IsBeingMigrated() {
 		return nil
 	}
 
@@ -136,6 +143,7 @@ func runMigrateTask(ctx context.Context, t *admin_model.Task) (err error) {
 
 	if err == nil {
 		log.Trace("Repository migrated [%d]: %s/%s", t.Repo.ID, t.Owner.Name, t.Repo.Name)
+		notify_service.MigrateRepository(graceful.GetManager().ShutdownContext(), t.Doer, t.Owner, t.Repo)
 		return nil
 	}
 

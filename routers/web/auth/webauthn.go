@@ -151,8 +151,7 @@ func WebAuthnPasskeyLogin(ctx *context.Context) {
 		return
 	}
 
-	remember := false // TODO: implement remember me
-	handleSignInFull(ctx, user, remember)
+	handleSignInFull(ctx, user, ctx.FormBool("remember"))
 	if ctx.Written() {
 		return
 	}

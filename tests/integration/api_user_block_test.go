@@ -12,10 +12,13 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBlockUser(t *testing.T) {
@@ -77,13 +80,13 @@ func TestBlockUser(t *testing.T) {
 	} {
 		t.Run(blocker.name, func(t *testing.T) {
 			var blockerToken string
-			blocksURL := "/api/v1/user/blocks"
+			blocksURL, webURL := "/api/v1/user/blocks", "/user/settings/blocked_users"
 			counts := []func(*testing.T, int64, int64) int64{countStars, countWatches, countRepositoryTransfers}
 			if blocker.name == "User" {
 				blockerToken = getUserToken(t, blocker.username, auth_model.AccessTokenScopeWriteUser)
 			} else {
 				blockerToken = getUserToken(t, "user2", auth_model.AccessTokenScopeWriteUser, auth_model.AccessTokenScopeWriteOrganization)
-				blocksURL = fmt.Sprintf("/api/v1/orgs/%s/blocks", blocker.username)
+				blocksURL, webURL = fmt.Sprintf("/api/v1/orgs/%s/blocks", blocker.username), "/org/org3/settings/blocked_users"
 				counts = append(counts, countAssignedIssues)
 			}
 			counts = append(counts, countCollaborations)
@@ -140,6 +143,22 @@ func TestBlockUser(t *testing.T) {
 
 				assert.Len(t, users, 1)
 				assert.Equal(t, blockeeName, users[0].UserName)
+			})
+
+			t.Run("HiddenUser", func(t *testing.T) {
+				_, err := db.GetEngine(t.Context()).ID(31).Cols("full_name", "location").Update(&user_model.User{FullName: "Hidden Name", Location: "Hidden Place"})
+				require.NoError(t, err)
+				session := loginUser(t, util.Iif(blocker.name == "User", blocker.username, "user2"))
+				session.MakeRequest(t, NewRequestWithValues(t, "POST", webURL, map[string]string{"action": "block", "blockee": "user31"}), http.StatusOK)
+				defer MakeRequest(t, NewRequest(t, "DELETE", blocksURL+"/user31").AddTokenAuth(blockerToken), http.StatusNoContent)
+
+				resp := MakeRequest(t, NewRequest(t, "GET", blocksURL).AddTokenAuth(blockerToken), http.StatusOK)
+				assert.Contains(t, DecodeJSON(t, resp, []api.User{}), api.User{ID: 31, UserName: "user31"})
+				page := session.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusOK).Body.String()
+				assert.Contains(t, page, `value="user31"`)
+				assert.Contains(t, page, `href="/user10"`)
+				assert.NotContains(t, page, `href="/user31"`)
+				assert.NotContains(t, page, "Hidden Name")
 			})
 
 			t.Run("Unblock", func(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"gitea.dev/actionslib/pkg/expreval"
 	"gitea.dev/actionslib/pkg/exprparser"
 	"gitea.dev/actionslib/pkg/model"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -570,4 +571,20 @@ jobs:
 		"grouped (2)": {"gpu-2", []string{"ubuntu-latest"}, false},
 		"unset":       {"", []string(nil), true},
 	}, got)
+}
+
+func TestParseJobLimit(t *testing.T) {
+	workflow := func(jobs int) []byte {
+		content := []byte("on: push\njobs:\n")
+		for i := range jobs {
+			content = fmt.Appendf(content, "  job%d: {runs-on: x, strategy: {matrix: {a: [1, 2, 3, 4], b: [1, 2, 3, 4]}}}\n", i)
+		}
+		return content
+	}
+	jobs, err := Parse(workflow(16))
+	require.NoError(t, err)
+	assert.Len(t, jobs, MaxJobNumPerRun)
+	jobs, err = Parse(workflow(17))
+	require.ErrorIs(t, err, util.ErrInvalidArgument)
+	assert.Empty(t, jobs)
 }

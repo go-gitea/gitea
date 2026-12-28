@@ -41,11 +41,11 @@ func TestRenderConversation(t *testing.T) {
 
 	var preparedComment *issues_model.Comment
 	run("prepare", func(t *testing.T, ctx *context.Context, resp *httptest.ResponseRecorder) {
-		comment, err := pull.CreateCodeComment(ctx, pr.Issue.Poster, ctx.Repo.GitRepo, pr.Issue, 1, "content", "", false, 0, pr.HeadCommitID, nil)
+		comment, err := pull.CreateCodeComment(ctx, pr.Issue.Poster, ctx.Repo.GitRepo, pr.Issue, issues_model.CodeLines{End: 1}, "content", "", false, pr.HeadCommitID, nil)
 		require.NoError(t, err)
 
-		comment.Invalidated = true
-		err = issues_model.UpdateCommentInvalidate(ctx, comment)
+		comment.Invalidated, comment.CommentMetaData = true, nil
+		err = issues_model.UpdateCodeCommentPosition(ctx, comment)
 		require.NoError(t, err)
 
 		preparedComment = comment

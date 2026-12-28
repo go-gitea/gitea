@@ -81,7 +81,6 @@ type ActionRunner struct {
 const (
 	RunnerOfflineTime = time.Minute
 	RunnerIdleTime    = 10 * time.Second
-	RunnerStaleTime   = 7 * 24 * time.Hour
 	// RunnerHeartbeatInterval is how often last_online is persisted on poll.
 	// Must stay well below RunnerOfflineTime so runners don't flap to offline.
 	RunnerHeartbeatInterval = 30 * time.Second
@@ -154,15 +153,9 @@ func (r *ActionRunner) Status() runnerv1.RunnerStatus {
 	return runnerv1.RunnerStatus_RUNNER_STATUS_ACTIVE
 }
 
-var RunnerStatusNames = []string{"active", "idle", "offline", "stale", "never_connected"} // in the order of runnerStatusRankExpr
+var RunnerStatusNames = []string{"active", "idle", "offline"} // in the order of runnerStatusRankExpr
 
 func (r *ActionRunner) StatusName() string {
-	if r.LastOnline == 0 {
-		return "never_connected"
-	}
-	if time.Since(r.LastOnline.AsTime()) > RunnerStaleTime {
-		return "stale"
-	}
 	return strings.ToLower(strings.TrimPrefix(r.Status().String(), "RUNNER_STATUS_"))
 }
 
@@ -312,8 +305,8 @@ func (opts FindRunnerOptions) ToConds() builder.Cond {
 // runnerStatusRankExpr is the SQL equivalent of ActionRunner.StatusName, as index in RunnerStatusNames
 func runnerStatusRankExpr() string {
 	now := time.Now()
-	return fmt.Sprintf("CASE WHEN last_online = 0 THEN 4 WHEN last_online <= %d THEN 3 WHEN last_online <= %d THEN 2 WHEN last_active <= %d THEN 1 ELSE 0 END",
-		now.Add(-RunnerStaleTime).Unix(), now.Add(-RunnerOfflineTime).Unix(), now.Add(-RunnerIdleTime).Unix())
+	return fmt.Sprintf("CASE WHEN last_online <= %d THEN 2 WHEN last_active <= %d THEN 1 ELSE 0 END",
+		now.Add(-RunnerOfflineTime).Unix(), now.Add(-RunnerIdleTime).Unix())
 }
 
 const (

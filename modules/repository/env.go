@@ -11,7 +11,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/util"
 )
 
 // env keys for git hooks need
@@ -41,7 +40,7 @@ func PushingEnvironment(doer *user_model.User, repo *repo_model.Repository) []st
 func DoerPushingEnvironment(doer *user_model.User, repo *repo_model.Repository, isWiki bool) []string {
 	env := []string{
 		EnvAppURL + "=" + setting.AppURL,
-		EnvRepoName + "=" + repo.Name + util.Iif(isWiki, ".wiki", ""),
+		EnvRepoName + "=" + repo.Name,
 		EnvRepoUsername + "=" + repo.OwnerName,
 		EnvRepoID + "=" + strconv.FormatInt(repo.ID, 10),
 		EnvRepoIsWiki + "=" + strconv.FormatBool(isWiki),

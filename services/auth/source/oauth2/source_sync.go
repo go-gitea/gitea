@@ -11,7 +11,6 @@ import (
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/optional"
 	"gitea.dev/services/audit"
 	user_service "gitea.dev/services/user"
 
@@ -76,8 +75,11 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 		return db.WithTx(ctx, func(ctx context.Context) error {
 			if hasUser && user.IsActive {
 				log.Info("SyncExternalUsers[%s] disabling user %d", source.AuthSource.Name, user.ID)
-				opts := &user_service.UpdateOptions{IsActive: optional.Some(false)}
+				opts := &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromSync(false)}
 				if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), user, opts); err != nil {
+					return err
+				}
+				if err := auth.DeleteAuthTokensByUserID(ctx, user.ID); err != nil { // reactivation needs a new OAuth2 sign-in
 					return err
 				}
 

@@ -18,9 +18,11 @@ test('wiki pages can be created in a new directory', async ({page, request}) => 
   await page.getByRole('button', {name: 'New Directory'}).click();
   await page.getByRole('textbox', {name: 'Directory name'}).fill('User Guides');
   await page.getByRole('button', {name: 'Confirm', exact: true}).click();
+  await page.waitForURL(/\/User%20Guides$/);
   await expect(header).toContainText('User Guides / Home');
 
   await page.getByRole('link', {name: 'New Page'}).click();
+  await page.waitForURL(/\?action=_new$/);
   await page.getByRole('textbox', {name: 'Page title'}).fill('Setup & install');
   await page.getByRole('textbox', {name: 'Page content'}).fill('Nested **page**');
   await page.getByRole('button', {name: 'Save Page', exact: true}).click();
@@ -43,13 +45,15 @@ test('wiki page can be edited and deleted', async ({page, request}) => {
   const wikiURL = `/${owner}/${repo}/wiki`;
   await page.goto(`${wikiURL}/Setup-+-install-%26-configure`);
   await page.getByRole('link', {name: 'Edit', exact: true}).click();
+  await page.waitForURL(/\?action=_edit$/);
   await page.getByRole('textbox', {name: 'Page content'}).fill('Updated **content**');
   await page.getByRole('button', {name: 'Save Page', exact: true}).click();
+  await page.waitForURL(/-configure$/);
   await expect(page.locator('.wiki-content-parts strong')).toHaveText('content');
 
   await page.getByRole('link', {name: 'Delete Page'}).click();
   await page.getByRole('button', {name: 'Yes'}).click();
-  await expect(page).toHaveURL(wikiURL);
+  await page.waitForURL(wikiURL);
 
   await page.goto(`${wikiURL}?action=_pages`);
   const pages = page.locator('.wiki-pages-list');

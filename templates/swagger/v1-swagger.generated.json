@@ -105,6 +105,37 @@
             "$ref": "#/responses/error"
           }
         }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Create a global runner group",
+        "operationId": "adminCreateRunnerGroup",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateActionRunnerGroupOption"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
       }
     },
     "/admin/actions/runner-groups/{runner_group_id}": {
@@ -125,6 +156,70 @@
             "name": "runner_group_id",
             "in": "path",
             "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Delete a global runner group",
+        "operationId": "adminDeleteRunnerGroup",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "patch": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Edit a global runner group",
+        "operationId": "adminEditRunnerGroup",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/EditActionRunnerGroupOption"
+            }
           }
         ],
         "responses": {
@@ -167,6 +262,161 @@
         }
       }
     },
+    "/admin/actions/runner-groups/{runner_group_id}/repositories": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the selected repositories of a global runner group",
+        "operationId": "getAdminRunnerGroupRepositories",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroupRepositoryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace the selected repositories of a global runner group",
+        "operationId": "adminSetRunnerGroupRepositories",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetActionRunnerGroupRepositoriesOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}/repositories/{repository_id}": {
+      "put": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a repository to the selected repositories of a global runner group",
+        "operationId": "adminAddRunnerGroupRepository",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the repository",
+            "name": "repository_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Remove a repository from the selected repositories of a global runner group",
+        "operationId": "adminRemoveRunnerGroupRepository",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the repository",
+            "name": "repository_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/admin/actions/runner-groups/{runner_group_id}/runners": {
       "get": {
         "produces": [
@@ -202,6 +452,119 @@
         "responses": {
           "200": {
             "$ref": "#/responses/RunnerList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace the runners of a global runner group",
+        "operationId": "adminSetRunnerGroupRunners",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetActionRunnerGroupRunnersOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}/runners/{runner_id}": {
+      "put": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Move a runner into a global runner group",
+        "operationId": "adminAddRunnerGroupRunner",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner",
+            "name": "runner_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Return a runner of a global runner group to the default group",
+        "operationId": "adminRemoveRunnerGroupRunner",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner",
+            "name": "runner_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -2399,6 +2762,44 @@
             "$ref": "#/responses/error"
           }
         }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Create a runner group in an organization",
+        "operationId": "orgCreateRunnerGroup",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateActionRunnerGroupOption"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
       }
     },
     "/orgs/{org}/actions/runner-groups/{runner_group_id}": {
@@ -2426,6 +2827,84 @@
             "name": "runner_group_id",
             "in": "path",
             "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Delete a runner group of an organization",
+        "operationId": "orgDeleteRunnerGroup",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "patch": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Edit a runner group of an organization",
+        "operationId": "orgEditRunnerGroup",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/EditActionRunnerGroupOption"
+            }
           }
         ],
         "responses": {
@@ -2475,6 +2954,189 @@
         }
       }
     },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/repositories": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the selected repositories of a runner group of an organization",
+        "operationId": "getOrgRunnerGroupRepositories",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroupRepositoryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Replace the selected repositories of a runner group of an organization",
+        "operationId": "orgSetRunnerGroupRepositories",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetActionRunnerGroupRepositoriesOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/repositories/{repository_id}": {
+      "put": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Add a repository to the selected repositories of a runner group of an organization",
+        "operationId": "orgAddRunnerGroupRepository",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the repository",
+            "name": "repository_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Remove a repository from the selected repositories of a runner group of an organization",
+        "operationId": "orgRemoveRunnerGroupRepository",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the repository",
+            "name": "repository_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/orgs/{org}/actions/runner-groups/{runner_group_id}/runners": {
       "get": {
         "produces": [
@@ -2517,6 +3179,140 @@
         "responses": {
           "200": {
             "$ref": "#/responses/RunnerList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Replace the runners of a runner group of an organization",
+        "operationId": "orgSetRunnerGroupRunners",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetActionRunnerGroupRunnersOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/runners/{runner_id}": {
+      "put": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Move a runner into a runner group of an organization",
+        "operationId": "orgAddRunnerGroupRunner",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner",
+            "name": "runner_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Return a runner of a runner group of an organization to the default group",
+        "operationId": "orgRemoveRunnerGroupRunner",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner",
+            "name": "runner_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -8506,7 +9302,7 @@
         "tags": [
           "repository"
         ],
-        "summary": "Return all users that have write access and can be assigned to issues",
+        "summary": "Return all users that can be assigned to issues or pull requests",
         "operationId": "repoGetAssignees",
         "parameters": [
           {
@@ -9712,6 +10508,64 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/commits/{sha}/cherry-pick": {
+      "post": {
+        "description": "Merge commits are applied relative to their first parent. Returns 409 on conflicts and 422 if the branch would not change.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Cherry-pick a commit onto a branch",
+        "operationId": "repoCherryPick",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "SHA of the commit to cherry-pick",
+            "name": "sha",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CherryPickOptions"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/FileResponse"
+          },
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/commits/{sha}/pull": {
       "get": {
         "produces": [
@@ -9748,6 +10602,64 @@
         "responses": {
           "200": {
             "$ref": "#/responses/PullRequest"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/commits/{sha}/revert": {
+      "post": {
+        "description": "Merge commits are reverted relative to their first parent. Returns 409 on conflicts and 422 if the branch would not change.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Revert a commit on a branch",
+        "operationId": "repoRevertCommit",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "SHA of the commit to revert",
+            "name": "sha",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CherryPickOptions"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/FileResponse"
+          },
+          "204": {
+            "$ref": "#/responses/empty"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -14870,7 +15782,7 @@
             "name": "body",
             "in": "body",
             "schema": {
-              "$ref": "#/definitions/CreateKeyOption"
+              "$ref": "#/definitions/CreateDeployKeyOption"
             }
           }
         ],
@@ -17109,6 +18021,18 @@
             "in": "query"
           },
           {
+            "type": "string",
+            "description": "Alias of `base_branch`, for GitHub compatibility",
+            "name": "base",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Filter by head branch of the pull request, as `branch`, `owner:branch` or `owner/repo:branch`",
+            "name": "head",
+            "in": "query"
+          },
+          {
             "enum": [
               "open",
               "closed",
@@ -17363,6 +18287,7 @@
         ],
         "summary": "Get a pull request by base and head",
         "operationId": "repoGetPullRequestByBaseHead",
+        "deprecated": true,
         "parameters": [
           {
             "type": "string",
@@ -17553,6 +18478,76 @@
         "responses": {
           "200": {
             "$ref": "#/responses/string"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/comments": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List all review comments of a pull request, except for those of pending reviews",
+        "operationId": "repoListPullReviewComments",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "format": "date-time",
+            "description": "if provided, only comments updated since the specified time are returned.",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "format": "date-time",
+            "description": "if provided, only comments updated before the provided time are returned.",
+            "name": "before",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PullReviewCommentList"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -25667,6 +26662,12 @@
           "format": "date-time",
           "x-go-name": "Created"
         },
+        "expires_at": {
+          "description": "The timestamp when the token expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "id": {
           "description": "The unique identifier of the access token",
           "type": "integer",
@@ -25723,6 +26724,7 @@
           "x-go-name": "Expired"
         },
         "expires_at": {
+          "description": "The date and time when the artifact expires, null if it is kept forever",
           "type": "string",
           "format": "date-time",
           "x-go-name": "ExpiresAt"
@@ -25825,6 +26827,7 @@
       "type": "object",
       "properties": {
         "allows_public_repositories": {
+          "description": "Always true, a group can't exclude public repositories",
           "type": "boolean",
           "x-go-name": "AllowsPublicRepositories"
         },
@@ -25853,7 +26856,31 @@
         "visibility": {
           "description": "Visibility is \"all\" when the group serves all repositories in its scope, \"selected\" otherwise",
           "type": "string",
+          "enum": [
+            "all",
+            "selected"
+          ],
+          "x-go-enum-desc": "all RunnerGroupVisibilityAll\nselected RunnerGroupVisibilitySelected",
           "x-go-name": "Visibility"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionRunnerGroupRepositoriesResponse": {
+      "description": "ActionRunnerGroupRepositoriesResponse returns the selected repositories of a runner group",
+      "type": "object",
+      "properties": {
+        "repositories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Repository"
+          },
+          "x-go-name": "Entries"
+        },
+        "total_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalCount"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -27216,7 +28243,7 @@
           "x-go-name": "Path"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file that already exists, required for changing existing files",
+          "description": "the blob ID (SHA) for the file that already exists, as returned in `sha` by \"Get contents\", required for changing existing files. For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         }
@@ -27326,6 +28353,52 @@
           "description": "The status of the file change (added, modified, deleted, etc.)",
           "type": "string",
           "x-go-name": "Status"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "CherryPickOptions": {
+      "description": "CherryPickOptions options for cherry-picking or reverting a commit\nNote: `author` and `committer` are optional (if only one is given, it will be used for the other, otherwise the authenticated user will be used)",
+      "type": "object",
+      "properties": {
+        "author": {
+          "$ref": "#/definitions/Identity"
+        },
+        "branch": {
+          "description": "branch (optional) is the base branch for the changes. If not supplied, the default branch is used",
+          "type": "string",
+          "x-go-name": "BranchName"
+        },
+        "committer": {
+          "$ref": "#/definitions/Identity"
+        },
+        "dates": {
+          "$ref": "#/definitions/CommitDateOptions"
+        },
+        "dry_run": {
+          "description": "dry_run (optional) only checks whether the commit can be applied, nothing is committed and status 204 is returned on success",
+          "type": "boolean",
+          "x-go-name": "DryRun"
+        },
+        "force_push": {
+          "description": "force_push (optional) will do a force-push if the new branch already exists",
+          "type": "boolean",
+          "x-go-name": "ForcePush"
+        },
+        "message": {
+          "description": "message (optional) is the commit message of the changes. If not supplied, a default message will be used",
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "new_branch": {
+          "description": "new_branch (optional) will make a new branch from base branch for the changes. If not supplied, the changes will be committed to the base branch",
+          "type": "string",
+          "x-go-name": "NewBranchName"
+        },
+        "signoff": {
+          "description": "Add a Signed-off-by trailer by the committer at the end of the commit log message.",
+          "type": "boolean",
+          "x-go-name": "Signoff"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -27894,7 +28967,7 @@
           "x-go-name": "Path"
         },
         "sha": {
-          "description": "SHA is the Git blob or tree SHA",
+          "description": "SHA is the Git blob or tree SHA that the file APIs expect in `sha`. For Git LFS files, this is the pointer blob's SHA, not the LFS object's.",
           "type": "string",
           "x-go-name": "SHA"
         },
@@ -27934,6 +29007,12 @@
         "name"
       ],
       "properties": {
+        "expires_at": {
+          "description": "When the token expires, defaults to never or to the expiry of the authenticating access token, which it cannot exceed",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "name": {
           "type": "string",
           "x-go-name": "Name"
@@ -27955,6 +29034,48 @@
             "read:repository",
             "read:user"
           ]
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "CreateActionRunnerGroupOption": {
+      "description": "CreateActionRunnerGroupOption options when creating a runner group",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "runners": {
+          "description": "IDs of the runners to move into the group",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "Runners"
+        },
+        "selected_repository_ids": {
+          "description": "IDs of the repositories that can use the group, ignored unless visibility is \"selected\"",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "SelectedRepositoryIDs"
+        },
+        "visibility": {
+          "description": "Which repositories in the group's scope can use the group, \"selected\" if omitted",
+          "type": "string",
+          "enum": [
+            "all",
+            "selected"
+          ],
+          "x-go-enum-desc": "all RunnerGroupVisibilityAll\nselected RunnerGroupVisibilitySelected",
+          "x-go-name": "Visibility"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -28223,12 +29344,52 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "CreateDeployKeyOption": {
+      "description": "CreateDeployKeyOption options when creating a deploy key",
+      "type": "object",
+      "required": [
+        "title",
+        "key"
+      ],
+      "properties": {
+        "expires_at": {
+          "description": "When the key expires, never if omitted",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
+        "key": {
+          "description": "An armored SSH key to add",
+          "type": "string",
+          "uniqueItems": true,
+          "x-go-name": "Key"
+        },
+        "read_only": {
+          "description": "Describe if the key has only read access or read/write",
+          "type": "boolean",
+          "x-go-name": "ReadOnly"
+        },
+        "title": {
+          "description": "Title of the key to add",
+          "type": "string",
+          "uniqueItems": true,
+          "x-go-name": "Title"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "CreateDeployKeyTokenOption": {
       "type": "object",
       "required": [
         "title"
       ],
       "properties": {
+        "expires_at": {
+          "description": "When the token expires, never if omitted",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "read_only": {
           "description": "Describe if the token has only read access or read/write",
           "type": "boolean",
@@ -28561,6 +29722,9 @@
     "CreateMilestoneOption": {
       "description": "CreateMilestoneOption options for creating a milestone",
       "type": "object",
+      "required": [
+        "title"
+      ],
       "properties": {
         "description": {
           "description": "Description provides details about the milestone",
@@ -28865,14 +30029,20 @@
           "type": "string",
           "x-go-name": "Body"
         },
+        "line": {
+          "description": "the line to comment on, or the last one of a multi-line comment",
+          "type": "integer",
+          "format": "uint32",
+          "x-go-name": "Line"
+        },
         "new_position": {
-          "description": "if comment to new file line or 0",
+          "description": "alternative to line on the right side",
           "type": "integer",
           "format": "int64",
           "x-go-name": "NewLineNum"
         },
         "old_position": {
-          "description": "if comment to old file line or 0",
+          "description": "alternative to line on the left side",
           "type": "integer",
           "format": "int64",
           "x-go-name": "OldLineNum"
@@ -28881,6 +30051,32 @@
           "description": "the tree path",
           "type": "string",
           "x-go-name": "Path"
+        },
+        "side": {
+          "description": "defaults to RIGHT",
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "Side"
+        },
+        "start_line": {
+          "description": "the first line of a multi-line comment",
+          "type": "integer",
+          "format": "uint32",
+          "x-go-name": "StartLine"
+        },
+        "start_side": {
+          "description": "defaults to side",
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "StartSide"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -29440,6 +30636,12 @@
           "format": "date-time",
           "x-go-name": "CreatedAt"
         },
+        "expires_at": {
+          "description": "The timestamp when the token expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "id": {
           "description": "The unique identifier of the access token",
           "type": "integer",
@@ -29523,7 +30725,7 @@
           "x-go-name": "NewBranchName"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file to delete",
+          "description": "the blob ID (SHA) for the file to delete, as returned in `sha` by \"Get contents\". For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         },
@@ -29543,6 +30745,12 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "Created"
+        },
+        "expires_at": {
+          "description": "ExpiresAt is the time when the deploy-key expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
         },
         "fingerprint": {
           "description": "Fingerprint is the key's fingerprint",
@@ -29612,6 +30820,23 @@
         "priors": {
           "type": "boolean",
           "x-go-name": "Priors"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EditActionRunnerGroupOption": {
+      "description": "EditActionRunnerGroupOption options when editing a runner group",
+      "type": "object",
+      "properties": {
+        "visibility": {
+          "description": "Changing it to \"selected\" starts with no selected repositories, changing it to \"all\" clears the selection",
+          "type": "string",
+          "enum": [
+            "all",
+            "selected"
+          ],
+          "x-go-enum-desc": "all RunnerGroupVisibilityAll\nselected RunnerGroupVisibilitySelected",
+          "x-go-name": "Visibility"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -30227,7 +31452,7 @@
           "x-go-name": "Labels"
         },
         "milestone": {
-          "description": "The new milestone ID for the pull request",
+          "description": "The new milestone ID for the pull request, use null to remove the milestone",
           "type": "integer",
           "format": "int64",
           "x-go-name": "Milestone"
@@ -31011,7 +32236,7 @@
           "x-go-name": "Emails"
         },
         "expires_at": {
-          "description": "The date and time when the GPG key expires",
+          "description": "The date and time when the GPG key expires, null if it never expires",
           "type": "string",
           "format": "date-time",
           "x-go-name": "Expires"
@@ -33905,20 +35130,47 @@
           "format": "int64",
           "x-go-name": "ID"
         },
+        "in_reply_to_id": {
+          "description": "the comment that started the conversation, only set on replies",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "InReplyToID"
+        },
+        "line": {
+          "description": "the last commented line in the current diff, null if the comment is outdated",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "Line"
+        },
         "original_commit_id": {
+          "description": "the pull request head the comment was written on",
           "type": "string",
           "x-go-name": "OrigCommitID"
         },
+        "original_line": {
+          "description": "the last line the comment was written on",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "OriginalLine"
+        },
         "original_position": {
+          "description": "the line if it is on the left side, otherwise 0",
           "type": "integer",
           "format": "uint64",
           "x-go-name": "OldLineNum"
+        },
+        "original_start_line": {
+          "description": "the first line a multi-line comment was written on, null for a single line",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "OriginalStartLine"
         },
         "path": {
           "type": "string",
           "x-go-name": "Path"
         },
         "position": {
+          "description": "the line if it is on the right side, otherwise 0",
           "type": "integer",
           "format": "uint64",
           "x-go-name": "LineNum"
@@ -33934,6 +35186,31 @@
         },
         "resolver": {
           "$ref": "#/definitions/User"
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "Side"
+        },
+        "start_line": {
+          "description": "the first line of a multi-line comment, null for a single line or if the comment is outdated",
+          "type": "integer",
+          "format": "uint64",
+          "x-go-name": "StartLine"
+        },
+        "start_side": {
+          "description": "null for a single line",
+          "type": "string",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "x-go-enum-desc": "LEFT DiffSideLeft are deleted lines and the unchanged lines before them\nRIGHT DiffSideRight are added and unchanged lines",
+          "x-go-name": "StartSide"
         },
         "updated_at": {
           "type": "string",
@@ -34712,6 +35989,44 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "SetActionRunnerGroupRepositoriesOption": {
+      "description": "SetActionRunnerGroupRepositoriesOption options when replacing the selected repositories of a runner group",
+      "type": "object",
+      "required": [
+        "selected_repository_ids"
+      ],
+      "properties": {
+        "selected_repository_ids": {
+          "description": "IDs of the repositories that can use the group, an empty list removes all of them",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "SelectedRepositoryIDs"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "SetActionRunnerGroupRunnersOption": {
+      "description": "SetActionRunnerGroupRunnersOption options when replacing the runners of a runner group",
+      "type": "object",
+      "required": [
+        "runners"
+      ],
+      "properties": {
+        "runners": {
+          "description": "IDs of the runners to move into the group, its other runners return to the default group",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "Runners"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "StopWatch": {
       "description": "StopWatch represent a running stopwatch",
       "type": "object",
@@ -35307,7 +36622,7 @@
           "x-go-name": "NewBranchName"
         },
         "sha": {
-          "description": "the blob ID (SHA) for the file that already exists to update, or leave it empty to create a new file",
+          "description": "the blob ID (SHA) for the file that already exists to update, as returned in `sha` by \"Get contents\", or leave it empty to create a new file. For Git LFS files, this is the pointer blob's SHA, not `lfs_oid`.",
           "type": "string",
           "x-go-name": "SHA"
         },
@@ -36705,6 +38020,12 @@
       "description": "RunnerGroupList",
       "schema": {
         "$ref": "#/definitions/ActionRunnerGroupsResponse"
+      }
+    },
+    "RunnerGroupRepositoryList": {
+      "description": "RunnerGroupRepositoryList",
+      "schema": {
+        "$ref": "#/definitions/ActionRunnerGroupRepositoriesResponse"
       }
     },
     "RunnerList": {

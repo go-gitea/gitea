@@ -7,6 +7,7 @@ import {html, htmlRaw} from '../utils/html.ts';
 import {registerGlobalInitFunc, registerGlobalSelectorFunc} from '../modules/observer.ts';
 import {initAvatarUploader} from './comp/Cropper.ts';
 import {initCompSearchRepoBox} from './comp/SearchRepoBox.ts';
+import {initExpiresField} from './comp/ExpiresField.ts';
 import {initRepoSwitcher} from './repo-switcher.ts';
 import {initRunnerGroupForm} from './comp/RunnerGroupForm.ts';
 import {initScopedWorkflowRequired} from './comp/ScopedWorkflows.ts';
@@ -68,6 +69,7 @@ export function initGlobalComponent() {
   registerGlobalInitFunc('initSearchRepoBox', initCompSearchRepoBox);
   registerGlobalInitFunc('initRepoSwitcher', initRepoSwitcher);
   registerGlobalInitFunc('initRunnerGroupForm', initRunnerGroupForm);
+  registerGlobalInitFunc('initExpiresField', initExpiresField);
   registerGlobalInitFunc('initScopedWorkflowRequired', initScopedWorkflowRequired);
 }
 

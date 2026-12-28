@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -135,4 +138,28 @@ func TestDiff(t *testing.T) {
 			assert.Equal(t, testCase.expected, string(out))
 		})
 	}
+}
+
+func TestDiffMemoryLimit(t *testing.T) {
+	defer test.MockVariableValue(&maxDocumentDiffMemorySize, 2*1024*1024)()
+
+	value := strings.Repeat("x", 8*1024)
+	cases := []struct {
+		name, old string
+	}{
+		{"words", "<p>" + strings.Repeat("text old ", 2*1024) + "</p>"},
+		{"nesting", "<p>" + strings.Repeat("<b>", 100) + strings.Repeat("<i>old</i>", 200) + strings.Repeat("</b>", 100) + "</p>"},
+		{"long link", `<p><a href="` + value + `">` + strings.Repeat("text old ", 64) + "</a></p>"},
+		{"long id", `<p><b id="` + value + `">` + strings.Repeat("text old ", 64) + "</b></p>"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := Diff(testCase.old, strings.ReplaceAll(testCase.old, "old", "new"), nil)
+			assert.ErrorIs(t, err, util.ErrContentTooLarge)
+		})
+	}
+
+	text := "<p>" + strings.Repeat("text old ", 1024) + "</p>"
+	_, err := Diff(text, strings.ReplaceAll(text, "old", "new"), nil)
+	require.NoError(t, err)
 }

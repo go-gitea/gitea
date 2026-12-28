@@ -9,11 +9,23 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 )
+
+func TestNewReader(t *testing.T) {
+	const input = `[{"a":[1,2],"b":"\\\",[,","c":"\\\\"},[]]`
+	read := func(maxSize int64, maxElements int) error {
+		_, err := io.ReadAll(NewReader(io.NopCloser(iotest.OneByteReader(strings.NewReader(input))), maxSize, maxElements))
+		return err
+	}
+	assert.NoError(t, read(int64(len(input)), 8))
+	assert.ErrorIs(t, read(int64(len(input)), 7), util.ErrInvalidArgument)
+	assert.ErrorIs(t, read(int64(len(input))-1, 8), util.ErrInvalidArgument)
+}
 
 func TestDecode(t *testing.T) {
 	for name, decode := range map[string]func(io.Reader, int64, any) error{

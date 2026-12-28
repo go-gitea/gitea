@@ -231,12 +231,16 @@ func LoadSettings() {
 	loadProxyFrom(CfgProvider)
 	loadWebhookFrom(CfgProvider)
 	loadMigrationsFrom(CfgProvider)
+	loadEgressFrom(CfgProvider)
 	loadIndexerFrom(CfgProvider)
 	loadTaskFrom(CfgProvider)
 	LoadQueueSettings()
 	loadProjectFrom(CfgProvider)
 	loadMimeTypeMapFrom(CfgProvider)
 	removedSection(CfgProvider, "federation", "the unfinished federation feature has been removed")
+	if !CfgProvider.Section("security").Key("ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET").MustBool(true) {
+		LogStartupProblem(0, log.ERROR, "Removed: config option `[security].ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET` present but it won't take effect because pushes always require the Gitea environment, please remove it from app.ini")
+	}
 	loadTrustedX509From(CfgProvider)
 }
 

@@ -6,6 +6,7 @@
 package issues
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -251,7 +252,7 @@ const (
 	SpecialDoerNameProjectWorkflow SpecialDoerNameType = "ProjectWorkflow"
 )
 
-// CommentMetaData stores metadata for a comment, these data will not be changed once inserted into database
+// CommentMetaData stores metadata for a comment, these data will not be changed once inserted into database, except for the lines of code comments
 type CommentMetaData struct {
 	ProjectColumnID    int64  `json:"project_column_id,omitempty"`
 	ProjectColumnTitle string `json:"project_column_title,omitempty"`
@@ -261,7 +262,20 @@ type CommentMetaData struct {
 
 	SpecialDoerName SpecialDoerNameType `json:"special_doer_name,omitempty"` // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
 
+	CodeCommitID     string     `json:"code_commit_id,omitempty"`     // the commit whose file content the line numbers of a code comment refer to
+	CodeStartLine    int64      `json:"code_start_line,omitempty"`    // signed first line of a multi-line code comment, "line" is the last one
+	CodeThreadID     int64      `json:"code_thread_id,omitempty"`     // the comment that started the conversation a code comment replies to
+	CodeOriginal     *CodeLines `json:"code_original,omitempty"`      // what a code comment was written on
+	CodeBeforeChange *CodeLines `json:"code_before_change,omitempty"` // the last lines before one of them changed
+
 	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
+}
+
+// CodeLines are the signed first and last line of a code comment in the file content of a commit
+type CodeLines struct {
+	CommitID string `json:"commit_id"`
+	Start    int64  `json:"start"`
+	End      int64  `json:"end"`
 }
 
 type projectWorkflowContextKey struct{}
@@ -352,6 +366,9 @@ type Comment struct {
 	Review      *Review `xorm:"-"`
 	ReviewID    int64   `xorm:"index"`
 	Invalidated bool
+
+	SuggestedCode         []string `xorm:"-"` // set by RenderContent
+	CodeSuggestionReasons []string `xorm:"-"` // why each suggested code can't be applied, empty if it can
 
 	// Reference an issue or pull from another comment, issue or PR
 	// All information is about the origin of the reference
@@ -685,7 +702,7 @@ func UpdateCommentAttachments(ctx context.Context, c *Comment, uuids []string) e
 			return fmt.Errorf("getAttachmentsByUUIDs [uuids: %v]: %w", uuids, err)
 		}
 		for i := range attachments {
-			if err := validateAttachmentForIssue(ctx, issue, attachments[i]); err != nil {
+			if err := validateAttachmentForIssue(ctx, issue, c.ID, attachments[i]); err != nil {
 				return err
 			}
 			attachments[i].IssueID = c.IssueID
@@ -797,12 +814,53 @@ func (c *Comment) DiffSide() string {
 	return "proposed"
 }
 
-// UnsignedLine returns the LOC of the code comment without + or -
-func (c *Comment) UnsignedLine() uint64 {
-	if c.Line < 0 {
-		return uint64(c.Line * -1)
+func (c *Comment) CodeLines() CodeLines {
+	if c.CommentMetaData == nil {
+		return CodeLines{Start: c.Line, End: c.Line}
 	}
-	return uint64(c.Line)
+	return CodeLines{CommitID: c.CommentMetaData.CodeCommitID, Start: cmp.Or(c.CommentMetaData.CodeStartLine, c.Line), End: c.Line}
+}
+
+func (c *Comment) OriginalCodeLines() CodeLines {
+	if c.CommentMetaData != nil && c.CommentMetaData.CodeOriginal != nil {
+		return *c.CommentMetaData.CodeOriginal
+	}
+	return c.CodeLines()
+}
+
+func (c *Comment) MoveCodeLines(lines CodeLines, intact bool) {
+	if c.Invalidated = lines.End == 0; c.Invalidated {
+		return
+	}
+	c.CommentMetaData.CodeOriginal = new(c.OriginalCodeLines())
+	if !intact && c.CommentMetaData.CodeBeforeChange == nil {
+		c.CommentMetaData.CodeBeforeChange = new(c.CodeLines())
+	}
+	c.Line, c.CommentMetaData.CodeStartLine, c.CommentMetaData.CodeCommitID = lines.End, lines.Start, lines.CommitID
+}
+
+func (lines CodeLines) Valid() bool {
+	return lines.End > 0 && lines.Start <= lines.End || lines.End < 0 && lines.Start <= 0 && lines.Start >= lines.End
+}
+
+func (lines CodeLines) RangeLabels() [2]string {
+	start, end := strconv.FormatInt(max(lines.Start, -lines.Start), 10), strconv.FormatInt(max(lines.End, -lines.End), 10)
+	if lines.Start < 0 && lines.End > 0 {
+		return [2]string{"L" + start, "R" + end}
+	}
+	return [2]string{start, end}
+}
+
+func (c *Comment) CodeCommitID() string {
+	return c.CodeLines().CommitID
+}
+
+// CodeThreadID identifies a conversation among the code comments of a line, older comments without a commit share one
+func (c *Comment) CodeThreadID() int64 {
+	if c.CodeCommitID() == "" {
+		return 0
+	}
+	return cmp.Or(c.CommentMetaData.CodeThreadID, c.ID)
 }
 
 // CodeCommentLink returns the url to a comment in code
@@ -874,6 +932,11 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 	if opts.SpecialDoerName != "" {
 		meta.SpecialDoerName = opts.SpecialDoerName
 	}
+	meta.CodeCommitID = opts.CodeLines.CommitID
+	meta.CodeThreadID = opts.CodeThreadID
+	meta.CodeStartLine = opts.CodeLines.Start
+	meta.CodeOriginal = opts.CodeOriginal
+	meta.CodeBeforeChange = opts.CodeBeforeChange
 	meta.MergeFailureMessage = opts.MergeFailureMessage
 	if meta == (CommentMetaData{}) {
 		return nil
@@ -904,7 +967,7 @@ func CreateComment(ctx context.Context, opts *CreateCommentOptions) (_ *Comment,
 			AssigneeID:       opts.AssigneeID,
 			AssigneeTeamID:   opts.AssigneeTeamID,
 			CommitSHA:        opts.CommitSHA,
-			Line:             opts.LineNum,
+			Line:             opts.CodeLines.End,
 			Content:          opts.Content,
 			OldTitle:         opts.OldTitle,
 			NewTitle:         opts.NewTitle,
@@ -1070,7 +1133,10 @@ type CreateCommentOptions struct {
 	NewRef             string
 	CommitSHA          string
 	Patch              string
-	LineNum            int64
+	CodeLines          CodeLines
+	CodeThreadID       int64
+	CodeOriginal       *CodeLines
+	CodeBeforeChange   *CodeLines
 	TreePath           string
 	ReviewID           int64
 	Content            string
@@ -1125,9 +1191,11 @@ type FindCommentsOptions struct {
 	TreePath     string
 	Type         CommentType
 	ExcludeTypes []CommentType
-	IssueIDs     []int64
 	Invalidated  optional.Option[bool]
 	IsPull       optional.Option[bool]
+
+	ExcludePendingReviews bool
+	PendingReviewerID     int64 // whose pending reviews are still included
 }
 
 func (opts FindCommentsOptions) ToOrders() string {
@@ -1142,8 +1210,6 @@ func (opts FindCommentsOptions) ToConds() builder.Cond {
 	}
 	if opts.IssueID > 0 {
 		cond = cond.And(builder.Eq{"comment.issue_id": opts.IssueID})
-	} else if len(opts.IssueIDs) > 0 {
-		cond = cond.And(builder.In("comment.issue_id", opts.IssueIDs))
 	}
 	if opts.ReviewID > 0 {
 		cond = cond.And(builder.Eq{"comment.review_id": opts.ReviewID})
@@ -1172,6 +1238,9 @@ func (opts FindCommentsOptions) ToConds() builder.Cond {
 	if opts.IsPull.Has() {
 		cond = cond.And(builder.Eq{"issue.is_pull": opts.IsPull.Value()})
 	}
+	if opts.ExcludePendingReviews {
+		cond = cond.And(builder.Expr("NOT EXISTS (SELECT 1 FROM review WHERE review.id = comment.review_id AND review.type = ? AND review.reviewer_id <> ?)", ReviewTypePending, opts.PendingReviewerID))
+	}
 	return cond
 }
 
@@ -1187,7 +1256,7 @@ func FindComments(ctx context.Context, opts *FindCommentsOptions) (CommentList, 
 		db.SetSessionPagination(sess, opts)
 	}
 
-	// WARNING: If you change this order you will need to fix createCodeComment
+	// WARNING: code conversations rely on this order
 
 	return comments, sess.
 		Asc("comment.created_unix").
@@ -1204,9 +1273,8 @@ func CountComments(ctx context.Context, opts *FindCommentsOptions) (int64, error
 	return sess.Count(&Comment{})
 }
 
-// UpdateCommentInvalidate updates comment invalidated column
-func UpdateCommentInvalidate(ctx context.Context, c *Comment) error {
-	_, err := db.GetEngine(ctx).ID(c.ID).Cols("invalidated").Update(c)
+func UpdateCodeCommentPosition(ctx context.Context, c *Comment) error {
+	_, err := db.GetEngine(ctx).ID(c.ID).NoAutoTime().Cols("invalidated", "line", "comment_meta_data").Update(c)
 	return err
 }
 
