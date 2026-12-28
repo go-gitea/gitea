@@ -12,12 +12,14 @@ import (
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/graceful"
+	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/testlogger"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers"
 	indexer_service "gitea.dev/services/indexer"
+	pull_service "gitea.dev/services/pull"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -134,5 +136,12 @@ func PrepareTestEnv(t testing.TB, skip ...int) func() {
 
 func PrintCurrentTest(t testing.TB, skip ...int) func() {
 	t.Helper()
-	return testlogger.PrintCurrentTest(t, util.OptionalArg(skip)+1)
+	deferFn := testlogger.PrintCurrentTest(t, util.OptionalArg(skip)+1)
+	return func() {
+		if !t.Failed() { // a failed test can leave the tasks blocked on its mocks
+			assert.NoError(t, queue.GetManager().FlushAll(t.Context(), -1)) // queue handlers can start tasks
+			pull_service.WaitTestPullRequestTasks()
+		}
+		deferFn()
+	}
 }
