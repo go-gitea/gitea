@@ -97,7 +97,8 @@ test('delete an edit history entry via a confirm over the history modal', async 
 test('toggle tasks in preview and after save', async ({page, request}) => {
   const repoName = `e2e-issue-tasklist-${randomString(8)}`;
   const owner = env.GITEA_TEST_E2E_USER;
-  const originalBody = 'Résumé\n\n- [X] Verify input';
+  const body = (cell: string, html: string, list: string) => `Résumé\n\n| ${cell} |\n|---|\n\n<ul><li>${html} HTML item</li></ul>\n\n${list}`;
+  const originalBody = body('[ ]', '[ ]', '- [X] Verify input');
   const [{index}] = await Promise.all([
     (async () => {
       await apiCreateRepo(request, {name: repoName, autoInit: false});
@@ -119,12 +120,15 @@ test('toggle tasks in preview and after save', async ({page, request}) => {
 
   await issueBody.getByText('Preview', {exact: true}).click();
   await issueBody.getByRole('listitem').filter({hasText: 'Verify input'}).getByRole('checkbox').uncheck();
+  await issueBody.getByRole('row').getByRole('checkbox').check();
   await issueBody.getByText('Write', {exact: true}).click();
-  await expect(editor).toHaveValue('Résumé\n\n- [ ] Verify input\n- [ ] Record result');
+  await expect(editor).toHaveValue(body('[x]', '[ ]', '- [ ] Verify input\n- [ ] Record result'));
 
   await issueBody.getByRole('button', {name: 'Save', exact: true}).click();
   await issueBody.getByRole('listitem').filter({hasText: 'Record result'}).getByRole('checkbox').check();
-  const updatedBody = 'Résumé\n\n- [ ] Verify input\n- [x] Record result';
+  await expect(issueBody.getByText(body('[x]', '[ ]', '- [ ] Verify input\n- [x] Record result'), {exact: true})).toBeAttached();
+  await issueBody.getByRole('listitem').filter({hasText: 'HTML item'}).getByRole('checkbox').check();
+  const updatedBody = body('[x]', '[x]', '- [ ] Verify input\n- [x] Record result');
   await expect(issueBody.getByText(updatedBody, {exact: true})).toBeAttached();
 
   await contextMenu.click();
@@ -132,4 +136,6 @@ test('toggle tasks in preview and after save', async ({page, request}) => {
   await expect(editor).toHaveValue(updatedBody);
   const response = await request.get(`/api/v1/repos/${owner}/${repoName}/issues/${index}`);
   expect((await response.json()).body).toContain('- [x] Record result');
+  await page.goto(`/${owner}/${repoName}/issues`);
+  await expect(page.getByText('3 / 4')).toBeVisible();
 });

@@ -27,6 +27,7 @@ import (
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
 	source_service "gitea.dev/services/auth/source"
 	"gitea.dev/services/auth/source/oauth2"
@@ -109,13 +110,19 @@ func SignInOAuthCallback(ctx *context.Context) {
 	u, gothUser, err := oAuth2UserLoginCallback(ctx, authSource, ctx.Req, ctx.Resp)
 	if err != nil {
 		if uplerr, ok := err.(user_model.ErrUserProhibitLogin); ok {
-			log.Info("Failed authentication attempt for %s from %s: %v", uplerr.Name, ctx.RemoteAddr(), err)
+			logFailedSignIn(ctx, uplerr.Name, err)
 			ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 			ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
 			return
 		}
+		if _, ok := err.(errMissingUserID); ok {
+			log.Info("Failed OAuth callback: %v", err)
+			ctx.Flash.Error(ctx.Tr("auth.oauth.signin.error.general", err.Error()))
+			ctx.Redirect(setting.AppSubURL + util.Iif(ctx.IsSigned, "/user/settings/security", "/user/login"))
+			return
+		}
 		if callbackErr, ok := err.(errCallback); ok {
-			log.Info("Failed OAuth callback: (%v) %v", callbackErr.Code, callbackErr.Description)
+			log.Info("Failed OAuth callback: (%q) %q", callbackErr.Code, callbackErr.Description)
 			switch callbackErr.Code {
 			case "access_denied":
 				ctx.Flash.Error(ctx.Tr("auth.oauth.signin.error.access_denied"))
@@ -150,9 +157,6 @@ func SignInOAuthCallback(ctx *context.Context) {
 		} else if !setting.Service.AllowOnlyInternalRegistration && setting.OAuth2Client.EnableAutoRegistration {
 			// create new user with details from oauth2 provider
 			var missingFields []string
-			if gothUser.UserID == "" {
-				missingFields = append(missingFields, "sub")
-			}
 			if gothUser.Email == "" {
 				missingFields = append(missingFields, "email")
 			}
@@ -167,7 +171,7 @@ func SignInOAuthCallback(ctx *context.Context) {
 					missingFields = append(missingFields, "nickname")
 				case setting.OAuth2UsernamePreferredUsername:
 					missingFields = append(missingFields, "preferred_username")
-				} // else: "UserID" and "Email" have been handled above separately
+				} // else: "Email" has been handled above, "UserID" is never empty
 			}
 			if len(missingFields) > 0 {
 				log.Error(`OAuth2 auto registration (ENABLE_AUTO_REGISTRATION) is enabled but OAuth2 provider %q doesn't return required fields: %s. `+
@@ -393,7 +397,7 @@ func oauth2SignInApply(ctx *context.Context, source *oauth2.Source, u *user_mode
 		// or OIDC without offline_access), which would otherwise reactivate admin-disabled users
 		isDisabledByAutoSync := hasExt && extLogin.AccessToken == "" && extLogin.RefreshToken == "" && extLogin.ExpiresAt.IsZero()
 		if isDisabledByAutoSync {
-			opts := &user_service.UpdateOptions{IsActive: optional.Some(true)}
+			opts := &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromSync(true)}
 			if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), u, opts); err != nil {
 				return err
 			}
@@ -473,6 +477,11 @@ func oAuth2UserLoginCallback(ctx *context.Context, authSource *auth.Source, requ
 				return nil, goth.User{}, user_model.ErrUserProhibitLogin{Name: gothUser.UserID}
 			}
 		}
+	}
+
+	// goth's GitHub, GitLab and Gitea providers report a missing ID as "0", no provider is expected to use it for a real user
+	if gothUser.UserID == "" || gothUser.UserID == "0" {
+		return nil, goth.User{}, errMissingUserID{authSource.Name}
 	}
 
 	user, hasUser, err := user_model.GetIndividualUserByLoginSource(ctx, auth.OAuth2, authSource.ID, gothUser.UserID)

@@ -15,7 +15,7 @@ import (
 	"gitea.dev/modules/util"
 )
 
-func isProfileVisibleToDoer(ctx context.Context, user, doer *user_model.User) bool {
+func IsProfileVisibleToDoer(ctx context.Context, user, doer *user_model.User) bool {
 	if user.IsOrganization() {
 		return organization.HasOrgOrUserVisible(ctx, user, doer)
 	} else {
@@ -25,7 +25,7 @@ func isProfileVisibleToDoer(ctx context.Context, user, doer *user_model.User) bo
 
 func ReqContextUserVisibleToDoer() func(ctx *Context) {
 	return func(ctx *Context) {
-		if !isProfileVisibleToDoer(ctx, ctx.ContextUser, ctx.Doer) {
+		if !IsProfileVisibleToDoer(ctx, ctx.ContextUser, ctx.Doer) {
 			ctx.NotFound()
 		}
 	}

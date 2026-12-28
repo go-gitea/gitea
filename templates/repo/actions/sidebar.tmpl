@@ -1,6 +1,6 @@
 {{$canPin := $.Permission.CanWrite ctx.Consts.RepoUnitTypeActions}}
 <div class="flex-container-nav">
-	<div class="ui fluid vertical menu">
+	<div class="ui vertical menu">
 		<a class="item {{if and (not $.CurWorkflow) (not $.PageIsActionsJobQueue)}}active{{end}}" href="{{$.RepoLink}}/actions?actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">{{ctx.Locale.Tr "actions.runs.all_workflows"}}</a>
 		{{range $source := $.ScopedWorkflowGroups}}{{range $workflow := $source.PinnedWorkflows}}
 			<a class="item flex-text-block {{if and (eq $workflow.EntryName $.CurWorkflow) (eq $workflow.SourceRepoID $.CurWorkflowScopedRepoID)}}active{{end}}" href="{{$.RepoLink}}/actions?workflow={{$workflow.EntryName}}&scoped_workflow_source_repo_id={{$workflow.SourceRepoID}}&actor={{$.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}">
@@ -89,7 +89,7 @@
 		{{end}}
 	</div>
 
-	<div class="ui fluid secondary vertical menu flex-items-block">
+	<div class="ui secondary vertical menu flex-items-block">
 		{{/* At the moment, the "job queue" page is view-only, it doesn't really do any management.
 		GitHub has a similar menu section which contains "cache management" and more, so this section is designed for the future */}}
 		<div>{{ctx.Locale.Tr "actions.management"}}</div>

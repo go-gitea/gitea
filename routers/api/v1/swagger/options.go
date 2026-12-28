@@ -137,6 +137,9 @@ type swaggerParameterBodies struct {
 	ApplyDiffPatchFileOptions api.ApplyDiffPatchFileOptions
 
 	// in:body
+	CherryPickOptions api.CherryPickOptions
+
+	// in:body
 	ChangeFilesOptions api.ChangeFilesOptions
 
 	// in:body
@@ -248,6 +251,15 @@ type swaggerParameterBodies struct {
 
 	// in:body
 	EditActionRunnerOption api.EditActionRunnerOption
+
+	// in:body
+	CreateActionRunnerGroupOption api.CreateActionRunnerGroupOption
+	// in:body
+	EditActionRunnerGroupOption api.EditActionRunnerGroupOption
+	// in:body
+	SetActionRunnerGroupRepositoriesOption api.SetActionRunnerGroupRepositoriesOption
+	// in:body
+	SetActionRunnerGroupRunnersOption api.SetActionRunnerGroupRunnersOption
 
 	// in:body
 	LockIssueOption api.LockIssueOption

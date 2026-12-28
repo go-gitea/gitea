@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -26,6 +28,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func enableRepoDependencies(t *testing.T, repoID int64) {
@@ -148,8 +151,7 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 			"removeDependencyID": strconv.FormatInt(dependencyIssue.ID, 10),
 			"dependencyType":     "blockedBy",
 		})
-		resp := session.MakeRequest(t, req, http.StatusBadRequest)
-		assert.Equal(t, "Permission denied.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		session.MakeRequest(t, req, http.StatusNotFound)
 		unittest.AssertExistsAndLoadBean(t, &issues_model.IssueDependency{IssueID: targetIssue.ID, DependencyID: dependencyIssue.ID})
 
 		assert.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), dependencyRepo, user40, perm.AccessModeRead))
@@ -161,6 +163,43 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 		session.MakeRequest(t, req, http.StatusOK)
 		unittest.AssertNotExistsBean(t, &issues_model.IssueDependency{IssueID: targetIssue.ID, DependencyID: dependencyIssue.ID})
 	})
+}
+
+func TestWebIssueDependencyNeedsRead(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, 2)
+	require.NoError(t, err)
+	_, err = db.DeleteByBean(t.Context(), &organization.TeamUnit{TeamID: 2, Type: unit.TypeIssues})
+	require.NoError(t, err)
+	enableRepoDependencies(t, 3)
+	hiddenIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 3, Index: 1})
+	pull := &issues_model.Issue{RepoID: 3, Index: 100, PosterID: 4, Title: "pull", IsPull: true}
+	require.NoError(t, db.Insert(t.Context(), pull))
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	session := loginUser(t, "user4")
+
+	assertSameAsMissing := func(t *testing.T, action, field string, status int) {
+		t.Helper()
+		var messages []string
+		for _, id := range []string{strconv.FormatInt(hiddenIssue.ID, 10), "99999"} {
+			req := NewRequestWithValues(t, "POST", "/org3/repo3/issues/100/dependency/"+action, map[string]string{field: id, "dependencyType": "blockedBy"})
+			body := session.MakeRequest(t, req, status).Body
+			message := body.String()
+			if status == http.StatusBadRequest {
+				message = test.ParseJSONError(body.Bytes()).ErrorMessage
+			}
+			messages = append(messages, strings.ReplaceAll(message, id, "ID"))
+		}
+		assert.NotEmpty(t, messages[0])
+		assert.Equal(t, messages[1], messages[0])
+	}
+	assertSameAsMissing(t, "add", "newDependency", http.StatusBadRequest)
+	unittest.AssertNotExistsBean(t, &issues_model.IssueDependency{IssueID: pull.ID, DependencyID: hiddenIssue.ID})
+
+	require.NoError(t, issues_model.CreateIssueDependency(t.Context(), owner, pull, hiddenIssue))
+	assertSameAsMissing(t, "delete", "removeDependencyID", http.StatusNotFound)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.IssueDependency{IssueID: pull.ID, DependencyID: hiddenIssue.ID})
 }
 
 func TestIssueDependencyCrossRepoVisibility(t *testing.T) {
@@ -196,6 +235,23 @@ func TestIssueDependencyCrossRepoVisibility(t *testing.T) {
 	}
 
 	assertDependencyVisible(false)
+
+	blockedIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Index: 4})
+	assert.NoError(t, issues_model.CreateIssueDependency(t.Context(), user1, blockedIssue, dependencyIssue))
+	writer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	targetRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: targetIssue.RepoID})
+	assert.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), targetRepo, writer, perm.AccessModeWrite))
+	writerSession := loginUser(t, writer.Name)
+	writerToken := getTokenForLoggedInUser(t, writerSession, auth_model.AccessTokenScopeReadIssue)
+	resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/issues/4/dependencies").AddTokenAuth(writerToken), http.StatusOK)
+	dependencies := DecodeJSON(t, resp, []*api.Issue{})
+	if assert.Len(t, dependencies, 1) {
+		assert.Equal(t, "HIDDEN", dependencies[0].Title)
+		assert.Zero(t, dependencies[0].Index)
+		assert.Nil(t, dependencies[0].Repo)
+	}
+	resp = writerSession.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/4"), http.StatusOK)
+	assert.NotContains(t, resp.Body.String(), dependencyRepo.FullName())
 	user40 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 40})
 	assert.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), dependencyRepo, user40, perm.AccessModeRead))
 	assertDependencyVisible(true)

@@ -40,7 +40,7 @@
 			{{$queryLinkWithFilter := QueryBuild $queryLink "poster" $.FilterPosterUsername "assignee" $.FilterAssigneeUsername}}
 			<div class="flex-container-main content">
 				<div class="list-header">
-					<div class="small-menu-items ui compact tiny menu list-header-toggle flex-items-block">
+					<div class="small-menu-items ui compact menu list-header-toggle flex-items-block">
 						<a class="item{{if not .IsShowClosed}} active{{end}}" href="{{QueryBuild $queryLink "state" "open"}}">
 							{{svg "octicon-issue-opened"}}
 							{{ctx.Locale.PrettyNumber .IssueStats.OpenCount}}&nbsp;{{ctx.Locale.Tr "repo.issues.open_title"}}
@@ -89,7 +89,7 @@
 						{{end}}
 
 						<!-- Sort -->
-						<div class="item ui small dropdown">
+						<div class="item ui dropdown">
 							<span class="text tw-whitespace-nowrap">
 								{{ctx.Locale.Tr "repo.issues.filter_sort"}}
 								{{svg "octicon-triangle-down" 14 "dropdown icon"}}

@@ -470,10 +470,12 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 		return perm, err
 	}
 
+	canAcceptTransfer := canAcceptOrgTransfer(ctx, repo, user)
+
 	// Prevent strangers from checking out public repo of private organization/users
 	// Allow user if they are a collaborator of a repo within a private user or a private organization but not a member of the organization itself
 	// TODO: rename it to "IsOwnerVisibleToDoer"
-	if !organization.HasOrgOrUserVisible(ctx, repo.Owner, user) && !perm.isCollaborator {
+	if !organization.HasOrgOrUserVisible(ctx, repo.Owner, user) && !perm.isCollaborator && !canAcceptTransfer {
 		perm.AccessMode = perm_model.AccessModeNone
 		return perm, nil
 	}
@@ -494,6 +496,9 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 	perm.AccessMode, err = modeByOwnerAndAccess(ctx, user, repo)
 	if err != nil {
 		return perm, err
+	}
+	if canAcceptTransfer {
+		perm.AccessMode = max(perm.AccessMode, perm_model.AccessModeRead)
 	}
 
 	if !repo.Owner.IsOrganization() {
@@ -599,9 +604,9 @@ func HasAccessUnit(ctx context.Context, user *user_model.User, repo *repo_model.
 	return testMode <= mode, err
 }
 
-// CanBeAssigned return true if user can be assigned to issue or pull requests in repo
-// Currently any write access (code, issues or pr's) is assignable, to match assignee list in user interface.
-func CanBeAssigned(ctx context.Context, user *user_model.User, repo *repo_model.Repository) (bool, error) {
+// CanBeAssigned returns whether the user can write any unit or read pull requests or unitType.
+// It accepts more users than repo_model.GetRepoAssignees lists, e.g. any signed-in user on a public repository.
+func CanBeAssigned(ctx context.Context, user *user_model.User, repo *repo_model.Repository, unitType unit.Type) (bool, error) {
 	if user.IsOrganization() {
 		return false, util.NewInvalidArgumentErrorf("organization can't be added as assignee [user_id: %d, repo_id: %d]", user.ID, repo.ID)
 	}
@@ -610,7 +615,7 @@ func CanBeAssigned(ctx context.Context, user *user_model.User, repo *repo_model.
 		return false, err
 	}
 	return perm.CanAccessAny(perm_model.AccessModeWrite, unit.AllRepoUnitTypes...) ||
-		perm.CanAccessAny(perm_model.AccessModeRead, unit.TypePullRequests), nil
+		perm.CanReadAny(unit.TypePullRequests, unitType), nil
 }
 
 // HasAnyUnitAccess see the comment of "perm.HasAnyUnitAccess"
@@ -684,6 +689,14 @@ func CheckRepoUnitUser(ctx context.Context, repo *repo_model.Repository, user *u
 	}
 
 	return perm.CanRead(unitType)
+}
+
+func canAcceptOrgTransfer(ctx context.Context, repo *repo_model.Repository, user *user_model.User) bool {
+	if user == nil || repo.Status != repo_model.RepositoryPendingTransfer {
+		return false
+	}
+	transfer, err := repo_model.GetPendingRepositoryTransfer(ctx, repo)
+	return err == nil && transfer.CanUserAcceptOrRejectTransfer(ctx, user) && transfer.Recipient.IsOrganization()
 }
 
 func PermissionNoAccess() Permission {

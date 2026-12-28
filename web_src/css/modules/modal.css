@@ -95,28 +95,21 @@
   background: var(--color-secondary-bg);
   padding: 1rem;
   border-top: 1px solid var(--color-secondary);
-  text-align: right;
   border-radius: 0 0 var(--border-radius) var(--border-radius);
 }
 
 .modal-dialog .content > form > .actions,
 .modal-dialog .content > .actions {
   padding-top: 1em;
-  text-align: right;
 }
 
-.modal-dialog .actions > .ui.button {
-  display: inline-flex;
-  gap: var(--gap-inline);
-  align-items: center;
-  padding-inline: 10px 12px;
-  margin-left: 0.75em;
-  margin-right: 0;
+.modal-dialog .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--gap-block);
 }
 
 .modal-dialog .actions > .ui.button.danger {
-  display: block;
   width: 100%;
-  margin: 0 auto;
-  text-align: center;
 }

@@ -110,7 +110,7 @@ class GlobCompiler {
     this.nonSeparatorChars = escapedSeparators ? `[^${escapedSeparators}]` : '.';
     this.globPattern = pattern;
     this.regexpPattern = `^${this.#compile()}$`;
-    this.regexp = new RegExp(`^${this.regexpPattern}$`);
+    this.regexp = new RegExp(`^${this.regexpPattern}$`, 's');
   }
 }
 
