@@ -38,7 +38,7 @@ type Command struct {
 	globalArgs []string
 
 	// Commands that write working tree files must not run inside the Git directory.
-	workDir string
+	dir string // Working directory of the Git process (exec.Cmd.Dir).
 
 	cmd *process.Cmd
 
@@ -274,7 +274,7 @@ var ErrBrokenCommand = errors.New("git command is broken")
 // WithDir sets only the command's working directory, leaving repository discovery to Git.
 // Use it for git init or working tree operations such as checkout and rebase.
 func (c *Command) WithDir(dir string) *Command {
-	c.workDir = dir
+	c.dir = dir
 	return c
 }
 
@@ -435,7 +435,7 @@ func (c *Command) Start(ctx context.Context) (retErr error) {
 	}
 
 	// these logs are for debugging purposes only, so no guarantee of correctness or stability
-	desc := fmt.Sprintf("git.Run(by:%s, repo:%s): %s", c.callerInfo, logArgSanitize(c.workDir), cmdLogString)
+	desc := fmt.Sprintf("git.Run(by:%s, repo:%s): %s", c.callerInfo, logArgSanitize(c.dir), cmdLogString)
 	log.Debug("git.Command: %s", desc)
 
 	_, span := gtprof.GetTracer().Start(ctx, gtprof.TraceSpanGitRun)
@@ -463,7 +463,7 @@ func (c *Command) Start(ctx context.Context) (retErr error) {
 	}
 
 	c.cmd.Env = append(c.cmd.Env, CommonGitCmdEnvs()...)
-	c.cmd.Dir = c.workDir
+	c.cmd.Dir = c.dir
 	c.cmd.Stdout = c.cmdStdout
 	c.cmd.Stdin = c.cmdStdin
 	c.cmd.Stderr = c.cmdStderr
