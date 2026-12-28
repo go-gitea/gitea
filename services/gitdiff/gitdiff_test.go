@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
 
 	"github.com/stretchr/testify/assert"
@@ -1075,97 +1076,75 @@ func TestHighlightCodeLines(t *testing.T) {
 	})
 }
 
-func TestSyncUserSpecificDiff_UpdatedFiles(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
-
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 7})
-	assert.NoError(t, pull.LoadBaseRepo(t.Context()))
-
-	stdin := `blob
-mark :1
-data 7
-change
-
-commit refs/heads/branch1
-mark :2
-committer test <test@example.com> 1772749114 +0000
-data 7
-change
-from 1978192d98bb1b65e11c2cf37da854fbf94bffd6
-M 100644 :1 test2.txt
-M 100644 :1 test3.txt
-
-commit refs/heads/branch1
-committer test <test@example.com> 1772749114 +0000
-data 7
-revert
-from :2
-D test2.txt
-D test10.txt`
-	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(pull.BaseRepo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context()))
-
-	gitRepo, err := git.OpenRepository(t.Context(), pull.BaseRepo)
-	assert.NoError(t, err)
+func TestDiffReviewAfterRebase(t *testing.T) {
+	ctx := t.Context()
+	changes := []git.FastImportFile{{Path: "absorbed", Content: "upstream"}, {Path: "changed", Content: "head"}, {Path: "same", Content: "same"}}
+	repo, err := git.ForceFastImportWithInit(ctx, t.TempDir(), []git.FastImportCommand{
+		{Ref: "refs/heads/base", Files: []git.FastImportFile{{Path: "changed", Content: "old"}}},
+		{Ref: "refs/heads/head", From: ":1", Files: changes},
+		{Ref: "refs/heads/next", From: ":1", Files: []git.FastImportFile{changes[0], {Path: "changed", Content: "new base"}}},
+		{Ref: "refs/heads/rebased", From: ":3", Files: changes},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(ctx, repo)
+	require.NoError(t, err)
 	defer gitRepo.Close()
+	original, err := GetDiffTree(ctx, gitRepo, false, "base", "head")
+	require.NoError(t, err)
+	require.Len(t, original.Files, 3)
+	var viewed []pull_model.ReviewViewedFile
+	for _, file := range original.Files {
+		viewed = append(viewed, pull_model.ReviewViewedFile{Path: file.HeadPath, DiffHash: file.reviewHash()})
+	}
 
-	firstReviewCommit := "1978192d98bb1b65e11c2cf37da854fbf94bffd6"
-	firstReviewUpdatedFiles := map[string]pull_model.ViewedState{
-		"test1.txt":  pull_model.Viewed,
-		"test2.txt":  pull_model.Viewed,
-		"test10.txt": pull_model.Viewed,
-	}
-	_, err = pull_model.UpdateReviewState(t.Context(), user.ID, pull.ID, firstReviewCommit, firstReviewUpdatedFiles)
-	assert.NoError(t, err)
-	firstReview, err := pull_model.GetNewestReviewState(t.Context(), user.ID, pull.ID)
-	assert.NoError(t, err)
-	assert.NotNil(t, firstReview)
-	assert.Equal(t, firstReviewUpdatedFiles, firstReview.UpdatedFiles)
-	assert.Equal(t, 3, firstReview.GetViewedFileCount())
+	// Only the first file is rendered, but the second still counts towards progress.
+	defer test.MockVariableValue(&maxDiffTreeFiles, 1)()
+	changed := &DiffFile{Name: "changed"}
+	review := NewDiffReview(&Diff{Files: []*DiffFile{changed}}, viewed)
+	tree, err := GetPullDiffTree(ctx, gitRepo, &DiffCommonOptions{BeforeCommitID: "next", AfterCommitID: "rebased"}, review)
+	require.NoError(t, err)
+	assert.True(t, tree.IsTruncated)
+	assert.True(t, changed.HasChangedSinceLastReview)
+	assert.False(t, changed.IsViewed)
+	assert.Equal(t, map[string]pull_model.ViewedState{"same": pull_model.Viewed}, review.ViewedFiles)
+}
 
-	secondReviewCommit := "f80737c7dc9de0a9c1e051e83cb6897f950c6bb8"
-	secondReviewUpdatedFiles := map[string]pull_model.ViewedState{
-		"test1.txt":  pull_model.Viewed,
-		"test2.txt":  pull_model.HasChanged,
-		"test3.txt":  pull_model.HasChanged,
-		"test10.txt": pull_model.Viewed,
+func TestDiffReview(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	original := DiffTreeRecord{HeadPath: "a", BasePath: "a", BaseBlobID: "old", HeadBlobID: "new", BaseMode: git.EntryModeBlob, HeadMode: git.EntryModeBlob}
+	mark := pull_model.ReviewViewedFile{UserID: 2, PullID: 7, Path: "a", DiffHash: original.reviewHash()}
+	require.NoError(t, pull_model.SetFileViewed(ctx, mark, true))
+	require.NoError(t, pull_model.SetFileViewed(ctx, mark, true))
+	viewed, err := pull_model.GetViewedFiles(ctx, 2, 7)
+	require.NoError(t, err)
+	require.Len(t, viewed, 1)
+	for _, change := range []func(*DiffTreeRecord){
+		func(f *DiffTreeRecord) { f.HeadBlobID = "other" },
+		func(f *DiffTreeRecord) { f.BasePath = "other" },
+		func(f *DiffTreeRecord) { f.HeadMode = git.EntryModeSymlink },
+	} {
+		current := original
+		change(&current)
+		file := &DiffFile{Name: "a"}
+		review := NewDiffReview(&Diff{Files: []*DiffFile{file}}, viewed)
+		review.apply(&current)
+		assert.Empty(t, review.ViewedFiles)
+		assert.False(t, file.IsViewed)
+		assert.True(t, file.HasChangedSinceLastReview)
 	}
-	secondReviewDiffOpts := &DiffOptions{
-		AfterCommitID:     secondReviewCommit,
-		BeforeCommitID:    pull.MergeBase,
-		MaxLines:          setting.Git.MaxGitDiffLines,
-		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
-		MaxFiles:          setting.Git.MaxGitDiffFiles,
-	}
-	secondReviewDiff, err := GetDiffForAPI(t.Context(), gitRepo, secondReviewDiffOpts)
-	assert.NoError(t, err)
-	secondReview, err := SyncUserSpecificDiff(t.Context(), user.ID, pull, gitRepo, secondReviewDiff, secondReviewDiffOpts)
-	assert.NoError(t, err)
-	assert.NotNil(t, secondReview)
-	assert.Equal(t, secondReviewUpdatedFiles, secondReview.UpdatedFiles)
-	assert.Equal(t, 2, secondReview.GetViewedFileCount())
-
-	thirdReviewCommit := "73424f3a99e140f6399c73a1712654e122d2a74b"
-	thirdReviewUpdatedFiles := map[string]pull_model.ViewedState{
-		"test1.txt":  pull_model.Viewed,
-		"test2.txt":  pull_model.Unviewed,
-		"test3.txt":  pull_model.HasChanged,
-		"test10.txt": pull_model.Unviewed,
-	}
-	thirdReviewDiffOpts := &DiffOptions{
-		AfterCommitID:     thirdReviewCommit,
-		BeforeCommitID:    pull.MergeBase,
-		MaxLines:          setting.Git.MaxGitDiffLines,
-		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
-		MaxFiles:          setting.Git.MaxGitDiffFiles,
-	}
-	thirdReviewDiff, err := GetDiffForAPI(t.Context(), gitRepo, thirdReviewDiffOpts)
-	assert.NoError(t, err)
-	thirdReview, err := SyncUserSpecificDiff(t.Context(), user.ID, pull, gitRepo, thirdReviewDiff, thirdReviewDiffOpts)
-	assert.NoError(t, err)
-	assert.NotNil(t, thirdReview)
-	assert.Equal(t, thirdReviewUpdatedFiles, thirdReview.UpdatedFiles)
-	assert.Equal(t, 1, thirdReview.GetViewedFileCount())
+	other := mark
+	other.DiffHash = (&DiffTreeRecord{HeadPath: "a", HeadBlobID: "other"}).reviewHash()
+	require.NoError(t, pull_model.SetFileViewed(ctx, other, true))
+	require.NoError(t, pull_model.SetFileViewed(ctx, other, false))
+	viewed, err = pull_model.GetViewedFiles(ctx, 2, 7)
+	require.NoError(t, err)
+	require.Len(t, viewed, 1)
+	review := NewDiffReview(&Diff{}, viewed)
+	review.apply(&DiffTreeRecord{HeadPath: "b"})
+	assert.Empty(t, review.ViewedFiles)
+	review.apply(&original)
+	assert.Equal(t, pull_model.Viewed, review.ViewedFiles["a"])
 }
 
 func TestGetDiffShortStatWithOptions(t *testing.T) {
@@ -1196,6 +1175,10 @@ func TestGetDiffShortStatWithOptions(t *testing.T) {
 	})
 	t.Run("IgnoreSpace", func(t *testing.T) {
 		diffOptions.WhitespaceBehavior = GetWhitespaceFlag("ignore-all")
+		tree, err := GetPullDiffTree(t.Context(), gitRepo, &diffOptions, nil)
+		require.NoError(t, err)
+		require.Len(t, tree.Files, 1)
+		assert.Equal(t, "real.txt", tree.Files[0].HeadPath)
 		stat, err := GetDiffShortStat(t.Context(), gitRepo, &diffOptions)
 		require.NoError(t, err)
 		assert.Equal(t, &DiffShortStat{NumFiles: 1, TotalAddition: 3, TotalDeletion: 2}, stat)

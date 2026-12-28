@@ -760,21 +760,26 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		return
 	}
 
-	// if we're not logged in or only a single commit (or commit range) is shown we
-	// have to load only the diff and not get the viewed information
-	// as the viewed information is designed to be loaded only on latest PR
-	// diff and if you're signed in.
-	var reviewState *pull_model.ReviewState
-	var numViewedFiles int
+	var review *gitdiff.DiffReview
 	if ctx.IsSigned && isShowAllCommits {
-		reviewState, err = gitdiff.SyncUserSpecificDiff(ctx, ctx.Doer.ID, pull, gitRepo, diff, diffOptions)
+		viewed, err := pull_model.GetViewedFiles(ctx, ctx.Doer.ID, pull.ID)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
-		if reviewState != nil {
-			numViewedFiles = reviewState.GetViewedFileCount()
+		review = gitdiff.NewDiffReview(diff, viewed)
+	}
+	var diffTree *gitdiff.DiffTree
+	if !fileOnly || review != nil {
+		diffTree, err = gitdiff.GetPullDiffTree(ctx, gitRepo, &diffCommonOptions, review)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
 		}
+	}
+	var filesViewedState map[string]pull_model.ViewedState
+	if review != nil {
+		filesViewedState = review.ViewedFiles
 	}
 
 	diffShortStat, err := gitdiff.GetDiffShortStat(ctx, ctx.Repo.GitRepo, &diffCommonOptions)
@@ -783,11 +788,11 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		return
 	}
 	ctx.Data["DiffShortStat"] = diffShortStat
-	ctx.Data["NumViewedFiles"] = numViewedFiles
+	ctx.Data["NumViewedFiles"] = len(filesViewedState)
 
 	ctx.PageData["prReview"] = map[string]any{
 		"numberOfFiles":       diffShortStat.NumFiles,
-		"numberOfViewedFiles": numViewedFiles,
+		"numberOfViewedFiles": len(filesViewedState),
 	}
 
 	comments, err := diff.LoadComments(ctx, gitRepo, beforeCommitID, afterCommitID, isShowAllCommits, issue, ctx.Doer, GetShowOutdatedComments(ctx))
@@ -812,17 +817,6 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	}
 
 	if !fileOnly {
-		// note: use mergeBase is set to false because we already have the merge base from the pull request info
-		diffTree, err := gitdiff.GetDiffTree(ctx, gitRepo, false, beforeCommitID, afterCommitID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		var filesViewedState map[string]pull_model.ViewedState
-		if reviewState != nil {
-			filesViewedState = reviewState.UpdatedFiles
-		}
-
 		renderedIconPool := fileicon.NewRenderedIconPool()
 		ctx.PageData["DiffFileTree"] = transformDiffTreeForWeb(renderedIconPool, diffTree, filesViewedState)
 		ctx.PageData["FolderIcon"] = fileicon.RenderEntryIconHTML(renderedIconPool, fileicon.EntryInfoFolder())

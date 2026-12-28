@@ -47,12 +47,16 @@ type DiffTreeRecord struct {
 // If useMergeBase is true, the diff will be calculated using the merge base of the two commits.
 // This is the same behavior as using a three-dot diff in git diff.
 func GetDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string) (*DiffTree, error) {
+	return getDiffTree(ctx, gitRepo, useMergeBase, baseSha, headSha, nil, nil)
+}
+
+func getDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string, whitespace gitcmd.TrustedCmdArgs, review *DiffReview) (*DiffTree, error) {
 	useMergeBase, baseCommitID, headCommitID, err := validateGitDiffTreeArguments(ctx, gitRepo, useMergeBase, baseSha, headSha)
 	if err != nil {
 		return nil, err
 	}
 
-	cmd := gitcmd.NewCommand("diff-tree", "--raw", "-r", "--root").
+	cmd := gitcmd.NewCommand("diff-tree", "--raw", "-r", "--root", "--no-abbrev").AddArguments(whitespace...).
 		AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold)
 
 	// HINT: GIT-DIFF-TREE-UI-CONFIG: apply the diff.orderfile explicitly
@@ -71,9 +75,16 @@ func GetDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool
 		if err != nil {
 			return err
 		}
+		if review != nil {
+			review.apply(record)
+		}
 		size += len(record.BasePath) + len(record.HeadPath)*(1+strings.Count(record.HeadPath, "/"))
 		if len(diffTree.Files) >= maxDiffTreeFiles || size > maxDiffTreeSize {
 			diffTree.IsTruncated = true
+			// A truncated sidebar does not limit which files can be reviewed.
+			if review != nil && (len(review.rendered) != 0 || len(review.byPath) != 0) {
+				return nil
+			}
 			return ctx.CancelPipeline(nil)
 		}
 		diffTree.Files = append(diffTree.Files, record)
