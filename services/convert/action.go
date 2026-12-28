@@ -594,7 +594,7 @@ func ToActionRunnerGroup(group *actions_model.ActionRunnerGroup, ownerID int64, 
 	return &api.ActionRunnerGroup{
 		ID:                       group.ID,
 		Name:                     group.Name,
-		Visibility:               util.Iif(group.IncludesAllRepositories, "all", "selected"),
+		Visibility:               util.Iif(group.IncludesAllRepositories, api.RunnerGroupVisibilityAll, api.RunnerGroupVisibilitySelected),
 		Default:                  group.ID == 0,
 		Inherited:                group.OwnerID != ownerID,
 		AllowsPublicRepositories: true,
