@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	activities_model "gitea.dev/models/activities"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
@@ -691,7 +692,7 @@ func transfer(t *testing.T) *repo_model.Repository {
 	req := NewRequestWithJSON(t, "POST", "/api/v1/user/repos", &api.CreateRepoOption{
 		Name:        repoName,
 		Description: "repo move around",
-		Private:     false,
+		Private:     true,
 		Readme:      "Default",
 		AutoInit:    true,
 	}).AddTokenAuth(token)
@@ -701,7 +702,7 @@ func transfer(t *testing.T) *repo_model.Repository {
 
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: apiRepo.ID})
 	req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/transfer", repo.OwnerName, repo.Name), &api.TransferRepoOption{
-		NewOwner: "user4",
+		NewOwner: "org6",
 	}).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusCreated)
 
@@ -716,7 +717,7 @@ func TestAPIAcceptTransfer(t *testing.T) {
 	// try to accept with not authorized user
 	session := loginUser(t, "user2")
 	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
-	req := NewRequest(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/transfer/reject", repo.OwnerName, repo.Name)).
+	req := NewRequest(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/transfer/accept", repo.OwnerName, repo.Name)).
 		AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusForbidden)
 
@@ -726,14 +727,16 @@ func TestAPIAcceptTransfer(t *testing.T) {
 	MakeRequest(t, req, http.StatusNotFound)
 
 	// accept transfer
-	session = loginUser(t, "user4")
+	session = loginUser(t, "user5")
+	session.MakeRequest(t, NewRequest(t, "GET", repo.Link()), http.StatusOK)
+	unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: 5, RepoID: repo.ID, Status: activities_model.NotificationStatusRead})
 	token = getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
 
 	req = NewRequest(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/transfer/accept", repo.OwnerName, repo.Name)).
 		AddTokenAuth(token)
 	resp := MakeRequest(t, req, http.StatusAccepted)
 	apiRepo := DecodeJSON(t, resp, &api.Repository{})
-	assert.Equal(t, "user4", apiRepo.Owner.UserName)
+	assert.Equal(t, "org6", apiRepo.Owner.UserName)
 }
 
 func TestAPIRejectTransfer(t *testing.T) {
@@ -754,7 +757,7 @@ func TestAPIRejectTransfer(t *testing.T) {
 	MakeRequest(t, req, http.StatusNotFound)
 
 	// reject transfer
-	session = loginUser(t, "user4")
+	session = loginUser(t, "user5")
 	token = getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 
 	req = NewRequest(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/transfer/reject", repo.OwnerName, repo.Name)).
@@ -762,6 +765,7 @@ func TestAPIRejectTransfer(t *testing.T) {
 	resp := MakeRequest(t, req, http.StatusOK)
 	apiRepo := DecodeJSON(t, resp, &api.Repository{})
 	assert.Equal(t, "user2", apiRepo.Owner.UserName)
+	unittest.AssertNotExistsBean(t, &activities_model.Notification{RepoID: repo.ID})
 }
 
 func TestAPIGenerateRepo(t *testing.T) {
