@@ -71,6 +71,8 @@ GOTEST_FLAGS ?= -timeout 40m
 # disable race detection for the packages that slow down the tests, only with -race so other builds share the gitea binary's build cache
 ifneq ($(filter -race,$(GOTEST_FLAGS)),)
 	GOTEST_FLAGS := -gcflags=modernc.org/sqlite/lib=-race=false $(GOTEST_FLAGS)
+else
+	export CGO_ENABLED # so tests share the gitea binary's build cache, but -race needs CGO
 endif
 
 STORED_VERSION_FILE := VERSION
