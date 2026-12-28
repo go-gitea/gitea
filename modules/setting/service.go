@@ -269,7 +269,7 @@ type serviceOptions struct {
 	// It could be set to "expensive" to block anonymous users accessing some pages which consume a lot of resources,
 	// for example: block anonymous AI crawlers from accessing repo code pages.
 	// The "expensive" mode is experimental and subject to change.
-	RequireSigninView string `example:"false"` // bool or "expensive"
+	RequireSigninView string // bool or "expensive"
 
 	// Mail notification
 	EnableNotifyMail bool // see loadNotifyMailFrom
@@ -277,22 +277,22 @@ type serviceOptions struct {
 	// Require captcha validation when registering through an external login source, defaults to the value of ENABLE_CAPTCHA
 	RequireExternalRegistrationCaptcha optional.Option[bool]
 
-	// Either "public", "limited" or "private", default is "public"
+	// Either "public", "limited" or "private", defaults to the first one of ALLOWED_USER_VISIBILITY_MODES
 	// Limited is for users visible only to signed users
 	// Private is for users visible only to members of their organizations
 	// Public is for users visible for everyone
-	DefaultUserVisibility string `example:"public"`
+	DefaultUserVisibility string
 
 	// Set which visibility modes a user can have
-	AllowedUserVisibilityModes []string `example:"public,limited,private"`
+	AllowedUserVisibilityModes []string
 
-	// Either "public", "limited" or "private", default is "public"
+	// Either "public", "limited" or "private"
 	// Limited is for organizations visible only to signed users
 	// Private is for organizations visible only to members of the organization
 	// Public is for organizations visible to everyone
 	DefaultOrgVisibility string `enum:"public,limited,private"`
 
-	// Either "public", "limited" or "private", default is "private"
+	// Either "public", "limited" or "private"
 	// Sets the default visibility for newly created teams within an organization
 	DefaultTeamVisibility string `enum:"public,limited,private"`
 
@@ -336,7 +336,12 @@ func loadServiceFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("service")
 	Service = defaultServiceSettings()
 	mustMapSetting(rootCfg, "service", &Service)
-	opts := serviceOptions{DefaultOrgVisibility: "public", DefaultTeamVisibility: "private"}
+	opts := serviceOptions{
+		RequireSigninView:          "false",
+		AllowedUserVisibilityModes: []string{"public", "limited", "private"},
+		DefaultOrgVisibility:       "public",
+		DefaultTeamVisibility:      "private",
+	}
 	mustMapSetting(rootCfg, "service", &opts)
 
 	if Service.AllowOnlyExternalRegistration && Service.AllowOnlyInternalRegistration {
@@ -354,7 +359,7 @@ func loadServiceFrom(rootCfg ConfigProvider) {
 	// boolean values are considered as "strict"
 	var err error
 	Service.RequireSignInViewStrict, err = parseConfigBool(opts.RequireSigninView)
-	if s := opts.RequireSigninView; err != nil && s != "" {
+	if s := opts.RequireSigninView; err != nil {
 		// non-boolean value only supports "expensive" at the moment
 		Service.BlockAnonymousAccessExpensive = s == "expensive"
 		if !Service.BlockAnonymousAccessExpensive {

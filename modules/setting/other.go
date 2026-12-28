@@ -13,7 +13,7 @@ type OtherConfig struct {
 	// Show the "powered by" text in the footer
 	ShowFooterPoweredBy bool
 
-	// Generate sitemap. Defaults to `true`.
+	// Generate sitemap.
 	EnableSitemap bool
 
 	// Enable/Disable RSS/Atom feed

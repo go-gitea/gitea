@@ -156,10 +156,10 @@ func registerDeleteOldSystemNotices() {
 type GCLFSConfig struct {
 	BaseConfig
 
-	// Only attempt to garbage collect LFSMetaObjects older than this (default 7 days)
+	// Only attempt to garbage collect LFSMetaObjects older than this
 	OlderThan time.Duration
 
-	// Only attempt to garbage collect LFSMetaObjects that have not been attempted to be garbage collected for this long (default 3 days)
+	// Only attempt to garbage collect LFSMetaObjects that have not been attempted to be garbage collected for this long
 	LastUpdatedMoreThanAgo time.Duration
 
 	// Minimum number of stale LFSMetaObjects to check per repo. Set to `0` to always check all.

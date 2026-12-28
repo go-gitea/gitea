@@ -308,7 +308,7 @@ func newMarkupRenderer(name string, sec ConfigSection) {
 		// resolve relative links and image sources, recognizing issue/commit references, escaping invisible characters,
 		// mentioning users, rendering permlink code blocks, replacing emoji shorthands, etc.
 		// By default, this is true when RENDER_CONTENT_MODE is `sanitized`, otherwise false.
-		NeedPostProcess optional.Option[bool] `example:"false"`
+		NeedPostProcess optional.Option[bool]
 	}{
 		RenderContentMode:    RenderContentModeSanitized,
 		RenderContentSandbox: MarkupRenderDefaultSandbox,

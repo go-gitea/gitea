@@ -10,7 +10,7 @@ import (
 // CORSConfig defines CORS settings
 var CORSConfig = struct {
 	// More information about CORS can be found here: https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS#The_HTTP_response_headers
-	// enable cors headers (disabled by default)
+	// enable cors headers
 	Enabled bool
 
 	// list of requesting origins that are allowed, eg: "https://*.example.com"

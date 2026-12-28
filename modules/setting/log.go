@@ -19,14 +19,14 @@ type LogGlobalConfig struct {
 	// Root path for the log files - defaults to "{AppWorkPath}/log"
 	RootPath string `example:""`
 
-	// Either "console", "file" or "conn", default is "console"
+	// Either "console", "file" or "conn"
 	// Use comma to separate multiple modes, e.g. "console, file"
 	Mode string
 
-	// Either "Trace", "Debug", "Info", "Warn", "Error" or "None", default is "Info"
+	// Either "Trace", "Debug", "Info", "Warn", "Error" or "None"
 	Level log.Level
 
-	// Print Stacktrace with logs (rarely helpful, do not set) Either "Trace", "Debug", "Info", "Warn", "Error", default is "None"
+	// Print Stacktrace with logs (rarely helpful, do not set) Either "Trace", "Debug", "Info", "Warn", "Error" or "None"
 	StacktraceLogLevel log.Level `ini:"STACKTRACE_LEVEL"`
 
 	// Buffer length of the channel, keep it as it is if you don't know what it is.
@@ -144,16 +144,16 @@ type logWriterOptions struct {
 	// Set the file_name for the logger. If this is a relative path this will be relative to ROOT_PATH
 	FileName string `example:""`
 
-	// This enables automated log rotate(switch of following options), default is true
+	// This enables automated log rotate(switch of following options)
 	LogRotate bool
 
-	// Max size shift of a single file, default is 28 means 1 << 28, 256MB
+	// Max size shift of a single file, 28 means 1 << 28, 256MB
 	MaxSizeShift int
 
-	// Segment log daily, default is true
+	// Segment log daily
 	DailyRotate bool
 
-	// delete the log file after n days, default is 7
+	// delete the log file after n days
 	MaxDays int
 
 	// compress logs with gzip
@@ -162,13 +162,13 @@ type logWriterOptions struct {
 	// compression level see godoc for compress/gzip
 	CompressionLevel int
 
-	// Reconnect host for every single message, default is false
+	// Reconnect host for every single message
 	ReconnectOnMsg bool
 
-	// Try to reconnect when connection is lost, default is false
+	// Try to reconnect when connection is lost
 	Reconnect bool
 
-	// Either "tcp", "unix" or "udp", default is "tcp"
+	// Either "tcp", "unix" or "udp"
 	Protocol string `enum:"tcp,unix,udp"`
 
 	// Host address

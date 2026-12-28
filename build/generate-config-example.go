@@ -146,7 +146,15 @@ func (g *generator) renderOptions(section string, keys ...string) (string, error
 	for i, opt := range options {
 		id := fieldNameOf(opt)
 		g.rendered[id] = true
-		if comment := strings.TrimSpace(g.comments[id]); comment != "" {
+		comment := strings.TrimSpace(g.comments[id])
+		if enum := opt.Field.Tag.Get("enum"); enum != "" {
+			for val := range strings.SplitSeq(enum, ",") {
+				if !strings.Contains(comment, val) {
+					return "", fmt.Errorf("the comment of [%s].%s doesn't mention the valid value %q", section, opt.Key, val)
+				}
+			}
+		}
+		if comment != "" {
 			if i > 0 {
 				sb.WriteString(";;\n")
 			}

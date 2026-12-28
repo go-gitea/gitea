@@ -62,7 +62,7 @@ var Git = struct {
 	EnablePartialCloneSparseOid bool
 
 	// Set the similarity threshold passed to git commands via `--find-renames=<threshold>`.
-	// Default is 50%, the same as git. Must be a integer percentage between 0% and 100%.
+	// Must be a integer percentage between 0% and 100%.
 	DiffRenameSimilarityThreshold string
 	Timeout                       struct {
 		Migrate int

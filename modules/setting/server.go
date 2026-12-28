@@ -162,8 +162,7 @@ type serverOptions struct {
 
 	// If REDIRECT_OTHER_PORT is true, and PROTOCOL is set to https an http server
 	// will be started on PORT_TO_REDIRECT and it will redirect plain, non-secure http requests to the main
-	// ROOT_URL.  Defaults are false for REDIRECT_OTHER_PORT and 80 for
-	// PORT_TO_REDIRECT.
+	// ROOT_URL.
 	RedirectOtherPort bool
 	PortToRedirect    string
 
@@ -292,7 +291,7 @@ type serverOptions struct {
 	// 0 disables this.
 	StartupTimeout time.Duration `zero:"allowed"`
 
-	// Static resources, includes resources on custom/, public/ and all uploaded avatars web browser cache time. Note that this cache is disabled when RUN_MODE is "dev". Default is 6h
+	// Static resources, includes resources on custom/, public/ and all uploaded avatars web browser cache time. Note that this cache is disabled when RUN_MODE is "dev".
 	StaticCacheTime time.Duration `zero:"allowed"`
 }
 

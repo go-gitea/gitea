@@ -12,10 +12,10 @@ import (
 
 // Cache represents cache settings
 type Cache struct {
-	// Either "memory", "redis", "memcache", or "twoqueue". default is "memory"
+	// Either "memory", "redis", "memcache" or "twoqueue"
 	Adapter string `enum:"memory,redis,memcache,twoqueue"`
 
-	// For "memory" and "twoqueue", GC interval in seconds, default is 60
+	// For "memory" and "twoqueue", GC interval in seconds
 	Interval int // GC
 
 	// For "redis" and "memcache", connection host address
@@ -24,13 +24,13 @@ type Cache struct {
 	// twoqueue: `{"size":50000,"recent_ratio":0.25,"ghost_ratio":0.5}` or `50000`
 	Conn string `ini:"HOST"`
 
-	// Time to keep items in cache if not used, default is 16 hours.
+	// Time to keep items in cache if not used.
 	// Setting it to -1 disables caching
 	TTL time.Duration `ini:"ITEM_TTL"`
 }
 
 type cacheLastCommit struct {
-	// Time to keep items in cache if not used, default is 8760 hours.
+	// Time to keep items in cache if not used.
 	// Setting it to -1 disables caching
 	TTL time.Duration `ini:"ITEM_TTL"`
 }

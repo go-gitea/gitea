@@ -10,10 +10,10 @@ import "time"
 // but they are in "[server]" section due to historical reasons.
 // Could be refactored in the future while keeping backwards compatibility.
 var LFS = struct {
-	// Enables git-lfs support. true or false, default is false.
+	// Enables git-lfs support.
 	StartServer bool `ini:"LFS_START_SERVER"`
 
-	// Enables git-lfs SSH protocol support. true or false, default is false.
+	// Enables git-lfs SSH protocol support.
 	AllowPureSSH   bool   `ini:"LFS_ALLOW_PURE_SSH"`
 	JWTSecretBytes []byte `ini:"-"`
 

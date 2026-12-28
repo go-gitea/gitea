@@ -100,7 +100,7 @@ var UI = struct {
 	// Number of line of codes shown for a code comment
 	CodeCommentLines int
 
-	// Max size of files to be displayed (default is 8MiB)
+	// Max size of files to be displayed
 	MaxDisplayFileSize int64
 
 	// Detect ambiguous unicode characters in file contents and show warnings on the UI
@@ -163,7 +163,7 @@ var UI = struct {
 	OnlyShowRelevantRepos bool // false by default for private/enterprise instances, many of their repositories have no "description/topic", users just want to search by name
 
 	// Change the sort type of the explore pages.
-	// Default is "recentupdate", but you also have "alphabetically", "reverselastlogin", "newest", "oldest".
+	// Either "recentupdate", "alphabetically", "reverselastlogin", "newest" or "oldest".
 	ExploreDefaultSort string `ini:"EXPLORE_PAGING_DEFAULT_SORT"`
 
 	// The tense all timestamps should be rendered in. Possible values are `absolute` time (i.e. 1970-01-01, 11:59) and `mixed`.

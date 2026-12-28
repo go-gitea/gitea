@@ -82,7 +82,7 @@ type S3StorageConfig struct {
 	// S3 checksum algorithm: default (for MinIO or AWS S3) or md5 (for Cloudflare or Backblaze)
 	ChecksumAlgorithm string `ini:"S3_CHECKSUM_ALGORITHM" json:",omitempty"`
 
-	// S3 bucket lookup method defaults to auto mode; set it to `dns` for virtual host style or `path` for path style, only available when STORAGE_TYPE is `s3`
+	// S3 bucket lookup method, `auto` detects it; set it to `dns` for virtual host style or `path` for path style, only available when STORAGE_TYPE is `s3`
 	BucketLookUpType string `ini:"S3_BUCKET_LOOKUP_TYPE" json:",omitempty"`
 }
 

@@ -97,16 +97,16 @@ type repositoryEditor struct {
 }
 
 type repositoryUpload struct {
-	// Whether repository file uploads are enabled. Defaults to `true`
+	// Whether repository file uploads are enabled.
 	Enabled bool
 
 	// Comma-separated list of allowed file extensions (`.zip`), mime types (`text/plain`) or wildcard type (`image/*`, `audio/*`, `video/*`). Empty value or `*/*` allows all types.
 	AllowedTypes string
 
-	// Max size of each file in megabytes. Defaults to 50MB
+	// Max size of each file in megabytes.
 	FileMaxSize int64
 
-	// Max number of files per upload. Defaults to 5
+	// Max number of files per upload.
 	MaxFiles int
 }
 
@@ -126,10 +126,10 @@ type repositoryRelease struct {
 	// Number of releases that are displayed on release page
 	DefaultPagingNum int
 
-	// Max size of each release attachment file in megabytes. Defaults to 2GB
+	// Max size of each release attachment file in megabytes.
 	FileMaxSize int64
 
-	// Max number of release attachment files per upload. Defaults to 5
+	// Max number of release attachment files per upload.
 	MaxFiles int
 }
 
@@ -206,7 +206,7 @@ var (
 		// Force every new repository to be private
 		ForcePrivate bool
 
-		// Default privacy setting when creating a new repository, allowed values: last, private, public. Default is last which means the last setting used.
+		// Default privacy setting when creating a new repository, allowed values: last, private, public. "last" means the last setting used.
 		DefaultPrivate string
 
 		// Default private when using push-to-create

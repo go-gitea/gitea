@@ -14,7 +14,7 @@ import (
 
 // SessionConfig defines Session settings
 var SessionConfig = struct {
-	// Either "memory", "file", "redis" or "db", default is "file". "db" will reuse the configuration in [database]
+	// Either "memory", "file", "redis" or "db". "db" will reuse the configuration in [database]
 	Provider string
 
 	// Provider config options
@@ -32,10 +32,10 @@ var SessionConfig = struct {
 	// If you use session in https only: true or false. If not set, it defaults to `true` if the ROOT_URL is an HTTPS URL.
 	Secure bool `ini:"COOKIE_SECURE" example:""`
 
-	// Session GC time interval in seconds, default is 86400 (1 day)
+	// Session GC time interval in seconds
 	Gclifetime int64 `ini:"GC_INTERVAL_TIME"`
 
-	// Session life time in seconds, default is 86400 (1 day)
+	// Session life time in seconds
 	Maxlifetime int64 `ini:"SESSION_LIFE_TIME"`
 
 	// Domain of the session cookie, empty limits it to the host of the request

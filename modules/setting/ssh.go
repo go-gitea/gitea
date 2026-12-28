@@ -74,7 +74,7 @@ type sshSettings struct {
 	// Missing gitea.* default keys are created on startup
 	ServerHostKeys []string `ini:"SSH_SERVER_HOST_KEYS"`
 
-	// Enable SSH Authorized Key Backup when rewriting all keys, default is false
+	// Enable SSH Authorized Key Backup when rewriting all keys
 	AuthorizedKeysBackup bool `ini:"SSH_AUTHORIZED_KEYS_BACKUP"`
 
 	// Template for the command of each key in the authorized_keys file, available variables: AppPath, AppWorkPath, CustomConf, CustomPath, Key
@@ -90,7 +90,7 @@ type sshSettings struct {
 	AuthorizedPrincipalsAllow   []string `ini:"SSH_AUTHORIZED_PRINCIPALS_ALLOW" example:"email, username"`
 	AuthorizedPrincipalsEnabled bool     `ini:"-"`
 
-	// Enable SSH Authorized Principals Backup when rewriting all keys, default is true
+	// Enable SSH Authorized Principals Backup when rewriting all keys
 	AuthorizedPrincipalsBackup bool `ini:"SSH_AUTHORIZED_PRINCIPALS_BACKUP"`
 
 	// Specifies the public keys of certificate authorities that are trusted to sign user certificates for authentication.
@@ -106,7 +106,7 @@ type sshSettings struct {
 	TrustedUserCAKeysFile   string            `ini:"SSH_TRUSTED_USER_CA_KEYS_FILENAME"`
 	TrustedUserCAKeysParsed []gossh.PublicKey `ini:"-"`
 
-	// Enable exposure of SSH clone URL to anonymous visitors, default is false
+	// Enable exposure of SSH clone URL to anonymous visitors
 	ExposeAnonymous bool `ini:"SSH_EXPOSE_ANONYMOUS"`
 
 	// Timeout for any write to ssh connections. (Set to -1 to disable all timeouts.)

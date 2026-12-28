@@ -176,7 +176,7 @@ type rootOptions struct {
 	// RUN_USER will automatically detect the current user - but you can set it here change it if you run locally
 	RunUser string
 
-	// Application run mode, affects performance and debugging: "dev" or "prod", default is "prod"
+	// Application run mode, affects performance and debugging: "dev" or "prod"
 	// Mode "dev" makes Gitea easier to develop and debug, values other than "dev" are treated as "prod" which is for production use.
 	RunMode string
 

@@ -152,12 +152,12 @@ type securityOptions struct {
 	DisableWebhooks bool
 
 	// Comma separated list of character classes required to pass minimum complexity.
-	// If left empty or no valid values are specified, the default is off (no checking)
+	// If left empty or no valid values are specified, there is no checking
 	// Classes include "lower,upper,digit,spec"
 	PasswordComplexity []string
 
 	// Password Hash algorithm, either "argon2", "pbkdf2", "scrypt" or "bcrypt"
-	PasswordHashAlgo string `example:"pbkdf2"`
+	PasswordHashAlgo string
 
 	// Validate against https://haveibeenpwned.com/Passwords to see if a password has been exposed
 	PasswordCheckPwn bool
@@ -184,6 +184,7 @@ func loadSecurityOptions(rootCfg ConfigProvider) securityOptions {
 		ReverseProxyLimit:          1,
 		ReverseProxyTrustedProxies: []string{"127.0.0.0/8", "::1/128"},
 		MinPasswordLength:          8,
+		PasswordHashAlgo:           hash.DefaultHashAlgorithmName,
 		PasswordComplexity:         []string{"off"},
 		DisableGitHooks:            true,
 		DisableQueryAuthToken:      true,

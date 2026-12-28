@@ -18,10 +18,10 @@ var API = struct {
 	// Default and maximum number of items per page for git trees api
 	DefaultGitTreesPerPage int
 
-	// Default max size of a blob returned by the blobs API (default is 10MiB)
+	// Default max size of a blob returned by the blobs API
 	DefaultMaxBlobSize int64
 
-	// Default max combined size of all blobs returned by the files API (default is 100MiB)
+	// Default max combined size of all blobs returned by the files API
 	DefaultMaxResponseSize int64
 }{
 	EnableSwagger:          true,

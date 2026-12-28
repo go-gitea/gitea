@@ -32,7 +32,7 @@ type Mailer struct {
 	// If your provider does not explicitly say which protocol it uses but does provide a port,
 	// you can set SMTP_PORT instead and this will be inferred.
 	// (Before 1.18, see the notice, this was controlled via MAILER_TYPE and IS_TLS_ENABLED.)
-	Protocol string `ini:"PROTOCOL" enum:"smtp,smtps,smtp+starttls,smtp+unix,sendmail,dummy,smtp+startls"`
+	Protocol string `ini:"PROTOCOL" enum:"smtp,smtps,smtp+starttls,smtp+unix,sendmail,dummy"`
 
 	// Mail server address, e.g. smtp.gmail.com.
 	// For smtp+unix, this should be a path to a unix socket instead.
@@ -47,7 +47,7 @@ type Mailer struct {
 	// (Before 1.18, this was combined with SMTP_ADDR as HOST.)
 	SMTPPort string `ini:"SMTP_PORT"`
 
-	// Enable HELO operation. Defaults to true.
+	// Enable HELO operation.
 	EnableHelo bool `ini:"ENABLE_HELO"`
 
 	// Custom hostname for HELO operation.
@@ -74,7 +74,7 @@ type Mailer struct {
 
 	// If gitea sends mails on behave of users, it will just use the name also displayed in the WebUI. If you want e.g. `Mister X (by CodeIt) <gitea@codeit.net>`,
 	// set it to `{{ .DisplayName }} (by {{ .AppName }})`. Available Variables: `.DisplayName`, `.AppName` and `.Domain`.
-	FromDisplayNameFormat         string             `ini:"FROM_DISPLAY_NAME_FORMAT" example:"{{ .DisplayName }}"`
+	FromDisplayNameFormat         string             `ini:"FROM_DISPLAY_NAME_FORMAT"`
 	FromDisplayNameFormatTemplate *template.Template `ini:"-"`
 
 	// Mailer user name and password, if required by provider.
@@ -110,14 +110,17 @@ func loadMailsFrom(rootCfg ConfigProvider) {
 	loadIncomingEmailFrom(rootCfg)
 }
 
+const defaultFromDisplayNameFormat = "{{ .DisplayName }}"
+
 func loadMailerFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("mailer")
 	mailService := &Mailer{
-		Name:                AppName,
-		EnableHelo:          true,
-		SendmailPath:        "sendmail",
-		SendmailTimeout:     5 * time.Minute,
-		SendmailConvertCRLF: true,
+		Name:                  AppName,
+		EnableHelo:            true,
+		FromDisplayNameFormat: defaultFromDisplayNameFormat,
+		SendmailPath:          "sendmail",
+		SendmailTimeout:       5 * time.Minute,
+		SendmailConvertCRLF:   true,
 	}
 	var opts struct {
 		// Enable the mail service
@@ -152,12 +155,13 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		mailService.SMTPAddr = util.IfZero(mailService.SMTPAddr, "127.0.0.1")
 	}
 
+	if protocol := sec.Key("PROTOCOL"); protocol.String() == "smtp+startls" {
+		LogStartupProblem(1, log.ERROR, "Deprecated fallback `[mailer]` `PROTOCOL = smtp+startls` present. Use `[mailer]` `PROTOCOL = smtp+starttls` instead.")
+		protocol.SetValue("smtp+starttls")
+	}
+
 	MailService = mailService
 	mustMapSetting(rootCfg, "mailer", MailService)
-	if MailService.Protocol == "smtp+startls" {
-		LogStartupProblem(1, log.ERROR, "Deprecated fallback `[mailer]` `PROTOCOL = smtp+startls` present. Use `[mailer]` `PROTOCOL = smtp+starttls` instead.")
-		MailService.Protocol = "smtp+starttls"
-	}
 	MailService.From = util.IfZero(MailService.From, MailService.User)
 
 	MailService.OverrideHeader = make(map[string][]string)
@@ -233,8 +237,8 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		LogStartupProblem(1, log.ERROR, "no mailer.FROM provided, email system may not work.")
 	}
 
-	MailService.FromDisplayNameFormatTemplate, _ = template.New("mailFrom").Parse("{{ .DisplayName }}")
-	if MailService.FromDisplayNameFormat != "" {
+	MailService.FromDisplayNameFormatTemplate, _ = template.New("mailFrom").Parse(defaultFromDisplayNameFormat)
+	if MailService.FromDisplayNameFormat != defaultFromDisplayNameFormat {
 		template, err := template.New("mailFrom").Parse(MailService.FromDisplayNameFormat)
 		if err != nil {
 			LogStartupProblem(1, log.ERROR, "mailer.FROM_DISPLAY_NAME_FORMAT is no valid template: %v", err)

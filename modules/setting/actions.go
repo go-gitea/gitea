@@ -36,7 +36,7 @@ var (
 		// It's always recommended to use compression when using local disk as log storage if CPU or memory is not a bottleneck.
 		// And for object storage services like S3, which is billed for requests, it would cause extra 2 times of get requests for each log view.
 		// But it will save storage space and network bandwidth, so it's still recommended to use compression.
-		LogCompression  logCompression `ini:"LOG_COMPRESSION" example:"zstd"`
+		LogCompression  logCompression `ini:"LOG_COMPRESSION"`
 		ArtifactStorage *Storage       `ini:"-"` // how the created artifacts should be stored
 
 		// Days to keep logs. Old logs will be deleted after this period. 0 means keep forever.
@@ -74,16 +74,17 @@ var (
 		// Must not overlap with WORKFLOW_DIRS. Leave empty so no directory is scanned; no scoped workflows are found or run.
 		ScopedWorkflowDirs []string `ini:"SCOPED_WORKFLOW_DIRS"`
 
-		// Maximum number of attempts a single workflow run can have. Default value is 50.
+		// Maximum number of attempts a single workflow run can have.
 		MaxRerunAttempts int64 `ini:"MAX_RERUN_ATTEMPTS"`
 
 		// Maximum number of runners that may run the task-assignment query concurrently, per Gitea instance.
 		// Caps this instance's DB load when many runners poll at once; excess runners retry on their next poll.
-		// In a multi-instance deployment the cluster-wide limit is this value times the number of instances. Default value is 16.
+		// In a multi-instance deployment the cluster-wide limit is this value times the number of instances.
 		MaxConcurrentTaskPicks int `ini:"MAX_CONCURRENT_TASK_PICKS"`
 	}{
 		Enabled:                true,
 		DefaultActionsURL:      defaultActionsURLGitHub,
+		LogCompression:         "zstd",
 		SkipWorkflowStrings:    []string{"[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]"},
 		WorkflowDirs:           []string{".gitea/workflows", ".github/workflows"},
 		ScopedWorkflowDirs:     []string{".gitea/scoped_workflows"},
@@ -133,7 +134,7 @@ func (c logCompression) IsNone() bool {
 }
 
 func (c logCompression) IsZstd() bool {
-	return c == "" || string(c) == "zstd"
+	return string(c) == "zstd"
 }
 
 var defaultActions = Actions

@@ -6,7 +6,7 @@ package setting
 type AttachmentSettingType struct {
 	Storage *Storage `ini:"-"`
 
-	// Whether issue, pull-request and release attachments are enabled. Defaults to `true`
+	// Whether issue, pull-request and release attachments are enabled.
 	// ALLOWED_TYPES/MAX_SIZE/MAX_FILES in this section only affect issue and pull-request attachments, not release attachments.
 	// Release attachment has its own config options in [repository.release] section.
 	Enabled bool
@@ -14,10 +14,10 @@ type AttachmentSettingType struct {
 	// Comma-separated list of allowed issue/pull-request attachment file extensions (`.zip`), mime types (`text/plain`) or wildcard type (`image/*`, `audio/*`, `video/*`). `*/*` allows all types, an empty value uses the default list.
 	AllowedTypes string
 
-	// Max size of each issue/pull-request attachment file. Defaults to 100MB
+	// Max size of each issue/pull-request attachment file in megabytes.
 	MaxSize int64
 
-	// Max number of issue/pull-request attachment files per upload. Defaults to 5
+	// Max number of issue/pull-request attachment files per upload.
 	MaxFiles int
 }
 

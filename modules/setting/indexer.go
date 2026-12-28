@@ -14,7 +14,7 @@ import (
 
 // Indexer settings
 var Indexer = struct {
-	// Issue indexer type, currently support: bleve, db, elasticsearch (also compatible with OpenSearch) or meilisearch default is bleve
+	// Issue indexer type, currently support: bleve, db, elasticsearch (also compatible with OpenSearch) or meilisearch
 	IssueType string `ini:"ISSUE_INDEXER_TYPE"`
 
 	// Issue indexer storage path, available when ISSUE_INDEXER_TYPE is bleve
@@ -32,7 +32,7 @@ var Indexer = struct {
 	// Set to -1 to disable timeout.
 	StartupTimeout time.Duration `zero:"allowed"`
 
-	// repo indexer by default disabled, since it uses a lot of disk space
+	// Enable the repository indexer, it uses a lot of disk space
 	RepoIndexerEnabled bool
 
 	// repo indexer units, the items to index, could be `sources`, `forks`, `mirrors`, `templates` or any combination of them separated by a comma.
@@ -58,7 +58,7 @@ var Indexer = struct {
 	IncludePatterns    []*GlobMatcher `ini:"-"`
 	ExcludePatterns    []*GlobMatcher `ini:"-"`
 
-	// Bleve engine has performance problems with fuzzy search, so we limit the fuzziness to 0 by default to disable it.
+	// Bleve engine has performance problems with fuzzy search, so it is disabled with a fuzziness of 0.
 	// If you'd like to enable it, you can set it to a value between 0 and 2.
 	TypeBleveMaxFuzzniess int `ini:"TYPE_BLEVE_MAX_FUZZINESS"`
 }{
@@ -112,10 +112,10 @@ func loadIndexerFrom(rootCfg ConfigProvider) {
 
 	var patterns struct {
 		// A comma separated list of glob patterns (see https://github.com/gobwas/glob) to include
-		// in the index; default is empty
+		// in the index
 		Include string `ini:"REPO_INDEXER_INCLUDE"`
 
-		// A comma separated list of glob patterns to exclude from the index; default is empty
+		// A comma separated list of glob patterns to exclude from the index
 		Exclude string `ini:"REPO_INDEXER_EXCLUDE"`
 	}
 	mustMapSetting(rootCfg, "indexer", &patterns)

@@ -59,7 +59,7 @@ type databaseSettings struct {
 	// https://www.sqlite.org/pragma.html#pragma_journal_mode
 	SQLiteJournalMode string `ini:"SQLITE_JOURNAL_MODE"`
 
-	// For iterate buffer, default is 50
+	// For iterate buffer
 	IterateBufferSize int
 
 	// Show the database generated SQL
@@ -71,13 +71,13 @@ type databaseSettings struct {
 	// Backoff time per DB retry (time.Duration)
 	DBConnectBackoff time.Duration `ini:"DB_RETRY_BACKOFF" zero:"allowed"`
 
-	// Max idle database connections on connection pool, default is 2
+	// Max idle database connections on connection pool
 	MaxIdleConns int
 
 	// Database connection max life time, 0 means no limit. Defaults to 3s for "mysql" (See #6804 & #7071 for reasoning)
 	ConnMaxLifetime time.Duration `zero:"allowed"`
 
-	// Database maximum number of open connections, default is 0 meaning no maximum
+	// Database maximum number of open connections, 0 means no maximum
 	MaxOpenConns int
 
 	// Whether execute database models migrations automatically

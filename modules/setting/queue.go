@@ -16,7 +16,6 @@ type QueueSettings struct {
 	Name string `ini:"-"` // not an INI option, it is the name for [queue.the-name] section
 
 	// General queue type, currently support: level, channel, redis, dummy
-	// default to level
 	Type string
 
 	// data-dir for storing level queues, individual queues will default to `queues/common` meaning the queue is shared.
