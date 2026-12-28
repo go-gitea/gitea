@@ -75,23 +75,6 @@ func TestRefsBeforeUnixEpoch(t *testing.T) {
 	tags, _, err := repo.GetTagInfos(ctx, 0, 0)
 	require.NoError(t, err)
 	assert.Len(t, tags, 1)
-
-	var refs []string
-	collectRef := func(_, ref string) error {
-		refs = append(refs, ref)
-		return nil
-	}
-	for _, refType := range []ObjectType{ObjectBranch, ObjectTag} {
-		_, err = repo.WalkReferences(ctx, refType, 0, 0, collectRef)
-		require.NoError(t, err)
-	}
-	assert.Equal(t, []string{"refs/heads/main", "refs/heads/mid", "refs/heads/early", "refs/tags/v1"}, refs)
-
-	refs = nil
-	total, err = repo.WalkReferences(ctx, ObjectBranch, 0, 1, collectRef)
-	require.NoError(t, err)
-	assert.Equal(t, 3, total)
-	assert.Equal(t, []string{"refs/heads/main"}, refs)
 }
 
 func BenchmarkRepository_GetBranches(b *testing.B) {

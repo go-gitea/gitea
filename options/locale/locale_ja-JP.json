@@ -1292,6 +1292,7 @@
   "repo.editor.patch": "パッチの適用",
   "repo.editor.patching": "パッチ:",
   "repo.editor.fail_to_apply_patch": "パッチを適用できません",
+  "repo.editor.cherry_pick_conflict": "このコミットは、次のファイルでブランチと競合しています: %s",
   "repo.editor.new_patch": "新しいパッチ",
   "repo.editor.commit_message_desc": "詳細な説明を追加…",
   "repo.editor.signoff_desc": "コミットログメッセージの最後にコミッターの Signed-off-by 行を追加",
