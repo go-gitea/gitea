@@ -80,7 +80,7 @@ async function createMathPlugin(): Promise<ExtensionPlugin> {
   const createMath = (source: string, fontSize: number | string) => {
     const html = katex.renderToString(source, {output: 'mathml', displayMode: true, maxSize: 25, throwOnError: false});
     const el = createElementFromHTML(html).querySelector('math');
-    if (el) el.style.cssText = `width: max-content; font: ${fontSize}px var(--fonts-math)`;
+    if (el) el.style.fontSize = `${fontSize}px`;
     return el;
   };
 

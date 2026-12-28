@@ -26,8 +26,12 @@ function renderMermaid(source: string, target: Element) {
   iframe.style.height = '0';
   iframe.srcdoc = html`
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src *; style-src 'unsafe-inline'; img-src ${window.location.origin} data:">
-    <style>body { margin: 0; overflow: hidden; } #mermaid { display: block; margin: 0 auto; }</style>
-    <body style="--fonts-math: ${getComputedStyle(document.documentElement).getPropertyValue('--fonts-math')}" data-source="${source}" data-is-dark="${isDarkTheme()}"><script type="module" src="${mermaidFrameUri}"></script></body>
+    <style>
+      body { margin: 0; overflow: hidden; }
+      #mermaid { display: block; margin: 0 auto; }
+      math { width: max-content; font-family: ${htmlRaw(getComputedStyle(document.documentElement).getPropertyValue('--fonts-math'))}; font-size-adjust: ex-height 0.52; }
+    </style>
+    <body data-source="${source}" data-is-dark="${isDarkTheme()}"><script type="module" src="${mermaidFrameUri}"></script></body>
   `;
   const container = createElementFromAttrs('div', {class: 'mermaid-block tw-invisible'}, iframe, viewController);
 
