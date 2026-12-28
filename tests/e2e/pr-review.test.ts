@@ -141,6 +141,7 @@ test('approve and re-request review', async ({page, request}) => {
   await expect(reviewComment.locator('[data-clipboard-text]')).toHaveAttribute('data-clipboard-text', /\/pulls\/\d+#issuecomment-\d+$/);
 
   await page.waitForLoadState();
+  await page.goto(pullUrl);
   await reRequestAndApprove(reviewer, 'Uncounted approval', 'tw-text-text-light', false);
 
   await logout(page);
