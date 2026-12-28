@@ -105,7 +105,9 @@ var backupSQLiteDatabase = db.BackupSQLiteDatabase
 // not already packed with the data directory. A PATH inside APP_DATA_PATH is
 // added by the recursive data dump, so it is left alone here to avoid a
 // duplicate archive entry. The snapshot is sqlite3_serialize of the open
-// database connection, not a copy of the live file.
+// database connection. The snapshot is the main file after the engine
+// checkpoints its WAL, not a copy of a file that still has uncheckpointed
+// frames.
 func addSQLiteDatabaseFile(ctx context.Context, dumper *dump.Dumper, tmpDir string) error {
 	if !setting.Database.Type.IsSQLite3() {
 		return nil
