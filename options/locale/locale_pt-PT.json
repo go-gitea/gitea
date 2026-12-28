@@ -1292,6 +1292,7 @@
   "repo.editor.patch": "Aplicar remendo (patch)",
   "repo.editor.patching": "Remendando (patching):",
   "repo.editor.fail_to_apply_patch": "Não foi possível aplicar o remendo (patch)",
+  "repo.editor.cherry_pick_conflict": "O cometimento está em confilto com o ramo em: %s",
   "repo.editor.new_patch": "Novo remendo (patch)",
   "repo.editor.commit_message_desc": "Adicionar uma descrição alargada opcional…",
   "repo.editor.signoff_desc": "Adicionar \"Assinado-por\" seguido do autor do cometimento no fim da mensagem do registo de cometimentos.",
