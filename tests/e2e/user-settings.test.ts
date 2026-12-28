@@ -44,6 +44,35 @@ test('crop avatar before upload', async ({page, request}) => {
   expect(avatar).toEqual({width: 20, height: 20, pixels: [0, 0, 0, 255, 255, 255, 255, 255]});
 });
 
+test('downsize a large avatar crop before upload', async ({page, request}) => {
+  const username = `e2e-avatar-${randomString(8)}`;
+  await apiCreateUser(request, username);
+  await loginUser(page, username);
+  await page.goto('/user/settings');
+  await expect(page.locator('image-crop:defined')).toBeAttached();
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 800;
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  });
+  await page.getByLabel('Choose new avatar').setInputFiles({
+    name: 'avatar.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from(jpeg, 'base64'),
+  });
+  await expect(page.locator('image-crop[loaded]')).toBeVisible();
+  await page.getByRole('button', {name: 'Update Avatar'}).click();
+  await expect(page.getByText('Your avatar has been updated.', {exact: true})).toBeVisible();
+  const size = await page.evaluate(async (src) => {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  }, `/user/avatar/${username}/0`);
+  expect(size).toEqual([512, 512]);
+});
+
 test('select and deselect all webhook events', async ({page}) => {
   await login(page);
   await page.goto('/user/settings/hooks/gitea/new');

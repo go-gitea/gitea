@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/avatar"
 	gitea_html "gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -25,6 +26,10 @@ type AvatarUtils struct {
 
 func NewAvatarUtils(ctx context.Context) *AvatarUtils {
 	return &AvatarUtils{ctx: ctx}
+}
+
+func (au *AvatarUtils) MaxCropSize() int {
+	return min(avatar.DefaultAvatarSize*setting.Avatar.RenderedSizeFactor, setting.Avatar.MaxWidth, setting.Avatar.MaxHeight)
 }
 
 // AvatarHTML creates the HTML for an avatar

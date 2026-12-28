@@ -33,8 +33,8 @@ export async function initAvatarUploader(fileInput: HTMLInputElement) {
     const x = Math.max(0, Math.min(crop.x, naturalWidth - side));
     const y = Math.max(0, Math.min(crop.y, naturalHeight - side));
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = side;
-    canvas.getContext('2d')!.drawImage(image, x, y, side, side, 0, 0, side, side);
+    canvas.width = canvas.height = Math.min(side, Number(fileInput.getAttribute('data-max-crop-size')) || side);
+    canvas.getContext('2d')!.drawImage(image, x, y, side, side, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((blob) => {
       const file = fileInput.files![0];
       const dataTransfer = new DataTransfer();
