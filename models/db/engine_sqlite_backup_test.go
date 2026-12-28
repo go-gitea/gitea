@@ -45,6 +45,16 @@ func TestBackupSQLiteDatabase(t *testing.T) {
 	require.NoError(t, err)
 	_, err = engine.Exec("INSERT INTO item (name) VALUES (?)", "kept")
 	require.NoError(t, err)
+	_, err = engine.Exec("PRAGMA journal_mode=WAL")
+	require.NoError(t, err)
+	// A second connection commits into the WAL without checkpointing it.
+	// The snapshot must come from the engine connection, not from copying
+	// the main file or opening the path again.
+	other, err := sql.Open(sqlDriverSQLite3, "file:"+srcPath+"?_txlock=immediate")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = other.Close() })
+	_, err = other.Exec("INSERT INTO item (name) VALUES (?)", "wal-only")
+	require.NoError(t, err)
 
 	require.NoError(t, BackupSQLiteDatabase(t.Context(), dstPath))
 
@@ -60,10 +70,15 @@ func TestBackupSQLiteDatabase(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = restored.Close() })
 
-	var count int
-	require.NoError(t, restored.QueryRow("SELECT COUNT(*) FROM item").Scan(&count))
-	assert.Equal(t, 1, count)
-	var name string
-	require.NoError(t, restored.QueryRow("SELECT name FROM item").Scan(&name))
-	assert.Equal(t, "kept", name)
+	var names []string
+	rows, err := restored.Query("SELECT name FROM item ORDER BY id")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rows.Close() })
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		names = append(names, name)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, []string{"kept", "wal-only"}, names)
 }
