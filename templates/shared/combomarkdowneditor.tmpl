@@ -30,7 +30,7 @@
 		{{if $mentionsLink}}data-mentions-url="{{$mentionsLink}}"{{end}}
 >
 	{{if ne $previewMode "none"}}
-	<div class="ui top tabular menu">
+	<div class="ui tabular menu">
 		<a class="active item" data-tab-for="markdown-writer">{{template "shared/misc/tabtitle" (ctx.Locale.Tr "write")}}</a>
 		<a class="item" data-tab-for="markdown-previewer">{{template "shared/misc/tabtitle" (ctx.Locale.Tr "preview")}}</a>
 	</div>

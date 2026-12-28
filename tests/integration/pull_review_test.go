@@ -87,6 +87,10 @@ func testPullReviewLockedOrBlocked(t *testing.T) {
 		unittest.AssertCount(t, &issues_model.Comment{IssueID: issue.ID}, commentCount)
 	}
 	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/reviews", &api.CreatePullReviewOptions{Event: api.ReviewStateComment, Body: "test"}).AddTokenAuth(getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)), http.StatusOK)
+	resp := loginUser(t, "user2").MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/pulls/3/files/reviews/comments", map[string]string{
+		"origin": "diff", "content": "test", "path": "README.md", "side": "proposed", "line": "1", "single_review": "true",
+	}), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), "[data-can-edit]", true)
 
 	for name, status := range map[string]int{"user5": http.StatusForbidden, "user40": http.StatusOK} {
 		require.NoError(t, db.Insert(t.Context(), &user_model.Blocking{BlockerID: 1, BlockeeID: unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: name}).ID}))
@@ -284,6 +288,12 @@ func TestPullView_CodeOwner(t *testing.T) {
 
 			review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, ReviewerID: 5, Type: issues_model.ReviewTypeApprove})
 			assert.False(t, review.Dismissed)
+
+			require.NoError(t, issues_model.MarkReviewsAsStale(t.Context(), pr.IssueID))
+			staleRule := protectBranch
+			assert.True(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &staleRule, pr))
+			staleRule.DismissStaleApprovals = true
+			assert.False(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &staleRule, pr))
 
 			err = issues_model.DismissReview(t.Context(), review, true)
 			assert.NoError(t, err)

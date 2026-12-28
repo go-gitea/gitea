@@ -100,3 +100,48 @@ func TestMergeIntentWithMissingCommit(t *testing.T) {
 	assert.Empty(t, pr.MergedCommitID)
 	assert.Zero(t, pr.MergedUnix)
 }
+
+func TestShouldDeleteBranchAfterMergePublicOnlyToken(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadBaseRepo(t.Context()))
+	require.NoError(t, pr.LoadHeadRepo(t.Context()))
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: pr.HeadRepo.OwnerID})
+	pr.HeadRepo.IsPrivate = true
+	assertDelete := func(expected bool) {
+		t.Helper()
+		shouldDelete, err := ShouldDeleteBranchAfterMerge(t.Context(), doer, new(true), pr.BaseRepo, pr)
+		require.NoError(t, err)
+		assert.Equal(t, expected, shouldDelete)
+	}
+	assertDelete(true)
+	doer.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, "write:repository,public-only")
+	assertDelete(false)
+}
+
+func TestHandleCloseCrossReferencesLockedIssue(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	poster := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
+	issue.PosterID = poster.ID
+	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue, "poster_id"))
+
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 3})
+	require.NoError(t, pr.LoadIssue(t.Context()))
+	pr.Issue.Content = "closes user2/repo1#1"
+	require.NoError(t, pr.Issue.AddCrossReferences(t.Context(), poster, false))
+
+	for _, locked := range []bool{true, false} {
+		issue.IsLocked = locked
+		require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue, "is_locked"))
+		require.NoError(t, handleCloseCrossReferences(t.Context(), pr, poster))
+		assert.Equal(t, !locked, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
+	}
+
+	issue.IsLocked, issue.IsClosed = true, false
+	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue, "is_locked", "is_closed"))
+	require.NoError(t, pr.Issue.AddCrossReferences(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), false))
+	require.NoError(t, handleCloseCrossReferences(t.Context(), pr, poster))
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
+}

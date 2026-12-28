@@ -451,6 +451,13 @@ func TestGetGrantedApprovalsCount(t *testing.T) {
 
 	rule.EnableApprovalsWhitelist = false
 	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+
+	require.NoError(t, issues_model.MarkReviewsAsStale(t.Context(), pr.IssueID))
+	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+	rule.DismissStaleApprovals = true
+	assert.Zero(t, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+	rule.DismissStaleApprovals, rule.IgnoreStaleApprovals = false, true
+	assert.Zero(t, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
 }
 
 func testGetPullRequestByMergedCommit(t *testing.T) {

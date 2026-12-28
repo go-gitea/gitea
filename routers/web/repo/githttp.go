@@ -346,6 +346,18 @@ func prepareGitCmdWithAllowedService(service string, allowedServices []string) *
 
 func serviceRPC(ctx *context.Context, service string) {
 	defer ctx.Req.Body.Close()
+	reqBody := ctx.Req.Body
+
+	// Handle GZIP. It waits for the client, so it must be done before the repository is looked up.
+	if ctx.Req.Header.Get("Content-Encoding") == "gzip" {
+		var err error
+		reqBody, err = gzip.NewReader(reqBody)
+		if err != nil {
+			ctx.Resp.WriteHeader(http.StatusBadRequest)
+			return
+		}
+	}
+
 	h := httpBase(ctx, "git-"+service)
 	if h == nil {
 		return
@@ -369,18 +381,6 @@ func serviceRPC(ctx *context.Context, service string) {
 	}
 
 	ctx.Resp.Header().Set("Content-Type", fmt.Sprintf("application/x-git-%s-result", service))
-
-	reqBody := ctx.Req.Body
-
-	// Handle GZIP.
-	if ctx.Req.Header.Get("Content-Encoding") == "gzip" {
-		var err error
-		reqBody, err = gzip.NewReader(reqBody)
-		if err != nil {
-			ctx.Resp.WriteHeader(http.StatusBadRequest)
-			return
-		}
-	}
 
 	// set SSH_ORIGINAL_COMMAND to allow pre-receive and post-receive hooks
 	gitCmdEnvs := prepareGitCmdEnvs(ctx, h, "SSH_ORIGINAL_COMMAND="+service)

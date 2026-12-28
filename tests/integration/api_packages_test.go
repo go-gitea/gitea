@@ -14,19 +14,24 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/models/perm"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	container_module "gitea.dev/modules/packages/container"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
+	org_service "gitea.dev/services/org"
 	packages_service "gitea.dev/services/packages"
 	packages_cleanup_service "gitea.dev/services/packages/cleanup"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPackageCleanupRuleDuplicateType(t *testing.T) {
@@ -479,11 +484,11 @@ func TestPackageAccess(t *testing.T) {
 			{inactive, http.StatusOK},
 			{user, http.StatusOK},
 			{limitedUser, http.StatusOK},
-			{privateUser, http.StatusForbidden},
+			{privateUser, http.StatusNotFound},
 			{privateOrgMember, http.StatusOK},
 			{limitedOrgMember, http.StatusOK},
 			{publicOrgMember, http.StatusOK},
-			{privateOrgNoMember, http.StatusForbidden},
+			{privateOrgNoMember, http.StatusNotFound},
 			{limitedOrgNoMember, http.StatusOK},
 			{publicOrgNoMember, http.StatusOK},
 		} {
@@ -493,7 +498,8 @@ func TestPackageAccess(t *testing.T) {
 		}
 
 		for _, target := range anonymousTargets {
-			MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name), target.ExpectedStatus)
+			expectedStatus := util.Iif(target.ExpectedStatus == http.StatusUnauthorized, http.StatusNotFound, target.ExpectedStatus)
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name), expectedStatus)
 		}
 	})
 
@@ -756,4 +762,23 @@ func TestPackageCleanup(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestPackageLinkHidesInaccessibleRepository(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
+	member := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 29})
+	team := &organization.Team{OrgID: org.ID, Name: "packages", AccessMode: perm.AccessModeNone, Visibility: api.VisibleTypePrivate}
+	team.Units = []*organization.TeamUnit{{OrgID: org.ID, Type: unit.TypePackages, AccessMode: perm.AccessModeWrite}}
+	require.NoError(t, org_service.NewTeam(t.Context(), team))
+	require.NoError(t, org_service.AddTeamMember(t.Context(), team, member))
+	MakeRequest(t, NewRequestWithBody(t, "PUT", "/api/packages/org3/generic/link-test/1.0/file.bin", bytes.NewReader([]byte{1})).AddBasicAuth(member.Name), http.StatusCreated)
+
+	token := getUserToken(t, member.Name, auth_model.AccessTokenScopeWritePackage)
+	link := func(repoName string) string {
+		resp := MakeRequest(t, NewRequest(t, "POST", "/api/v1/packages/org3/generic/link-test/-/link/"+repoName).AddTokenAuth(token), http.StatusNotFound)
+		return strings.ReplaceAll(resp.Body.String(), repoName, "")
+	}
+	assert.Equal(t, link("missing"), link("repo3"))
 }

@@ -241,7 +241,7 @@ func HasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 		return false
 	}
 
-	if pb.IgnoreStaleApprovals {
+	if !pb.CountsStaleApprovals() {
 		validApprovingReviews := make(issues_model.ReviewList, 0, len(approvingReviews))
 		for _, review := range approvingReviews {
 			if !review.Stale {

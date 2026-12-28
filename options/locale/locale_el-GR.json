@@ -1224,7 +1224,6 @@
   "repo.issues.dependency.pr_no_dependencies": "Δεν έχουν οριστεί εξαρτήσεις.",
   "repo.issues.dependency.no_permission_1": "Δεν έχετε άδεια για ανάγνωση %d εξάρτηση",
   "repo.issues.dependency.no_permission_n": "Δεν έχετε άδεια να ανάγνωση %d εξαρτήσεων",
-  "repo.issues.dependency.no_permission.can_remove": "Δεν έχετε άδεια για ανάγνωση αυτής της εξάρτησης, αλλά μπορείτε να τη καταργήσετε",
   "repo.issues.dependency.add": "Προσθήκη εξάρτησης…",
   "repo.issues.dependency.cancel": "Ακύρωση",
   "repo.issues.dependency.remove": "Διαγραφή",

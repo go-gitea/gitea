@@ -11,7 +11,7 @@
 			</div>
 		{{end}}
 		<form class="ui form ignore-dirty tw-my-4">
-			<div class="ui small fluid action input">
+			<div class="ui fluid action input">
 				{{template "shared/search/input" dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "search.user_kind")}}
 				{{template "shared/search/button"}}
 			</div>
@@ -52,19 +52,19 @@
 					<div class="item-trailing">
 						{{if or (eq $.SignedUser.ID .ID) $.IsOrganizationOwner}}
 							{{if $isPublic}}
-								<a class="ui tiny button link-action" href data-url="{{$.OrgLink}}/members/action/private?uid={{.ID}}">{{svg "octicon-eye-closed" 12 "icon"}}{{ctx.Locale.Tr "org.members.public_helper"}}</a>
+								<a class="ui button link-action" href data-url="{{$.OrgLink}}/members/action/private?uid={{.ID}}">{{svg "octicon-eye-closed" 12}}{{ctx.Locale.Tr "org.members.public_helper"}}</a>
 							{{else}}
-								<a class="ui tiny button link-action" href data-url="{{$.OrgLink}}/members/action/public?uid={{.ID}}">{{svg "octicon-eye" 12 "icon"}}{{ctx.Locale.Tr "org.members.private_helper"}}</a>
+								<a class="ui button link-action" href data-url="{{$.OrgLink}}/members/action/public?uid={{.ID}}">{{svg "octicon-eye" 12}}{{ctx.Locale.Tr "org.members.private_helper"}}</a>
 							{{end}}
 						{{end}}
 						{{if eq $.SignedUser.ID .ID}}
-							<button type="button" class="ui red tiny button link-action"
+							<button type="button" class="ui red button link-action"
 								data-url="{{$.OrgLink}}/members/action/leave?uid={{.ID}}"
 								data-modal-confirm-header="{{ctx.Locale.Tr "org.members.leave"}}"
 								data-modal-confirm-content="{{ctx.Locale.Tr "org.members.leave.detail" $.Org.DisplayName}}"
 								>{{ctx.Locale.Tr "org.members.leave"}}</button>
 						{{else if $.IsOrganizationOwner}}
-							<button type="button" class="ui red tiny button link-action"
+							<button type="button" class="ui red button link-action"
 								data-url="{{$.OrgLink}}/members/action/remove?uid={{.ID}}"
 								data-modal-confirm-header="{{ctx.Locale.Tr "org.members.remove"}}"
 								data-modal-confirm-content="{{ctx.Locale.Tr "org.members.remove.detail" .DisplayName $.Org.DisplayName}}"

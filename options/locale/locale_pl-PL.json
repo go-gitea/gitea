@@ -1620,7 +1620,6 @@
   "repo.issues.dependency.pr_no_dependencies": "Nie ustawiono zależności.",
   "repo.issues.dependency.no_permission_1": "Nie masz uprawnień do odczytu zależności %d",
   "repo.issues.dependency.no_permission_n": "Nie masz uprawnień do odczytu zależności %d",
-  "repo.issues.dependency.no_permission.can_remove": "Nie masz uprawnień do odczytu tej zależności, ale możesz ją usunąć",
   "repo.issues.dependency.add": "Dodaj zależność…",
   "repo.issues.dependency.cancel": "Anuluj",
   "repo.issues.dependency.remove": "Usuń",
