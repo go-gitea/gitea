@@ -37,8 +37,7 @@ type Command struct {
 	preErrors  []error
 	globalArgs []string
 
-	// Actually, when working with a bare repo, the current directory should not be the git dir,
-	// otherwise some git commands might overwrite git dir internal files by a repo file.
+	// Commands that write working tree files must not run inside the Git directory.
 	workDir string
 
 	cmd *process.Cmd
@@ -272,12 +271,16 @@ func CommonCmdServEnvs() []string {
 
 var ErrBrokenCommand = errors.New("git command is broken")
 
+// WithDir sets only the command's working directory, leaving repository discovery to Git.
+// Use it for git init or working tree operations such as checkout and rebase.
 func (c *Command) WithDir(dir string) *Command {
 	c.workDir = dir
 	return c
 }
 
-// WithRepo targets a Git directory without searching parent directories.
+// WithRepo sets both --git-dir and the command's working directory to the Git directory
+// (repo.git for a bare repository, repo/.git for a regular checkout). This avoids
+// implicit bare repository discovery and falling back to a parent repository.
 func (c *Command) WithRepo(repo gitrepo.RepositoryFacade) *Command {
 	dir := gitrepo.RepoLocalPath(repo)
 	c.globalArgs = append(c.globalArgs, "--git-dir="+dir)

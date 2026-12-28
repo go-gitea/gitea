@@ -18,7 +18,8 @@ type RepositoryFacade interface {
 	// e.g.: ID with prefix&suffix or UUID
 	GitRepoManagedID() string
 
-	// GitRepoLocation returns the location for the git repository.
+	// GitRepoLocation identifies the Git directory, not the working tree.
+	// For a bare repository this is the repository itself; for a regular checkout it is .git.
 	// * relative path: will be converted to an absolute path by setting.RepoRootPath
 	// * absolute path: will be used as-is
 	// * in the future: maybe URI for more flexible definitions
@@ -27,7 +28,7 @@ type RepositoryFacade interface {
 	LogString() string
 }
 
-// RepoLocalPath returns an absolute path for a RepositoryFacade.
+// RepoLocalPath returns the absolute path to the Git directory.
 // TODO: most of the calls to this function should be replaced with a "Repo FS" in the future
 // to handle file accesses in the git repo (e.g.: read, write, list, remove).
 func RepoLocalPath(repo RepositoryFacade) string {
@@ -85,7 +86,7 @@ func (r *repositoryUnmanaged) GitRepoLocation() string {
 }
 
 // RepositoryUnmanaged returns a RepositoryFacade for a repository that might not be managed by Gitea.
-// If the path is not absolute, then it is relative to setting.RepoRootPath
+// Pass the Git directory, either absolute or relative to setting.RepoRootPath.
 // This function is mainly for maintaining the owner's repo when the repo is not managed yet.
 // e.g.: init, clone, transfer, rename, etc., and temp repo creation and modification.
 func RepositoryUnmanaged(s string) RepositoryFacade {

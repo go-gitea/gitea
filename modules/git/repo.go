@@ -79,8 +79,8 @@ func OpenRepository(catFileBatchCtx context.Context, repo RepositoryFacade) (*Re
 	return gitRepo, nil
 }
 
-// OpenRepositoryLocal opens a local Git directory (for a working tree, pass its .git directory).
-// If the path is relative, it will be converted to an absolute path using filepath.Abs (base on current working path)
+// OpenRepositoryLocal opens a local Git directory (repo.git or repo/.git).
+// Relative paths are resolved against the current working directory, not setting.RepoRootPath.
 func OpenRepositoryLocal(catFileBatchCtx context.Context, localPath string) (_ *Repository, err error) {
 	if !filepath.IsAbs(localPath) {
 		localPath, err = filepath.Abs(localPath)
