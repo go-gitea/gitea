@@ -173,6 +173,9 @@ func (d *differ) pairUnits(removed, added []unit, byKind bool) (pairs [][2]int) 
 	if byKind {
 		next := 0
 		for i, removedUnit := range removed {
+			if time.Now().After(d.deadline) {
+				break
+			}
 			if j := slices.IndexFunc(added[next:], func(addedUnit unit) bool { return sameKind(removedUnit.nodes[0], addedUnit.nodes[0]) }); j >= 0 {
 				pairs, next = append(pairs, [2]int{i, next + j}), next+j+1
 			}
@@ -299,8 +302,10 @@ type token struct {
 // key is only built when comparing, a key per token would grow with the nesting depth
 func (t token) key() string { return strings.Join(t.sigs, "") + t.full }
 
+const wordChar = `(?:[^\P{L}\p{Han}\p{Hiragana}\p{Katakana}]|[\p{N}\p{M}_])` // Chinese and Japanese have no spaces, each character is a word
+
 var (
-	wordRegexp       = regexp.MustCompile(`(?s)[\p{L}\p{N}\p{M}_]*\p{N}(?:[.,]\p{N}+)+|[\p{Han}\p{Hiragana}\p{Katakana}]|[\p{L}\p{N}\p{M}_]+|\s+|.`)
+	wordRegexp       = regexp.MustCompile(`(?s)` + wordChar + `*\p{N}(?:[.,]\p{N}+)+|` + wordChar + `+|\s+|.\p{M}*`)
 	whitespaceRegexp = regexp.MustCompile(`\s+`)
 )
 
@@ -570,7 +575,7 @@ func (d *differ) align(oldKeys, newKeys []string, cleanup bool, fn func(typ diff
 		return ret
 	}
 	diffs := d.dmp.DiffMainRunes(toRunes(oldKeys), toRunes(newKeys), false)
-	if cleanup {
+	if cleanup && time.Now().Before(d.deadline) { // it has no time limit of its own
 		diffs = d.dmp.DiffCleanupSemantic(diffs)
 	}
 	for _, diff := range diffs {
