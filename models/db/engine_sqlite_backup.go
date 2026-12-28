@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"gitea.dev/modules/setting"
@@ -23,14 +24,14 @@ import (
 // shells do not provide.
 func BackupSQLiteDatabase(ctx context.Context, dstPath string) error {
 	if xormEngine == nil {
-		return fmt.Errorf("database engine is not initialized")
+		return errors.New("database engine is not initialized")
 	}
 	if !setting.Database.Type.IsSQLite3() {
 		return fmt.Errorf("database type %s is not sqlite3", setting.Database.Type)
 	}
 	dsn := xormEngine.DataSourceName()
 	if dsn == "" {
-		return fmt.Errorf("sqlite database source is empty")
+		return errors.New("sqlite database source is empty")
 	}
 
 	raw, err := sql.Open(sqlDriverSQLite3, dsn)
@@ -48,7 +49,7 @@ func BackupSQLiteDatabase(ctx context.Context, dstPath string) error {
 	return conn.Raw(func(driverConn any) error {
 		sqliteConn, ok := driverConn.(sqliteBackupConn)
 		if !ok {
-			return fmt.Errorf("sqlite backup requires the modernc.org/sqlite driver")
+			return errors.New("sqlite backup requires the modernc.org/sqlite driver")
 		}
 		backup, err := sqliteConn.NewBackup(dstPath)
 		if err != nil {

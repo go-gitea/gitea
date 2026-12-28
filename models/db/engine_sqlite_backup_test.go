@@ -54,7 +54,7 @@ func TestBackupSQLiteDatabase(t *testing.T) {
 
 	info, err := os.Stat(dstPath)
 	require.NoError(t, err)
-	assert.Greater(t, info.Size(), int64(0))
+	assert.Positive(t, info.Size())
 
 	restored, err := sql.Open(sqlDriverSQLite3, "file:"+dstPath+"?mode=ro")
 	require.NoError(t, err)
