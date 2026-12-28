@@ -14,8 +14,10 @@ import (
 	auth_model "gitea.dev/models/auth"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	repo_module "gitea.dev/modules/repository"
 	repo_service "gitea.dev/services/repository"
 	wiki_service "gitea.dev/services/wiki"
 	"gitea.dev/tests"
@@ -188,6 +190,13 @@ EOF
 	// reader can't push
 	_, _, runErr = gitcmd.NewCommand("push", "origin", "refs/heads/master").WithDir(dstLocalPath).RunStdString(t.Context())
 	assert.Contains(t, runErr.Stderr(), "remote: Repository not found\n")
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, git.CreateDelegateHooks(t.Context(), repo.WikiStorageRepo()))
+	reader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 20})
+	err = git.PushFromLocal(t.Context(), dstLocalPath, repo.WikiStorageRepo(), git.PushOptions{
+		FromCommit: "HEAD", ToRefName: "refs/heads/master", Env: repo_module.FullPushingEnvironment(reader, reader, repo, repo.Name+".wiki", 0, 0),
+	})
+	assert.ErrorContains(t, err, "User permission denied for writing.")
 	req := NewRequest(t, "GET", "/user2/repo1/wiki/raw/Home.md")
 	resp := MakeRequest(t, req, http.StatusOK)
 	assert.Contains(t, resp.Body.String(), "This is the home page!")

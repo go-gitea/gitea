@@ -52,7 +52,7 @@ func IsErrEmailAddressNotExist(err error) bool {
 }
 
 func (err ErrEmailAddressNotExist) Error() string {
-	return fmt.Sprintf("Email address does not exist [email: %s]", err.Email)
+	return fmt.Sprintf("Email address does not exist [email: %q]", err.Email)
 }
 
 func (err ErrEmailAddressNotExist) Unwrap() error {
@@ -498,6 +498,12 @@ func ActivateUserEmail(ctx context.Context, userID int64, email string, activate
 				return err
 			} else if !exist || !strings.EqualFold(user.Email, email) {
 				return fmt.Errorf("no user with ID: %d and Email: %s", userID, email)
+			}
+
+			if activate {
+				if err := DeleteUserSetting(ctx, userID, SettingsKeyAccountDeactivated); err != nil {
+					return err
+				}
 			}
 
 			// The user's activation state should be synchronized with the primary email

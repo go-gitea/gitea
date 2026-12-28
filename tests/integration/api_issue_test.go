@@ -23,9 +23,11 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIIssueTemplateList(t *testing.T) {
@@ -620,7 +622,7 @@ func testAPIIssueAssignees(t *testing.T) {
 			AddTokenAuth(token)
 		resp := MakeRequest(t, req, http.StatusUnprocessableEntity)
 		apiErr := DecodeJSON(t, resp, &api.APIError{})
-		assert.Equal(t, "user does not exist [name: does-not-exist]", apiErr.Message)
+		assert.Equal(t, `user does not exist [name: "does-not-exist"]`, apiErr.Message)
 	})
 
 	t.Run("OrganizationAssignee", func(t *testing.T) {
@@ -757,4 +759,22 @@ func TestAPIArchivedRepoMutations(t *testing.T) {
 			MakeRequest(t, NewRequest(t, method, "/api/v1/repos/user2/repo1"+path).AddTokenAuth(token), status)
 		})
 	}
+}
+
+func TestAPISearchIssuesAfterOwnerVisibilityChange(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	assertFound := func(visibility api.VisibleType, found bool) {
+		require.NoError(t, user_service.UpdateUser(t.Context(), owner, &user_service.UpdateOptions{Visibility: optional.Some(visibility)}))
+		// Elasticsearch only finds the updated issues after its next refresh
+		assert.Eventually(t, func() bool {
+			resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/issues/search?state=all&q=issue1"), http.StatusOK)
+			return (resp.Header().Get("X-Total-Count") != "0") == found
+		}, 10*time.Second, 100*time.Millisecond, "visibility %s", visibility)
+	}
+	defer assertFound(api.VisibleTypePublic, true)
+	assertFound(api.VisibleTypePrivate, false)
+	assertFound(api.VisibleTypePublic, true)
+	assertFound(api.VisibleTypePrivate, false)
 }

@@ -4,7 +4,6 @@
 package files
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -13,7 +12,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/structs"
-	"gitea.dev/services/pull"
+	"gitea.dev/modules/util"
 )
 
 // ErrCommitIDDoesNotMatch represents a "CommitIDDoesNotMatch" kind of error.
@@ -32,8 +31,8 @@ func (err ErrCommitIDDoesNotMatch) Error() string {
 	return fmt.Sprintf("file CommitID does not match [given: %s, expected: %s]", err.GivenCommitID, err.CurrentCommitID)
 }
 
-// CherryPick cherry-picks or reverts a commit to the given repository
-func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *user_model.User, revert bool, opts *ApplyDiffPatchOptions) (*structs.FileResponse, error) {
+// CherryPick cherry-picks or reverts a commit to the given repository, merge commits are applied relative to their first parent
+func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *user_model.User, commitID string, revert bool, opts *ApplyDiffPatchOptions) (*structs.FileResponse, error) {
 	gitRepo, err := git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
 		return nil, err
@@ -44,13 +43,16 @@ func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *us
 	}
 	defer t.Close()
 
-	commit, err := t.GetCommit(ctx, strings.TrimSpace(opts.Content))
+	commit, err := gitRepo.GetCommit(ctx, commitID)
 	if err != nil {
 		return nil, err
 	}
 	parent, err := commit.ParentID(0)
 	if err != nil {
-		parent = git.ObjectFormatFromName(repo.ObjectFormatName).EmptyTree()
+		parent, err = git.CommitTree(ctx, t.gitRepo, doer.NewGitSig(), doer.NewGitSig(), commit.ID.Type().EmptyTree().String(), git.CommitTreeOpts{}) // git < 2.45 can not merge trees
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	base, right := parent.String(), commit.ID.String()
@@ -59,15 +61,33 @@ func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *us
 		right, base = base, right
 	}
 
-	description := fmt.Sprintf("CherryPick %s onto %s", right, opts.OldBranch)
-	conflict, err := pull.AttemptThreeWayMerge(ctx, t.basePath, t.gitRepo, base, opts.LastCommitID, right, description)
+	treeHash, hasConflicts, conflictFiles, err := git.MergeTree(ctx, t.gitRepo, opts.LastCommitID, right, base)
 	if err != nil {
 		return nil, fmt.Errorf("failed to three-way merge %s onto %s: %w", right, opts.OldBranch, err)
 	}
-
-	if conflict {
-		return nil, errors.New("failed to merge due to conflicts")
+	if hasConflicts {
+		return nil, util.ErrorWrapTranslatable(util.ErrConflict, "repo.editor.cherry_pick_conflict", strings.Join(conflictFiles, ", "))
 	}
 
-	return gitPatchCommitPush(ctx, t, repo, gitRepo, doer, opts)
+	headCommit, err := t.GetCommit(ctx, opts.LastCommitID)
+	if err != nil {
+		return nil, err
+	}
+	if treeHash == headCommit.TreeID.String() {
+		return nil, util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "nothing_has_been_changed")
+	}
+
+	opts.Message = util.IfZero(opts.Message, defaultCherryPickMessage(commit, makeGitUserSignature(doer, opts.Author, opts.Committer), revert))
+	return gitPatchCommitPush(ctx, t, repo, gitRepo, doer, treeHash, opts)
+}
+
+func defaultCherryPickMessage(commit *git.Commit, author *git.Signature, revert bool) string {
+	if revert {
+		return "Revert \"" + commit.MessageTitle() + "\"\n\nThis reverts commit " + commit.ID.String() + "."
+	}
+	message := commit.MessageTitle() + "\n\n" + git.CommitMessageMerge(commit.MessageBody(), "(cherry picked from commit "+commit.ID.String()+")")
+	if commit.Author.String() == author.String() {
+		return message
+	}
+	return git.CommitMessageAddTrailer(message, git.CoAuthoredByTrailer, commit.Author.String())
 }

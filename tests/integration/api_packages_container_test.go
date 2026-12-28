@@ -807,6 +807,17 @@ func TestPackageContainer(t *testing.T) {
 
 		t.Run(fmt.Sprintf("Catalog[%s]", user.LowerName), checkCatalog(user.LowerName))
 
+		t.Run("CatalogTokenScope", func(t *testing.T) {
+			for scope, status := range map[auth_model.AccessTokenScope]int{
+				auth_model.AccessTokenScopeReadIssue:   http.StatusUnauthorized,
+				auth_model.AccessTokenScopeReadPackage: http.StatusOK,
+			} {
+				req := NewRequest(t, "GET", setting.AppURL+"v2/_catalog")
+				req.SetBasicAuth(user.Name, getUserToken(t, user.Name, scope))
+				MakeRequest(t, req, status)
+			}
+		})
+
 		session := loginUser(t, user.Name)
 
 		newOwnerName := "newUsername"

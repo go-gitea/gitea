@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -20,6 +21,7 @@ import (
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
@@ -322,6 +324,7 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 
 	pr := issue.PullRequest
 	var stale bool
+	release := func() {}
 	if reviewType != issues_model.ReviewTypeApprove && reviewType != issues_model.ReviewTypeReject {
 		stale = false
 	} else {
@@ -329,15 +332,25 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 			return nil, nil, ErrSubmitReviewOnClosedPR
 		}
 
+		var err error
+		if release, err = globallock.Lock(ctx, getPullReviewLockKey(pr.ID)); err != nil { // the head must not move until the review is stored
+			return nil, nil, err
+		}
+		defer release()
+
 		headCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 		if err != nil {
 			return nil, nil, err
 		}
 
-		if headCommitID == commitID {
-			stale = false
-		} else {
-			stale, _, err = checkIfPRContentChanged(ctx, pr, commitID, headCommitID)
+		latest, err := issues_model.GetPullRequestByID(ctx, pr.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		stale = pr.BaseBranch != latest.BaseBranch // changed while waiting for the lock
+		pr.BaseBranch = latest.BaseBranch
+		if !stale && headCommitID != commitID {
+			stale, err = checkIfPRContentChanged(ctx, pr, commitID, headCommitID)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -348,6 +361,7 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	if err != nil {
 		return nil, nil, err
 	}
+	release()
 	if reviewType == issues_model.ReviewTypePending {
 		return review, nil, nil
 	}
@@ -374,59 +388,59 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	return review, comm, nil
 }
 
-func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) error {
-	markErr := issues_model.MarkReviewsAsStale(ctx, pr.IssueID)
+// markReviewsStale also dismisses the approvals if the branch protection asks for it, the caller must hold the review lock and notify about the returned comments
+func markReviewsStale(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) ([]*issues_model.Comment, error) {
+	if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
+		return nil, err
+	}
 	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
 	if err != nil || pb == nil || !pb.DismissStaleApprovals {
-		return errors.Join(markErr, err)
+		return nil, err
 	}
-	reviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{
+	approvals, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{
 		ListOptions: db.ListOptionsAll,
 		IssueID:     pr.IssueID,
 		Types:       []issues_model.ReviewType{issues_model.ReviewTypeApprove},
 		Dismissed:   optional.Some(false),
 	})
 	if err != nil {
-		return errors.Join(markErr, err)
+		return nil, err
+	}
+	approvals = slices.DeleteFunc(approvals, func(review *issues_model.Review) bool { return !review.Stale })
+	if err := approvals.LoadIssues(ctx); err != nil {
+		return nil, err
 	}
 
-	if err := reviews.LoadIssues(ctx); err != nil {
-		return errors.Join(markErr, err)
-	}
-
-	comments := make([]*issues_model.Comment, 0, len(reviews))
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
-		for _, review := range reviews {
-			if err := issues_model.DismissReview(ctx, review, true); err != nil {
-				return err
-			}
-
-			comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
-				Doer:     doer,
-				Content:  "Pull request changed, approval review dismissed automatically according to repository settings",
-				Type:     issues_model.CommentTypeDismissReview,
-				ReviewID: review.ID,
-				Issue:    review.Issue,
-				Repo:     review.Issue.Repo,
-			})
-			if err != nil {
-				return err
-			}
-
-			comment.Review = review
-			comment.Poster = doer
-			comment.Issue = review.Issue
-			comments = append(comments, comment)
+	comments := make([]*issues_model.Comment, 0, len(approvals))
+	for _, review := range approvals {
+		if err := issues_model.DismissReview(ctx, review, true); err != nil {
+			return nil, err
 		}
-		return nil
-	}); err != nil {
-		return errors.Join(markErr, err)
-	}
 
-	for _, comment := range comments {
-		notify_service.PullReviewDismiss(ctx, doer, comment.Review, comment)
+		comment, err := createDismissComment(ctx, doer, review, "Pull request changed, approval review dismissed automatically according to repository settings")
+		if err != nil {
+			return nil, err
+		}
+		comments = append(comments, comment)
 	}
-	return markErr
+	return comments, nil
+}
+
+func createDismissComment(ctx context.Context, doer *user_model.User, review *issues_model.Review, message string) (*issues_model.Comment, error) {
+	comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
+		Doer:     doer,
+		Content:  message,
+		Type:     issues_model.CommentTypeDismissReview,
+		ReviewID: review.ID,
+		Issue:    review.Issue,
+		Repo:     review.Issue.Repo,
+	})
+	if err != nil {
+		return nil, err
+	}
+	comment.Review = review
+	comment.Issue = review.Issue
+	return comment, nil
 }
 
 // DismissReview dismissing stale review by repo admin
@@ -493,21 +507,10 @@ func DismissReview(ctx context.Context, reviewID, repoID int64, message string, 
 		return nil, err
 	}
 
-	comment, err = issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
-		Doer:     doer,
-		Content:  message,
-		Type:     issues_model.CommentTypeDismissReview,
-		ReviewID: review.ID,
-		Issue:    review.Issue,
-		Repo:     review.Issue.Repo,
-	})
+	comment, err = createDismissComment(ctx, doer, review, message)
 	if err != nil {
 		return nil, err
 	}
-
-	comment.Review = review
-	comment.Poster = doer
-	comment.Issue = review.Issue
 
 	notify_service.PullReviewDismiss(ctx, doer, review, comment)
 

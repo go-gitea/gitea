@@ -13,6 +13,8 @@ import (
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
@@ -27,6 +29,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIRepoFixtureReads(t *testing.T) {
@@ -71,6 +74,40 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 				}
 				assert.Equal(t, tc.privateCount, privateCount)
 			})
+		}
+	})
+
+	t.Run("PrivateUserReposAsReadCollaborator", func(t *testing.T) {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 33})
+		collaborator := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeRead))
+		require.NoError(t, db.Insert(t.Context(), &user_model.Follow{UserID: repo.OwnerID, FollowID: collaborator.ID}))
+		setOwnerVisibility := func(visibility api.VisibleType) {
+			require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: repo.OwnerID, Visibility: visibility}, "visibility"))
+		}
+		setOwnerVisibility(api.VisibleTypePrivate)
+		defer setOwnerVisibility(api.VisibleTypePublic)
+
+		token := getUserToken(t, collaborator.Name, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadRepository)
+		resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user2/repos").AddTokenAuth(token), http.StatusOK)
+		apiRepos := DecodeJSON(t, resp, []*api.Repository{})
+		if assert.Len(t, apiRepos, 1) {
+			assert.Equal(t, repo.ID, apiRepos[0].ID)
+		}
+		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
+	})
+
+	t.Run("PrivateOrgReposAsCollaborator", func(t *testing.T) {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 40})
+		collaborator := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeWrite))
+		for _, format := range []string{"/api/v1/users/%s/repos", "/api/v1/orgs/%s/repos"} {
+			request := func(user, owner string, status int) string {
+				token := getUserToken(t, user, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadOrganization, auth_model.AccessTokenScopeReadRepository)
+				return MakeRequest(t, NewRequestf(t, "GET", format, owner).AddTokenAuth(token), status).Body.String()
+			}
+			assert.Contains(t, request(collaborator.Name, "privated_org", http.StatusOK), repo.FullName())
+			assert.Equal(t, request("user8", "no-such-owner", http.StatusNotFound), request("user8", "privated_org", http.StatusNotFound))
 		}
 	})
 

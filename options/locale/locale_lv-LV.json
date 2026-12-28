@@ -1248,7 +1248,6 @@
   "repo.issues.dependency.pr_no_dependencies": "Nav atkarību.",
   "repo.issues.dependency.no_permission_1": "Nav tiesību nolasīt %d atkarību",
   "repo.issues.dependency.no_permission_n": "Nav tiesību nolasīt %d atkarības",
-  "repo.issues.dependency.no_permission.can_remove": "Nav tiesību nolasīt šo atkarību, bet iespējams to noņemt",
   "repo.issues.dependency.add": "Pievienot atkarību…",
   "repo.issues.dependency.cancel": "Atcelt",
   "repo.issues.dependency.remove": "Noņemt",

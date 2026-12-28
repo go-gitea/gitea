@@ -1183,7 +1183,7 @@ jobs:
 		}
 		err = issues_model.NewLabel(t.Context(), label)
 		assert.NoError(t, err)
-		err = issue_service.AddLabel(t.Context(), pullIssue, user2, label)
+		err = issue_service.AddRemoveLabels(t.Context(), pullIssue, user2, []*issues_model.Label{label}, nil)
 		assert.NoError(t, err)
 		checkCommitStatusAndInsertFakeStatus(t, repo, sha)
 

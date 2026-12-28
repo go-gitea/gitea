@@ -11,6 +11,8 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,6 +63,20 @@ func TestUpdateRepositoryVisibilityChanged(t *testing.T) {
 	assert.True(t, act.IsPrivate)
 }
 
+func TestRemoveLegacyDaemonExport(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	for repoID, wantExported := range map[int64]bool{
+		1:  true,  // public repo and owner
+		38: false, // public repo, limited owner
+	} {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repoID})
+		files := test.NewFileHelper(gitrepo.RepoLocalPath(repo))
+		files.WriteFile(t, "git-daemon-export-ok", "")
+		require.NoError(t, RemoveLegacyDaemonExport(t.Context(), repo))
+		files.AssertExists(t, "git-daemon-export-ok", wantExported)
+	}
+}
+
 func TestRepository_HasWiki(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
@@ -70,10 +86,10 @@ func TestRepository_HasWiki(t *testing.T) {
 	assert.False(t, HasWiki(t.Context(), repo2))
 }
 
-func TestMakeRepoPrivateClearsWatches(t *testing.T) {
+func TestMakeRepoPrivate(t *testing.T) {
 	for _, name := range []string{"MakeRepoPrivate", "updateRepository"} {
 		t.Run(name, func(t *testing.T) {
-			assert.NoError(t, unittest.PrepareTestDatabase())
+			unittest.PrepareTestEnv(t)
 
 			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 			assert.False(t, repo.IsPrivate)
@@ -81,6 +97,9 @@ func TestMakeRepoPrivateClearsWatches(t *testing.T) {
 			watchers, _, err := repo_model.GetRepoWatchers(t.Context(), repo.ID, nil, db.ListOptions{Page: 1})
 			require.NoError(t, err)
 			require.NotEmpty(t, watchers)
+
+			files := test.NewFileHelper(gitrepo.RepoLocalPath(repo))
+			files.WriteFile(t, "git-daemon-export-ok", "")
 
 			if name == "MakeRepoPrivate" {
 				assert.NoError(t, MakeRepoPrivate(t.Context(), repo, true))
@@ -92,6 +111,8 @@ func TestMakeRepoPrivateClearsWatches(t *testing.T) {
 			watchers, _, err = repo_model.GetRepoWatchers(t.Context(), repo.ID, nil, db.ListOptions{Page: 1})
 			assert.NoError(t, err)
 			assert.Empty(t, watchers)
+
+			files.AssertExists(t, "git-daemon-export-ok", false)
 
 			updatedRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
 			if name == "MakeRepoPrivate" {

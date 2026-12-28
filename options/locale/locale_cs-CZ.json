@@ -1351,7 +1351,6 @@
   "repo.issues.dependency.pr_no_dependencies": "Nejsou nastaveny žádné závislosti.",
   "repo.issues.dependency.no_permission_1": "Nemáte oprávnění ke čtení závislosti %d",
   "repo.issues.dependency.no_permission_n": "Nemáte oprávnění ke čtení závislostí %d",
-  "repo.issues.dependency.no_permission.can_remove": "Nemáte oprávnění ke čtení této závislosti, ale můžete ji odstranit",
   "repo.issues.dependency.add": "Přidat závislost…",
   "repo.issues.dependency.cancel": "Zrušit",
   "repo.issues.dependency.remove": "Odstranit",

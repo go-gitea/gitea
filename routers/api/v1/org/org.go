@@ -334,11 +334,6 @@ func Get(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	if !organization.HasOrgOrUserVisible(ctx, ctx.Org.Organization.AsUser(), ctx.Doer) {
-		ctx.APIErrorNotFound()
-		return
-	}
-
 	org := convert.ToOrganization(ctx, ctx.Org.Organization)
 
 	// Don't show Mail, when User is not logged in

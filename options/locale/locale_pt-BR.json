@@ -1532,7 +1532,6 @@
   "repo.issues.dependency.pr_no_dependencies": "Nenhuma dependência definida.",
   "repo.issues.dependency.no_permission_1": "Você não tem permissão para ler %d dependência",
   "repo.issues.dependency.no_permission_n": "Você não tem permissão para ler %d dependências",
-  "repo.issues.dependency.no_permission.can_remove": "Você não tem permissão para ler esta dependência, mas pode remover esta dependência",
   "repo.issues.dependency.add": "Adicione…",
   "repo.issues.dependency.cancel": "Cancelar",
   "repo.issues.dependency.remove": "Remover",

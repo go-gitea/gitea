@@ -1705,7 +1705,6 @@
   "repo.issues.dependency.pr_no_dependencies": "Keine Abhängigkeiten gesetzt.",
   "repo.issues.dependency.no_permission_1": "Du bist nicht berechtigt, %d Abhängigkeit zu lesen",
   "repo.issues.dependency.no_permission_n": "Du bist nicht berechtigt, %d Abhängigkeiten zu lesen",
-  "repo.issues.dependency.no_permission.can_remove": "Du hast keine Berechtigung, diese Abhängigkeit zu lesen, kannst sie aber entfernen",
   "repo.issues.dependency.add": "Abhängigkeit hinzufügen…",
   "repo.issues.dependency.cancel": "Abbrechen",
   "repo.issues.dependency.remove": "Entfernen",
