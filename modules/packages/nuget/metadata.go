@@ -223,7 +223,7 @@ func ParseNuspecMetaData(archive *zip.Reader, r io.Reader) (*Package, error) {
 	}
 
 	if p.Metadata.Readme != "" {
-		f, err := archive.Open(p.Metadata.Readme)
+		f, err := archive.Open(strings.ReplaceAll(p.Metadata.Readme, `\`, "/")) // nuspec paths often use Windows separators
 		if err == nil {
 			buf, _ := util.ReadWithLimit(f, 1024*1024)
 			m.Readme = string(buf)

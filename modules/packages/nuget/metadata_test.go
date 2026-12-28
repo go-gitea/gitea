@@ -123,6 +123,16 @@ func TestParsePackageMetaData(t *testing.T) {
 		assert.Empty(t, np.Metadata.Readme)
 	})
 
+	t.Run("ReadmeInSubdirectory", func(t *testing.T) {
+		data := test.WriteZipArchive(map[string]string{
+			"package.nuspec": strings.Replace(nuspecContent, "README.md", `docs\README.md`, 1),
+			"docs/README.md": readme,
+		})
+		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
+		require.NoError(t, err)
+		assert.Equal(t, readme, np.Metadata.Readme)
+	})
+
 	t.Run("IgnoresNuspecShadowingRootNuspec", func(t *testing.T) {
 		data := test.WriteZipArchive(map[string]string{"/package.nuspec": "", "package.nuspec": nuspecContent})
 		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
