@@ -39,7 +39,7 @@ func TestPackageConda(t *testing.T) {
 			var buf bytes.Buffer
 			tw := tar.NewWriter(&buf)
 
-			content := []byte(`{"name":"` + packageName + `","version":"` + packageVersion + `","subdir":"noarch","build":"xxx","constrains":["python >=3.8"]}`)
+			content := []byte(`{"name":"` + packageName + `","version":"` + packageVersion + `","subdir":"noarch","build":"xxx","constrains":["python >=3.8"],"track_features":"feature1"}`)
 
 			hdr := &tar.Header{
 				Name: "info/index.json",
@@ -171,6 +171,7 @@ func TestPackageConda(t *testing.T) {
 			BuildNumber   int64    `json:"build_number"`
 			Dependencies  []string `json:"depends"`
 			Constrains    []string `json:"constrains"`
+			TrackFeatures string   `json:"track_features"`
 			License       string   `json:"license"`
 			LicenseFamily string   `json:"license_family"`
 			HashMD5       string   `json:"md5"`
@@ -239,6 +240,7 @@ func TestPackageConda(t *testing.T) {
 				assert.NotNil(t, packageInfo.Dependencies)
 				assert.Empty(t, packageInfo.Dependencies)
 				assert.Equal(t, []string{"python >=3.8"}, packageInfo.Constrains)
+				assert.Equal(t, "feature1", packageInfo.TrackFeatures)
 			})
 		}
 

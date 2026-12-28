@@ -59,6 +59,7 @@ type FileMetadata struct {
 	BuildNumber    int64    `json:"build_number,omitempty"`
 	Dependencies   []string `json:"dependencies,omitempty"`
 	Constrains     []string `json:"constrains,omitempty"`
+	TrackFeatures  string   `json:"track_features,omitempty"`
 	Platform       string   `json:"platform,omitempty"`
 	Timestamp      int64    `json:"timestamp,omitempty"`
 }
@@ -72,6 +73,7 @@ type index struct {
 	BuildNumber   int64    `json:"build_number"`
 	Dependencies  []string `json:"depends"`
 	Constrains    []string `json:"constrains"`
+	TrackFeatures string   `json:"track_features"`
 	License       string   `json:"license"`
 	LicenseFamily string   `json:"license_family"`
 	Platform      string   `json:"platform"`
@@ -198,14 +200,15 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			DocumentationURL: a.DocumentationURL,
 		},
 		FileMetadata: &FileMetadata{
-			Architecture: i.Architecture,
-			NoArch:       i.NoArch,
-			Build:        i.Build,
-			BuildNumber:  i.BuildNumber,
-			Dependencies: i.Dependencies,
-			Constrains:   i.Constrains,
-			Platform:     i.Platform,
-			Timestamp:    i.Timestamp,
+			Architecture:  i.Architecture,
+			NoArch:        i.NoArch,
+			Build:         i.Build,
+			BuildNumber:   i.BuildNumber,
+			Dependencies:  i.Dependencies,
+			Constrains:    i.Constrains,
+			TrackFeatures: i.TrackFeatures,
+			Platform:      i.Platform,
+			Timestamp:     i.Timestamp,
 		},
 	}, nil
 }
