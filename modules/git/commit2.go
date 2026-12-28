@@ -42,7 +42,7 @@ func CommitsCount(ctx context.Context, repo RepositoryFacade, opts CommitsCountO
 		cmd.AddDashesAndLiteralPaths(opts.RelPath...)
 	}
 
-	stdout, _, err := cmd.WithRepo(repo).RunStdString(ctx)
+	stdout, _, err := cmd.WithBareRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -77,7 +77,7 @@ func AllCommitsCount(ctx context.Context, repo RepositoryFacade, hidePRRefs bool
 		cmd.AddDashesAndLiteralPaths(files...)
 	}
 
-	stdout, _, err := cmd.WithRepo(repo).RunStdString(ctx)
+	stdout, _, err := cmd.WithBareRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return 0, err
 	}

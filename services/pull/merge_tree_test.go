@@ -126,7 +126,7 @@ M 100644 inline %[3]s
 data 11
 head change
 `, baseBranch, headBranch, conflictFile)
-	err := gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context())
+	err := gitcmd.NewCommand("fast-import").WithBareRepo(repo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context())
 	require.NoError(t, err)
 	return []string{conflictFile}
 }
@@ -168,7 +168,7 @@ M 100644 inline %[3]s
 data 4
 base
 `, baseBranch, headBranch, emptyFile)
-	err := gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context())
+	err := gitcmd.NewCommand("fast-import").WithBareRepo(repo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context())
 	require.NoError(t, err)
 }
 
@@ -252,6 +252,6 @@ M 100644 inline cross-b.txt
 data 2
 z
 `, baseBranch, headBranch)
-	err := gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context())
+	err := gitcmd.NewCommand("fast-import").WithBareRepo(repo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context())
 	require.NoError(t, err)
 }

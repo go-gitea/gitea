@@ -215,7 +215,7 @@ func setPreReceiveHook(t *testing.T, repo *repo_model.Repository, script string)
 	require.NoError(t, git.ManagedConfigSet(t.Context(), repo, "core.hooksPath", hooks))
 	require.NoError(t, os.WriteFile(filepath.Join(hooks, "pre-receive"), []byte("#!/bin/sh\n"+script+"\n"), 0o755))
 	return func() {
-		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithRepo(repo).RunWithStderr(t.Context()))
+		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithBareRepo(repo).RunWithStderr(t.Context()))
 	}
 }
 

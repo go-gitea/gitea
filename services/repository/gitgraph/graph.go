@@ -54,7 +54,7 @@ func GetCommitGraph(ctx context.Context, gitRepo *git.Repository, page, maxAllow
 	stdoutReader, stdoutReaderClose := graphCmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
 	if err := graphCmd.
-		WithRepo(gitRepo).
+		WithBareRepo(gitRepo).
 		WithPipelineFunc(func(ctx gitcmd.Context) error {
 			scanner := bufio.NewScanner(stdoutReader)
 			parser := &Parser{}

@@ -39,7 +39,7 @@ func (t *Tree) SubTree(ctx context.Context, gitRepo *Repository, rpath string) (
 
 // LsTree checks if the given filenames are in the tree
 func (repo *Repository) LsTree(ctx context.Context, ref string, filenames ...string) (files []string, _ error) {
-	cmd := gitcmd.NewCommand("ls-tree", "-z", "--name-only").WithRepo(repo).
+	cmd := gitcmd.NewCommand("ls-tree", "-z", "--name-only").WithBareRepo(repo).
 		AddDashesAndList(append([]string{ref}, filenames...)...)
 
 	err := gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
@@ -55,7 +55,7 @@ func (repo *Repository) LsTree(ctx context.Context, ref string, filenames ...str
 func (repo *Repository) GetTreePathLatestCommit(ctx context.Context, refName, treePath string) (*Commit, error) {
 	stdout, _, err := gitcmd.NewCommand("rev-list", "-1").
 		AddDynamicArguments(refName).AddDashesAndLiteralPaths(treePath).
-		WithRepo(repo).
+		WithBareRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
 		return nil, err
@@ -109,7 +109,7 @@ func (t *Tree) listEntriesRecursive(ctx context.Context, gitRepo *Repository, ex
 	cmd := gitcmd.NewCommand("ls-tree", "-t", "-r").
 		AddArguments(extraArgs...).
 		AddDynamicArguments(t.ID.String()).
-		WithRepo(gitRepo)
+		WithBareRepo(gitRepo)
 	outputSize := 0
 	err := gitcmd.RunWithScannerSplit(ctx, cmd, bufio.ScanLines, func(ctx gitcmd.Context, line []byte) error {
 		outputSize += len(line) + 1

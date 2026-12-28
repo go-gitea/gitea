@@ -32,7 +32,7 @@ func (repo *Repository) ListOccurrences(ctx context.Context, refType, commitSHA 
 		return nil, util.NewInvalidArgumentErrorf(`can only use "branch" or "tag" for refType, but got %q`, refType)
 	}
 	stdout, _, err := cmd.AddArguments("--no-color", "--sort=-version:creatordate:unix", "--contains").
-		AddDynamicArguments(commitSHA).WithRepo(repo).RunStdString(ctx)
+		AddDynamicArguments(commitSHA).WithBareRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func (repo *Repository) GetRefsFiltered(ctx context.Context, pattern string) ([]
 	cmd := gitcmd.NewCommand("for-each-ref")
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
-	err := cmd.WithRepo(repo).
+	err := cmd.WithBareRepo(repo).
 		WithPipelineFunc(func(context gitcmd.Context) error {
 			bufReader := bufio.NewReader(stdoutReader)
 			for {

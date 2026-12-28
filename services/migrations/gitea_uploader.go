@@ -609,7 +609,7 @@ func (g *GiteaLocalUploader) CreatePullRequests(ctx context.Context, prs ...*bas
 }
 
 func (g *GiteaLocalUploader) commitExists(ctx context.Context, sha string) bool {
-	_, _, err := gitcmd.NewCommand("rev-list", "--quiet", "-1").AddDynamicArguments(sha).WithRepo(g.repo).RunStdString(ctx)
+	_, _, err := gitcmd.NewCommand("rev-list", "--quiet", "-1").AddDynamicArguments(sha).WithBareRepo(g.repo).RunStdString(ctx)
 	return err == nil
 }
 
@@ -623,7 +623,7 @@ func (g *GiteaLocalUploader) fetchCommit(ctx context.Context, pr *base.PullReque
 	if remote == "" {
 		return false
 	}
-	_, _, err := gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, pr.Head.SHA).WithRepo(g.repo).RunStdString(ctx)
+	_, _, err := gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, pr.Head.SHA).WithBareRepo(g.repo).RunStdString(ctx)
 	if err != nil {
 		log.Warn("PR #%d fetching head commit %s failed: %v", pr.Number, pr.Head.SHA, util.SanitizeCredentialURLs(err.Error()))
 		return false

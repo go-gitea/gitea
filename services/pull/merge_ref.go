@@ -68,7 +68,7 @@ func createTestMergeCommit(ctx context.Context, pr *issues_model.PullRequest, ba
 		return "", err
 	}
 	timestamp, _, err := gitcmd.NewCommand("log", "-1", "--no-walk=sorted", "--format=%ct").
-		AddDynamicArguments(baseCommitID, headCommitID).WithRepo(pr.BaseRepo).RunStdString(ctx)
+		AddDynamicArguments(baseCommitID, headCommitID).WithBareRepo(pr.BaseRepo).RunStdString(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -76,7 +76,7 @@ func createTestMergeCommit(ctx context.Context, pr *issues_model.PullRequest, ba
 	stdout, _, err := gitcmd.NewCommand("commit-tree", "--no-gpg-sign", "-p").AddDynamicArguments(baseCommitID).
 		AddArguments("-p").AddDynamicArguments(headCommitID).
 		AddOptionValues("-m", "Merge "+headCommitID+" into "+baseCommitID).
-		AddDynamicArguments(treeID).WithRepo(pr.BaseRepo).
+		AddDynamicArguments(treeID).WithBareRepo(pr.BaseRepo).
 		WithEnv(append(os.Environ(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)).RunStdString(ctx)
 	if err != nil {
 		return "", err

@@ -411,7 +411,7 @@ func (g *RepositoryDumper) CreateComments(_ context.Context, comments ...*base.C
 
 func fetchForkPullHead(ctx context.Context, gitRepo *git.Repository, pr *base.PullRequest) error {
 	refspec := "+" + pr.Head.Ref + ":" + pr.GetGitHeadRefName() // A mirror clone can contain a diverged pull ref.
-	if err := gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(pr.Head.CloneURL, refspec).WithRepo(gitRepo).RunWithStderr(ctx); err != nil {
+	if err := gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(pr.Head.CloneURL, refspec).WithBareRepo(gitRepo).RunWithStderr(ctx); err != nil {
 		return util.SanitizeErrorCredentialURLs(err)
 	}
 	return nil
@@ -498,7 +498,7 @@ func (g *RepositoryDumper) handlePullRequest(ctx context.Context, pr *base.PullR
 	}
 
 	if pr.Head.SHA != "" {
-		_, _, err = gitcmd.NewCommand("update-ref", "--no-deref").AddDynamicArguments(pr.GetGitHeadRefName(), pr.Head.SHA).WithRepo(g.gitRepo).RunStdString(ctx)
+		_, _, err = gitcmd.NewCommand("update-ref", "--no-deref").AddDynamicArguments(pr.GetGitHeadRefName(), pr.Head.SHA).WithBareRepo(g.gitRepo).RunStdString(ctx)
 		if err != nil {
 			log.Error("unable to set %s as the local head for PR #%d from %s in %s/%s. Error: %v", pr.Head.SHA, pr.Number, pr.Head.Ref, g.repoOwner, g.repoName, err)
 		}

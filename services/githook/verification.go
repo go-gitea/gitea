@@ -33,7 +33,7 @@ func verifyCommits(ctx context.Context, oldCommitID, newCommitID string, repo *g
 	defer stdoutReaderClose()
 
 	err := command.WithEnv(env).
-		WithRepo(repo).
+		WithBareRepo(repo).
 		WithPipelineFunc(func(gitCtx gitcmd.Context) error {
 			if err := readAndVerifyCommitsFromShaReader(ctx, stdoutReader, repo, env); err != nil {
 				return gitCtx.CancelPipeline(err)

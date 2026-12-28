@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -40,24 +39,17 @@ func TestMain(m *testing.M) {
 	os.Exit(testMain(m))
 }
 
-func TestWithRepo(t *testing.T) {
-	for _, bare := range []bool{true, false} {
-		dir := t.TempDir()
-		initCmd := NewCommand("init").WithDir(dir)
-		if bare {
-			initCmd.AddArguments("--bare")
-		}
-		require.NoError(t, initCmd.RunWithStderr(t.Context()))
+func TestWithBareRepo(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, NewCommand("init", "--bare").WithDir(dir).RunWithStderr(t.Context()))
+	cmd := NewCommand("rev-parse", "--is-bare-repository").AddConfig("safe.bareRepository", "explicit")
+	out, _, err := cmd.WithBareRepo(gitrepo.RepositoryUnmanaged(dir)).RunStdString(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "true", strings.TrimSpace(out))
 
-		cmd := NewCommand("rev-parse", "--is-bare-repository").AddConfig("safe.bareRepository", "explicit")
-		out, _, err := cmd.WithRepo(gitrepo.RepositoryUnmanaged(dir)).RunStdString(t.Context())
-		require.NoError(t, err)
-		assert.Equal(t, strconv.FormatBool(bare), strings.TrimSpace(out))
-
-		child := filepath.Join(dir, "invalid")
-		require.NoError(t, os.Mkdir(child, 0o755))
-		assert.Error(t, NewCommand("rev-parse", "--git-dir").WithRepo(gitrepo.RepositoryUnmanaged(child)).Run(t.Context()))
-	}
+	child := filepath.Join(dir, "invalid")
+	require.NoError(t, os.Mkdir(child, 0o755))
+	assert.Error(t, NewCommand("rev-parse", "--git-dir").WithBareRepo(gitrepo.RepositoryUnmanaged(child)).Run(t.Context()))
 }
 
 func TestRunWithContextStd(t *testing.T) {

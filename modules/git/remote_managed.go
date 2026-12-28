@@ -32,7 +32,7 @@ func ManagedRemoteAdd(ctx context.Context, repo RepositoryFacade, remoteName, re
 				return errors.New("unknown remote option: " + string(options[0]))
 			}
 		}
-		_, _, err := cmd.AddDynamicArguments(remoteName, remoteURL).WithRepo(repo).RunStdString(ctx)
+		_, _, err := cmd.AddDynamicArguments(remoteName, remoteURL).WithBareRepo(repo).RunStdString(ctx)
 		return err
 	})
 }
@@ -40,7 +40,7 @@ func ManagedRemoteAdd(ctx context.Context, repo RepositoryFacade, remoteName, re
 func ManagedRemoteRemove(ctx context.Context, repo RepositoryFacade, remoteName string) error {
 	return LockConfigAndDo(ctx, repo, func(ctx context.Context) error {
 		cmd := gitcmd.NewCommand("remote", "remove").AddDynamicArguments(remoteName)
-		_, _, err := cmd.WithRepo(repo).RunStdString(ctx)
+		_, _, err := cmd.WithBareRepo(repo).RunStdString(ctx)
 		return err
 	})
 }

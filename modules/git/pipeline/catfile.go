@@ -17,17 +17,17 @@ import (
 // CatFileBatchCheck runs cat-file with --batch-check
 func CatFileBatchCheck(ctx context.Context, cmd *gitcmd.Command, repo git.RepositoryFacade) error {
 	cmd.AddArguments("cat-file", "--batch-check")
-	return cmd.WithRepo(repo).RunWithStderr(ctx)
+	return cmd.WithBareRepo(repo).RunWithStderr(ctx)
 }
 
 // CatFileBatchCheckAllObjects runs cat-file with --batch-check --batch-all
 func CatFileBatchCheckAllObjects(ctx context.Context, cmd *gitcmd.Command, repo git.RepositoryFacade) error {
-	return cmd.AddArguments("cat-file", "--batch-check", "--batch-all-objects").WithRepo(repo).RunWithStderr(ctx)
+	return cmd.AddArguments("cat-file", "--batch-check", "--batch-all-objects").WithBareRepo(repo).RunWithStderr(ctx)
 }
 
 // CatFileBatch runs cat-file --batch
 func CatFileBatch(ctx context.Context, cmd *gitcmd.Command, repo git.RepositoryFacade) error {
-	return cmd.AddArguments("cat-file", "--batch").WithRepo(repo).RunWithStderr(ctx)
+	return cmd.AddArguments("cat-file", "--batch").WithBareRepo(repo).RunWithStderr(ctx)
 }
 
 // BlobsLessThan1024FromCatFileBatchCheck reads a pipeline from cat-file --batch-check and returns the blobs <1024 in size

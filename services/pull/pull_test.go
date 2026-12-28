@@ -157,7 +157,7 @@ func TestStaleReviews(t *testing.T) {
 	commit("unrelated", "", "unrelated\n")
 	commit("submodule", "from "+refPrefix+"fork\n", "1\n2\n3\n4\n5 head\n")
 	fmt.Fprintf(&stdin, "M 160000 %s sub\n", strings.Repeat("1", 40))
-	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes(stdin.String()).RunWithStderr(ctx))
+	require.NoError(t, gitcmd.NewCommand("fast-import").WithBareRepo(repo).WithStdinBytes(stdin.String()).RunWithStderr(ctx))
 	commitID := func(branch string) string {
 		id, err := git.GetFullCommitID(ctx, repo, refPrefix+branch)
 		require.NoError(t, err)

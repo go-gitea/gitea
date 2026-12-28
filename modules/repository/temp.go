@@ -7,18 +7,15 @@ import (
 	"context"
 	"fmt"
 
-	"gitea.dev/modules/git"
-	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/setting"
 )
 
 // CreateTemporaryGitRepo creates a temporary Git repository empty directory (not initialized)
-func CreateTemporaryGitRepo(prefix string) (tmpPath string, tmpRepo git.RepositoryFacade, cancel context.CancelFunc, err error) {
+func CreateTemporaryGitRepo(prefix string) (tmpPath string, cancel context.CancelFunc, err error) {
 	tmpNamePrefix := prefix + ".git"
 	tmpPath, cancel, err = setting.AppDataTempDir("local-repo").MkdirTempRandom(tmpNamePrefix)
 	if err != nil {
-		return "", nil, nil, fmt.Errorf("failed to create temp dir with prefix %s: %w", tmpNamePrefix, err)
+		return "", nil, fmt.Errorf("failed to create temp dir with prefix %s: %w", tmpNamePrefix, err)
 	}
-	tmpRepo = gitrepo.RepositoryUnmanaged(tmpPath)
-	return tmpPath, tmpRepo, cancel, nil
+	return tmpPath, cancel, nil
 }

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"io"
 	"net/url"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -103,7 +104,7 @@ func TestAgitPullPush(t *testing.T) {
 				dstPath := t.TempDir()
 				doGitClone(dstPath, u)(t)
 
-				gitRepo, err := git.OpenRepositoryLocal(t.Context(), dstPath)
+				gitRepo, err := git.OpenRepositoryLocal(t.Context(), filepath.Join(dstPath, ".git"))
 				assert.NoError(t, err)
 				defer gitRepo.Close()
 

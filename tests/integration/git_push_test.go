@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -247,7 +248,7 @@ func runTestGitPush(t *testing.T, u *url.URL, gitOperation func(t *testing.T, gi
 
 	doGitAddRemote(gitPath, "origin", u)(t)
 
-	gitRepo, err := git.OpenRepositoryLocal(t.Context(), gitPath)
+	gitRepo, err := git.OpenRepositoryLocal(t.Context(), filepath.Join(gitPath, ".git"))
 	require.NoError(t, err)
 	defer gitRepo.Close()
 

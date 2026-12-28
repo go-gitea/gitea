@@ -79,7 +79,7 @@ func OpenRepository(catFileBatchCtx context.Context, repo RepositoryFacade) (*Re
 	return gitRepo, nil
 }
 
-// OpenRepositoryLocal opens a local repository that is not managed by Gitea
+// OpenRepositoryLocal opens a local Git directory (for a working tree, pass its .git directory).
 // If the path is relative, it will be converted to an absolute path using filepath.Abs (base on current working path)
 func OpenRepositoryLocal(catFileBatchCtx context.Context, localPath string) (_ *Repository, err error) {
 	if !filepath.IsAbs(localPath) {
@@ -162,7 +162,7 @@ func InitRepositoryLocal(ctx context.Context, localRepoPath string, bare bool, o
 // IsEmpty Check if repository is empty.
 func (repo *Repository) IsEmpty(ctx context.Context) (bool, error) {
 	stdout, _, err := gitcmd.NewCommand("rev-list", "-n", "1", "--all").
-		WithRepo(repo).
+		WithBareRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
 		return true, fmt.Errorf("check empty: %w", err)
@@ -267,7 +267,7 @@ func Push(ctx context.Context, repo RepositoryFacade, opts PushOptions) error {
 	}
 	cmd.AddDashesAndList(remoteBranchArgs...)
 
-	stdout, stderr, err := cmd.WithEnv(opts.Env).WithTimeout(opts.Timeout).WithRepo(repo).RunStdString(ctx)
+	stdout, stderr, err := cmd.WithEnv(opts.Env).WithTimeout(opts.Timeout).WithBareRepo(repo).RunStdString(ctx)
 	if err != nil {
 		if strings.Contains(stderr, "non-fast-forward") {
 			return &ErrPushOutOfDate{StdOut: stdout, StdErr: stderr, Err: err}

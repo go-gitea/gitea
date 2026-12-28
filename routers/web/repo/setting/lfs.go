@@ -105,7 +105,7 @@ func LFSLocks(ctx *context.Context) {
 	}
 
 	// Clone base repo.
-	tmpBasePath, _, cleanup, err := repo_module.CreateTemporaryGitRepo("locks")
+	tmpBasePath, cleanup, err := repo_module.CreateTemporaryGitRepo("locks")
 	if err != nil {
 		log.Error("Failed to create temporary path: %v", err)
 		ctx.ServerErrorAuto(err)

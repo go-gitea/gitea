@@ -47,13 +47,13 @@ func TestAddTemplateSubmoduleIndexes(t *testing.T) {
 		{Mode: EntryModeCommit.String(), Filename: "new-dir", Object: MustIDFromString("1234567890123456789012345678901234567890")},
 		{Mode: EntryModeCommit.String(), Filename: "sub/ä b", Object: MustIDFromString("d2932de67963f23d43e1c7ecf20173e92ee6c43c")},
 	}
-	err = AddObjectsToIndex(ctx, mockRepository(tmpDir), objects...)
+	err = AddObjectsToIndex(ctx, mockRepository(filepath.Join(tmpDir, ".git")), objects...)
 	require.NoError(t, err)
 	_, _, err = gitcmd.NewCommand("add", "--all").WithDir(tmpDir).RunStdString(ctx)
 	require.NoError(t, err)
 	_, _, err = gitcmd.NewCommand("-c", "user.name=a", "-c", "user.email=b", "commit", "-m=test").WithDir(tmpDir).RunStdString(ctx)
 	require.NoError(t, err)
-	submodules, err := GetTemplateSubmoduleCommits(t.Context(), mockRepository(tmpDir))
+	submodules, err := GetTemplateSubmoduleCommits(t.Context(), mockRepository(filepath.Join(tmpDir, ".git")))
 	require.NoError(t, err)
 	assert.Equal(t, objects, submodules)
 }

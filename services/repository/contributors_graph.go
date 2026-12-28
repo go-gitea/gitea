@@ -117,7 +117,7 @@ func getExtendedCommitStats(ctx context.Context, repo *git.Repository, revision 
 	// each commit is a "\x00name\x00email\x00date" line, followed by a shortstat line unless the commit is empty
 	gitCmd := gitcmd.NewCommand("log", "--shortstat", "--no-merges", "--pretty=format:%x00%aN%x00%aE%x00%as", "--reverse")
 	// AddOptionFormat("--max-count=%d", limit)
-	gitCmd.AddDynamicArguments(baseCommit.ID.String()).WithRepo(repo)
+	gitCmd.AddDynamicArguments(baseCommit.ID.String()).WithBareRepo(repo)
 
 	var extendedCommitStats []*ExtendedCommitStats
 	err = gitcmd.RunWithScannerSplit(ctx, gitCmd, bufio.ScanLines, func(_ gitcmd.Context, line []byte) error {

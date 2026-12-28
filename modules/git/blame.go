@@ -19,7 +19,7 @@ import (
 var BlameTimeout = 55 * time.Second // below the 60 s default read timeout of reverse proxies
 
 func LineBlameCommitID(ctx context.Context, repo RepositoryFacade, revision, file string, line uint) (string, error) {
-	stdout, _, err := gitcmd.NewCommand("blame", "--no-ignore-revs-file").WithRepo(repo).
+	stdout, _, err := gitcmd.NewCommand("blame", "--no-ignore-revs-file").WithBareRepo(repo).
 		AddOptionFormat("-L %d,%d", line, line).
 		AddOptionValues("-p", revision).
 		AddDashesAndList(file).
@@ -185,7 +185,7 @@ func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo Repo
 
 	go func() {
 		// TODO: it doesn't work for directories (the directories shouldn't be "blamed"), and the "err" should be returned by "Read" but not by "Close"
-		rd.done <- cmd.WithRepo(repo).WithTimeout(BlameTimeout).RunWithStderr(ctx)
+		rd.done <- cmd.WithBareRepo(repo).WithTimeout(BlameTimeout).RunWithStderr(ctx)
 	}()
 
 	return rd, nil

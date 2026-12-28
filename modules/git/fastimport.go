@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"gitea.dev/modules/git/gitcmd"
@@ -43,7 +44,6 @@ type FastImportCommand struct {
 
 // ForceFastImportWithInit is for mainly for testing purpose
 func ForceFastImportWithInit(ctx context.Context, repoLocalPath string, commits []FastImportCommand, initOpts ...FastImportInit) (RepositoryFacade, error) {
-	repo := gitrepo.RepositoryUnmanaged(repoLocalPath)
 	initOpt := util.OptionalArg(initOpts, FastImportInit{Bare: true})
 	dirEntries, err := os.ReadDir(repoLocalPath)
 	if os.IsNotExist(err) || (err == nil && len(dirEntries) == 0) {
@@ -53,6 +53,10 @@ func ForceFastImportWithInit(ctx context.Context, repoLocalPath string, commits 
 			return nil, err
 		}
 	}
+	if !initOpt.Bare {
+		repoLocalPath = filepath.Join(repoLocalPath, ".git")
+	}
+	repo := gitrepo.RepositoryUnmanaged(repoLocalPath)
 	return repo, ForceFastImport(ctx, repo, commits)
 }
 
@@ -104,7 +108,7 @@ func ForceFastImport(ctx context.Context, repo RepositoryFacade, commits []FastI
 	}
 	buf.WriteString("done\n")
 	_, _, err := gitcmd.NewCommand("fast-import").AddArguments("--force", "--done").
-		WithRepo(repo).WithStdinBytes(buf.Bytes()).
+		WithBareRepo(repo).WithStdinBytes(buf.Bytes()).
 		RunStdString(ctx)
 	return err
 }

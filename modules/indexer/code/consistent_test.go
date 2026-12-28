@@ -80,7 +80,7 @@ func TestConsistentCodeSearch(t *testing.T) {
 	defer gitRepo.Close()
 	commitID, err := gitRepo.GetRefCommitID(t.Context(), "consistent")
 	require.NoError(t, err)
-	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(gitRepo).WithStdinBytes([]byte("tag annotated\nfrom "+commitID+"\ntagger Gitea <gitea@example.com> 1500000000 +0000\ndata 3\ntag\ndone\n")).RunWithStderr(t.Context()))
+	require.NoError(t, gitcmd.NewCommand("fast-import").WithBareRepo(gitRepo).WithStdinBytes([]byte("tag annotated\nfrom "+commitID+"\ntagger Gitea <gitea@example.com> 1500000000 +0000\ndata 3\ntag\ndone\n")).RunWithStderr(t.Context()))
 	tagID, err := gitRepo.GetTagID(t.Context(), "annotated")
 	require.NoError(t, err)
 	require.NotEqual(t, commitID, tagID)

@@ -287,7 +287,7 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 	if len(opts.License) > 0 {
 		licenses := make([]repo_model.DetectedLicense, 0, 1)
 		var stdout string
-		stdout, _, err = gitcmd.NewCommand("rev-parse", "HEAD").WithRepo(repo).RunStdString(ctx)
+		stdout, _, err = gitcmd.NewCommand("rev-parse", "HEAD").WithBareRepo(repo).RunStdString(ctx)
 		if err != nil {
 			log.Error("CreateRepository(git rev-parse HEAD) in %v: Stdout: %s\nError: %v", repo, stdout, err)
 			return nil, fmt.Errorf("CreateRepository(git rev-parse HEAD): %w", err)

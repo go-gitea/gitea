@@ -42,7 +42,7 @@ func logNameStatusRepo(ctx context.Context, repo RepositoryFacade, head, treepat
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	ctx, ctxCancel := context.WithCancel(ctx)
 	go func() {
-		err := cmd.WithRepo(repo).RunWithStderr(ctx)
+		err := cmd.WithBareRepo(repo).RunWithStderr(ctx)
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			log.Error("Unable to run git command %v: %v", cmd.LogString(), err)
 		}

@@ -13,13 +13,13 @@ import (
 
 // ReadTreeToIndex reads a treeish to the index
 func (repo *Repository) ReadTreeToIndex(ctx context.Context, treeish string) error {
-	return gitcmd.NewCommand("read-tree").AddDynamicArguments(treeish).WithRepo(repo).RunWithStderr(ctx)
+	return gitcmd.NewCommand("read-tree").AddDynamicArguments(treeish).WithBareRepo(repo).RunWithStderr(ctx)
 }
 
 // LsFiles checks if the given filenames are in the index
 func (repo *Repository) LsFiles(ctx context.Context, filenames ...string) ([]string, error) {
 	cmd := gitcmd.NewCommand("ls-files", "-z").AddDashesAndLiteralPaths(filenames...)
-	res, _, err := cmd.WithRepo(repo).RunStdBytes(ctx)
+	res, _, err := cmd.WithBareRepo(repo).RunStdBytes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func (repo *Repository) RemoveFilesFromIndex(ctx context.Context, filenames ...s
 		}
 	}
 	return cmd.
-		WithRepo(repo).
+		WithBareRepo(repo).
 		WithStdinBytes(input.Bytes()).
 		RunWithStderr(ctx)
 }
@@ -69,7 +69,7 @@ func AddObjectsToIndex(ctx context.Context, repo RepositoryFacade, objects ...In
 		input.WriteString(object.Mode + " blob " + object.Object.String() + "\t" + object.Filename + "\000")
 	}
 	return cmd.
-		WithRepo(repo).
+		WithBareRepo(repo).
 		WithStdinBytes(input.Bytes()).
 		RunWithStderr(ctx)
 }
@@ -81,7 +81,7 @@ func (repo *Repository) AddObjectToIndex(ctx context.Context, mode string, objec
 
 // WriteTree writes the current index as a tree to the object db and returns its hash
 func (repo *Repository) WriteTree(ctx context.Context) (*Tree, error) {
-	stdout, _, runErr := gitcmd.NewCommand("write-tree").WithRepo(repo).RunStdString(ctx)
+	stdout, _, runErr := gitcmd.NewCommand("write-tree").WithBareRepo(repo).RunStdString(ctx)
 	if runErr != nil {
 		return nil, runErr
 	}

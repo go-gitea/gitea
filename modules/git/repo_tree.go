@@ -59,7 +59,7 @@ func CommitTree(ctx context.Context, repo RepositoryFacade, author, committer *S
 	}
 
 	stdout, _, err := cmd.WithEnv(env).
-		WithRepo(repo).
+		WithBareRepo(repo).
 		WithStdinBytes(message).
 		RunStdString(ctx)
 	if err != nil {

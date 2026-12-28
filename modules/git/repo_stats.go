@@ -92,7 +92,7 @@ func GetCodeActivityAuthors(ctx context.Context, repo RepositoryFacade, fromTime
 func walkCodeActivityCommits(ctx context.Context, repo RepositoryFacade, fromTime time.Time, onCommit func(commitID string, commit codeActivityCommit)) error {
 	cmd := gitcmd.NewCommand("log", "--branches=*", "--no-show-signature", "--pretty=tformat:%H%x00%P%x00%aN%x00%aE").
 		AddOptionFormat("--since=%s", fromTime.Format(time.RFC3339)).
-		WithRepo(repo)
+		WithBareRepo(repo)
 	return gitcmd.RunWithScannerSplit(ctx, cmd, bufio.ScanLines, func(_ctx gitcmd.Context, line []byte) error {
 		commitID, rest, _ := strings.Cut(string(line), "\x00")
 		parentIDs, rest, _ := strings.Cut(rest, "\x00")

@@ -74,7 +74,7 @@ func TestAutoMergeDisabledOrCanceled(t *testing.T) {
 	}
 	require.NoError(t, git.ManagedConfigSet(t.Context(), pr.BaseRepo, "core.hooksPath", hooks))
 	defer func(repo *repo_model.Repository) {
-		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithRepo(repo).RunWithStderr(t.Context()))
+		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithBareRepo(repo).RunWithStderr(t.Context()))
 	}(pr.BaseRepo)
 	rejectPushes("error: Internal Server Error (no message for end users)")
 	require.ErrorContains(t, handlePullRequestAutoMerge(t.Context(), pr, pr.HeadCommitID), "Internal Server Error")

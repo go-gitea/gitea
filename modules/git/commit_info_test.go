@@ -27,7 +27,7 @@ func cloneRepo(tb testing.TB, url string) (string, error) {
 	}); err != nil {
 		return "", err
 	}
-	return repoDir, nil
+	return filepath.Join(repoDir, ".git"), nil
 }
 
 func testGetCommitsInfo(t *testing.T, repo1 *Repository) {

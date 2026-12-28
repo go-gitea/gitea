@@ -22,7 +22,7 @@ func GrepSearch(ctx context.Context, repo *Repository, patterns []string, refNam
 	cmd.AddDashesAndList(paths...)
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
-	runErr := cmd.WithRepo(repo).
+	runErr := cmd.WithBareRepo(repo).
 		WithPipelineFunc(func(pipelineCtx gitcmd.Context) error {
 			scanner := bufio.NewScanner(stdoutReader)
 			scanner.Split(util.BufioScannerSplit(0))

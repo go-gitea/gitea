@@ -43,7 +43,7 @@ func MaintainRepository(ctx context.Context, repo RepositoryFacade, eager bool) 
 
 	run := func(cmd *gitcmd.Command) error {
 		changed = true
-		if err := cmd.WithRepo(repo).RunWithStderr(ctx); err != nil && !gitcmd.IsStderr(err, gitcmd.StderrGcAlreadyRunning) {
+		if err := cmd.WithBareRepo(repo).RunWithStderr(ctx); err != nil && !gitcmd.IsStderr(err, gitcmd.StderrGcAlreadyRunning) {
 			return err
 		}
 		return nil

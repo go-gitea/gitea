@@ -838,7 +838,7 @@ func doCreateAgitFlowPull(dstPath string, ctx *APITestContext, headBranch string
 	return func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
-		gitRepo, err := git.OpenRepositoryLocal(t.Context(), dstPath)
+		gitRepo, err := git.OpenRepositoryLocal(t.Context(), filepath.Join(dstPath, ".git"))
 		require.NoError(t, err)
 
 		defer gitRepo.Close()

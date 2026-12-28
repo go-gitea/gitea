@@ -53,7 +53,7 @@ const prettyLogFormat = `--pretty=format:%H`
 func (repo *Repository) ShowPrettyFormatLogToList(ctx context.Context, revisionRange string) ([]*Commit, error) {
 	// avoid: ambiguous argument 'refs/a...refs/b': unknown revision or path not in the working tree. Use '--': 'git <command> [<revision>...] -- [<file>...]'
 	logs, _, err := gitcmd.NewCommand("log").AddArguments(prettyLogFormat).
-		AddDynamicArguments(revisionRange).AddArguments("--").WithRepo(repo).
+		AddDynamicArguments(revisionRange).AddArguments("--").WithBareRepo(repo).
 		RunStdBytes(ctx)
 	if err != nil {
 		return nil, err
@@ -84,7 +84,7 @@ func (repo *Repository) getCommitByPathWithID(ctx context.Context, id ObjectID, 
 	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
 		AddDynamicArguments(id.String()).
 		AddDashesAndLiteralPaths(relpath).
-		WithRepo(repo).
+		WithBareRepo(repo).
 		RunStdString(ctx)
 	if runErr != nil {
 		return nil, runErr
@@ -102,7 +102,7 @@ func (repo *Repository) getCommitByPathWithID(ctx context.Context, id ObjectID, 
 func (repo *Repository) GetCommitByPath(ctx context.Context, relpath string) (*Commit, error) {
 	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
 		AddDashesAndLiteralPaths(relpath).
-		WithRepo(repo).
+		WithBareRepo(repo).
 		RunStdBytes(ctx)
 	if runErr != nil {
 		return nil, runErr
@@ -136,7 +136,7 @@ func (repo *Repository) commitsByRangeWithTime(ctx context.Context, id ObjectID,
 		cmd.AddOptionFormat("--until=%s", until)
 	}
 
-	stdout, _, err := cmd.WithRepo(repo).RunStdBytes(ctx)
+	stdout, _, err := cmd.WithBareRepo(repo).RunStdBytes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +194,7 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 
 	// search for commits matching given constraints and keywords in commit msg
 	addCommonSearchArgs(cmd)
-	stdout, _, err := cmd.WithRepo(repo).RunStdBytes(ctx)
+	stdout, _, err := cmd.WithBareRepo(repo).RunStdBytes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +215,7 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 			hashCmd.AddDynamicArguments(v)
 
 			// search with given constraints for commit matching sha hash of v
-			hashMatching, _, err := hashCmd.WithRepo(repo).RunStdBytes(ctx)
+			hashMatching, _, err := hashCmd.WithBareRepo(repo).RunStdBytes(ctx)
 			if err != nil || bytes.Contains(stdout, hashMatching) {
 				continue
 			}
@@ -233,7 +233,7 @@ func (repo *Repository) FileChangedBetweenCommits(ctx context.Context, filename,
 	stdout, _, err := gitcmd.NewCommand("diff", "--name-only", "-z").
 		AddDynamicArguments(id1, id2).
 		AddDashesAndLiteralPaths(filename).
-		WithRepo(repo).
+		WithBareRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
 		return false, err
@@ -277,7 +277,7 @@ func (repo *Repository) CommitsByFileAndRange(ctx context.Context, opts CommitsB
 
 	stdoutReader, stdoutReaderClose := gitCmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
-	err := gitCmd.WithRepo(repo).
+	err := gitCmd.WithBareRepo(repo).
 		WithPipelineFunc(func(context gitcmd.Context) error {
 			objectFormat, err := repo.GetObjectFormat(ctx)
 			if err != nil {
@@ -317,7 +317,7 @@ func (repo *Repository) CommitsByFileAndRange(ctx context.Context, opts CommitsB
 // CommitsBetween returns a list that contains commits between [after, before). After is the first item in the slice.
 // If "before" and "after" are not related, it returns the all commits for the "after" commit.
 func (repo *Repository) CommitsBetween(ctx context.Context, afterRef, beforeRef RefName, limit int, optSkip ...int) ([]*Commit, error) {
-	cmd := gitcmd.NewCommand("rev-list").WithRepo(repo)
+	cmd := gitcmd.NewCommand("rev-list").WithBareRepo(repo)
 	if limit >= 0 {
 		cmd.AddOptionValues("--max-count", strconv.Itoa(limit))
 	}
@@ -344,7 +344,7 @@ func (repo *Repository) commitsBefore(ctx context.Context, id ObjectID, limit in
 	}
 	cmd.AddDynamicArguments(id.String())
 
-	stdout, _, runErr := cmd.WithRepo(repo).RunStdBytes(ctx)
+	stdout, _, runErr := cmd.WithBareRepo(repo).RunStdBytes(ctx)
 	if runErr != nil {
 		return nil, runErr
 	}
@@ -384,7 +384,7 @@ func getCommitRefNames(ctx context.Context, repo RepositoryFacade, commitID stri
 		AddOptionFormat("--count=%d", limit).
 		AddOptionValues("--contains", commitID).
 		AddDynamicArguments(refPrefixes...).
-		WithRepo(repo).
+		WithBareRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
 		return nil, err
@@ -411,7 +411,7 @@ func IsCommitInRepo(ctx context.Context, repo gitrepo.RepositoryFacade, commitID
 	// "--quiet" makes it exit with 1 and no output if the commit doesn't exist
 	_, _, err := gitcmd.NewCommand("rev-parse", "--verify", "--quiet").
 		AddDynamicArguments(commitID + "^{commit}").
-		WithRepo(repo).
+		WithBareRepo(repo).
 		RunStdString(ctx)
 	if gitcmd.IsErrorExitCode(err, 1) {
 		return false, nil
@@ -428,7 +428,7 @@ func IsCommitInBranch(ctx context.Context, repo gitrepo.RepositoryFacade, commit
 
 	stdout, _, err := gitcmd.NewCommand("branch", "--contains").
 		AddDynamicArguments(commitID, branch).
-		WithRepo(repo).
+		WithBareRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
 		return false, err
@@ -449,7 +449,7 @@ func getCommitBranchStart(ctx context.Context, repo RepositoryFacade, branch, en
 		AddArguments("--not").
 		AddOptionFormat("--exclude=%s", branch).
 		AddArguments("--branches").
-		WithRepo(repo).WithEnv(env).RunStdString(ctx)
+		WithBareRepo(repo).WithEnv(env).RunStdString(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -460,7 +460,7 @@ func getCommitBranchStart(ctx context.Context, repo RepositoryFacade, branch, en
 		stdout, _, err = gitcmd.NewCommand("rev-list").
 			AddOptionFormat("--exclude=%s", branch).
 			AddArguments("--branches").
-			WithRepo(repo).WithEnv(env).RunStdString(ctx)
+			WithBareRepo(repo).WithEnv(env).RunStdString(ctx)
 		if err != nil {
 			return "", err
 		}
@@ -471,7 +471,7 @@ func getCommitBranchStart(ctx context.Context, repo RepositoryFacade, branch, en
 	stdout, _, err = gitcmd.NewCommand("rev-list").
 		AddOptionFormat("--max-count=%d", len(branchOnlyCommitIDs)+1).
 		AddDynamicArguments(endCommitID).
-		WithRepo(repo).WithEnv(env).RunStdString(ctx)
+		WithBareRepo(repo).WithEnv(env).RunStdString(ctx)
 	if err != nil {
 		return "", err
 	}
