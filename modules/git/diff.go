@@ -145,7 +145,7 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 // ParseDiffHunkString parse the diff hunk content and return
 func ParseDiffHunkString(diffHunk string) (leftLine, leftHunk, rightLine, rightHunk int) {
 	hunk := parseFileDiffHunk(diffHunk)
-	// FIXME: GIT-DIFF-CUT-BUG the patch of a comment can wrongly start at right line 0
+	// patches stored before 28.3 can start at right line 0
 	return int(hunk.OldStart), int(hunk.OldCount), max(int(hunk.NewStart), 1), int(hunk.NewCount)
 }
 
@@ -298,11 +298,6 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 		}
 		count++
 	}
-
-	// "git diff" outputs "@@ -1 +1,3 @@" for "OLD" => "A\nB\nC"
-	// FIXME: GIT-DIFF-CUT-BUG But there is a bug in CutDiffAroundLine, then the "Patch" stored in the comment model becomes "@@ -1,1 +0,4 @@"
-	// It may generate incorrect results for difference cases, for example: delete 2 line add 1 line, delete 2 line add 2 line etc, need to double check.
-	// For example: "L1\nL2" => "A\nB", then the patch shows "L2" as line 1 on the left (deleted part)
 
 	// construct the new hunk header
 	hunk[headerLines] = fmt.Sprintf("@@ -%d,%d +%d,%d @@",
