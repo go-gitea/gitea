@@ -80,6 +80,13 @@ test('matchEmoji', () => {
   expect(['uk', 'raised_hand'].map((query) => matchEmoji(query)[0])).toEqual(['gb', 'hand']);
 });
 
+test('matchEmoji custom', () => {
+  Object.assign(window.config.customEmojis, {gitea: ':gitea:', My_Logo: ':My_Logo:'});
+  expect(matchEmoji('gite')).toEqual(['gitea']);
+  expect(matchEmoji('my_lo')).toEqual(['My_Logo']);
+  expect(matchEmoji('')).not.toContain('gitea');
+});
+
 test('matchMention', async () => {
   vi.mocked(GET).mockResolvedValue({ok: true, json: () => Promise.resolve(testMentions)} as Response);
   expect(await matchMention('/any-mentions', '')).toEqual(testMentions.slice(0, 6));

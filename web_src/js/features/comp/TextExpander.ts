@@ -1,5 +1,5 @@
 import {matchEmoji, matchMention} from '../../utils/match.ts';
-import {emojiString} from '../emoji.ts';
+import {emojiHTML, emojiString} from '../emoji.ts';
 import {svg} from '../../svg.ts';
 import {parseIssueHref, parseRepoOwnerPathInfo} from '../../utils.ts';
 import {createElementFromAttrs, createElementFromHTML} from '../../utils/dom.ts';
@@ -79,11 +79,10 @@ export function initTextExpander(expander: TextExpanderElement) {
       const ul = document.createElement('ul');
       ul.classList.add('suggestions');
       for (const name of matches) {
-        const emoji = emojiString(name);
         const li = document.createElement('li');
         li.setAttribute('role', 'option');
-        li.setAttribute('data-value', emoji);
-        li.textContent = `${emoji} ${name}`;
+        li.setAttribute('data-value', emojiString(name));
+        li.append(createElementFromHTML(emojiHTML(name)), name);
         ul.append(li);
       }
 

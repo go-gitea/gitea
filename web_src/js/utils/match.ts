@@ -18,10 +18,11 @@ export function matchEmoji(queryText: string): string[] {
 
   // results is a map of weights, lower is better
   const results = new Map<string, number>();
-  for (const {aliases} of emojis) {
+  const customAliases = Object.keys(window.config.customEmojis).map((name) => [name]);
+  for (const aliases of [...emojis.map((e) => e.aliases), ...customAliases]) {
     let rank = Infinity;
     for (const [aliasIndex, alias] of aliases.entries()) {
-      const normalizedAlias = alias.replaceAll('_', ' ');
+      const normalizedAlias = alias.toLowerCase().replaceAll('_', ' ');
       const index = normalizedAlias.indexOf(query);
       if (index !== -1) rank = Math.min(rank, normalizedAlias === query ? -1 : index + aliasIndex);
     }
