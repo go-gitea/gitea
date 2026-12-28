@@ -181,6 +181,17 @@ func TestParsePackageMetaData(t *testing.T) {
 		})
 	})
 
+	t.Run("EmptyDependencyGroup", func(t *testing.T) {
+		data := test.WriteZipArchive(map[string]string{
+			"package.nuspec": strings.Replace(nuspecContent, "</dependencies>", `<group targetFramework="net8.0" /></dependencies>`, 1),
+		})
+		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
+		require.NoError(t, err)
+		assert.Len(t, np.Metadata.Dependencies, 2)
+		assert.Contains(t, np.Metadata.Dependencies, "net8.0")
+		assert.Empty(t, np.Metadata.Dependencies["net8.0"])
+	})
+
 	t.Run("Symbols Package", func(t *testing.T) {
 		data := test.WriteZipArchive(map[string]string{"package.nuspec": symbolsNuspecContent})
 		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))

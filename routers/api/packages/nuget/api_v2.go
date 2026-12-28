@@ -401,7 +401,11 @@ func buildDependencyString(metadata *nuget_module.Metadata) string {
 	var b strings.Builder
 	separator := ""
 	for _, group := range slices.Sorted(maps.Keys(metadata.Dependencies)) {
-		for _, dep := range metadata.Dependencies[group] {
+		deps := metadata.Dependencies[group]
+		if len(deps) == 0 {
+			deps = []nuget_module.Dependency{{}} // "::framework" is a framework without dependencies
+		}
+		for _, dep := range deps {
 			if b.Len()+len(separator)+len(dep.ID)+len(dep.Version)+len(group)+2 > 2*nuget_module.MaxNuspecFileSize {
 				return b.String()
 			}

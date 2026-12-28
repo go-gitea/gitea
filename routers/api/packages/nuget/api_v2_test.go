@@ -24,4 +24,10 @@ func TestBuildDependencyString(t *testing.T) {
 	}})
 	assert.True(t, strings.HasPrefix(output, prefix+entry))
 	assert.Len(t, output, outputLimit)
+
+	output = buildDependencyString(&nuget_module.Metadata{Dependencies: map[string][]nuget_module.Dependency{
+		".NETStandard2.0": {dependency},
+		"net8.0":          {},
+	}})
+	assert.Equal(t, "Lib:1:.NETStandard2.0|::net8.0", output)
 }
