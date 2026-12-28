@@ -36,6 +36,10 @@ key = parent
 ref = %(APP_NAME)s and %(key)s and %(missing)s
 [a.b.c]
 other = %(key)s
+[inner]
+empty =
+APP_NAME =
+ref = a%(empty)s%(APP_NAME)s
 [A]
 list = x, y\, z,, \n ,
 `)
@@ -65,6 +69,8 @@ list = x, y\, z,, \n ,
 	f.SetReferenceDefault("a", "APP_NAME", "")
 	assert.Equal(t, "Gitea: Git and parent and %(missing)s", f.Lookup("a", "ref").String())
 	assert.Equal(t, "parent", f.Lookup("a.b.c", "other").String())
+	f.SetReferenceDefault("inner", "APP_NAME", "")
+	assert.Equal(t, "a", f.Lookup("inner", "ref").String())
 	assert.Equal(t, "parent", f.Lookup("a.not.existing", "key").String())
 	assert.Nil(t, f.Lookup("A", "key"))
 	assert.Nil(t, f.Lookup("a", "APP_NAME"))

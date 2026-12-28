@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"gitea.dev/modules/generate"
+	"gitea.dev/modules/log"
 )
 
 type ConfigOption struct {
@@ -85,6 +86,23 @@ func loadSecretsFrom(rootCfg ConfigProvider) {
 	LFS.JWTSecretBytes = nil
 	if LFS.StartServer && InstallLock {
 		LFS.JWTSecretBytes, _ = loadJWTSecret(rootCfg.Section("server"), "LFS_JWT_SECRET_URI", "LFS_JWT_SECRET")
+	}
+}
+
+// reportInvalidSecrets ignores missing secrets, EnsureSecrets generates them
+func reportInvalidSecrets(rootCfg ConfigProvider) {
+	report := func(section, uriKey, key string) {
+		sec := rootCfg.Section(section)
+		if sec.Key(uriKey).String() == "" && sec.Key(key).String() == "" {
+			return
+		}
+		if _, err := loadJWTSecret(sec, uriKey, key); err != nil {
+			LogStartupProblem(1, log.ERROR, "Invalid secret in `[%s].%s` or `%s`: %v", section, key, uriKey, err)
+		}
+	}
+	report("oauth2", "JWT_SECRET_URI", "JWT_SECRET")
+	if LFS.StartServer {
+		report("server", "LFS_JWT_SECRET_URI", "LFS_JWT_SECRET")
 	}
 }
 

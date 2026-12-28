@@ -177,6 +177,7 @@ func serveInstalled(c *cli.Command) error {
 	}
 
 	if setting.CfgProvider.Section("").Key("WORK_PATH").String() == "" {
+		setting.CfgProvider.Section("").Key("WORK_PATH").SetValue(setting.AppWorkPath) // other options can refer to it, also if app.ini is read-only
 		if err := setting.SaveConfigOptions(setting.ConfigOption{Key: "WORK_PATH", Value: setting.AppWorkPath}); err != nil {
 			log.Error("Unable to update WORK_PATH=%s to config %q: %v\nYou should set it manually, otherwise there might be bugs when accessing the git repositories.", setting.AppWorkPath, setting.CustomConf, err)
 		}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
@@ -106,8 +107,18 @@ var loggerNames = []string{log.DEFAULT, "access", "router", "xorm"}
 // validateLogSettings reports the problems of all loggers and writers without creating them
 func validateLogSettings(rootCfg ConfigProvider) {
 	loadLogGlobalFrom(rootCfg)
+	modes := container.Set[string]{}
 	for _, name := range loggerNames {
-		loadLoggerMode(rootCfg, name)
+		mode, _ := loadLoggerMode(rootCfg, name)
+		modes.AddMultiple(strings.Split(util.Iif(mode == ",", Log.Mode, mode), ",")...)
+	}
+	for mode := range modes {
+		if mode = strings.TrimSpace(mode); mode == "" {
+			continue
+		}
+		if writerType := ConfigSectionKeyString(rootCfg.Section("log."+mode), "MODE", mode); !log.HasEventWriter(writerType) {
+			LogStartupProblem(1, log.ERROR, "Invalid log writer type %q, maybe it needs something like `MODE = file` in `[log.%s]`", writerType, mode)
+		}
 	}
 	for _, sec := range rootCfg.Section("log").ChildSections() {
 		opts := defaultLogWriterOptions()

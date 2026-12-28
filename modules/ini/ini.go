@@ -286,14 +286,20 @@ func (f *File) SetReferenceDefault(section, key, value string) {
 	f.defaults.Store([2]string{section, key}, &Key{sec: &Section{file: f, name: section}, name: key, value: value})
 }
 
+// isEmptyDefault is false for a key which is empty in the file, that one hides a top-level key with the same name
+func (k *Key) isEmptyDefault() bool {
+	return k.value == "" && k.sec.file.Section(k.sec.name) != k.sec
+}
+
 func (f *File) lookupReference(section, key string) *Key {
 	for name := range SectionAndParents(section) {
 		v, _ := f.defaults.Load([2]string{name, key})
-		if k, ok := v.(*Key); ok {
-			return k
-		}
-		if sec := f.Section(name); sec != nil && sec.Key(key) != nil {
+		k, _ := v.(*Key)
+		if sec := f.Section(name); sec != nil && sec.Key(key) != nil && (k == nil || k.isEmptyDefault()) {
 			return sec.Key(key)
+		}
+		if k != nil {
+			return k
 		}
 	}
 	return nil
@@ -458,7 +464,7 @@ func (k *Key) expand(visited []*Key) (value string, isCycle bool, err error) {
 			break
 		}
 		target := k.sec.file.lookupReference(k.sec.name, reference[1])
-		if target == nil || target == k || target.value == "" {
+		if target == nil || target == k || target.isEmptyDefault() {
 			target = cmp.Or(k.sec.file.lookupReference(DefaultSection, reference[1]), target)
 		}
 		if target == nil {

@@ -113,6 +113,12 @@ func TestConfigValidate(t *testing.T) {
 	require.ErrorContains(t, err, "has 1 errors and 0 warnings")
 	require.Contains(t, out, "error: Invalid [audit].RECORD_OUTPUT")
 
+	out, err = validate("[database]\nDB_TYPE = foo\n[log]\nMODE = console, fiel\n[oauth2]\nJWT_SECRET = short\n")
+	require.ErrorContains(t, err, "has 3 errors and 0 warnings")
+	require.Contains(t, out, "[database].DB_TYPE")
+	require.Contains(t, out, "[log.fiel]")
+	require.Contains(t, out, "[oauth2].JWT_SECRET")
+
 	deprecated := "[server]\nLFS_CONTENT_PATH = x\n"
 	out, err = validate(deprecated)
 	require.NoError(t, err)

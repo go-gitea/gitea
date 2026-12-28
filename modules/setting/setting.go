@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -251,6 +252,10 @@ func ValidateSettings() {
 	for _, sec := range CfgProvider.Section("queue").ChildSections() {
 		_ = GetQueueSettings(CfgProvider, strings.TrimPrefix(sec.Name(), "queue."))
 	}
+	if Database.Type != "" && !slices.Contains(SupportedDatabaseTypes, string(Database.Type)) {
+		LogStartupProblem(1, log.ERROR, "Unsupported `[database].DB_TYPE`: %q", Database.Type)
+	}
+	reportInvalidSecrets(CfgProvider)
 }
 
 func loadSettings() {
