@@ -108,7 +108,7 @@ func TestPullMergeQueue(t *testing.T) {
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, Index: 3})
 	require.NoError(t, git.ManagedConfigSet(ctx, repo, "core.hooksPath", t.TempDir()))
 	defer func() {
-		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithBareRepo(repo).RunWithStderr(ctx))
+		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithRepo(repo).RunWithStderr(ctx))
 	}()
 	protectMergeQueue(t)
 	headSHA, err := git.GetFullCommitID(ctx, repo, pr.GetGitHeadRefName())

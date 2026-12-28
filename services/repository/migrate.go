@@ -231,7 +231,7 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 			configName := fmt.Sprintf("remote.%s.fetch", mirrorModel.GetRemoteName())
 			stdout, _, err := gitcmd.NewCommand("config").
 				AddOptionValues("--add", configName, `+refs/tags/*:refs/tags/*`).
-				WithBareRepo(repo).RunStdString(ctx)
+				WithRepo(repo).RunStdString(ctx)
 			if err != nil {
 				log.Error("MigrateRepositoryGitData(git config --add <remote> +refs/tags/*:refs/tags/*) in %v: Stdout: %s\nError: %v", repo, stdout, err)
 				return repo, fmt.Errorf("error in MigrateRepositoryGitData(git config --add <remote> +refs/tags/*:refs/tags/*): %w", err)

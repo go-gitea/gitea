@@ -371,7 +371,7 @@ func TestGiteaUploadForkPullRequestHeadInRepository(t *testing.T) {
 	assert.False(t, uploader.gitRepo.IsBranchExist(ctx, "fork-owner/"+repo.DefaultBranch))
 	assert.True(t, dumpedPR.HeadUntrusted)
 	assert.Equal(t, headCommitID, dumpedPR.Head.SHA)
-	remotes, _, err := gitcmd.NewCommand("remote").WithBareRepo(repo).RunStdString(ctx)
+	remotes, _, err := gitcmd.NewCommand("remote").WithRepo(repo).RunStdString(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, strings.TrimSpace(remotes))
 }

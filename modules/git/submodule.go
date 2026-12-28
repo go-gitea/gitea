@@ -25,7 +25,7 @@ var (
 // This function is only for generating new repos based on existing template, the template couldn't be too large.
 func GetTemplateSubmoduleCommits(ctx context.Context, repo RepositoryFacade) (submoduleCommits []IndexObjectInfo, _ error) {
 	files, size := 0, int64(0)
-	cmd := gitcmd.NewCommand("ls-tree", "-r", "--long", "--", "HEAD").WithBareRepo(repo)
+	cmd := gitcmd.NewCommand("ls-tree", "-r", "--long", "--", "HEAD").WithRepo(repo)
 	err := gitcmd.RunWithScannerSplit(ctx, cmd, bufio.ScanLines, func(ctx gitcmd.Context, line []byte) error {
 		entry, err := parseLsTreeLine(line)
 		if err != nil {

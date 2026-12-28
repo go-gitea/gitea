@@ -69,7 +69,7 @@ func parseFileDiffHunk(header string) FileDiffHunk {
 
 // GetFileDiffHunks returns the changes of a file without context, an addition starts at the old line that follows it
 func GetFileDiffHunks(ctx context.Context, repo *Repository, startCommit, endCommit, path string) ([]FileDiffHunk, error) {
-	cmd := gitcmd.NewCommand("diff", "--unified=0", "--text").WithBareRepo(repo).
+	cmd := gitcmd.NewCommand("diff", "--unified=0", "--text").WithRepo(repo).
 		AddDynamicArguments(startCommit, endCommit).AddDashesAndLiteralPaths(path)
 	stdout, closeStdout := cmd.MakeStdoutPipe()
 	defer closeStdout()
@@ -102,7 +102,7 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 		files = append(files, file)
 	}
 
-	cmd := gitcmd.NewCommand().WithBareRepo(repo)
+	cmd := gitcmd.NewCommand().WithRepo(repo)
 	switch diffType {
 	case RawDiffNormal:
 		if len(startCommit) != 0 {

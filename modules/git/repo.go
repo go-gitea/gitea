@@ -162,7 +162,7 @@ func InitRepositoryLocal(ctx context.Context, localRepoPath string, bare bool, o
 // IsEmpty Check if repository is empty.
 func (repo *Repository) IsEmpty(ctx context.Context) (bool, error) {
 	stdout, _, err := gitcmd.NewCommand("rev-list", "-n", "1", "--all").
-		WithBareRepo(repo).
+		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
 		return true, fmt.Errorf("check empty: %w", err)
@@ -267,7 +267,7 @@ func Push(ctx context.Context, repo RepositoryFacade, opts PushOptions) error {
 	}
 	cmd.AddDashesAndList(remoteBranchArgs...)
 
-	stdout, stderr, err := cmd.WithEnv(opts.Env).WithTimeout(opts.Timeout).WithBareRepo(repo).RunStdString(ctx)
+	stdout, stderr, err := cmd.WithEnv(opts.Env).WithTimeout(opts.Timeout).WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		if strings.Contains(stderr, "non-fast-forward") {
 			return &ErrPushOutOfDate{StdOut: stdout, StdErr: stderr, Err: err}

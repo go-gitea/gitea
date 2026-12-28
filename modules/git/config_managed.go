@@ -13,7 +13,7 @@ import (
 func ManagedConfigAdd(ctx context.Context, repo RepositoryFacade, key, value string) error {
 	return LockConfigAndDo(ctx, repo, func(ctx context.Context) error {
 		_, _, err := gitcmd.NewCommand("config", "--add").
-			AddDynamicArguments(key, value).WithBareRepo(repo).RunStdString(ctx)
+			AddDynamicArguments(key, value).WithRepo(repo).RunStdString(ctx)
 		return err
 	})
 }
@@ -24,7 +24,7 @@ func ManagedConfigAdd(ctx context.Context, repo RepositoryFacade, key, value str
 func ManagedConfigSet(ctx context.Context, repo RepositoryFacade, key, value string) error {
 	return LockConfigAndDo(ctx, repo, func(ctx context.Context) error {
 		_, _, err := gitcmd.NewCommand("config").
-			AddDynamicArguments(key, value).WithBareRepo(repo).RunStdString(ctx)
+			AddDynamicArguments(key, value).WithRepo(repo).RunStdString(ctx)
 		return err
 	})
 }

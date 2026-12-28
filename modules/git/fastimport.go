@@ -108,7 +108,7 @@ func ForceFastImport(ctx context.Context, repo RepositoryFacade, commits []FastI
 	}
 	buf.WriteString("done\n")
 	_, _, err := gitcmd.NewCommand("fast-import").AddArguments("--force", "--done").
-		WithBareRepo(repo).WithStdinBytes(buf.Bytes()).
+		WithRepo(repo).WithStdinBytes(buf.Bytes()).
 		RunStdString(ctx)
 	return err
 }

@@ -241,7 +241,7 @@ func TestCompare(t *testing.T) {
 
 			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 31})
 			for _, branch := range []string{"diff", "patch", "feature.diff", "feature.patch"} {
-				_, _, err := gitcmd.NewCommand("branch").AddDynamicArguments(branch, "add-csv").WithBareRepo(repo).RunStdString(t.Context())
+				_, _, err := gitcmd.NewCommand("branch").AddDynamicArguments(branch, "add-csv").WithRepo(repo).RunStdString(t.Context())
 				require.NoError(t, err)
 			}
 
@@ -272,7 +272,7 @@ func TestCompare(t *testing.T) {
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
 		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: user2.ID, Name: "repo1"})
 
-		_, _, runErr := gitcmd.NewCommand("fast-import").WithBareRepo(repo1).WithStdinBytes([]byte(strings.TrimSpace(`
+		_, _, runErr := gitcmd.NewCommand("fast-import").WithRepo(repo1).WithStdinBytes([]byte(strings.TrimSpace(`
 commit refs/heads/unrelated-history
 committer User <user@example.com> 1714310400 +0000
 data 13

@@ -35,7 +35,7 @@ func CreateArchive(ctx context.Context, repo RepositoryFacade, repoName, format 
 		// although "git archive" already ensures the paths won't go outside the repo, we still clean them here for safety
 		cleanedPaths[i] = path.Clean(paths[i])
 	}
-	return cmd.AddDashesAndLiteralPaths(cleanedPaths...).WithStdoutCopy(target).WithBareRepo(repo).RunWithStderr(ctx)
+	return cmd.AddDashesAndLiteralPaths(cleanedPaths...).WithStdoutCopy(target).WithRepo(repo).RunWithStderr(ctx)
 }
 
 // CreateBundle create bundle content to the target path

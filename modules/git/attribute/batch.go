@@ -51,7 +51,7 @@ func NewBatchChecker(ctx context.Context, repo *git.Repository, treeish string, 
 	checker.stdOut = lw
 
 	cmd.WithEnv([]string{"GIT_FLUSH=1"}).
-		WithBareRepo(repo).
+		WithRepo(repo).
 		WithStdoutCopy(lw)
 
 	go func() {

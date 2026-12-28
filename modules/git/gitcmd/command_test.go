@@ -39,17 +39,17 @@ func TestMain(m *testing.M) {
 	os.Exit(testMain(m))
 }
 
-func TestWithBareRepo(t *testing.T) {
+func TestWithRepo(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, NewCommand("init", "--bare").WithDir(dir).RunWithStderr(t.Context()))
 	cmd := NewCommand("rev-parse", "--is-bare-repository").AddConfig("safe.bareRepository", "explicit")
-	out, _, err := cmd.WithBareRepo(gitrepo.RepositoryUnmanaged(dir)).RunStdString(t.Context())
+	out, _, err := cmd.WithRepo(gitrepo.RepositoryUnmanaged(dir)).RunStdString(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "true", strings.TrimSpace(out))
 
 	child := filepath.Join(dir, "invalid")
 	require.NoError(t, os.Mkdir(child, 0o755))
-	assert.Error(t, NewCommand("rev-parse", "--git-dir").WithBareRepo(gitrepo.RepositoryUnmanaged(child)).Run(t.Context()))
+	assert.Error(t, NewCommand("rev-parse", "--git-dir").WithRepo(gitrepo.RepositoryUnmanaged(child)).Run(t.Context()))
 }
 
 func TestRunWithContextStd(t *testing.T) {

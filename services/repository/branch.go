@@ -448,7 +448,7 @@ func findDefaultBranch(ctx context.Context, repo *repo_model.Repository, gitRepo
 			return "", err
 		}
 	}
-	stdout, _, err := gitcmd.NewCommand("for-each-ref", "--count=1", "--format=%(refname:strip=2)", git.BranchPrefix).WithBareRepo(repo).RunStdString(ctx)
+	stdout, _, err := gitcmd.NewCommand("for-each-ref", "--count=1", "--format=%(refname:strip=2)", git.BranchPrefix).WithRepo(repo).RunStdString(ctx)
 	return strings.TrimSuffix(stdout, "\n"), err
 }
 

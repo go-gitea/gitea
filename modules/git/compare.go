@@ -22,7 +22,7 @@ type DivergeObject struct {
 func GetDivergingCommits(ctx context.Context, repo RepositoryFacade, baseBranch, targetBranch string) (*DivergeObject, error) {
 	cmd := gitcmd.NewCommand("rev-list", "--count", "--left-right").
 		AddDynamicArguments(baseBranch + "..." + targetBranch).AddArguments("--")
-	stdout, _, err1 := cmd.WithBareRepo(repo).RunStdString(ctx)
+	stdout, _, err1 := cmd.WithRepo(repo).RunStdString(ctx)
 	if err1 != nil {
 		return nil, err1
 	}
@@ -52,7 +52,7 @@ func GetCommitIDsBetweenReverse(ctx context.Context, repo RepositoryFacade, star
 	if notRef != "" { // --not should be kept as the last parameter of git command, otherwise the result will be wrong
 		cmd.AddOptionValues("--not", notRef)
 	}
-	stdout, _, err := cmd.WithBareRepo(repo).RunStdString(ctx)
+	stdout, _, err := cmd.WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return nil, err
 	}

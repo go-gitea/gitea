@@ -36,13 +36,13 @@ func GetBranchCommitID(ctx context.Context, repo RepositoryFacade, branch string
 // SetDefaultBranch sets default branch of repository.
 func SetDefaultBranch(ctx context.Context, repo RepositoryFacade, name string) error {
 	_, _, err := gitcmd.NewCommand("symbolic-ref", "HEAD").
-		AddDynamicArguments(BranchPrefix + name).WithBareRepo(repo).RunStdString(ctx)
+		AddDynamicArguments(BranchPrefix + name).WithRepo(repo).RunStdString(ctx)
 	return err
 }
 
 // GetDefaultBranch gets default branch of repository.
 func GetDefaultBranch(ctx context.Context, repo RepositoryFacade) (string, error) {
-	stdout, _, err := gitcmd.NewCommand("symbolic-ref", "HEAD").WithBareRepo(repo).RunStdString(ctx)
+	stdout, _, err := gitcmd.NewCommand("symbolic-ref", "HEAD").WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -55,7 +55,7 @@ func GetDefaultBranch(ctx context.Context, repo RepositoryFacade) (string, error
 
 // IsReferenceExist returns true if given reference exists in the repository.
 func IsReferenceExist(ctx context.Context, repo RepositoryFacade, name string) bool {
-	_, _, err := gitcmd.NewCommand("show-ref", "--verify").AddDashesAndList(name).WithBareRepo(repo).RunStdString(ctx)
+	_, _, err := gitcmd.NewCommand("show-ref", "--verify").AddDashesAndList(name).WithRepo(repo).RunStdString(ctx)
 	return err == nil
 }
 
@@ -75,7 +75,7 @@ func DeleteBranch(ctx context.Context, repo RepositoryFacade, name string, force
 	}
 
 	cmd.AddDashesAndList(name)
-	_, _, err := cmd.WithBareRepo(repo).RunStdString(ctx)
+	_, _, err := cmd.WithRepo(repo).RunStdString(ctx)
 	return err
 }
 
@@ -84,12 +84,12 @@ func CreateBranch(ctx context.Context, repo RepositoryFacade, branch, oldbranchO
 	cmd := gitcmd.NewCommand("branch")
 	cmd.AddDashesAndList(branch, oldbranchOrCommit)
 
-	_, _, err := cmd.WithBareRepo(repo).RunStdString(ctx)
+	_, _, err := cmd.WithRepo(repo).RunStdString(ctx)
 	return err
 }
 
 // RenameBranch rename a branch
 func RenameBranch(ctx context.Context, repo RepositoryFacade, from, to string) error {
-	_, _, err := gitcmd.NewCommand("branch", "-m").AddDynamicArguments(from, to).WithBareRepo(repo).RunStdString(ctx)
+	_, _, err := gitcmd.NewCommand("branch", "-m").AddDynamicArguments(from, to).WithRepo(repo).RunStdString(ctx)
 	return err
 }

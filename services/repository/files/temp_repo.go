@@ -105,7 +105,7 @@ func (t *TemporaryUploadRepository) Init(ctx context.Context, objectFormatName s
 
 // SetDefaultIndex sets the git index to our HEAD
 func (t *TemporaryUploadRepository) SetDefaultIndex(ctx context.Context) error {
-	if err := gitcmd.NewCommand("read-tree", "HEAD").WithBareRepo(t.gitRepo).RunWithStderr(ctx); err != nil {
+	if err := gitcmd.NewCommand("read-tree", "HEAD").WithRepo(t.gitRepo).RunWithStderr(ctx); err != nil {
 		return fmt.Errorf("SetDefaultIndex: %w", err)
 	}
 	return nil
@@ -115,7 +115,7 @@ func (t *TemporaryUploadRepository) SetDefaultIndex(ctx context.Context) error {
 func (t *TemporaryUploadRepository) LsFiles(ctx context.Context, filenames ...string) ([]string, error) {
 	stdOut := new(bytes.Buffer)
 	if err := gitcmd.NewCommand("ls-files", "-z").AddDashesAndLiteralPaths(filenames...).
-		WithBareRepo(t.gitRepo).
+		WithRepo(t.gitRepo).
 		WithStdoutBuffer(stdOut).
 		RunWithStderr(ctx); err != nil {
 		return nil, fmt.Errorf("unable to run git ls-files for temporary repo of: %s, error: %w", t.repo.FullName(), err)
@@ -132,7 +132,7 @@ func (t *TemporaryUploadRepository) LsFiles(ctx context.Context, filenames ...st
 func (t *TemporaryUploadRepository) RemoveRecursivelyFromIndex(ctx context.Context, path string) error {
 	_, _, err := gitcmd.NewCommand("rm", "--cached", "-r").
 		AddDashesAndLiteralPaths(path).
-		WithBareRepo(t.gitRepo).
+		WithRepo(t.gitRepo).
 		RunStdBytes(ctx)
 	return err
 }
@@ -153,7 +153,7 @@ func (t *TemporaryUploadRepository) RemoveFilesFromIndex(ctx context.Context, fi
 	}
 
 	if err := gitcmd.NewCommand("update-index", "--remove", "-z", "--index-info").
-		WithBareRepo(t.gitRepo).
+		WithRepo(t.gitRepo).
 		WithStdinBytes(stdIn.Bytes()).
 		RunWithStderr(ctx); err != nil {
 		return fmt.Errorf("unable to update-index for temporary repo: %q, error: %w", t.repo.FullName(), err)
@@ -165,7 +165,7 @@ func (t *TemporaryUploadRepository) RemoveFilesFromIndex(ctx context.Context, fi
 func (t *TemporaryUploadRepository) HashObjectAndWrite(ctx context.Context, content io.Reader) (string, error) {
 	stdOut := new(bytes.Buffer)
 	if err := gitcmd.NewCommand("hash-object", "-w", "--stdin").
-		WithBareRepo(t.gitRepo).
+		WithRepo(t.gitRepo).
 		WithStdoutBuffer(stdOut).
 		WithStdinCopy(content).
 		RunWithStderr(ctx); err != nil {
@@ -178,7 +178,7 @@ func (t *TemporaryUploadRepository) HashObjectAndWrite(ctx context.Context, cont
 // AddObjectToIndex adds the provided object hash to the index with the provided mode and path
 func (t *TemporaryUploadRepository) AddObjectToIndex(ctx context.Context, mode, objectHash, objectPath string) error {
 	cmd := gitcmd.NewCommand("update-index", "--add", "--replace", "--cacheinfo").
-		AddDynamicArguments(mode + "," + objectHash + "," + objectPath).WithBareRepo(t.gitRepo)
+		AddDynamicArguments(mode + "," + objectHash + "," + objectPath).WithRepo(t.gitRepo)
 	if err := cmd.RunWithStderr(ctx); err != nil {
 		if matched, _ := regexp.MatchString(".*Invalid path '.*", err.Stderr()); matched {
 			return ErrFilePathInvalid{
@@ -193,7 +193,7 @@ func (t *TemporaryUploadRepository) AddObjectToIndex(ctx context.Context, mode, 
 
 // WriteTree writes the current index as a tree to the object db and returns its hash
 func (t *TemporaryUploadRepository) WriteTree(ctx context.Context) (string, error) {
-	stdout, _, err := gitcmd.NewCommand("write-tree").WithBareRepo(t.gitRepo).RunStdString(ctx)
+	stdout, _, err := gitcmd.NewCommand("write-tree").WithRepo(t.gitRepo).RunStdString(ctx)
 	if err != nil {
 		return "", fmt.Errorf("unable to write-tree in temporary repo for %s, error: %w", t.repo.FullName(), err)
 	}
@@ -210,7 +210,7 @@ func (t *TemporaryUploadRepository) GetLastCommitByRef(ctx context.Context, ref 
 	if ref == "" {
 		ref = "HEAD"
 	}
-	stdout, _, err := gitcmd.NewCommand("rev-parse").AddDynamicArguments(ref).WithBareRepo(t.gitRepo).RunStdString(ctx)
+	stdout, _, err := gitcmd.NewCommand("rev-parse").AddDynamicArguments(ref).WithRepo(t.gitRepo).RunStdString(ctx)
 	if err != nil {
 		return "", fmt.Errorf("unable to rev-parse ref %s in temporary repo for: %s, error: %w", ref, t.repo.FullName(), err)
 	}
@@ -318,7 +318,7 @@ func (t *TemporaryUploadRepository) CommitTree(ctx context.Context, opts *Commit
 	stdout := new(bytes.Buffer)
 	if err := cmdCommitTree.
 		WithEnv(env).
-		WithBareRepo(t.gitRepo).
+		WithRepo(t.gitRepo).
 		WithStdoutBuffer(stdout).
 		WithStdinBytes(message).
 		RunWithStderr(ctx); err != nil {
@@ -355,7 +355,7 @@ func (t *TemporaryUploadRepository) DiffIndex(ctx context.Context, oldContent, n
 	defer stdoutReaderClose()
 
 	err := cmd.WithTimeout(30 * time.Second).
-		WithBareRepo(t.gitRepo).
+		WithRepo(t.gitRepo).
 		WithPipelineFunc(func(ctx gitcmd.Context) error {
 			var diffErr error
 			diff, diffErr = gitdiff.ParsePatch(ctx, setting.Git.MaxGitDiffLines, setting.Git.MaxGitDiffLineCharacters, setting.Git.MaxGitDiffFiles, stdoutReader)

@@ -385,7 +385,7 @@ func serviceRPC(ctx *context.Context, service string) {
 	// set SSH_ORIGINAL_COMMAND to allow pre-receive and post-receive hooks
 	gitCmdEnvs := prepareGitCmdEnvs(ctx, h, "SSH_ORIGINAL_COMMAND="+service)
 	err := cmd.AddArguments(".").
-		WithBareRepo(h.getStorageRepo()).WithEnv(gitCmdEnvs).
+		WithRepo(h.getStorageRepo()).WithEnv(gitCmdEnvs).
 		WithStdinCopy(reqBody).
 		WithStdoutCopy(ctx.Resp).
 		RunWithStderr(ctx)
@@ -474,7 +474,7 @@ func GetInfoRefs(ctx *context.Context) {
 	}
 
 	cmd = cmd.AddArguments("--http-backend-info-refs", ".").WithEnv(gitCmdEnvs)
-	refs, _, err := cmd.WithBareRepo(repo).RunStdBytes(ctx)
+	refs, _, err := cmd.WithRepo(repo).RunStdBytes(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

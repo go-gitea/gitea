@@ -43,7 +43,7 @@ func TestDeployTokenGitHTTP(t *testing.T) {
 			pushURL := *u
 			pushURL.Path = "/" + repo.FullName() + ".git"
 			pushURL.User = url.UserPassword("deploy-token", readKey.Token)
-			_, _, err := gitcmd.NewCommand("push").AddDynamicArguments(pushURL.String(), "HEAD:refs/heads/read-token-push").WithBareRepo(repo).RunStdString(t.Context())
+			_, _, err := gitcmd.NewCommand("push").AddDynamicArguments(pushURL.String(), "HEAD:refs/heads/read-token-push").WithRepo(repo).RunStdString(t.Context())
 			require.Error(t, err)
 			assert.Contains(t, err.Stderr(), "User permission denied for writing.")
 		})

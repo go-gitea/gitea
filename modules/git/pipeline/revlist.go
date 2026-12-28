@@ -19,7 +19,7 @@ func RevListObjects(ctx context.Context, cmd *gitcmd.Command, repo git.Repositor
 	if baseSHA != "" {
 		cmd = cmd.AddArguments("--not").AddDynamicArguments(baseSHA)
 	}
-	return cmd.WithBareRepo(repo).RunWithStderr(ctx)
+	return cmd.WithRepo(repo).RunWithStderr(ctx)
 }
 
 // BlobsFromRevListObjects reads a RevListAllObjects and only selects blobs

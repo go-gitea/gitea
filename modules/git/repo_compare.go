@@ -32,7 +32,7 @@ func (repo *Repository) GetDiffNumChangedFiles(ctx context.Context, base, head s
 	cmd := gitcmd.NewCommand("diff", "-z", "--name-only").
 		AddDynamicArguments(base + separator + head).
 		AddArguments("--").
-		WithBareRepo(repo)
+		WithRepo(repo)
 
 	count := 0
 	err := gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
@@ -54,7 +54,7 @@ func GetDiffShortStat(ctx context.Context, repo RepositoryFacade, base, head str
 	stdout, _, err := gitcmd.NewCommand("diff", "--shortstat").
 		AddArguments(whitespaceBehavior...).
 		AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
-		AddDynamicArguments(base, head).WithBareRepo(repo).RunStdString(ctx)
+		AddDynamicArguments(base, head).WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func GetDiffShortStat(ctx context.Context, repo RepositoryFacade, base, head str
 // GetDiff generates and returns patch data between given revisions, optimized for human readability
 func (repo *Repository) GetDiff(ctx context.Context, compareArg string, w io.Writer) error {
 	return gitcmd.NewCommand("diff", "-p").AddDynamicArguments(compareArg).
-		WithBareRepo(repo).
+		WithRepo(repo).
 		WithStdoutCopy(w).
 		RunWithStderr(ctx)
 }
@@ -85,7 +85,7 @@ func (repo *Repository) GetDiff(ctx context.Context, compareArg string, w io.Wri
 func (repo *Repository) GetDiffBinary(ctx context.Context, compareArg string, w io.Writer) error {
 	return gitcmd.NewCommand("diff", "-p", "--binary", "--histogram").
 		AddDynamicArguments(compareArg).
-		WithBareRepo(repo).
+		WithRepo(repo).
 		WithStdoutCopy(w).
 		RunWithStderr(ctx)
 }
@@ -93,7 +93,7 @@ func (repo *Repository) GetDiffBinary(ctx context.Context, compareArg string, w 
 // GetPatch generates and returns format-patch data between given revisions, able to be used with `git apply`
 func (repo *Repository) GetPatch(ctx context.Context, compareArg string, w io.Writer) error {
 	return gitcmd.NewCommand("format-patch", "--binary", "--stdout").AddDynamicArguments(compareArg).
-		WithBareRepo(repo).
+		WithRepo(repo).
 		WithStdoutCopy(w).
 		RunWithStderr(ctx)
 }
@@ -113,7 +113,7 @@ func (repo *Repository) GetFilesChangedBetween(ctx context.Context, base, head s
 
 func getFilesChangedBetweenWithEnv(ctx context.Context, repo RepositoryFacade, base, head string, env []string) (ret []string, _ error) {
 	// don't use rename detection: when there are branch-protection or code-owner rules, old name and new name both should be checked
-	cmd := gitcmd.NewCommand("diff-tree", "--name-only", "--root", "--no-commit-id", "-r", "-z").WithBareRepo(repo).WithEnv(env)
+	cmd := gitcmd.NewCommand("diff-tree", "--name-only", "--root", "--no-commit-id", "-r", "-z").WithRepo(repo).WithEnv(env)
 	if IsEmptyObjectID(base) {
 		cmd.AddDynamicArguments(head)
 	} else {

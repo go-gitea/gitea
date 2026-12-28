@@ -228,7 +228,7 @@ func prepareTemporaryRepoForMerge(ctx *mergeContext) error {
 // getDiffTree returns a string containing all the files that were changed between headBranch and baseBranch
 // the filenames are escaped to fit the format required for .git/info/sparse-checkout
 func getDiffTree(ctx context.Context, repo git.RepositoryFacade, baseBranch, headBranch string, out io.Writer) error {
-	cmd := gitcmd.NewCommand("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root").WithBareRepo(repo).
+	cmd := gitcmd.NewCommand("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root").WithRepo(repo).
 		AddDynamicArguments(baseBranch, headBranch)
 	return gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
 		if len(chunk) == 0 {

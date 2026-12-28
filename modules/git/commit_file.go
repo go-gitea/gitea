@@ -34,7 +34,7 @@ var maxCommitFileStatusSize = 2 * 1024 * 1024
 // Only the first files are returned if the commit changes too many.
 func GetCommitFileStatus(ctx context.Context, repo RepositoryFacade, commitID string) (*CommitFileStatus, error) {
 	cmd := gitcmd.NewCommand("log", "--name-status", "-m", "--pretty=format:", "--first-parent", "--no-renames", "-z", "-1").
-		AddDynamicArguments(commitID).WithBareRepo(repo)
+		AddDynamicArguments(commitID).WithRepo(repo)
 	fileStatus := NewCommitFileStatus()
 	modifier, size := "", 0
 	err := gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {

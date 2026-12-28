@@ -46,7 +46,7 @@ type CheckAttributeOpts struct {
 func CheckAttributes(ctx context.Context, gitRepo *git.Repository, treeish string, opts CheckAttributeOpts) (map[string]*Attributes, error) {
 	stdout, _, err := checkAttrCommand(treeish, opts.Filenames, opts.Attributes).
 		WithEnv(append(os.Environ(), "GIT_FLUSH=1")).
-		WithBareRepo(gitRepo).
+		WithRepo(gitRepo).
 		RunStdBytes(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to run check-attr: %w", err)

@@ -277,8 +277,8 @@ func (c *Command) WithDir(dir string) *Command {
 	return c
 }
 
-// WithBareRepo targets a Git directory without searching parent directories.
-func (c *Command) WithBareRepo(repo gitrepo.RepositoryFacade) *Command {
+// WithRepo targets a Git directory without searching parent directories.
+func (c *Command) WithRepo(repo gitrepo.RepositoryFacade) *Command {
 	dir := gitrepo.RepoLocalPath(repo)
 	c.globalArgs = append(c.globalArgs, "--git-dir="+dir)
 	return c.WithDir(dir)

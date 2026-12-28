@@ -24,7 +24,7 @@ func (repo *Repository) AddRemote(ctx context.Context, name, url string, fetch b
 		cmd.AddArguments("-f")
 	}
 	_, _, err := cmd.AddDynamicArguments(name, url).
-		WithBareRepo(repo).
+		WithRepo(repo).
 		RunStdString(ctx)
 	return err
 }
@@ -113,7 +113,7 @@ func WalkShowRef(ctx context.Context, repo RepositoryFacade, extraArgs gitcmd.Tr
 	cmd := gitcmd.NewCommand(args...)
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
-	cmd.WithBareRepo(repo).
+	cmd.WithRepo(repo).
 		WithPipelineFunc(func(gitcmd.Context) error {
 			bufReader := bufio.NewReader(stdoutReader)
 			for i < skip {

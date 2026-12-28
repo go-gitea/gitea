@@ -63,7 +63,7 @@ func GetDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool
 	if useMergeBase {
 		cmd.AddArguments("--merge-base")
 	}
-	cmd.AddDynamicArguments(baseCommitID, headCommitID).WithBareRepo(gitRepo)
+	cmd.AddDynamicArguments(baseCommitID, headCommitID).WithRepo(gitRepo)
 	diffTree := &DiffTree{Files: []*DiffTreeRecord{}}
 	size := 0
 	err = gitcmd.RunWithScannerSplit(ctx, cmd, bufio.ScanLines, func(ctx gitcmd.Context, line []byte) error {

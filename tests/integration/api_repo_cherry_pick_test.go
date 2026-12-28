@@ -35,7 +35,7 @@ func TestAPICherryPickAndRevert(t *testing.T) {
 			Files:     []*files_service.ChangeRepoFile{{Operation: "rename", FromTreePath: "README.md", TreePath: "renamed.md"}},
 		})
 		require.NoError(t, err)
-		require.NoError(t, gitcmd.NewCommand("fast-import").WithBareRepo(repo1).WithStdinBytes(`commit refs/test/merge
+		require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(repo1).WithStdinBytes(`commit refs/test/merge
 author Original <original@example.com> 0 +0000
 committer Test <test@example.com> 0 +0000
 data 51

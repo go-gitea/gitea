@@ -107,7 +107,7 @@ func Test_resolveLicenses(t *testing.T) {
 	gitRepo, err := git.OpenRepositoryLocal(t.Context(), repoDir)
 	require.NoError(t, err)
 	defer gitRepo.Close()
-	require.NoError(t, gitcmd.NewCommand("config", "core.ignorecase", "false").WithBareRepo(gitRepo).RunWithStderr(t.Context()))
+	require.NoError(t, gitcmd.NewCommand("config", "core.ignorecase", "false").WithRepo(gitRepo).RunWithStderr(t.Context()))
 
 	resolve := func(message string, files ...git.FastImportFile) ([]repo_model.DetectedLicense, error) {
 		require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommand{{
