@@ -5,6 +5,8 @@ package structs
 
 import (
 	"time"
+
+	"gitea.dev/modules/optional"
 )
 
 // Release represents a repository release
@@ -82,10 +84,9 @@ type EditReleaseOption struct {
 	Target string `json:"target_commitish"`
 	// The new display title of the release
 	Title string `json:"name"`
-	// The new release notes or description
-	Note string `json:"body"`
-	// Whether to clear the release body. When true, body must be omitted or empty; otherwise the request returns 422.
-	ClearBody bool `json:"clear_body"`
+	// The new release notes or description, use null to remove them
+	// swagger:type string
+	Note optional.Option[*string] `json:"body,omitzero"`
 	// Whether to change the draft status
 	IsDraft *bool `json:"draft"`
 	// Whether to change the prerelease status
