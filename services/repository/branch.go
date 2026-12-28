@@ -737,15 +737,13 @@ func DeleteBranch(ctx context.Context, doer *user_model.User, repo *repo_model.R
 
 func deleteBranchSuccessPostProcess(doer *user_model.User, repo *repo_model.Repository, branchName string, branchCommit *git.Commit) {
 	objectFormat := git.ObjectFormatFromName(repo.ObjectFormatName)
-	if err := PushUpdates(
+	if err := PushUpdates(repo,
 		&repo_module.PushUpdateOptions{
-			RefFullName:  git.RefNameFromBranch(branchName),
-			OldCommitID:  branchCommit.ID.String(),
-			NewCommitID:  objectFormat.EmptyObjectID().String(),
-			PusherID:     doer.ID,
-			PusherName:   doer.Name,
-			RepoUserName: repo.OwnerName,
-			RepoName:     repo.Name,
+			RefFullName: git.RefNameFromBranch(branchName),
+			OldCommitID: branchCommit.ID.String(),
+			NewCommitID: objectFormat.EmptyObjectID().String(),
+			PusherID:    doer.ID,
+			PusherName:  doer.Name,
 		}); err != nil {
 		log.Error("PushUpdateOptions: %v", err)
 	}
