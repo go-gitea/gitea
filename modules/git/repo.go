@@ -59,6 +59,7 @@ func (repo *Repository) LogString() string {
 	return repo.repoFacade.LogString()
 }
 
+// OpenRepository expects repo to identify the Git directory, not the working tree.
 func OpenRepository(catFileBatchCtx context.Context, repo RepositoryFacade) (*Repository, error) {
 	repoPath := gitrepo.RepoLocalPath(repo)
 	exist, err := util.IsDir(repoPath)
@@ -79,7 +80,8 @@ func OpenRepository(catFileBatchCtx context.Context, repo RepositoryFacade) (*Re
 	return gitRepo, nil
 }
 
-// OpenRepositoryLocal opens a local Git directory (repo.git or repo/.git).
+// OpenRepositoryLocal opens a local Git directory. Pass the repository root for a bare
+// repository, or the .git directory for a regular checkout, not the working tree root.
 // Relative paths are resolved against the current working directory, not setting.RepoRootPath.
 func OpenRepositoryLocal(catFileBatchCtx context.Context, localPath string) (_ *Repository, err error) {
 	if !filepath.IsAbs(localPath) {
@@ -135,7 +137,8 @@ func IsRepoURLAccessible(ctx context.Context, url string, envs []string) bool {
 	return err == nil
 }
 
-// InitRepositoryLocal initializes a new Git repository.
+// InitRepositoryLocal initializes a bare repository at localRepoPath if bare is true.
+// Otherwise localRepoPath is the working tree root and Git creates .git inside it.
 func InitRepositoryLocal(ctx context.Context, localRepoPath string, bare bool, objectFormatName, initialBranch string) error {
 	err := os.MkdirAll(localRepoPath, os.ModePerm)
 	if err != nil {
@@ -186,7 +189,7 @@ type CloneRepoOptions struct {
 	Env           []string
 }
 
-// Clone clones original repository to target path.
+// Clone uses to as the Git directory for bare and mirror clones, or the working tree root otherwise.
 func Clone(ctx context.Context, from, to string, opts CloneRepoOptions) error {
 	toDir := path.Dir(to)
 	if err := os.MkdirAll(toDir, os.ModePerm); err != nil {

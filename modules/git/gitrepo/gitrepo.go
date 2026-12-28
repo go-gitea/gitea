@@ -115,6 +115,8 @@ func (r *repositoryManaged) GitRepoLocation() string {
 	return r.loc
 }
 
+// RepositoryManaged identifies a managed Git directory by ID and location.
+// Pass the Git directory, either absolute or relative to setting.RepoRootPath.
 func RepositoryManaged(id, loc string) RepositoryFacade {
 	return &repositoryManaged{id: id, loc: cleanRepoLocation(loc)}
 }
