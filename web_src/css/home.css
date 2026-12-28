@@ -48,7 +48,7 @@
   justify-content: space-between;
   background-color: var(--color-footer);
   border-top: 1px solid var(--color-secondary);
-  padding: 8px 20px;
+  padding: 6px 20px;
 }
 
 .page-footer .left-links {
@@ -81,19 +81,18 @@
 }
 
 /* the inner "theme-menu-item" carries the tooltip, so it gets the padding instead of the "item" */
-.page-footer .menu.theme-menu > .item {
-  padding: 0 !important;
+.ui.dropdown .menu.theme-menu > .item {
+  padding: 0;
 }
 
-.page-footer .menu.theme-menu > .item > .theme-menu-item {
-  padding: 11px 16px;
+.theme-menu > .item > .theme-menu-item {
+  padding: var(--menu-item-padding);
 }
 
 .page-footer .ui.dropdown .menu.language-menu,
 .page-footer .ui.dropdown .menu.theme-menu {
   max-height: min(500px, calc(100vh - 60px));
   overflow-y: auto;
-  margin-bottom: 10px;
 }
 
 @media (max-width: 880px) {

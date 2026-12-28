@@ -10,7 +10,6 @@ import (
 
 	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
@@ -70,25 +69,15 @@ func LinkAccount(ctx *context.Context) {
 	ctx.Data["user_name"] = uname
 	ctx.Data["email"] = email
 
-	if email != "" {
-		u, err := user_model.GetUserByEmail(ctx, email)
-		if err != nil && !user_model.IsErrUserNotExist(err) {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if u != nil {
-			ctx.Data["user_exists"] = true
-		}
-	} else if uname != "" {
-		u, err := user_model.GetUserByName(ctx, uname)
-		if err != nil && !user_model.IsErrUserNotExist(err) {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if u != nil {
-			ctx.Data["user_exists"] = true
-		}
+	_, err = user_model.GetUserByEmail(ctx, email)
+	if user_model.IsErrUserNotExist(err) && setting.Service.EnablePasswordSignInForm {
+		_, err = user_model.GetIndividualUserByName(ctx, uname)
 	}
+	if err != nil && !user_model.IsErrUserNotExist(err) {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["user_exists"] = err == nil
 
 	ctx.HTML(http.StatusOK, tplLinkAccount)
 }
@@ -101,7 +90,7 @@ func handleSignInError(ctx *context.Context, userName string, ptrForm any, tmpl 
 		ctx.RenderWithErrDeprecated(ctx.Tr("form.username_password_incorrect"), tmpl, ptrForm)
 	} else if user_model.IsErrUserProhibitLogin(err) {
 		ctx.Data["user_exists"] = true
-		log.Info("Failed authentication attempt for %s from %s: %v", userName, ctx.RemoteAddr(), err)
+		logFailedSignIn(ctx, userName, err)
 		ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 		ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
 	} else {

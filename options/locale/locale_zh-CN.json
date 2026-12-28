@@ -1673,7 +1673,6 @@
   "repo.issues.dependency.pr_no_dependencies": "未设置依赖工单。",
   "repo.issues.dependency.no_permission_1": "您没有读取 %d 依赖关系的权限",
   "repo.issues.dependency.no_permission_n": "您没有读取 %d 依赖关系的权限",
-  "repo.issues.dependency.no_permission.can_remove": "您没有读取此依赖关系的权限，但可以删除此依赖关系",
   "repo.issues.dependency.add": "添加依赖工单…",
   "repo.issues.dependency.cancel": "取消",
   "repo.issues.dependency.remove": "删除",

@@ -566,6 +566,9 @@ func getApprovalUsers(ctx context.Context, input *notifyInput, isForkPullRequest
 	if err := input.PullRequest.LoadIssue(ctx); err != nil {
 		return nil, fmt.Errorf("load pull request issue: %w", err)
 	}
+	if input.PullRequest.Issue.OriginalAuthor != "" { // posted by the user who migrated it, that doesn't vouch for the original author
+		return []*user_model.User{input.Doer, user_model.NewGhostUser()}, nil
+	}
 	if err := input.PullRequest.Issue.LoadPoster(ctx); err != nil {
 		return nil, fmt.Errorf("load pull request author: %w", err)
 	}

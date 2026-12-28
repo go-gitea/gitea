@@ -1353,7 +1353,6 @@
   "repo.issues.dependency.pr_no_dependencies": "未設定先決條件。",
   "repo.issues.dependency.no_permission_1": "您沒有權限讀取 %d 個先決條件",
   "repo.issues.dependency.no_permission_n": "您沒有權限讀取 %d 個先決條件",
-  "repo.issues.dependency.no_permission.can_remove": "您沒有權限讀取此先決條件，但可以移除此先決條件",
   "repo.issues.dependency.add": "加入先決條件...",
   "repo.issues.dependency.cancel": "取消",
   "repo.issues.dependency.remove": "移除",

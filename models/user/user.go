@@ -996,16 +996,6 @@ func UpdateUserCols(ctx context.Context, u *User, cols ...string) error {
 	return err
 }
 
-// UpdateUserColsNoAutoTime update user according special columns
-func UpdateUserColsNoAutoTime(ctx context.Context, u *User, cols ...string) error {
-	if err := ValidateUser(u, cols...); err != nil {
-		return err
-	}
-
-	_, err := db.GetEngine(ctx).ID(u.ID).Cols(cols...).NoAutoTime().Update(u)
-	return err
-}
-
 // UpdateAllUsersKeepActivityPrivate sets the activity visibility of all users, organizations excluded
 func UpdateAllUsersKeepActivityPrivate(ctx context.Context, keepActivityPrivate bool) error {
 	_, err := db.GetEngine(ctx).Where(builder.Neq{"keep_activity_private": keepActivityPrivate, "type": UserTypeOrganization}).
@@ -1418,19 +1408,13 @@ func GetIndividualUserByEmail(ctx context.Context, email string) (*User, error) 
 }
 
 func GetIndividualUserByPrimaryEmail(ctx context.Context, email string) (*User, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	if len(email) == 0 {
-		return nil, ErrUserNotExist{Name: email}
-	}
-
-	user, has, err := db.Get[User](ctx, builder.Eq{"email": email, "type": UserTypeIndividual})
+	primaryEmail, has, err := db.Get[EmailAddress](ctx, builder.Eq{"lower_email": strings.ToLower(email), "is_primary": true})
 	if err != nil {
 		return nil, err
-	}
-	if !has {
+	} else if !has {
 		return nil, ErrUserNotExist{Name: email}
 	}
-	return user, nil
+	return getUserByIDAndTypes(ctx, primaryEmail.UID, UserTypeIndividual)
 }
 
 func GetIndividualUserByLoginSource(ctx context.Context, loginType auth.Type, loginSource int64, loginName string) (*User, bool, error) {

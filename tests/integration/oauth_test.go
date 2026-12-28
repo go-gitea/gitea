@@ -150,7 +150,7 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 		{"FormUsesOtherUsersEmail", "new-user", user2.Email, "The email address is already used."},
 	} {
 		t.Run(form.name, func(t *testing.T) {
-			gothUser := goth.User{UserID: form.name, Email: "external@example.com"}
+			gothUser := goth.User{UserID: form.name, NickName: user2.Name, Email: "external@example.com"}
 			_, resp := signUp(t, gothUser, form.userName, form.email, http.StatusOK)
 			assert.Contains(t, resp.Body.String(), form.errMsg)
 			unittest.AssertNotExistsBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID}, unittest.OrderBy("external_id"))
@@ -158,9 +158,11 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 	}
 
 	t.Run("ExternalIdentityMatchesUser", func(t *testing.T) {
-		gothUser := goth.User{UserID: "user2-sub", Email: user2.Email}
-		session, _ := signUp(t, gothUser, user2.Name, user2.Email, http.StatusSeeOther)
-		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user2.ID}, unittest.OrderBy("external_id"))
+		user := &user_model.User{Name: "same-email", Email: "Same.Email@example.com"}
+		require.NoError(t, user_model.CreateUser(t.Context(), user, &user_model.Meta{}))
+		gothUser := goth.User{UserID: "same-email-sub", NickName: user2.Name, Email: "same.email@example.com"}
+		session, _ := signUp(t, gothUser, user2.Name, gothUser.Email, http.StatusSeeOther)
+		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user.ID}, unittest.OrderBy("external_id"))
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 	})
 }

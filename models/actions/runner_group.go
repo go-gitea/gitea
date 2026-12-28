@@ -156,31 +156,64 @@ func UpdateRunnerGroup(ctx context.Context, group *ActionRunnerGroup, includesAl
 		repoIDs = nil
 	}
 	repoIDs = container.SetOf(repoIDs...).Values()
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	return changeRunnerGroup(ctx, group, func(ctx context.Context) error {
 		group.IncludesAllRepositories = includesAllRepositories
-		if err := lockRunnerGroup(ctx, group); err != nil {
+		if _, err := db.GetEngine(ctx).ID(group.ID).Cols("includes_all_repositories").Update(group); err != nil {
 			return err
 		}
-		if err := setRunnerAccess(ctx, group, repoIDs); err != nil {
+		if err := db.DeleteBeans(ctx, &ActionRunnerAccess{GroupID: group.ID}); err != nil {
 			return err
 		}
-		if err := setRunnerGroupMembers(ctx, group, addRunnerIDs, removeRunnerIDs); err != nil {
+		if err := addRunnerAccess(ctx, group, repoIDs); err != nil {
+			return err
+		}
+		return setRunnerGroupMembers(ctx, group, addRunnerIDs, removeRunnerIDs)
+	})
+}
+
+func changeRunnerGroup(ctx context.Context, group *ActionRunnerGroup, change func(ctx context.Context) error) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		// a write locks the row, FOR UPDATE isn't portable across databases
+		if _, err := db.GetEngine(ctx).ID(group.ID).SetExpr("owner_id", "owner_id").Update(new(ActionRunnerGroup)); err != nil {
+			return err
+		}
+		exists, err := db.ExistByID[ActionRunnerGroup](ctx, group.ID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return util.NewNotExistErrorf("the runner group no longer exists")
+		}
+		if err := change(ctx); err != nil {
 			return err
 		}
 		return IncreaseTaskVersion(ctx, group.OwnerID, 0)
 	})
 }
 
-// lockRunnerGroup writes the row to lock it, FOR UPDATE isn't portable across databases
-func lockRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
-	if _, err := db.GetEngine(ctx).ID(group.ID).Cols("includes_all_repositories").Update(group); err != nil {
+func SetRunnerGroupRunners(ctx context.Context, group *ActionRunnerGroup, runnerIDs []int64) error {
+	return changeRunnerGroup(ctx, group, func(ctx context.Context) error {
+		if _, err := db.GetEngine(ctx).Where(builder.Eq{"group_id": group.ID}).NotIn("id", runnerIDs).Cols("group_id").Update(new(ActionRunner)); err != nil {
+			return err
+		}
+		return setRunnerGroupMembers(ctx, group, runnerIDs, nil)
+	})
+}
+
+func AddRunnerGroupRunner(ctx context.Context, group *ActionRunnerGroup, runnerID int64) error {
+	return changeRunnerGroup(ctx, group, func(ctx context.Context) error {
+		return setRunnerGroupMembers(ctx, group, []int64{runnerID}, nil)
+	})
+}
+
+func RemoveRunnerGroupRunner(ctx context.Context, group *ActionRunnerGroup, runnerID int64) error {
+	return changeRunnerGroup(ctx, group, func(ctx context.Context) error {
+		removed, err := db.GetEngine(ctx).Where(builder.Eq{"id": runnerID, "group_id": group.ID}).Cols("group_id").Update(new(ActionRunner))
+		if err == nil && removed == 0 {
+			return util.NewNotExistErrorf("runner is not in the runner group")
+		}
 		return err
-	}
-	exists, err := db.ExistByID[ActionRunnerGroup](ctx, group.ID)
-	if err != nil || exists {
-		return err
-	}
-	return util.NewNotExistErrorf("the runner group no longer exists")
+	})
 }
 
 func setRunnerGroupMembers(ctx context.Context, group *ActionRunnerGroup, addRunnerIDs, removeRunnerIDs []int64) error {
@@ -203,7 +236,7 @@ func setRunnerGroupMembers(ctx context.Context, group *ActionRunnerGroup, addRun
 	return err
 }
 
-func setRunnerAccess(ctx context.Context, group *ActionRunnerGroup, repoIDs []int64) error {
+func addRunnerAccess(ctx context.Context, group *ActionRunnerGroup, repoIDs []int64) error {
 	if len(repoIDs) > 0 {
 		inScopeCount, err := db.GetEngine(ctx).In("id", repoIDs).Count(&repo_model.Repository{OwnerID: group.OwnerID}) // a global group's zero OwnerID matches any owner
 		if err != nil {
@@ -212,9 +245,6 @@ func setRunnerAccess(ctx context.Context, group *ActionRunnerGroup, repoIDs []in
 		if inScopeCount != int64(len(repoIDs)) {
 			return util.NewPermissionDeniedErrorf("repository is outside the group's scope")
 		}
-	}
-	if err := db.DeleteBeans(ctx, &ActionRunnerAccess{GroupID: group.ID}); err != nil {
-		return err
 	}
 	rows := make([]*ActionRunnerAccess, 0, len(repoIDs))
 	for _, repoID := range repoIDs {
@@ -226,6 +256,26 @@ func setRunnerAccess(ctx context.Context, group *ActionRunnerGroup, repoIDs []in
 		}
 	}
 	return nil
+}
+
+func AddRunnerGroupRepo(ctx context.Context, group *ActionRunnerGroup, repoID int64) error {
+	return changeRunnerGroup(ctx, group, func(ctx context.Context) error {
+		selected, err := db.Exist[ActionRunnerAccess](ctx, builder.Eq{"group_id": group.ID, "repo_id": repoID})
+		if err != nil || selected {
+			return err
+		}
+		return addRunnerAccess(ctx, group, []int64{repoID})
+	})
+}
+
+func RemoveRunnerGroupRepo(ctx context.Context, group *ActionRunnerGroup, repoID int64) error {
+	return changeRunnerGroup(ctx, group, func(ctx context.Context) error {
+		removed, err := db.GetEngine(ctx).Where(builder.Eq{"group_id": group.ID, "repo_id": repoID}).Delete(new(ActionRunnerAccess))
+		if err == nil && removed == 0 {
+			return util.NewNotExistErrorf("repository is not selected for the runner group")
+		}
+		return err
+	})
 }
 
 func PruneRunnerAccessOutsideOwner(ctx context.Context, repoID int64) error {
@@ -274,10 +324,8 @@ func CreateRunnerGroup(ctx context.Context, ownerID int64, name string) (*Action
 }
 
 func DeleteRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
-	return db.WithTx(ctx, func(ctx context.Context) error {
-		if err := lockRunnerGroup(ctx, group); err != nil {
-			return err
-		}
+	// waiting jobs that selected an owner group by its bare name now select the global group of that name
+	return changeRunnerGroup(ctx, group, func(ctx context.Context) error {
 		hasRunners, err := db.Exist[ActionRunner](ctx, builder.Eq{"group_id": group.ID})
 		if err != nil {
 			return err
@@ -285,11 +333,7 @@ func DeleteRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
 		if hasRunners {
 			return util.NewInvalidArgumentErrorf("the runner group still has runners")
 		}
-		if err := db.DeleteBeans(ctx, &ActionRunnerGroup{ID: group.ID}, &ActionRunnerAccess{GroupID: group.ID}, &ActionRunnerToken{GroupID: group.ID}); err != nil {
-			return err
-		}
-		// waiting jobs that selected an owner group by its bare name now select the global group of that name
-		return IncreaseTaskVersion(ctx, group.OwnerID, 0)
+		return db.DeleteBeans(ctx, &ActionRunnerGroup{ID: group.ID}, &ActionRunnerAccess{GroupID: group.ID}, &ActionRunnerToken{GroupID: group.ID})
 	})
 }
 
@@ -306,14 +350,10 @@ func DeleteRunnerGroupsByOwner(ctx context.Context, ownerID int64) error {
 	})
 }
 
-func FindRunnerGroupRepos(ctx context.Context, group *ActionRunnerGroup) (repo_model.RepositoryList, error) {
-	cond := builder.Eq{"action_runner_access.group_id": group.ID}
+func FindRunnerGroupRepos(ctx context.Context, group *ActionRunnerGroup, opts db.ListOptions) (repo_model.RepositoryList, int64, error) {
+	cond := builder.In("id", builder.Select("repo_id").From("action_runner_access").Where(builder.Eq{"group_id": group.ID}))
 	if group.OwnerID != 0 {
-		cond["repository.owner_id"] = group.OwnerID // skips grants a concurrent transfer left behind
+		cond = cond.And(builder.Eq{"owner_id": group.OwnerID}) // skips grants a concurrent transfer left behind
 	}
-	var repos repo_model.RepositoryList
-	err := db.GetEngine(ctx).Cols("repository.id", "repository.owner_name", "repository.name").
-		Join("INNER", "action_runner_access", "action_runner_access.repo_id = repository.id").
-		Where(cond).Asc("repository.lower_name").Find(&repos)
-	return repos, err
+	return repo_model.SearchRepositoryByCondition(ctx, repo_model.SearchRepoOptions{ListOptions: opts, OrderBy: "lower_name ASC, id ASC"}, cond, false)
 }

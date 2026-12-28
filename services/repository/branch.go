@@ -749,15 +749,13 @@ func DeleteBranch(ctx context.Context, doer *user_model.User, repo *repo_model.R
 
 func deleteBranchSuccessPostProcess(doer *user_model.User, repo *repo_model.Repository, branchName string, branchCommit *git.Commit) {
 	objectFormat := git.ObjectFormatFromName(repo.ObjectFormatName)
-	if err := PushUpdates(
+	if err := PushUpdates(repo,
 		&repo_module.PushUpdateOptions{
-			RefFullName:  git.RefNameFromBranch(branchName),
-			OldCommitID:  branchCommit.ID.String(),
-			NewCommitID:  objectFormat.EmptyObjectID().String(),
-			PusherID:     doer.ID,
-			PusherName:   doer.Name,
-			RepoUserName: repo.OwnerName,
-			RepoName:     repo.Name,
+			RefFullName: git.RefNameFromBranch(branchName),
+			OldCommitID: branchCommit.ID.String(),
+			NewCommitID: objectFormat.EmptyObjectID().String(),
+			PusherID:    doer.ID,
+			PusherName:  doer.Name,
 		}); err != nil {
 		log.Error("PushUpdateOptions: %v", err)
 	}
@@ -908,7 +906,7 @@ func GetBranchDivergingInfo(ctx reqctx.RequestContext, baseRepo *repo_model.Repo
 }
 
 func DeleteBranchAfterMergeIfNeeded(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, pr *issues_model.PullRequest, userOption *bool) {
-	if shouldDelete, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, userOption, repo, pr); err != nil {
+	if shouldDelete, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, doer, userOption, repo, pr); err != nil {
 		log.Error("ShouldDeleteBranchAfterMerge: %v", err)
 	} else if shouldDelete {
 		if err := DeleteBranchAfterMerge(ctx, doer, pr.ID, nil); err != nil {

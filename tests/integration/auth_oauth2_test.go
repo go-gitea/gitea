@@ -335,17 +335,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				})
 				addOAuth2Source(t, tc.SourceName, newOIDCSource(srv, tc.IsAdmin, tc.IsRestricted))
 				unittest.AssertNotExistsBean(t, &user_model.User{Name: tc.SourceName})
-				session := emptyTestSession(t)
-				resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+tc.SourceName), http.StatusTemporaryRedirect)
-
-				location := resp.Header().Get("Location")
-				u, err := url.Parse(location)
-				require.NoError(t, err)
-				state := u.Query().Get("state")
-				require.NotEmpty(t, state, "redirect to OIDC provider must include state")
-
-				callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", tc.SourceName, url.QueryEscape(state))
-				session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+				session := doOIDCSignIn(t, tc.SourceName)
 
 				// Submit the form to create a new account
 				linkAccountResp := session.MakeRequest(t, NewRequest(t, "GET", "/user/link_account"), http.StatusOK)
@@ -476,6 +466,25 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		passcode, err := totp.GenerateCode(otpSecret, time.Now())
 		require.NoError(t, err)
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddBasicAuth(u.Name).SetHeader("X-Gitea-OTP", passcode), http.StatusOK)
+	})
+
+	t.Run("AutoRegistrationConflictAsksForLogin", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
+		defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
+		defer test.MockVariableValue(&setting.OAuth2Client.Username, setting.OAuth2UsernameEmail)()
+
+		for sourceName, tc := range map[string]struct{ email, activeTab string }{
+			"conflict-user-name":       {"user2@other.example", "auth-link-signin-tab"},
+			"conflict-org-name":        {"org3@other.example", "auth-link-signup-tab"},
+			"conflict-secondary-email": {"user101@example.com", "auth-link-signin-tab"},
+		} {
+			t.Run(sourceName, func(t *testing.T) {
+				addOAuth2Source(t, sourceName, newOIDCSource(newFakeOIDCServer(t, FakeOIDCConfig{Sub: sourceName, Email: tc.email}), false, false))
+				resp := doOIDCSignIn(t, sourceName).MakeRequest(t, NewRequest(t, "GET", "/user/link_account"), http.StatusOK)
+				AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `.item.active[data-tab="`+tc.activeTab+`"]`, true)
+				unittest.AssertCount(t, &user_model.ExternalLoginUser{ExternalID: sourceName}, 0)
+			})
+		}
 	})
 
 	// a security key must be challenged on every path that issues a session, not just the password login
@@ -621,7 +630,7 @@ func newFakeOIDCServer(t *testing.T, cfg FakeOIDCConfig) *httptest.Server {
 }
 
 // doOIDCSignIn runs a mock OIDC sign-in flow for the given auth source.
-func doOIDCSignIn(t *testing.T, sourceName string) {
+func doOIDCSignIn(t *testing.T, sourceName string) *TestSession {
 	t.Helper()
 	session := emptyTestSession(t)
 
@@ -638,6 +647,7 @@ func doOIDCSignIn(t *testing.T, sourceName string) {
 	// Step 3: simulate the provider redirecting back.
 	callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(state))
 	session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+	return session
 }
 
 // newOIDCSource is a helper function to create a configured OAuth2 source for testing

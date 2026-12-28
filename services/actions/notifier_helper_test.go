@@ -63,6 +63,7 @@ func TestIfNeedApproval(t *testing.T) {
 		{"fork PR with write permission does not need approval", forkRun, normalUser, alwaysWrite, noMerged, assert.False},
 		{"fork PR with merged PR but no write permission does not need approval", forkRun, normalUser, neverWrite, hasMerged, assert.False},
 		{"fork PR with no write and no merged PR needs approval", forkRun, normalUser, neverWrite, noMerged, assert.True},
+		{"fork PR by the ghost user is not trusted by its merged PRs", forkRun, user_model.NewGhostUser(), neverWrite, hasMerged, assert.True},
 		{"fork PR by the actions user is not trusted by its merged PRs", forkRun, user_model.NewActionsUser(), neverWrite, hasMerged, assert.True},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -114,6 +115,11 @@ func TestGetApprovalUsersAddsForkPullRequestAuthorUnlessDefaultBranchWorkflow(t 
 	approvalUsers, err = getApprovalUsers(t.Context(), &notifyInput{Doer: doer, PullRequest: pr, Event: webhook_module.HookEventIssueComment}, true)
 	require.NoError(t, err)
 	assert.Equal(t, []*user_model.User{doer}, approvalUsers)
+
+	pr.Issue.OriginalAuthor, pr.Issue.PosterID, pr.Issue.Poster = "someone", doer.ID, doer
+	approvalUsers, err = getApprovalUsers(t.Context(), &notifyInput{Doer: doer, PullRequest: pr, Event: webhook_module.HookEventPullRequest}, true)
+	require.NoError(t, err)
+	assert.Equal(t, []*user_model.User{doer, user_model.NewGhostUser()}, approvalUsers)
 }
 
 func TestFilteredWorkflowCommitStatusForForkPullRequest(t *testing.T) {

@@ -15,9 +15,9 @@ export type MermaidFrameMessage =
 function renderMermaid(source: string, target: Element) {
   const viewController = createElementFromHTML(html`
     <div class="view-controller auto-hide-control flex-text-block">
-      <button type="button" class="ui tiny compact icon button" data-control-action="zoom-in">${htmlRaw(svg('octicon-zoom-in', 12))}</button>
-      <button type="button" class="ui tiny compact icon button" data-control-action="reset">${htmlRaw(svg('octicon-sync', 12))}</button>
-      <button type="button" class="ui tiny compact icon button" data-control-action="zoom-out">${htmlRaw(svg('octicon-zoom-out', 12))}</button>
+      <button type="button" class="ui tiny icon button" data-control-action="zoom-in">${htmlRaw(svg('octicon-zoom-in', 12))}</button>
+      <button type="button" class="ui tiny icon button" data-control-action="reset">${htmlRaw(svg('octicon-sync', 12))}</button>
+      <button type="button" class="ui tiny icon button" data-control-action="zoom-out">${htmlRaw(svg('octicon-zoom-out', 12))}</button>
     </div>
   `);
 
@@ -26,7 +26,11 @@ function renderMermaid(source: string, target: Element) {
   iframe.style.height = '0';
   iframe.srcdoc = html`
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src *; style-src 'unsafe-inline'; img-src ${window.location.origin} data:">
-    <style>body { margin: 0; overflow: hidden; } #mermaid { display: block; margin: 0 auto; }</style>
+    <style>
+      body { margin: 0; overflow: hidden; }
+      #mermaid { display: block; margin: 0 auto; }
+      math { width: max-content; font-family: ${htmlRaw(getComputedStyle(document.documentElement).getPropertyValue('--fonts-math'))}; font-size-adjust: ex-height 0.52; }
+    </style>
     <body data-source="${source}" data-is-dark="${isDarkTheme()}"><script type="module" src="${mermaidFrameUri}"></script></body>
   `;
   const container = createElementFromAttrs('div', {class: 'mermaid-block tw-invisible'}, iframe, viewController);

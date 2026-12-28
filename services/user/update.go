@@ -9,8 +9,11 @@ import (
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	password_module "gitea.dev/modules/auth/password"
+	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -18,6 +21,7 @@ import (
 	"gitea.dev/modules/system"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
+	repo_service "gitea.dev/services/repository"
 )
 
 type UpdateOptionField[T any] struct {
@@ -55,7 +59,7 @@ type UpdateOptions struct {
 	Theme                        optional.Option[string]
 	DiffViewStyle                optional.Option[string]
 	AllowCreateOrganization      optional.Option[bool]
-	IsActive                     optional.Option[bool]
+	IsActive                     optional.Option[UpdateOptionField[bool]]
 	IsAdmin                      optional.Option[UpdateOptionField[bool]]
 	UserType                     optional.Option[user_model.UserType]
 	EmailNotificationsPreference optional.Option[string]
@@ -124,7 +128,15 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 	}
 
 	if opts.IsActive.Has() {
-		u.IsActive = opts.IsActive.Value()
+		isActive := opts.IsActive.Value()
+		if isActive.FromSync && isActive.FieldValue && !u.IsActive { // a sync must not activate an account that an admin deactivated
+			deactivated, err := user_model.GetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated)
+			if err != nil {
+				return err
+			}
+			isActive.FieldValue = deactivated != user_model.SettingAccountDeactivated
+		}
+		u.IsActive = isActive.FieldValue
 
 		cols = append(cols, "is_active")
 	}
@@ -197,8 +209,31 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		cols = append(cols, "last_login_unix")
 	}
 
-	if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
+	var repos repo_model.RepositoryList
+	if err := db.WithTx(ctx, func(ctx context.Context) (err error) {
+		if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
+			return err
+		}
+		if u.Visibility != oldVisibility {
+			if repos, err = updateReposForOwnerVisibility(ctx, u); err != nil {
+				return err
+			}
+		}
+		if u.IsActive == oldIsActive {
+			return nil
+		}
+		if u.IsActive {
+			return user_model.DeleteUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated)
+		}
+		// without it, an inactive account with an unconfirmed email is a pending registration that its user can activate
+		deactivated := util.Iif(opts.IsActive.Value().FromSync, user_model.SettingAccountDeactivatedSync, user_model.SettingAccountDeactivated)
+		return user_model.SetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated, deactivated)
+	}); err != nil {
 		return err
+	}
+
+	for _, repo := range repos { // the issue indexer stores whether a repository is public
+		issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
 	}
 
 	if u.IsActive != oldIsActive {
@@ -211,7 +246,8 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		audit.Record(ctx, audit_model.UserRestricted, u, "restricted", u.IsRestricted)
 	}
 	if u.Visibility != oldVisibility {
-		audit.Record(ctx, audit_model.UserVisibility, u, "old_visibility", oldVisibility.String(), "new_visibility", u.Visibility.String())
+		action := util.Iif(u.IsOrganization(), audit_model.OrganizationVisibility, audit_model.UserVisibility)
+		audit.Record(ctx, action, u, "old_visibility", oldVisibility.String(), "new_visibility", u.Visibility.String())
 	}
 	if u.Type != oldType {
 		audit.Record(ctx, audit_model.UserType, u, "user_type", u.Type.DisplayName())
@@ -221,6 +257,27 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 	}
 
 	return nil
+}
+
+// updateReposForOwnerVisibility returns the updated repositories without their forks, these depend on their own owners
+func updateReposForOwnerVisibility(ctx context.Context, owner *user_model.User) (repo_model.RepositoryList, error) {
+	repos, _, err := repo_model.GetUserRepositories(ctx, repo_model.SearchRepoOptions{OwnerID: owner.ID, Private: true, ListOptions: db.ListOptionsAll})
+	if err != nil {
+		return nil, err
+	}
+	for _, repo := range repos {
+		repo.Owner = owner
+		if err := repo_service.RemoveLegacyDaemonExport(ctx, repo); err != nil {
+			return nil, err
+		}
+		// an organization clears stars and watches like a repository that becomes private, users never did and it can't be undone
+		if owner.IsOrganization() && owner.Visibility.IsPrivate() {
+			if err := repo_service.MakeRepoActivityPrivate(ctx, repo.ID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return repos, nil
 }
 
 type UpdateAuthOptions struct {
