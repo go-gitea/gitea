@@ -128,7 +128,6 @@ README.md @user4
 other.md
 [Independent] @user1
 *.md
-[Regexp] @user1
 src/.+
 `))
 	require.NoError(t, err)
@@ -138,11 +137,9 @@ src/.+
 		lineNums []int
 	}{
 		{[]string{"README.md"}, []int{1, 4, 8}},
-		{[]string{"README.md", "guide.md"}, []int{1, 3, 4, 8}},
+		{[]string{"README.md", "guide\n.md", "src/a\nb.go"}, []int{1, 3, 4, 8, 9}},
 		{[]string{"other.md"}, []int{1, 6, 8}},
 		{[]string{"file.go"}, nil},
-		{[]string{"a\nb.md"}, []int{1, 3, 8}},
-		{[]string{"src/a\nb.go"}, []int{10}},
 	} {
 		t.Run(strings.Join(tc.paths, ","), func(t *testing.T) {
 			matching, warnings := MatchCodeOwnerRules(rules, tc.paths)

@@ -23,7 +23,7 @@ const (
 
 // HookOptions represents the options for the Hook calls
 type HookOptions struct {
-	RepoID int64 // the repository git was started for, its name can belong to another repository by now
+	RepoID int64
 	IsWiki bool
 
 	OldCommitIDs []string

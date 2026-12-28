@@ -42,10 +42,13 @@ func initPushQueue() error {
 	return nil
 }
 
-// PushUpdates adds a push update to push queue, each call must pass the same repo updates
-func PushUpdates(opts ...*repo_module.PushUpdateOptions) error {
+// PushUpdates adds the push updates of a repository to push queue
+func PushUpdates(repo *repo_model.Repository, opts ...*repo_module.PushUpdateOptions) error {
 	if len(opts) == 0 {
 		return nil
+	}
+	for _, opt := range opts {
+		opt.RepoID, opt.RepoUserName, opt.RepoName = repo.ID, repo.OwnerName, repo.Name
 	}
 	return pushQueue.Push(opts)
 }

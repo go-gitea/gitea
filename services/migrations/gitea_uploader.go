@@ -116,10 +116,6 @@ func (g *GiteaLocalUploader) CreateRepo(ctx context.Context, repo *base.Reposito
 	if err != nil {
 		return err
 	}
-	// the source server decides how long it takes to get here, meanwhile another run can have finished the migration
-	if !r.IsBeingMigrated() {
-		return fmt.Errorf("repository %d is not being migrated", r.ID)
-	}
 	r.DefaultBranch = repo.DefaultBranch
 	r.Description = repo.Description
 	r.Website = repo.Website

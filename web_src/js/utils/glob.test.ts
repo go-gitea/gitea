@@ -123,6 +123,7 @@ test('GlobCompiler', () => {
   expect(globCompile('*/**/x', '/').regexpPattern).toBe('^[^/]*/.*/x$');
   expect(globCompile('[a-b][^-\\]]', '/').regexpPattern).toBe('^[a-b][^-\\]]$');
   expect(globCompile('.+^$()|', '/').regexpPattern).toBe('^\\.\\+\\^\\$\\(\\)\\|$');
+  expect(globMatch('.gitea/workflows/a\nb.yml', '.gitea/**', './')).toBe(true);
 });
 
 test('GlobCompiler character class escapes', () => {
@@ -144,7 +145,6 @@ test('GlobCompiler character class escapes', () => {
       expect(globMatch(input, pattern, '/'), `${pattern}: ${input}`).toBe(false);
     }
   }
-  expect(globMatch('.gitea/workflows/a\nb.yml', '.gitea/**', './')).toBe(true);
   for (const pattern of ['[\\', '[a\\', '[\\]']) {
     expect(() => globCompile(pattern)).toThrow();
     expect(globMatch('a', pattern)).toBe(false);

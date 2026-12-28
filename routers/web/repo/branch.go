@@ -141,16 +141,13 @@ func RestoreBranchPost(ctx *context.Context) {
 	objectFormat := git.ObjectFormatFromName(ctx.Repo.Repository.ObjectFormatName)
 
 	// Don't return error below this
-	if err := repo_service.PushUpdates(
+	if err := repo_service.PushUpdates(ctx.Repo.Repository,
 		&repo_module.PushUpdateOptions{
-			RefFullName:  git.RefNameFromBranch(deletedBranch.Name),
-			OldCommitID:  objectFormat.EmptyObjectID().String(),
-			NewCommitID:  deletedBranch.CommitID,
-			PusherID:     ctx.Doer.ID,
-			PusherName:   ctx.Doer.Name,
-			RepoID:       ctx.Repo.Repository.ID,
-			RepoUserName: ctx.Repo.Owner.Name,
-			RepoName:     ctx.Repo.Repository.Name,
+			RefFullName: git.RefNameFromBranch(deletedBranch.Name),
+			OldCommitID: objectFormat.EmptyObjectID().String(),
+			NewCommitID: deletedBranch.CommitID,
+			PusherID:    ctx.Doer.ID,
+			PusherName:  ctx.Doer.Name,
 		}); err != nil {
 		log.Error("RestoreBranch: Update: %v", err)
 	}

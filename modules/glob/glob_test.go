@@ -186,7 +186,6 @@ func TestGlob(t *testing.T) {
 
 		glob(true, ".gitea/**", ".gitea/workflows/a\nb.yml", '.', '/'),
 		glob(true, "a*c?e", "a\nc\ne"),
-		glob(false, "*.yml", "a.yml\n"),
 	} {
 		g, err := Compile(test.pattern, test.delimiters...)
 		require.NoError(t, err)

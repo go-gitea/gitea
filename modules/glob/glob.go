@@ -197,7 +197,7 @@ func initGlobCompiler(g *globCompiler, pattern string, separators []rune) (Glob,
 		g.nonSeparatorChars = "."
 	}
 
-	g.builder.WriteString("(?s)^") // a file name can contain a line feed, "." must match it
+	g.builder.WriteString("(?s)^") // file names can contain line feeds
 	if err := g.compile(); err != nil {
 		return nil, err
 	}

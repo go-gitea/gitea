@@ -4,8 +4,6 @@
 package private
 
 import (
-	"net/http"
-
 	"gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/user"
@@ -17,42 +15,20 @@ import (
 
 // This file contains common functions relating to setting the Repository for the internal routes
 
-// RepoAssignment assigns the repository and git repository to the private context, the hook options must be bound before
+// RepoAssignment assigns the repository git was started for, the hook options must be bound before
 func RepoAssignment(ctx *gitea_context.PrivateContext) {
-	ownerName := ctx.PathParam("owner")
-	repoName := ctx.PathParam("repo")
-
-	repo := loadRepository(ctx, ownerName, repoName)
-	if ctx.Written() {
-		// Error handled in loadRepository
+	repo, err := repo_model.GetRepositoryByID(ctx, web.GetForm[*private.HookOptions](ctx).RepoID)
+	if err != nil {
+		ctx.PrivateInternalErrorf("Failed to get repository: %s/%s Error: %v", ctx.PathParam("owner"), ctx.PathParam("repo"), err)
 		return
 	}
 
-	// git still writes to the repository it was started for, even if that one was renamed and another one got its name
-	if opts := web.GetForm[*private.HookOptions](ctx); opts.RepoID != repo.ID {
-		ctx.PrivateUserErrorf(http.StatusConflict, "Repository %s/%s was renamed, transferred or replaced during the push", ownerName, repoName)
-		return
-	}
-
-	var err error
 	ctx.Repo = &gitea_context.Repository{Repository: repo}
 	ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
-		ctx.PrivateInternalErrorf("Failed to open repository: %s/%s Error: %v", ownerName, repoName, err)
+		ctx.PrivateInternalErrorf("Failed to open repository: %s Error: %v", repo.FullName(), err)
 		return
 	}
-}
-
-func loadRepository(ctx *gitea_context.PrivateContext, ownerName, repoName string) *repo_model.Repository {
-	repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, ownerName, repoName)
-	if err != nil {
-		ctx.PrivateInternalErrorf("Failed to get repository: %s/%s Error: %v", ownerName, repoName, err)
-		return nil
-	}
-	if repo.OwnerName == "" {
-		repo.OwnerName = ownerName
-	}
-	return repo
 }
 
 func loadContextDoerPermission(ctx *gitea_context.PrivateContext, userID int64, extDoerData string) bool {
