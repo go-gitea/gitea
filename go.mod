@@ -10,7 +10,7 @@ require (
 	gitea.com/lunny/dingtalk_webhook v0.0.0-20171025031554-e3534c89ef96
 	gitea.com/lunny/levelqueue v0.5.1
 	gitea.dev/actionslib v1.8.0
-	gitea.dev/sdk v1.5.2
+	gitea.dev/sdk v1.6.0
 	github.com/42wim/httpsig v1.3.0
 	github.com/42wim/sshsig v0.0.0-20260317195500-b9f38cf0d432
 	github.com/Azure/go-ntlmssp v0.1.1
@@ -25,8 +25,8 @@ require (
 	github.com/buildkite/terminal-to-html/v3 v3.18.0
 	github.com/caddyserver/certmagic v0.25.6
 	github.com/charmbracelet/git-lfs-transfer v0.1.1-0.20260812203852-971c0284dc33
-	github.com/coder/websocket v1.8.16
-	github.com/dlclark/regexp2/v2 v2.14.0
+	github.com/coder/websocket v1.8.17
+	github.com/dlclark/regexp2/v2 v2.16.0
 	github.com/dsnet/compress v0.0.2-0.20230904184137-39efe44ab707
 	github.com/dustin/go-humanize v1.1.0
 	github.com/editorconfig/editorconfig-core-go/v2 v2.7.0
@@ -62,8 +62,8 @@ require (
 	github.com/markbates/goth v1.82.0
 	github.com/mattn/go-isatty v0.0.24
 	github.com/mattn/go-sqlite3 v1.14.55
-	github.com/meilisearch/meilisearch-go v0.37.0
-	github.com/mholt/acmez/v3 v3.1.7
+	github.com/meilisearch/meilisearch-go v0.38.1
+	github.com/mholt/acmez/v3 v3.2.0
 	github.com/mholt/archives v0.1.5
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/microsoft/go-mssqldb v1.12.0
@@ -82,10 +82,10 @@ require (
 	github.com/syndtr/goleveldb v1.0.0
 	github.com/ulikunitz/xz v0.5.18
 	github.com/urfave/cli-docs/v3 v3.2.0
-	github.com/urfave/cli/v3 v3.15.2
+	github.com/urfave/cli/v3 v3.16.2
 	github.com/wneessen/go-mail v0.8.2
 	github.com/yuin/goldmark v1.8.8
-	gitlab.com/gitlab-org/api/client-go/v3 v3.68.0
+	gitlab.com/gitlab-org/api/client-go/v3 v3.71.0
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
@@ -101,7 +101,7 @@ require (
 	modernc.org/sqlite v1.64.0
 	mvdan.cc/xurls/v2 v2.7.0
 	xorm.io/builder v0.3.13
-	xorm.io/xorm v1.4.3
+	xorm.io/xorm v1.5.0
 )
 
 require (
@@ -109,7 +109,7 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/RoaringBitmap/roaring/v2 v2.18.2 // indirect
 	github.com/STARRY-S/zip v0.2.3 // indirect
-	github.com/andybalholm/brotli v1.2.7 // indirect
+	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/andybalholm/cascadia v1.3.5 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
