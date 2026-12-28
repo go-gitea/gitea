@@ -12,14 +12,16 @@ import (
 	"xorm.io/xorm/schemas"
 )
 
-const legacyJSONColumns = `
-SELECT 'ALTER TABLE ' || quote_ident(table_name) || ' ALTER COLUMN ' || quote_ident(column_name) || ' TYPE TEXT'
+const legacyPostgresColumns = `
+SELECT 'ALTER TABLE review ALTER COLUMN type TYPE INTEGER USING type::integer'
+UNION ALL
+SELECT 'ALTER TABLE ' || table_name || ' ALTER COLUMN ' || column_name || ' TYPE TEXT'
 FROM information_schema.columns
 WHERE table_schema = CURRENT_SCHEMA() AND data_type = 'json'
 	AND table_name IN ('external_login_user', 'pull_request', 'repo_unit', 'repository', 'review_state')`
 
 // indexes are only dropped, the sync after the migrations creates them again
-const legacyVarcharColumns = `
+const legacyMSSQLColumns = `
 WITH col AS (
 	SELECT c.object_id, c.column_id, c.default_object_id, c.max_length, c.is_nullable, QUOTENAME(c.name) AS name, 'ALTER TABLE ' + QUOTENAME(t.name) AS alter_table
 	FROM sys.columns c INNER JOIN sys.tables t ON t.object_id = c.object_id
@@ -51,7 +53,7 @@ SELECT statement FROM (
 	FROM idx WHERE is_primary_key = 1
 ) statements ORDER BY step`
 
-// RepairLegacyColumns gives columns created by old releases the values and types of a new install, which syncing the models never does
+// RepairLegacyColumns gives columns created by old releases the values and types of a new install
 func RepairLegacyColumns(_ctx context.Context, x base.EngineMigration) error {
 	for _, column := range []struct {
 		table, name string
@@ -67,20 +69,15 @@ func RepairLegacyColumns(_ctx context.Context, x base.EngineMigration) error {
 		}
 	}
 
+	var query string
 	switch x.Dialect().URI().DBType {
 	case schemas.POSTGRES:
-		if _, err := x.Exec("ALTER TABLE review ALTER COLUMN type TYPE INTEGER USING type::integer"); err != nil {
-			return err
-		}
-		return execGenerated(x, legacyJSONColumns)
+		query = legacyPostgresColumns
 	case schemas.MSSQL:
-		return execGenerated(x, legacyVarcharColumns)
+		query = legacyMSSQLColumns
 	default:
 		return nil
 	}
-}
-
-func execGenerated(x base.EngineMigration, query string) error {
 	return base.EngineTransaction(x, func(sess base.Session) error {
 		var statements []string
 		if err := sess.SQL(query).Find(&statements); err != nil {
