@@ -113,11 +113,12 @@ func TestConfigValidate(t *testing.T) {
 	require.ErrorContains(t, err, "has 1 errors and 0 warnings")
 	require.Contains(t, out, "error: Invalid [audit].RECORD_OUTPUT")
 
-	out, err = validate("[database]\nDB_TYPE = foo\n[log]\nMODE = console, fiel\n[oauth2]\nJWT_SECRET = short\n")
-	require.ErrorContains(t, err, "has 3 errors and 0 warnings")
+	out, err = validate("[database]\nDB_TYPE = foo\n[log]\nMODE = console, fiel\n[oauth2]\nJWT_SECRET = short\n[queue.mail]\nTYPE = nope\n[queue.mirror]\nTYPE = persistable-channel\n")
+	require.ErrorContains(t, err, "has 4 errors and 0 warnings")
 	require.Contains(t, out, "[database].DB_TYPE")
 	require.Contains(t, out, "[log.fiel]")
 	require.Contains(t, out, "[oauth2].JWT_SECRET")
+	require.Contains(t, out, "[queue.mail].TYPE")
 
 	deprecated := "[server]\nLFS_CONTENT_PATH = x\n"
 	out, err = validate(deprecated)
@@ -131,6 +132,9 @@ func TestConfigValidate(t *testing.T) {
 	require.Contains(t, out, "warn: Unknown config option `[service].DISABLE_REGISTRATOIN` in line 2")
 	require.Contains(t, out, "did you mean `[server].HTTP_PORT`?")
 	require.Contains(t, out, "warn: Unknown config option `[cron.update_mirrors].SCHEDUEL`")
+
+	_, err = validate("RUN_USER = other-user\n[security]\nINSTALL_LOCK = true\n")
+	require.NoError(t, err)
 
 	_, err = validate("[server]\nLFS_START_SERVER = true\n[security]\nINSTALL_LOCK = true\n")
 	require.NoError(t, err)

@@ -231,7 +231,6 @@ func (g *generator) run() error {
 }
 
 func main() {
-	_ = os.Setenv("GITEA_I_AM_BEING_UNSAFE_RUNNING_AS_ROOT", "true") // it only reads the defaults
 	g := &generator{comments: map[fieldName]string{}, options: map[string][]*setting.DeclaredOption{}, rendered: map[fieldName]bool{}}
 	if err := g.run(); err != nil {
 		log.Fatal(err)

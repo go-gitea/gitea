@@ -6,6 +6,8 @@ package setting
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
@@ -93,6 +95,18 @@ func GetQueueSettings(rootCfg ConfigProvider, name string) QueueSettings {
 	}
 
 	return cfg
+}
+
+func validateQueueSettings(rootCfg ConfigProvider) {
+	// "level" has some legacy aliases, all unknown types are used as "level" too
+	validTypes := []string{"", "level", "leveldb", "levelqueue", "persistable-channel", "channel", "redis", "dummy", "immediate"}
+	base := rootCfg.Section("queue")
+	for _, sec := range append(base.ChildSections(), base) {
+		_ = GetQueueSettings(rootCfg, strings.TrimPrefix(sec.Name(), "queue."))
+		if sec.HasKey("TYPE") && !slices.Contains(validTypes, sec.Key("TYPE").String()) {
+			LogStartupProblem(1, log.ERROR, "Invalid config option `[%s].TYPE`: %q, using \"level\" instead", sec.Name(), sec.Key("TYPE").String())
+		}
+	}
 }
 
 func LoadQueueSettings() {

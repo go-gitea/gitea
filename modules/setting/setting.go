@@ -112,9 +112,11 @@ func MustInstalled() {
 }
 
 func LoadCommonSettings() {
+	mustNotRunAsRoot(CfgProvider.Section(""))
 	if err := loadCommonSettingsFrom(CfgProvider); err != nil {
 		log.Fatal("Unable to load settings from config: %v", err)
 	}
+	mustCurrentRunUserMatch(CfgProvider) // it depends on the SSH config, only non-builtin SSH server requires this check
 }
 
 // loadCommonSettingsFrom loads common configurations from a configuration provider.
@@ -129,8 +131,6 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 	loadAuditFrom(cfg)
 	loadServerFrom(cfg)
 	loadSSHFrom(cfg)
-
-	mustCurrentRunUserMatch(cfg) // it depends on the SSH config, only non-builtin SSH server requires this check
 
 	loadOAuth2From(cfg)
 	loadSecurityFrom(cfg)
@@ -186,8 +186,6 @@ type rootOptions struct {
 }
 
 func loadRunModeFrom(rootCfg ConfigProvider) {
-	mustNotRunAsRoot(rootCfg.Section(""))
-
 	opts := rootOptions{AppName: "Gitea: Git with a cup of tea", RunMode: "prod"}
 	mustMapSetting(rootCfg, "", &opts)
 	AppName = opts.AppName
@@ -244,14 +242,15 @@ func LoadSettings() {
 	loadSettings()
 }
 
-// ValidateSettings loads the settings like at startup without writing anything, a fatal problem exits the process
+// ValidateSettings loads the settings like at startup without writing anything, a fatal problem exits the process.
+// It can run as any user, also as root in a container.
 func ValidateSettings() {
-	LoadCommonSettings()
+	if err := loadCommonSettingsFrom(CfgProvider); err != nil {
+		log.Fatal("Unable to load settings from config: %v", err)
+	}
 	validateLogSettings(CfgProvider)
 	loadSettings()
-	for _, sec := range CfgProvider.Section("queue").ChildSections() {
-		_ = GetQueueSettings(CfgProvider, strings.TrimPrefix(sec.Name(), "queue."))
-	}
+	validateQueueSettings(CfgProvider)
 	if Database.Type != "" && !slices.Contains(SupportedDatabaseTypes, string(Database.Type)) {
 		LogStartupProblem(1, log.ERROR, "Unsupported `[database].DB_TYPE`: %q", Database.Type)
 	}
