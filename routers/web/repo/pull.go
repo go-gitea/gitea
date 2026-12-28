@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	actions_model "gitea.dev/models/actions"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
@@ -285,6 +286,22 @@ type pullMergeBoxData struct {
 	WorkInProgressSection *pullMergeBoxSection
 }
 
+// FaviconStatus is the status badge of the page's favicon, like GitHub shows it
+func (d *pullMergeBoxData) FaviconStatus() string {
+	switch {
+	case d.IsQueued:
+		return "merge-queue"
+	case d.StatusCheckData == nil:
+		return ""
+	case d.StatusCheckData.count(statusCheckFailing, statusCheckCancelled) > 0:
+		return actions_model.StatusFailure.String()
+	case !d.StatusCheckData.AllPassed():
+		return actions_model.StatusWaiting.String()
+	default:
+		return actions_model.StatusSuccess.String()
+	}
+}
+
 // MergeFailureMessage is hook output, shown only to those who could merge
 func (d *pullMergeBoxData) MergeFailureMessage(comment *issues_model.Comment) string {
 	if !d.hasPermToMerge || comment.CommentMetaData == nil {
@@ -322,7 +339,6 @@ type pullRequestViewInfo struct {
 	ProtectedBranchRule *git_model.ProtectedBranch
 	MergeBoxData        *pullMergeBoxData
 
-	headCommitStatuses   []*git_model.CommitStatus
 	workInProgressPrefix string
 	queueEntry           *pull_model.MergeQueueEntry
 }
@@ -349,18 +365,6 @@ func (prInfo *pullRequestViewInfo) prepareViewInfo(ctx *context.Context, issue *
 		prInfo.prepareViewMergedPullInfo(ctx)
 	} else {
 		prInfo.prepareViewOpenPullInfo(ctx)
-	}
-	if ctx.Written() || issue.IsClosed || prInfo.CompareInfo.HeadCommitID == "" {
-		return
-	}
-
-	var err error
-	prInfo.headCommitStatuses, err = pull_service.GetLatestPullCommitStatuses(ctx, ctx.Repo.Repository.ID, prInfo.CompareInfo.HeadCommitID)
-	if err != nil {
-		log.Error("GetLatestPullCommitStatuses: %v", err)
-	}
-	if status := git_model.CalcCommitStatus(prInfo.headCommitStatuses); status != nil {
-		ctx.Data["PullCommitStatusState"] = status.State
 	}
 }
 
@@ -421,7 +425,10 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.C
 		pbRequiredContexts = prInfo.ProtectedBranchRule.StatusCheckContexts
 	}
 
-	commitStatuses := prInfo.headCommitStatuses
+	commitStatuses, err := pull_service.GetLatestPullCommitStatuses(ctx, ctx.Repo.Repository.ID, prInfo.CompareInfo.HeadCommitID)
+	if err != nil {
+		log.Error("GetLatestPullCommitStatuses: %v", err)
+	}
 
 	// Effective required contexts = branch-protection contexts + required scoped workflow checks.
 	requiredContexts := pbRequiredContexts

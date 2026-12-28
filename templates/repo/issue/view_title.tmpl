@@ -7,7 +7,6 @@
 	data-issue-index="{{$.Issue.Index}}"
 	data-issue-repo-link="{{$.RepoLink}}"
 ></div>
-{{if .PullCommitStatusState}}<div class="tw-hidden" data-global-init="initPullStatusFavicon" data-pull-commit-status="{{.PullCommitStatusState}}"></div>{{end}}
 <div class="issue-title-header">
 	{{$canEditIssueTitle := and (or .HasIssuesOrPullsWritePermission .IsIssuePoster) (not .Repository.IsArchived)}}
 	<div class="issue-title" id="issue-title-display">
