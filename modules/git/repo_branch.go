@@ -81,20 +81,6 @@ func (repo *Repository) GetBranchNames(ctx context.Context, skip, limit int) ([]
 	return callShowRef(ctx, repo, BranchPrefix, gitcmd.TrustedCmdArgs{BranchPrefix, "--sort=-version:committerdate:unix"}, skip, limit) // ":unix" avoids git dying on pre-epoch local dates, "version:" keeps the sort numeric
 }
 
-// WalkReferences walks all the references from the repository
-// refType should be empty, ObjectTag or ObjectBranch. All other values are equivalent to empty.
-func (repo *Repository) WalkReferences(ctx context.Context, refType ObjectType, skip, limit int, walkfn func(sha1, refname string) error) (int, error) {
-	var args gitcmd.TrustedCmdArgs
-	switch refType {
-	case ObjectTag:
-		args = gitcmd.TrustedCmdArgs{TagPrefix, "--sort=-version:taggerdate:unix"}
-	case ObjectBranch:
-		args = gitcmd.TrustedCmdArgs{BranchPrefix, "--sort=-version:committerdate:unix"}
-	}
-
-	return WalkShowRef(ctx, repo, args, skip, limit, walkfn)
-}
-
 // callShowRef return refs, if limit = 0 it will not limit
 func callShowRef(ctx context.Context, repo RepositoryFacade, trimPrefix string, extraArgs gitcmd.TrustedCmdArgs, skip, limit int) (branchNames []string, countAll int, err error) {
 	countAll, err = WalkShowRef(ctx, repo, extraArgs, skip, limit, func(_, branchName string) error {
