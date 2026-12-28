@@ -5,7 +5,6 @@ package user
 
 import (
 	stdCtx "context"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -87,8 +86,6 @@ func prepareUserNotificationsData(ctx *context.Context) {
 
 	notifications := activities_model.NotificationList(nls)
 
-	failCount := 0
-
 	repos, failures, err := notifications.LoadRepos(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -99,13 +96,11 @@ func prepareUserNotificationsData(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	failCount += len(failures)
-	notifications, failures, err = filterNotificationsByRepoAccess(ctx, ctx.Doer, notifications)
+	notifications, _, err = filterNotificationsByRepoAccess(ctx, ctx.Doer, notifications)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	failCount += len(failures)
 
 	failures, err = notifications.LoadIssues(ctx)
 	if err != nil {
@@ -119,7 +114,6 @@ func prepareUserNotificationsData(ctx *context.Context) {
 	}
 
 	notifications = notifications.Without(failures)
-	failCount += len(failures)
 
 	failures, err = notifications.LoadComments(ctx)
 	if err != nil {
@@ -127,11 +121,6 @@ func prepareUserNotificationsData(ctx *context.Context) {
 		return
 	}
 	notifications = notifications.Without(failures)
-	failCount += len(failures)
-
-	if failCount > 0 {
-		ctx.Flash.Error(fmt.Sprintf("ERROR: %d notifications were removed due to missing parts - check the logs", failCount))
-	}
 
 	var unreadNotificationIDs []int64
 	for _, n := range notifications {
