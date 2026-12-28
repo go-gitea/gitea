@@ -30,7 +30,7 @@ func Test_Checker(t *testing.T) {
 		})
 		assert.NoError(t, err)
 
-		tempRepo, err := git.OpenRepositoryLocal(t.Context(), filepath.Join(dir, ".git"))
+		tempRepo, err := git.OpenRepositoryWorktree(t.Context(), dir)
 		assert.NoError(t, err)
 		defer tempRepo.Close()
 

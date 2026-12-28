@@ -5,7 +5,6 @@ package convert
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -64,7 +63,7 @@ func TestGetActionWorkflow_FallbackRef(t *testing.T) {
 
 	repoDir := buildWorkflowTestRepo(t)
 
-	gitRepo, err := git.OpenRepositoryLocal(ctx, filepath.Join(repoDir, ".git"))
+	gitRepo, err := git.OpenRepositoryWorktree(ctx, repoDir)
 	require.NoError(t, err)
 	defer gitRepo.Close()
 

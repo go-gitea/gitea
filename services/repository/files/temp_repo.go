@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -78,11 +77,11 @@ func (t *TemporaryUploadRepository) Clone(ctx context.Context, branch string, ba
 		}
 		return fmt.Errorf("temp repo clone error: %w, %s", err, stderr)
 	}
-	gitDir := t.basePath
+	openRepo := git.OpenRepositoryLocal
 	if !bare {
-		gitDir = filepath.Join(gitDir, ".git")
+		openRepo = git.OpenRepositoryWorktree
 	}
-	gitRepo, err := git.OpenRepositoryLocal(ctx, gitDir)
+	gitRepo, err := openRepo(ctx, t.basePath)
 	if err != nil {
 		return err
 	}
@@ -95,7 +94,7 @@ func (t *TemporaryUploadRepository) Init(ctx context.Context, objectFormatName s
 	if err := git.InitRepositoryLocal(ctx, t.basePath, false, objectFormatName, ""); err != nil {
 		return err
 	}
-	gitRepo, err := git.OpenRepositoryLocal(ctx, filepath.Join(t.basePath, ".git"))
+	gitRepo, err := git.OpenRepositoryWorktree(ctx, t.basePath)
 	if err != nil {
 		return err
 	}

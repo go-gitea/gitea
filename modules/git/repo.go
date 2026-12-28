@@ -80,8 +80,8 @@ func OpenRepository(catFileBatchCtx context.Context, repo RepositoryFacade) (*Re
 	return gitRepo, nil
 }
 
-// OpenRepositoryLocal opens a local Git directory. Pass the repository root for a bare
-// repository, or the .git directory for a regular checkout, not the working tree root.
+// OpenRepositoryLocal opens a Git directory (repo.git or repo/.git).
+// For a working tree root, use OpenRepositoryWorktree instead.
 // Relative paths are resolved against the current working directory, not setting.RepoRootPath.
 func OpenRepositoryLocal(catFileBatchCtx context.Context, localPath string) (_ *Repository, err error) {
 	if !filepath.IsAbs(localPath) {
@@ -91,6 +91,12 @@ func OpenRepositoryLocal(catFileBatchCtx context.Context, localPath string) (_ *
 		}
 	}
 	return OpenRepository(catFileBatchCtx, gitrepo.RepositoryUnmanaged(localPath))
+}
+
+// OpenRepositoryWorktree opens a regular checkout by its working tree root.
+// Linked worktrees with a .git file are not supported.
+func OpenRepositoryWorktree(catFileBatchCtx context.Context, worktreePath string) (*Repository, error) {
+	return OpenRepositoryLocal(catFileBatchCtx, filepath.Join(worktreePath, ".git"))
 }
 
 func (repo *Repository) closeInternal() {
