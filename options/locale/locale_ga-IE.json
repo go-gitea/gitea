@@ -1687,7 +1687,6 @@
   "repo.issues.dependency.pr_no_dependencies": "Níl aon spleáchais leagtha síos.",
   "repo.issues.dependency.no_permission_1": "Níl cead agat spleáchas %d a léamh",
   "repo.issues.dependency.no_permission_n": "Níl cead agat spleáchais %d a léamh",
-  "repo.issues.dependency.no_permission.can_remove": "Níl cead agat an spleáchas seo a léamh ach is féidir leis an spleáchas seo a bhaint",
   "repo.issues.dependency.add": "Cuir spleáchas leis…",
   "repo.issues.dependency.cancel": "Cealaigh",
   "repo.issues.dependency.remove": "Bain",

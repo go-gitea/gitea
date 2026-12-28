@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/auth/password"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/timeutil"
@@ -90,6 +91,7 @@ func AccountPost(ctx *context.Context) {
 				return
 			}
 		} else {
+			_ = ctx.Session.Set(session.KeyPasswordSalt, ctx.Doer.Salt)
 			ctx.Flash.Success(ctx.Tr("settings.change_password_success"))
 		}
 	}

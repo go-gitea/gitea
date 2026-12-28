@@ -116,7 +116,7 @@ func AddPullRequestToMergeQueue(ctx *context.APIContext) {
 	if !checkPullMergeable(ctx, pr, pull_service.MergeCheckTypeGeneral, pb.MergeQueue.MergeMethod, false) {
 		return
 	}
-	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, nil, ctx.Repo.Repository, pr)
+	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, ctx.Doer, nil, ctx.Repo.Repository, pr)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return

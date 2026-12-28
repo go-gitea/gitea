@@ -37,7 +37,7 @@ jobs:
           - "389:389"
           - "636:636"
       s3:
-        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+        image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
         env:
           RUSTFS_ACCESS_KEY: 123456
           RUSTFS_SECRET_KEY: 12345678
@@ -73,7 +73,7 @@ jobs:
           - "389:389"
           - "636:636"
       s3:
-        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+        image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
         env:
           RUSTFS_ACCESS_KEY: 123456
           RUSTFS_SECRET_KEY: 12345678
@@ -108,6 +108,7 @@ jobs:
           # sqlite driver can contain large amount of Golang code, so don't use race detector for it, otherwise, extremely slow
           GOTEST_FLAGS: -timeout=40m
           TAGS: bindata
+          TEST_PROCESSES: 3
 
   test-unit:
     if: needs.files-changed.outputs.backend == 'true'
@@ -125,13 +126,13 @@ jobs:
         ports:
           - "9200:9200"
       meilisearch:
-        image: getmeili/meilisearch:v1@sha256:88f2a08eb9532cc54a60d8fd014a23bf5cfda33d0c01ecbbaca9b4b463e17466
+        image: getmeili/meilisearch:v1@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
         env:
           MEILI_ENV: development # disable auth
         ports:
           - "7700:7700"
       redis:
-        image: redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53
+        image: redis:8@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
         options: >- # wait until redis has started
           --health-cmd "redis-cli ping"
           --health-interval 5s
@@ -140,7 +141,7 @@ jobs:
         ports:
           - 6379:6379
       s3:
-        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+        image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
         env:
           RUSTFS_ACCESS_KEY: 123456
           RUSTFS_SECRET_KEY: 12345678
@@ -266,6 +267,7 @@ jobs:
         run: GITEA_TEST_DATABASE=mysql make test-integration
         env:
           TAGS: bindata
+          TEST_PROCESSES: 3
 
   test-mssql:
     if: needs.files-changed.outputs.backend == 'true'
@@ -299,3 +301,4 @@ jobs:
         timeout-minutes: 50
         env:
           TAGS: bindata
+          TEST_PROCESSES: 3

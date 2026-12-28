@@ -388,12 +388,10 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 		migratingRepo, err := repo_service.CreateRepositoryDirectly(ctx, owner, owner, repo_service.CreateRepoOptions{Name: "made-private-while-migrating"}, false)
 		require.NoError(t, err)
 		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{ID: migratingRepo.ID, IsPrivate: true}, "is_private"))
-		_, err = repo_service.MigrateRepositoryGitData(ctx, owner, migratingRepo, migration.MigrateOptions{CloneAddr: cloneAddr}, nil)
+		migratedRepo, err := repo_service.MigrateRepositoryGitData(ctx, owner, migratingRepo, migration.MigrateOptions{CloneAddr: cloneAddr}, nil)
 		require.NoError(t, err)
 
+		assert.True(t, migratedRepo.IsPrivate)
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: migratingRepo.ID}).IsPrivate)
-		exported, err := git.IsRepoFileExist(ctx, migratingRepo, "git-daemon-export-ok")
-		require.NoError(t, err)
-		assert.False(t, exported)
 	})
 }

@@ -72,7 +72,6 @@
 }
 
 .repository.actions .ui.vertical.menu details.scoped-workflow-group > .item {
-  display: flex;
   padding-left: 2.5em;
 }
 .scoped-workflow-group > .item > .gt-ellipsis {
@@ -83,7 +82,6 @@
 .repository.actions .ui.vertical.menu details.scoped-workflow-group > summary {
   justify-content: flex-start;
   gap: var(--gap-block);
-  padding: 0.92857143em 1.14285714em;
 }
 .repository.actions .ui.vertical.menu details.scoped-workflow-group > summary::after {
   order: 1;
@@ -134,13 +132,13 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--gap-block);
 }
 
 .action-info-summary-title {
   display: flex;
   align-items: center;
-  gap: 0.5em;
+  gap: var(--gap-block);
 }
 
 .action-info-summary-title-text {
@@ -156,10 +154,9 @@
 }
 
 .action-info-summary .ui.button {
-  margin: 0;
   white-space: nowrap;
 }
 
 .ui.vertical.menu .artifact-preview-item {
-  padding-left: calc(1em + var(--depth, 0) * 1.25em);
+  padding-left: calc(var(--control-padding-inline) + var(--depth, 0) * 1.25em);
 }

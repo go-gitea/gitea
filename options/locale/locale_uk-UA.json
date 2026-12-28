@@ -1362,7 +1362,6 @@
   "repo.issues.dependency.pr_no_dependencies": "Залежностей не встановлено.",
   "repo.issues.dependency.no_permission_1": "У вас немає дозволу на читання %d залежності",
   "repo.issues.dependency.no_permission_n": "Ви не маєте дозволу на читання %d залежностей",
-  "repo.issues.dependency.no_permission.can_remove": "Ви не маєте дозволу на читання цієї залежності, але можете видалити її.",
   "repo.issues.dependency.add": "Додати залежність…",
   "repo.issues.dependency.cancel": "Відмінити",
   "repo.issues.dependency.remove": "Видалити",

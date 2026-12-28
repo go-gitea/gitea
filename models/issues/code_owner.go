@@ -218,7 +218,7 @@ func parseCodeOwnersLine(tokens []string, lookup *codeOwnerLookup) (rule *CodeOw
 	// and the regex is already anchored with ^...$, so the "/" is redundant.
 	pattern := strings.TrimPrefix(tokens[0], "!")
 	pattern = strings.TrimPrefix(pattern, "/")
-	expr := fmt.Sprintf("^%s$", pattern)
+	expr := fmt.Sprintf("(?s)^%s$", pattern) // file names can contain line feeds
 
 	// To make life easier, we support glob expressions if the pattern contains a "*" or "/*" (e.g. "*.md" or "docs/*.md")
 	// However, "src/test\\..*\\.js" is still the only way because "src/test.*.js" can't be used as a glob at the moment.

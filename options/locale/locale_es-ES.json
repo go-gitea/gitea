@@ -1207,7 +1207,6 @@
   "repo.issues.dependency.pr_no_dependencies": "No se han establecido dependencias.",
   "repo.issues.dependency.no_permission_1": "No tienes permiso para leer la dependencia %d",
   "repo.issues.dependency.no_permission_n": "No tienes permiso para leer las dependencias %d",
-  "repo.issues.dependency.no_permission.can_remove": "No tienes permiso para leer esta dependencia, pero puedes eliminarla",
   "repo.issues.dependency.add": "Añadir dependencia…",
   "repo.issues.dependency.cancel": "Cancelar",
   "repo.issues.dependency.remove": "Eliminar",
