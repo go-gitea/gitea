@@ -6,7 +6,6 @@
   updated_unix: 0
   next_update_unix: 0
   lfs_enabled: false
-  lfs_endpoint: ""
 
 -
   id: 2
@@ -16,7 +15,6 @@
   updated_unix: 0
   next_update_unix: 0
   lfs_enabled: false
-  lfs_endpoint: ""
 
 -
   id: 3
@@ -26,7 +24,6 @@
   updated_unix: 0
   next_update_unix: 0
   lfs_enabled: false
-  lfs_endpoint: ""
 
 -
   id: 4
@@ -36,7 +33,6 @@
   updated_unix: 0
   next_update_unix: 0
   lfs_enabled: false
-  lfs_endpoint: ""
 
 -
   id: 5
@@ -46,6 +42,5 @@
   updated_unix: 0
   next_update_unix: 0
   lfs_enabled: false
-  lfs_endpoint: ""
 
 # DO NOT add more test data in the fixtures, test case should prepare their own test data separately and clearly

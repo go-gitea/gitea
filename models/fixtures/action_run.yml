@@ -16,8 +16,6 @@
   stopped: 1683636626
   created: 1683636108
   updated: 1683636626
-  need_approval: 0
-  approved_by: 0
 -
   id: 792
   title: "update actions"
@@ -36,8 +34,6 @@
   stopped: 1683636626
   created: 1683636108
   updated: 1683636626
-  need_approval: 0
-  approved_by: 0
 -
   id: 793
   title: "job output"
@@ -56,8 +52,6 @@
   stopped: 1683636626
   created: 1683636108
   updated: 1683636626
-  need_approval: 0
-  approved_by: 0
 -
   id: 794
   title: "job output"
@@ -76,8 +70,6 @@
   stopped: 1683636626
   created: 1683636108
   updated: 1683636626
-  need_approval: 0
-  approved_by: 0
 -
   id: 802
   title: "workflow run list"
@@ -96,8 +88,6 @@
   stopped: 1683636626
   created: 1683636108
   updated: 1683636626
-  need_approval: 0
-  approved_by: 0
 -
   id: 803
   title: "workflow run list for user"
@@ -116,8 +106,6 @@
   stopped: 1683636626
   created: 1683636108
   updated: 1683636626
-  need_approval: 0
-  approved_by: 0
 
 -
   id: 795
@@ -137,7 +125,5 @@
   stopped: 1683636626
   created: 1683636108
   updated: 1683636626
-  need_approval: 0
-  approved_by: 0
 
 # DO NOT add more test data in the fixtures, test case should prepare their own test data separately and clearly
