@@ -26,7 +26,12 @@ const (
 	classChanged = "rich-diff-changed"
 
 	documentDiffTimeout = 2 * time.Second
+
+	tokenMemorySize    = 192 // estimated memory of a token with its keys
+	ancestorMemorySize = 24  // a pointer and a string header for each ancestor of a token
 )
+
+var maxDocumentDiffMemorySize int64 = 128 * 1024 * 1024
 
 var blockClasses = map[string]string{
 	classAdded:   "rich-diff-block-added",
@@ -45,7 +50,7 @@ func Diff(oldHTML, newHTML string, normalizeLink func(string) string) (template.
 	if err != nil {
 		return "", err
 	}
-	d := &differ{normalizeLink: normalizeLink, dmp: diffmatchpatch.New(), keys: map[*html.Node]string{}, deadline: time.Now().Add(documentDiffTimeout)}
+	d := &differ{normalizeLink: normalizeLink, dmp: diffmatchpatch.New(), keys: map[*html.Node]string{}, deadline: time.Now().Add(documentDiffTimeout), budget: maxDocumentDiffMemorySize}
 
 	var sb strings.Builder
 	for _, result := range d.diffBlocks(oldNodes, newNodes, false) {
@@ -59,7 +64,7 @@ func Diff(oldHTML, newHTML string, normalizeLink func(string) string) (template.
 			}
 		}
 	}
-	if time.Now().After(d.deadline) {
+	if d.budget < 0 || time.Now().After(d.deadline) {
 		return "", util.ErrContentTooLarge
 	}
 	return template.HTML(sb.String()), nil
@@ -75,6 +80,12 @@ type differ struct {
 	keys          map[*html.Node]string
 
 	deadline time.Time
+	budget   int64
+}
+
+func (d *differ) spend(size int) bool {
+	d.budget -= int64(size)
+	return d.budget >= 0
 }
 
 type unit struct {
@@ -297,8 +308,11 @@ var (
 var identityAttrs = map[atom.Atom]string{atom.Img: "src", atom.Input: "type"}
 
 func (d *differ) tokenize(nodes []*html.Node, lines bool) (ret []token) {
-	var walk func(node *html.Node, chain []*html.Node, sigs []string)
-	walk = func(node *html.Node, chain []*html.Node, sigs []string) {
+	var walk func(node *html.Node, chain []*html.Node, sigs []string, size int)
+	walk = func(node *html.Node, chain []*html.Node, sigs []string, size int) {
+		if !d.spend(size) {
+			return
+		}
 		switch {
 		case node.Type == html.TextNode:
 			parts := strings.Lines(node.Data)
@@ -306,6 +320,9 @@ func (d *differ) tokenize(nodes []*html.Node, lines bool) (ret []token) {
 				parts = slices.Values(wordRegexp.FindAllString(node.Data, -1))
 			}
 			for part := range parts {
+				if !d.spend(size) {
+					return
+				}
 				identity := "\x00" + util.Iif(!lines && isSpace(part), " ", part)
 				ret = append(ret, token{text: part, chain: chain, sigs: sigs, identity: identity, full: identity})
 			}
@@ -319,13 +336,17 @@ func (d *differ) tokenize(nodes []*html.Node, lines bool) (ret []token) {
 			ret = append(ret, tok)
 		default:
 			chain, sigs = append(slices.Clip(chain), node), append(slices.Clip(sigs), d.startTagKey(node))
+			size += ancestorMemorySize
+			for _, attr := range node.Attr {
+				size += len(attr.Val)
+			}
 			for child := range node.ChildNodes() {
-				walk(child, chain, sigs)
+				walk(child, chain, sigs, size)
 			}
 		}
 	}
 	for _, node := range nodes {
-		walk(node, nil, nil)
+		walk(node, nil, nil, tokenMemorySize)
 	}
 	return ret
 }
@@ -527,7 +548,7 @@ func (d *differ) align(oldKeys, newKeys []string, cleanup bool, fn func(typ diff
 		}
 	}
 	d.dmp.DiffTimeout = time.Until(d.deadline)
-	if d.dmp.DiffTimeout <= 0 || len(oldKeys) == 0 || len(newKeys) == 0 {
+	if d.budget < 0 || d.dmp.DiffTimeout <= 0 || len(oldKeys) == 0 || len(newKeys) == 0 {
 		emit(diffmatchpatch.DiffDelete, len(oldKeys))
 		emit(diffmatchpatch.DiffInsert, len(newKeys))
 		return
