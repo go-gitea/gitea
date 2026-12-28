@@ -457,6 +457,119 @@
             "$ref": "#/responses/error"
           }
         }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace the runners of a global runner group",
+        "operationId": "adminSetRunnerGroupRunners",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetActionRunnerGroupRunnersOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}/runners/{runner_id}": {
+      "put": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Move a runner into a global runner group",
+        "operationId": "adminAddRunnerGroupRunner",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner",
+            "name": "runner_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Return a runner of a global runner group to the default group",
+        "operationId": "adminRemoveRunnerGroupRunner",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner",
+            "name": "runner_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
       }
     },
     "/admin/actions/runners": {
@@ -3066,6 +3179,140 @@
         "responses": {
           "200": {
             "$ref": "#/responses/RunnerList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Replace the runners of a runner group of an organization",
+        "operationId": "orgSetRunnerGroupRunners",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetActionRunnerGroupRunnersOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/runners/{runner_id}": {
+      "put": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Move a runner into a runner group of an organization",
+        "operationId": "orgAddRunnerGroupRunner",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner",
+            "name": "runner_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Return a runner of a runner group of an organization to the default group",
+        "operationId": "orgRemoveRunnerGroupRunner",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner",
+            "name": "runner_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -26580,6 +26827,7 @@
       "type": "object",
       "properties": {
         "allows_public_repositories": {
+          "description": "Always true, a group can't exclude public repositories",
           "type": "boolean",
           "x-go-name": "AllowsPublicRepositories"
         },
@@ -35751,6 +35999,25 @@
             "format": "int64"
           },
           "x-go-name": "SelectedRepositoryIDs"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "SetActionRunnerGroupRunnersOption": {
+      "description": "SetActionRunnerGroupRunnersOption options when replacing the runners of a runner group",
+      "type": "object",
+      "required": [
+        "runners"
+      ],
+      "properties": {
+        "runners": {
+          "description": "IDs of the runners to move into the group, its other runners return to the default group",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "Runners"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"

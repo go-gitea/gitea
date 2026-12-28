@@ -261,7 +261,8 @@ type ActionRunnerGroup struct {
 	Visibility RunnerGroupVisibility `json:"visibility"`
 	Default    bool                  `json:"default"`
 	// Inherited is true for global groups listed for an organization
-	Inherited                bool   `json:"inherited"`
+	Inherited bool `json:"inherited"`
+	// Always true, a group can't exclude public repositories
 	AllowsPublicRepositories bool   `json:"allows_public_repositories"`
 	RunnersURL               string `json:"runners_url"`
 }
@@ -301,6 +302,13 @@ type SetActionRunnerGroupRepositoriesOption struct {
 	// IDs of the repositories that can use the group, an empty list removes all of them
 	// required: true
 	SelectedRepositoryIDs []int64 `json:"selected_repository_ids" binding:"Required"`
+}
+
+// SetActionRunnerGroupRunnersOption options when replacing the runners of a runner group
+type SetActionRunnerGroupRunnersOption struct {
+	// IDs of the runners to move into the group, its other runners return to the default group
+	// required: true
+	Runners []int64 `json:"runners" binding:"Required"`
 }
 
 // ActionScopedWorkflowSource represents a repository registered as a scoped workflow source

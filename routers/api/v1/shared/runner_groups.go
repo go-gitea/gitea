@@ -195,6 +195,9 @@ func CreateRunnerGroup(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 	ownerID := runnerGroupsOwnerID(ctx)
 	form := web.GetForm[*api.CreateActionRunnerGroupOption](ctx)
+	if !checkRunnersExist(ctx, ownerID, form.Runners) {
+		return
+	}
 	group, err := db.WithTx2(ctx, func(ctx gocontext.Context) (*actions_model.ActionRunnerGroup, error) {
 		group, err := actions_model.CreateRunnerGroup(ctx, ownerID, strings.TrimSpace(form.Name))
 		if err != nil {
@@ -265,21 +268,20 @@ func EditRunnerGroup(ctx *context.APIContext) {
 	//     "$ref": "#/responses/RunnerGroup"
 	//   default:
 	//     "$ref": "#/responses/error"
-	ownerID := runnerGroupsOwnerID(ctx)
-	group := getOwnedRunnerGroup(ctx, ownerID, ctx.PathParamInt64("runner_group_id"))
+	group := getOwnedRunnerGroup(ctx)
 	if group == nil {
 		return
 	}
 	form := web.GetForm[*api.EditActionRunnerGroupOption](ctx)
 	includesAll := form.Visibility == api.RunnerGroupVisibilityAll
-	if form.Visibility != "" && includesAll != group.IncludesAllRepositories { // an unchanged "selected" must keep the selected repositories
+	if form.Visibility != "" && includesAll != group.IncludesAllRepositories { // sending "selected" again keeps the selection
 		if err := actions_model.UpdateRunnerGroup(ctx, group, includesAll, nil, nil, nil); err != nil {
 			ctx.APIErrorAuto(err)
 			return
 		}
-		audit.RecordScopedByID(ctx, ownerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
+		audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
 	}
-	ctx.JSON(http.StatusOK, convert.ToActionRunnerGroup(group, ownerID, runnerGroupsURL(ctx, ownerID)))
+	ctx.JSON(http.StatusOK, convert.ToActionRunnerGroup(group, group.OwnerID, runnerGroupsURL(ctx, group.OwnerID)))
 }
 
 func DeleteRunnerGroup(ctx *context.APIContext) {
@@ -319,8 +321,7 @@ func DeleteRunnerGroup(ctx *context.APIContext) {
 	//     "$ref": "#/responses/empty"
 	//   default:
 	//     "$ref": "#/responses/error"
-	ownerID := runnerGroupsOwnerID(ctx)
-	group := getOwnedRunnerGroup(ctx, ownerID, ctx.PathParamInt64("runner_group_id"))
+	group := getOwnedRunnerGroup(ctx)
 	if group == nil {
 		return
 	}
@@ -328,7 +329,7 @@ func DeleteRunnerGroup(ctx *context.APIContext) {
 		ctx.APIErrorAuto(err)
 		return
 	}
-	audit.RecordScopedByID(ctx, ownerID, 0, audit.RunnerGroupRemove, "runner_group", group.Name)
+	audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupRemove, "runner_group", group.Name)
 	ctx.Status(http.StatusNoContent)
 }
 
@@ -389,25 +390,17 @@ func ListRunnerGroupRepositories(ctx *context.APIContext) {
 	//     "$ref": "#/responses/RunnerGroupRepositoryList"
 	//   default:
 	//     "$ref": "#/responses/error"
-	group := getOwnedRunnerGroup(ctx, runnerGroupsOwnerID(ctx), ctx.PathParamInt64("runner_group_id"))
+	group := getOwnedRunnerGroup(ctx)
 	if group == nil {
 		return
 	}
-	groupRepos, err := actions_model.FindRunnerGroupRepos(ctx, group)
+	repos, total, err := actions_model.FindRunnerGroupRepos(ctx, group, utils.GetListOptions(ctx))
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	listOptions := utils.GetListOptions(ctx)
-	page := util.PaginateSlice(groupRepos, listOptions.Page, listOptions.PageSize)
-	repos, err := repo_model.GetRepositoriesMapByIDs(ctx, page.IDs())
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	res := &api.ActionRunnerGroupRepositoriesResponse{TotalCount: int64(len(groupRepos)), Entries: make([]*api.Repository, len(page))}
-	for i, groupRepo := range page {
-		repo := repos[groupRepo.ID]
+	res := &api.ActionRunnerGroupRepositoriesResponse{TotalCount: total, Entries: make([]*api.Repository, len(repos))}
+	for i, repo := range repos {
 		permission, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
 		if err != nil {
 			ctx.APIErrorInternal(err)
@@ -479,12 +472,7 @@ func SetRunnerGroupRepositories(ctx *context.APIContext) {
 		return
 	}
 	form := web.GetForm[*api.SetActionRunnerGroupRepositoriesOption](ctx)
-	if err := actions_model.UpdateRunnerGroup(ctx, group, false, form.SelectedRepositoryIDs, nil, nil); err != nil {
-		ctx.APIErrorAuto(err)
-		return
-	}
-	audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
-	ctx.Status(http.StatusNoContent)
+	respondRunnerGroupChange(ctx, group, actions_model.UpdateRunnerGroup(ctx, group, false, form.SelectedRepositoryIDs, nil, nil))
 }
 
 func AddRunnerGroupRepository(ctx *context.APIContext) {
@@ -544,15 +532,7 @@ func AddRunnerGroupRepository(ctx *context.APIContext) {
 	if group == nil {
 		return
 	}
-	added, err := actions_model.AddRunnerGroupRepo(ctx, group, ctx.PathParamInt64("repository_id"))
-	if err != nil {
-		ctx.APIErrorAuto(err)
-		return
-	}
-	if added {
-		audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
-	}
-	ctx.Status(http.StatusNoContent)
+	respondRunnerGroupChange(ctx, group, actions_model.AddRunnerGroupRepo(ctx, group, ctx.PathParamInt64("repository_id")))
 }
 
 func RemoveRunnerGroupRepository(ctx *context.APIContext) {
@@ -612,12 +592,7 @@ func RemoveRunnerGroupRepository(ctx *context.APIContext) {
 	if group == nil {
 		return
 	}
-	if err := actions_model.RemoveRunnerGroupRepo(ctx, group, ctx.PathParamInt64("repository_id")); err != nil {
-		ctx.APIErrorAuto(err)
-		return
-	}
-	audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
-	ctx.Status(http.StatusNoContent)
+	respondRunnerGroupChange(ctx, group, actions_model.RemoveRunnerGroupRepo(ctx, group, ctx.PathParamInt64("repository_id")))
 }
 
 func ListRunnerGroupRunners(ctx *context.APIContext) {
@@ -689,6 +664,188 @@ func ListRunnerGroupRunners(ctx *context.APIContext) {
 	}
 }
 
+func SetRunnerGroupRunners(ctx *context.APIContext) {
+	// swagger:operation PUT /orgs/{org}/actions/runner-groups/{runner_group_id}/runners organization orgSetRunnerGroupRunners
+	// ---
+	// summary: Replace the runners of a runner group of an organization
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: org
+	//   in: path
+	//   description: name of the organization
+	//   type: string
+	//   required: true
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: body
+	//   in: body
+	//   required: true
+	//   schema:
+	//     "$ref": "#/definitions/SetActionRunnerGroupRunnersOption"
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	// swagger:operation PUT /admin/actions/runner-groups/{runner_group_id}/runners admin adminSetRunnerGroupRunners
+	// ---
+	// summary: Replace the runners of a global runner group
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: body
+	//   in: body
+	//   required: true
+	//   schema:
+	//     "$ref": "#/definitions/SetActionRunnerGroupRunnersOption"
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+	group := getOwnedRunnerGroup(ctx)
+	if group == nil {
+		return
+	}
+	form := web.GetForm[*api.SetActionRunnerGroupRunnersOption](ctx)
+	if checkRunnersExist(ctx, group.OwnerID, form.Runners) {
+		respondRunnerGroupChange(ctx, group, actions_model.SetRunnerGroupRunners(ctx, group, form.Runners))
+	}
+}
+
+func AddRunnerGroupRunner(ctx *context.APIContext) {
+	// swagger:operation PUT /orgs/{org}/actions/runner-groups/{runner_group_id}/runners/{runner_id} organization orgAddRunnerGroupRunner
+	// ---
+	// summary: Move a runner into a runner group of an organization
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: org
+	//   in: path
+	//   description: name of the organization
+	//   type: string
+	//   required: true
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: runner_id
+	//   in: path
+	//   description: id of the runner
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	// swagger:operation PUT /admin/actions/runner-groups/{runner_group_id}/runners/{runner_id} admin adminAddRunnerGroupRunner
+	// ---
+	// summary: Move a runner into a global runner group
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: runner_id
+	//   in: path
+	//   description: id of the runner
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+	group, runnerID := getOwnedRunnerGroup(ctx), ctx.PathParamInt64("runner_id")
+	if group != nil && checkRunnersExist(ctx, group.OwnerID, []int64{runnerID}) {
+		respondRunnerGroupChange(ctx, group, actions_model.AddRunnerGroupRunner(ctx, group, runnerID))
+	}
+}
+
+func RemoveRunnerGroupRunner(ctx *context.APIContext) {
+	// swagger:operation DELETE /orgs/{org}/actions/runner-groups/{runner_group_id}/runners/{runner_id} organization orgRemoveRunnerGroupRunner
+	// ---
+	// summary: Return a runner of a runner group of an organization to the default group
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: org
+	//   in: path
+	//   description: name of the organization
+	//   type: string
+	//   required: true
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: runner_id
+	//   in: path
+	//   description: id of the runner
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	// swagger:operation DELETE /admin/actions/runner-groups/{runner_group_id}/runners/{runner_id} admin adminRemoveRunnerGroupRunner
+	// ---
+	// summary: Return a runner of a global runner group to the default group
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: runner_id
+	//   in: path
+	//   description: id of the runner
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+	if group := getOwnedRunnerGroup(ctx); group != nil {
+		respondRunnerGroupChange(ctx, group, actions_model.RemoveRunnerGroupRunner(ctx, group, ctx.PathParamInt64("runner_id")))
+	}
+}
+
 func CreateRunnerGroupRegistrationToken(ctx *context.APIContext) {
 	// swagger:operation POST /orgs/{org}/actions/runner-groups/{runner_group_id}/registration-token organization orgCreateRunnerGroupRegistrationToken
 	// ---
@@ -739,7 +896,7 @@ func CreateRunnerGroupRegistrationToken(ctx *context.APIContext) {
 		GetRegistrationToken(ctx, ownerID, 0)
 		return
 	}
-	group := getOwnedRunnerGroup(ctx, ownerID, groupID)
+	group := getOwnedRunnerGroup(ctx)
 	if group == nil {
 		return
 	}
@@ -794,9 +951,9 @@ func getVisibleRunnerGroup(ctx *context.APIContext, ownerID int64) *actions_mode
 	return groups[0]
 }
 
-// getOwnedRunnerGroup excludes the default group and the global groups an organization inherits, it can use but not manage them
-func getOwnedRunnerGroup(ctx *context.APIContext, ownerID, groupID int64) *actions_model.ActionRunnerGroup {
-	group, exists, err := db.Get[actions_model.ActionRunnerGroup](ctx, builder.Eq{"id": groupID, "owner_id": ownerID})
+// getOwnedRunnerGroup excludes the default and inherited groups, they can't be managed here
+func getOwnedRunnerGroup(ctx *context.APIContext) *actions_model.ActionRunnerGroup {
+	group, exists, err := db.Get[actions_model.ActionRunnerGroup](ctx, builder.Eq{"id": ctx.PathParamInt64("runner_group_id"), "owner_id": runnerGroupsOwnerID(ctx)})
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return nil
@@ -807,14 +964,31 @@ func getOwnedRunnerGroup(ctx *context.APIContext, ownerID, groupID int64) *actio
 	return group
 }
 
-// getSelectedRunnerGroup refuses a group serving all repositories, its selection would have no effect
 func getSelectedRunnerGroup(ctx *context.APIContext) *actions_model.ActionRunnerGroup {
-	group := getOwnedRunnerGroup(ctx, runnerGroupsOwnerID(ctx), ctx.PathParamInt64("runner_group_id"))
+	group := getOwnedRunnerGroup(ctx)
 	if group != nil && group.IncludesAllRepositories {
 		ctx.APIErrorAuto(util.NewInvalidArgumentErrorf("the runner group's visibility is not \"selected\""))
 		return nil
 	}
 	return group
+}
+
+func checkRunnersExist(ctx *context.APIContext, ownerID int64, runnerIDs []int64) bool {
+	for _, runnerID := range runnerIDs {
+		if _, ok := getRunnerByID(ctx, ownerID, 0, runnerID); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func respondRunnerGroupChange(ctx *context.APIContext, group *actions_model.ActionRunnerGroup, err error) {
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
+	ctx.Status(http.StatusNoContent)
 }
 
 func runnerGroupsURL(ctx *context.APIContext, ownerID int64) string {

@@ -549,7 +549,7 @@ func TestRunnerGroupMembership(t *testing.T) {
 	_, err = CreateRunnerGroup(t.Context(), 2, "Gpu")
 	require.ErrorIs(t, err, util.ErrAlreadyExist)
 	require.NoError(t, db.Insert(t.Context(), &ActionRunnerAccess{GroupID: orgGroup.ID, RepoID: 1}))
-	repos, err := FindRunnerGroupRepos(t.Context(), orgGroup)
+	repos, _, err := FindRunnerGroupRepos(t.Context(), orgGroup, db.ListOptionsAll)
 	require.NoError(t, err)
 	assert.Empty(t, repos, "a grant for a repository of another owner is not listed")
 
