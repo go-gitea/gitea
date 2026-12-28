@@ -239,6 +239,18 @@ importers:
       '@mcaptcha/vanilla-glue':
         specifier: 0.1.0-rc2
         version: 0.1.0-rc2(supports-color@7.2.0)
+      '@mermaid-js/layout-elk':
+        specifier: 13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
+      '@mermaid-js/layout-grid':
+        specifier: 13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
+      '@mermaid-js/plugin-hand-drawn':
+        specifier: 13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
+      '@mermaid-js/plugin-html-labels':
+        specifier: 13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
       '@primer/octicons':
         specifier: 19.44.0
         version: 19.44.0
@@ -1233,9 +1245,33 @@ packages:
       '@mermaid-js/core': 13.0.0
       '@mermaid-js/shared': 13.0.0
 
+  '@mermaid-js/layout-elk@13.0.0':
+    resolution: {integrity: sha512-Lf3/uJ6U989ygPYG4QA0kjald1vNONrsEXBCtdBU6sz8Nsek7t+oX3DnrnDOoJnSl2yj5w4dppDIDCmKL2sveQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+
+  '@mermaid-js/layout-grid@13.0.0':
+    resolution: {integrity: sha512-YiqF3j8QviOUYBpdQBWwC2jKSQ9njuASegOxEB2OXGpNu0xDmY+bnuj+Zl0dEfKDcP8uM92AEPv2p8Kqpb/nHQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+
   '@mermaid-js/mermaid-base@13.0.0':
     resolution: {integrity: sha512-PwJMOTxGztNyocJeGWtWVtny3xnPdWjFK74q+LKk8zOWjjD0n10R00TStRT2AM+Bb9bieRM6axzNrioW/1Yi8A==}
     engines: {node: '>=20'}
+
+  '@mermaid-js/plugin-hand-drawn@13.0.0':
+    resolution: {integrity: sha512-5v+AFRDZPTaDiu1NLMImJRfoDEkVmuPowkYgRjhViNvG2jWFSbiD4ucEJqRZfFJNCnk53+qvdJMbzPCKF5TQOg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+
+  '@mermaid-js/plugin-html-labels@13.0.0':
+    resolution: {integrity: sha512-fvQVZo9wJlEC44rp64dS7fUi7AivbjsWJ7kFhJTdxbWdOJfeo2xYddrJd5DVE51DJfnzVsrOLs/bB1Dm9z9rXg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
 
   '@mermaid-js/shared@13.0.0':
     resolution: {integrity: sha512-6joIC1KFJ4v2GaAFG72ypXk5Ja5oH/HwN51gY7H28+gCb7ZRg91Z7cPDrW0e8QTSsOjXIEMkzDw4vtg1mNm8CQ==}
@@ -1525,6 +1561,9 @@ packages:
 
   '@types/tough-cookie@4.0.5':
     resolution: {integrity: sha512-/Ad8+nIOV7Rl++6f1BdKxFSMgmoqEoYbHRpPcx3JEfv8VRsQe9Z4mCXeJBzxs7mbHY/XOZZuXlRNfhpVPbs6ZA==}
+
+  '@types/trusted-types@2.0.7':
+    resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
 
   '@types/unist@2.0.11':
     resolution: {integrity: sha512-CmBKiL6NNo/OqgmMn95Fk9Whlp2mtvIv+KNpQKN2F4SjvrEesubTRWGYSg+BnWZOnlCaSTU1sMpsBOzgbYhnsA==}
@@ -2208,6 +2247,9 @@ packages:
     resolution: {integrity: sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==}
     engines: {node: '>= 4'}
 
+  dompurify@3.5.0:
+    resolution: {integrity: sha512-LYC0ZkE8P1V42JsRYTwMdme/2ET8SpOc5AA2eOFjP/IadvRd2fwiT4TVz5vkfy0XUx12aS2UaRkTnfVPNOv9vw==}
+
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
 
@@ -2220,6 +2262,9 @@ packages:
 
   electron-to-chromium@1.5.497:
     resolution: {integrity: sha512-6AOdatCqk0KqRbYrO2+ZfyE6I4ukT07lGc0uXBPapvIg4vZ00hg+8kdO19nL7PVfS2pQBTb9yzdt1efkz02vvw==}
+
+  elkjs@0.12.0:
+    resolution: {integrity: sha512-YZcKynxVxYoKIOEpywEPwCFdg+BTbxQRNf3pbwdDCvc8O3kQD8bmIwSxKU1eOTVc4Xo+VG9Te+575mlfvOrhEQ==}
 
   entities@4.5.0:
     resolution: {integrity: sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw==}
@@ -2570,6 +2615,9 @@ packages:
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
+
+  hachure-fill@0.5.2:
+    resolution: {integrity: sha512-3GKBOn+m2LX9iq+JC1064cSFprJY4jL1jCXTcpnfER5HYE2l/4EfWSGzkPa/ZDBmYI0ZOEj5VHV/eKnPGkHuOg==}
 
   has-bigints@1.1.0:
     resolution: {integrity: sha512-R3pbpkcIqv2Pm3dUwgjclDRVmWpTJW2DcMzcIhEXEx1oh/CEMObMm3KLmRJOdvhM7o4uQBnwr8pzRK2sJWIqfg==}
@@ -3244,6 +3292,9 @@ packages:
   path-browserify@1.0.1:
     resolution: {integrity: sha512-b7uo2UCUOYZcnF/3ID0lulOJi/bafxa1xPe7ZPsammBSpjSWQkjNxlt635YGS2MiR9GjvuXCtz2emr3jbsz98g==}
 
+  path-data-parser@0.1.0:
+    resolution: {integrity: sha512-NOnmBpt5Y2RWbuv0LMzsayp3lVylAHLPUTut412ZA3l+C4uw4ZVkQbjShYCQ8TCpUMdPapr4YjUqLYD6v68j+w==}
+
   path-exists@4.0.0:
     resolution: {integrity: sha512-ak9Qy5Q7jYb2Wwcey5Fpvg2KoAc/ZIhLSLOSBmRmygPsGwkVVt0fZa0qrtMz+m6tJTAHfZQ8FnmB4MG4LWy7/w==}
     engines: {node: '>=8'}
@@ -3293,6 +3344,12 @@ packages:
   pngjs@7.0.0:
     resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
     engines: {node: '>=14.19.0'}
+
+  points-on-curve@0.2.0:
+    resolution: {integrity: sha512-0mYKnYYe9ZcqMCWhUjItv/oHjvgEsfKvnUTg8sAtnHr3GVy7rGkXCb6d5cSyqrWqL4k81b9CPg3urd+T7aop3A==}
+
+  points-on-path@0.2.1:
+    resolution: {integrity: sha512-25ClnWWuw7JbWZcgqY/gJ4FQWadKxGWk+3kR/7kD0tCaDtPPMj7oHu2ToLaVhfpnHrZzYby2w6tUA0eOIuUg8g==}
 
   possible-typed-array-names@1.1.0:
     resolution: {integrity: sha512-/+5VFTchJDoVj3bhoqi6UeymcD00DAwb1nJwamzPvHEszJ4FpF6SNNbUbOS8yI56qHzdV8eK0qEfOSiodkTdxg==}
@@ -3460,6 +3517,9 @@ packages:
     resolution: {integrity: sha512-KWyt0TfYKmhdnGQk1+fXT2KWrH6bwdBL3hbUk4or2hA5NO3pVaKSY4905CwzntZi1pXIp9tcKNazviqlm0JAwQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
+
+  roughjs@4.6.6:
+    resolution: {integrity: sha512-ZUz/69+SYpFN/g/lUlo2FXcIjRkSu3nDarreVdGGndHEBJ6cXPdKguS8JGxwj5HA5xIbVKSmLgr5b3AWxtRfvQ==}
 
   run-con@1.3.3:
     resolution: {integrity: sha512-Lb7OKM9aaykzyoNiHGhSVCjZsvbyy6qDMp2vDXL+MoCfz3GfNJtHYH7uYsU3QNMyInBk++xx+EZ8xZ8Sxs5fNQ==}
@@ -4846,9 +4906,28 @@ snapshots:
       '@mermaid-js/core': 13.0.0
       '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
 
+  '@mermaid-js/layout-elk@13.0.0(@mermaid-js/core@13.0.0)':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      elkjs: 0.12.0
+
+  '@mermaid-js/layout-grid@13.0.0(@mermaid-js/core@13.0.0)':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+
   '@mermaid-js/mermaid-base@13.0.0':
     dependencies:
       '@mermaid-js/core': 13.0.0
+
+  '@mermaid-js/plugin-hand-drawn@13.0.0(@mermaid-js/core@13.0.0)':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      roughjs: 4.6.6
+
+  '@mermaid-js/plugin-html-labels@13.0.0(@mermaid-js/core@13.0.0)':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      dompurify: 3.5.0
 
   '@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0)':
     dependencies:
@@ -5075,6 +5154,9 @@ snapshots:
   '@types/toastify-js@1.12.4': {}
 
   '@types/tough-cookie@4.0.5': {}
+
+  '@types/trusted-types@2.0.7':
+    optional: true
 
   '@types/unist@2.0.11': {}
 
@@ -5777,6 +5859,10 @@ snapshots:
     dependencies:
       domelementtype: 2.3.0
 
+  dompurify@3.5.0:
+    optionalDependencies:
+      '@types/trusted-types': 2.0.7
+
   domutils@3.2.2:
     dependencies:
       dom-serializer: 2.0.0
@@ -5798,6 +5884,8 @@ snapshots:
       marked: 4.3.0
 
   electron-to-chromium@1.5.497: {}
+
+  elkjs@0.12.0: {}
 
   entities@4.5.0: {}
 
@@ -6264,6 +6352,8 @@ snapshots:
   gopd@1.2.0: {}
 
   graceful-fs@4.2.12: {}
+
+  hachure-fill@0.5.2: {}
 
   has-bigints@1.1.0: {}
 
@@ -7093,6 +7183,8 @@ snapshots:
 
   path-browserify@1.0.1: {}
 
+  path-data-parser@0.1.0: {}
+
   path-exists@4.0.0: {}
 
   path-key@3.1.1: {}
@@ -7120,6 +7212,13 @@ snapshots:
   pluralize@8.0.0: {}
 
   pngjs@7.0.0: {}
+
+  points-on-curve@0.2.0: {}
+
+  points-on-path@0.2.1:
+    dependencies:
+      path-data-parser: 0.1.0
+      points-on-curve: 0.2.0
 
   possible-typed-array-names@1.1.0: {}
 
@@ -7293,6 +7392,13 @@ snapshots:
       '@rolldown/binding-wasm32-wasi': 1.5.1
       '@rolldown/binding-win32-arm64-msvc': 1.5.1
       '@rolldown/binding-win32-x64-msvc': 1.5.1
+
+  roughjs@4.6.6:
+    dependencies:
+      hachure-fill: 0.5.2
+      path-data-parser: 0.1.0
+      points-on-curve: 0.2.0
+      points-on-path: 0.2.1
 
   run-con@1.3.3:
     dependencies:

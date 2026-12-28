@@ -1,4 +1,8 @@
 import mermaid from 'mermaid';
+import elkLayouts from '@mermaid-js/layout-elk';
+import gridLayouts from '@mermaid-js/layout-grid';
+import {handDrawnLoader} from '@mermaid-js/plugin-hand-drawn/loader';
+import {htmlLabels} from '@mermaid-js/plugin-html-labels';
 import {errorMessage} from './modules/errors.ts';
 import {addDelegatedEventListener, createElementFromHTML, isPlainClick} from './utils/dom.ts';
 import type {MermaidFrameMessage} from './markup/mermaid.ts';
@@ -35,7 +39,7 @@ function initViewController(dragElement: SVGSVGElement) {
   dragElement.addEventListener('pointerdown', (e) => {
     if (dragPointerId !== null || !isPlainClick(e) || (e.pointerType !== 'mouse' && scale === 1)) return;
     // don't start the drag if the click is on an interactive element (e.g.: link, button) or text element
-    if ((e.target as Element).closest('div, p, a, span, button, input, text')) return;
+    if ((e.target as Element).closest('foreignObject, a, text')) return;
     e.preventDefault(); // prevent text selection while dragging
     dragPointerId = e.pointerId;
     dragElement.setPointerCapture(e.pointerId);
@@ -71,20 +75,21 @@ function openLink(link: Element, e: MouseEvent) {
 
 async function render() {
   try {
+    const source = document.body.getAttribute('data-source')!;
+    await mermaid.registerPlugins([htmlLabels, handDrawnLoader, elkLayouts, gridLayouts]);
+    if (source.includes('$$')) await mermaid.registerPlugins([(await import('./markup/mermaid-math.ts')).mermaidMath]);
     mermaid.initialize({
       startOnLoad: false,
-      theme: document.body.getAttribute('data-is-dark') === 'true' ? 'dark' : 'neutral', // TODO: maybe it should use "darkMode" to adopt more user-specified theme instead of just "dark" or "neutral"
-      look: 'neo',
-      themeVariables: {dropShadow: 'none', useGradient: false}, // hide ugly shadows and gradients from neo
-      themeCSS: '[filter] { filter: none; }', // sequence diagrams hardcode the neo drop shadow as an attribute
+      theme: document.body.getAttribute('data-is-dark') === 'true' ? 'classic-dark' : 'neutral', // TODO: maybe it should use "darkMode" to adopt more user-specified theme instead of just "classic-dark" or "neutral"
       securityLevel: 'strict',
       suppressErrorRendering: true,
+      gantt: {useWidth: document.documentElement.clientWidth},
     });
-    const {svg} = await mermaid.render('mermaid', document.body.getAttribute('data-source')!);
+    const {svg, width, height, bindFunctions} = await mermaid.render('mermaid', source);
     const svgNode = createElementFromHTML<SVGSVGElement>(svg);
     document.body.replaceChildren(svgNode);
+    bindFunctions!(svgNode); // replaces placeholders with html labels and math
     initViewController(svgNode);
-    const {width, height} = svgNode.viewBox.baseVal;
     sendMessage({type: 'rendered', width, height, isFluid: svgNode.getAttribute('width') === '100%'});
   } catch (err) {
     sendMessage({type: 'error', message: errorMessage(err)});
