@@ -23,7 +23,7 @@ func isUsernameMentionable(ctx *RenderContext, username string) bool {
 		return false
 	}
 	if ctx.mentionLookups == nil {
-		ctx.mentionLookups = RequestLookupCache[string](ctx, mentionLookupsKey{})
+		ctx.mentionLookups = RequestLookupCache[string, bool](ctx, mentionLookupsKey{})
 	}
 	lowerName := strings.ToLower(username)
 	mentionable, ok := ctx.mentionLookups[lowerName]

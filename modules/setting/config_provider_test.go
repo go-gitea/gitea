@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/modules/consts"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/test"
 
@@ -82,6 +83,7 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	assert.Equal(t, "[foo]\nk1 = a\nk2 = b\n", string(bs))
 
 	// load existing file and save
+	assert.NoError(t, os.Chmod(testFile, 0o644))
 	cfg, err = NewConfigProviderFromFile(testFile)
 	assert.NoError(t, err)
 	assert.Equal(t, "a", cfg.Section("foo").Key("k1").String())
@@ -91,6 +93,11 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	bs, err = os.ReadFile(testFile)
 	assert.NoError(t, err)
 	assert.Equal(t, "[foo]\nk1 = a\n\n[bar]\nk1 = b\n", string(bs))
+	if !consts.IsWindows {
+		fi, err := os.Stat(testFile)
+		assert.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
+	}
 }
 
 func TestMapToDuration(t *testing.T) {

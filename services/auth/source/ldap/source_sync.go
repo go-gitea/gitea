@@ -50,7 +50,7 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 	keepActiveUsers := make(container.Set[int64])
 
 	for _, u := range users {
-		usernameUsers[u.LowerName] = u
+		usernameUsers[directoryUsername(u)] = u
 		mailUsers[strings.ToLower(u.Email)] = u
 	}
 
@@ -110,7 +110,7 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 		}
 
 		if su.Mail == "" {
-			su.Mail = su.Username + "@localhost.local"
+			su.Mail = normalizeUsername(su.Username) + "@localhost.local"
 		}
 
 		fullName := composeFullName(su.Name, su.Surname, su.Username)
@@ -119,8 +119,7 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 			log.Trace("SyncExternalUsers[%s]: Creating user %s", source.AuthSource.Name, su.Username)
 
 			usr = &user_model.User{
-				LowerName:   su.LowerName,
-				Name:        su.Username,
+				Name:        normalizeUsername(su.Username),
 				FullName:    fullName,
 				LoginType:   source.AuthSource.Type,
 				LoginSource: source.AuthSource.ID,
@@ -167,7 +166,7 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 
 				opts := &user_service.UpdateOptions{
 					FullName: optional.Some(fullName),
-					IsActive: optional.Some(true),
+					IsActive: user_service.UpdateOptionFieldFromSync(true),
 				}
 				if source.AdminFilter != "" {
 					opts.IsAdmin = user_service.UpdateOptionFieldFromSync(su.IsAdmin)
@@ -228,7 +227,7 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 			log.Trace("SyncExternalUsers[%s]: Deactivating user %s", source.AuthSource.Name, usr.Name)
 
 			opts := &user_service.UpdateOptions{
-				IsActive: optional.Some(false),
+				IsActive: user_service.UpdateOptionFieldFromSync(false),
 			}
 			if err := user_service.UpdateUser(ctx, usr, opts); err != nil {
 				log.Error("SyncExternalUsers[%s]: Error deactivating user %s: %v", source.AuthSource.Name, usr.Name, err)

@@ -38,13 +38,15 @@ const (
 var OAuth2Client = struct {
 	RegisterEmailConfirm   bool
 	OpenIDConnectScopes    []string `ini:"OPENID_CONNECT_SCOPES" delim:" "`
+	OpenIDConnectLogout    bool     `ini:"OPENID_CONNECT_LOGOUT"`
 	EnableAutoRegistration bool
 	Username               OAuth2UsernameType `enum:"userid,nickname,email,preferred_username"`
 	UpdateAvatar           bool
 	AccountLinking         OAuth2AccountLinkingType `enum:"disabled,login,auto"`
 }{
-	Username:       OAuth2UsernameNickname,
-	AccountLinking: OAuth2AccountLinkingLogin,
+	OpenIDConnectLogout: true,
+	Username:            OAuth2UsernameNickname,
+	AccountLinking:      OAuth2AccountLinkingLogin,
 }
 
 var defaultOAuth2Client = OAuth2Client

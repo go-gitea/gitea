@@ -113,6 +113,13 @@ func CheckCanCreatePullRequest(doer *user_model.User, perm access_model.Permissi
 
 // PreReceive checks whether the pushed refs are acceptable
 func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
+	if opts.IsWiki { // the other checks are for the code repository
+		if !opts.Permission.CanWrite(unit.TypeWiki) {
+			return util.NewPermissionDeniedErrorf("User permission denied for writing.")
+		}
+		return nil
+	}
+
 	ourCtx := &preReceiveContext{
 		Context:        ctx,
 		ReceiveOptions: opts,
@@ -161,30 +168,23 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 	emptyID := git.ObjectFormatFromName(ctx.Repo.ObjectFormatName).EmptyObjectID().String()
 	isDeletingBranch := newCommitID == emptyID
 	isUpdate := oldCommitID != emptyID
-	if !ctx.IsWiki {
-		if owned, err := pull_model.IsMergeQueueRef(ctx, repo.ID, refFullName); err != nil {
-			return fmt.Errorf("Unable to check merge queue ref: %v", err)
-		} else if owned {
-			return util.NewPermissionDeniedErrorf("Branch %s is reserved for the merge queue", branchName)
+	if owned, err := pull_model.IsMergeQueueRef(ctx, repo.ID, refFullName); err != nil {
+		return fmt.Errorf("Unable to check merge queue ref: %v", err)
+	} else if owned {
+		return util.NewPermissionDeniedErrorf("Branch %s is reserved for the merge queue", branchName)
+	}
+	if isUpdate && ctx.PullRequestID == 0 {
+		if err := issues_model.CheckBranchNotQueuedForMerge(ctx, repo.ID, branchName); err != nil {
+			return err
 		}
-		if isUpdate && ctx.PullRequestID == 0 {
-			if err := issues_model.CheckBranchNotQueuedForMerge(ctx, repo.ID, branchName); err != nil {
-				return err
-			}
-		}
-		if !isUpdate && !isDeletingBranch {
-			if err := ctx.checkNameNotReserved(branchName, refFullName); err != nil {
-				return err
-			}
+	}
+	if !isUpdate && !isDeletingBranch {
+		if err := ctx.checkNameNotReserved(branchName, refFullName); err != nil {
+			return err
 		}
 	}
 
-	defaultBranch := repo.DefaultBranch
-	if ctx.IsWiki && repo.DefaultWikiBranch != "" {
-		defaultBranch = repo.DefaultWikiBranch
-	}
-
-	if isDeletingBranch && branchName == defaultBranch {
+	if isDeletingBranch && branchName == repo.DefaultBranch {
 		return util.NewPermissionDeniedErrorf("Branch %s is the default branch and cannot be deleted", branchName)
 	}
 	if isDeletingBranch && branchName == repo.GetPullRequestTargetBranch(ctx) {
@@ -214,7 +214,7 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 		return nil
 	}
 
-	requiresMergeQueue := isUpdate && !ctx.IsWiki && protectBranch.RequireMergeQueue
+	requiresMergeQueue := isUpdate && protectBranch.RequireMergeQueue
 	if requiresMergeQueue && ctx.PullRequestID == 0 && !git_model.CanBypassBranchProtection(ctx, protectBranch, ctx.Doer, ctx.Permission.IsAdmin()) {
 		return util.NewPermissionDeniedErrorf("Changes must be made through the merge queue for branch %s", branchName)
 	}
@@ -266,7 +266,7 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 			if len(globs) > 0 {
 				unprotectedFilesOnly, err := pull_service.CheckUnprotectedFiles(ctx, gitRepo, branchName, oldCommitID, newCommitID, globs, ctx.env)
 				if err != nil {
-					return fmt.Errorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
+					return fmt.Errorf("Unable to check file protection for commits from %s to %s: %w", oldCommitID, newCommitID, err)
 				}
 				if unprotectedFilesOnly {
 					// Commit only touches unprotected files, this is allowed
@@ -343,7 +343,7 @@ func checkProtectedFiles(ctx *preReceiveContext, protectBranch *git_model.Protec
 	}
 	errFilePathProtected, isProtected := errors.AsType[pull_service.ErrFilePathProtected](err)
 	if !isProtected {
-		return false, "", fmt.Errorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
+		return false, "", fmt.Errorf("Unable to check file protection for commits from %s to %s: %w", oldCommitID, newCommitID, err)
 	}
 	return true, errFilePathProtected.Path, nil
 }

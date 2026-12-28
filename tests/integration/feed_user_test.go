@@ -5,15 +5,21 @@ package integration
 
 import (
 	"encoding/xml"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
+	activities_model "gitea.dev/models/activities"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -51,7 +57,7 @@ func TestFeedUser(t *testing.T) {
 	assert.NotEmpty(t, rss.Channel.PubDate)
 
 	session := loginUser(t, "user2")
-	readUser := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadUser)
+	readUser := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadIssue)
 	for _, tc := range []struct {
 		link, accept, token, privateMarker string
 		visible                            bool
@@ -171,6 +177,64 @@ func TestFeedUser(t *testing.T) {
 				MakeRequest(t, reqAllowed, http.StatusOK)
 			})
 		}
+	})
+
+	t.Run("IssuesTokenScope", func(t *testing.T) {
+		writeIssue := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue)
+		for index, body := range map[int]string{1: "comment on an issue", 2: "comment on a pull request"} {
+			req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/comments", index), &api.CreateIssueCommentOption{Body: body})
+			MakeRequest(t, req.AddTokenAuth(writeIssue), http.StatusCreated)
+		}
+		writeRepo := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
+		for event, body := range map[api.ReviewStateType]string{api.ReviewStateApproved: "comment of an approval", api.ReviewStateRequestChanges: "comment of a rejection"} {
+			req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/reviews", &api.CreatePullReviewOptions{Event: event, Body: body})
+			review := DecodeJSON(t, MakeRequest(t, req.AddTokenAuth(writeRepo), http.StatusOK), &api.PullReview{})
+			req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/3/reviews/%d/dismissals", review.ID), &api.DismissPullReviewOptions{Message: "reason of a dismissal"})
+			MakeRequest(t, req.AddTokenAuth(writeRepo), http.StatusOK)
+		}
+
+		for _, tc := range []struct {
+			name, password string
+			visible        bool
+		}{
+			{"password", userPassword, true},
+			{"all", getUserToken(t, "user2", auth_model.AccessTokenScopeAll), true},
+			{"read:issue", getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopeReadIssue), true},
+			{"write:issue", getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopeWriteIssue), true},
+			{"read:repository", getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadRepository), false},
+		} {
+			for _, link := range []string{"/user2/repo1.rss", "/user2/repo1.atom", "/api/v1/repos/user2/repo1/activities/feeds", "/user2.rss", "/api/v1/users/user2/activities/feeds"} {
+				resp := MakeRequest(t, NewRequest(t, "GET", link).AddBasicAuth("user2", tc.password), http.StatusOK)
+				body := resp.Body.String()
+				for _, content := range []string{"comment on a pull request", "comment on an issue", "comment of an approval", "comment of a rejection", "reason of a dismissal"} {
+					assert.Equal(t, tc.visible, strings.Contains(body, content), "%s %s %s", tc.name, link, content)
+				}
+				if strings.HasPrefix(link, "/api/") {
+					assert.Equal(t, strconv.Itoa(len(DecodeJSON(t, resp, []*api.Activity{}))), resp.Header().Get("X-Total-Count"), tc.name)
+				}
+			}
+		}
+	})
+
+	t.Run("Links", func(t *testing.T) {
+		require.NoError(t, db.Insert(t.Context(), []*activities_model.Action{
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionPublishRelease, RefName: "refs/tags/v#1%20", Content: "1"},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionMirrorSyncCreate, RefName: "refs/tags/v1.1"},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionCommitRepo, RefName: "refs/heads/master", Content: `{"Len":2,"CompareURL":"user2/repo1/compare/a...b"}`},
+			{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionCommitRepo, RefName: "refs/heads/develop", Content: `{"Len":2}`},
+		}))
+		for link, expectedPaths := range map[string][]string{
+			"/user2/repo1.rss":                         {"/releases/tag/v%231%2520", "/src/tag/v1.1", "/compare/a...b", "/src/branch/develop"},
+			"/user2/repo1/releases.rss":                {"/releases"},
+			"/user2/repo1/rss/branch/master":           {"/src/branch/master"},
+			"/user2/repo1/rss/branch/master/README.md": {"/src/branch/master/README.md"},
+		} {
+			body := MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body.String()
+			for _, path := range expectedPaths {
+				assert.Contains(t, body, "<link>"+setting.AppURL+"user2/repo1"+path+"</link>")
+			}
+		}
+		assert.Contains(t, MakeRequest(t, NewRequest(t, "GET", "/user2?tab=activity"), http.StatusOK).Body.String(), `"/user2/repo1/releases/tag/v%231%2520"`)
 	})
 
 	t.Run("RepoTagsWithoutReleasesAccess", func(t *testing.T) {

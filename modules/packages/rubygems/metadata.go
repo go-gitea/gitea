@@ -39,6 +39,8 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	return ret
 })
 
+const maxMetadataSize = 4 * 1024 * 1024 // parsed YAML takes over 100 times its size in memory
+
 // Package represents a RubyGems package
 type Package struct {
 	Name     string
@@ -180,7 +182,7 @@ func parseMetadataFile(r io.Reader) (*Package, error) {
 	defer zr.Close()
 
 	var spec gemspec
-	if err := yamllimit.Decode(packages.NewLimitedReader(zr, packages.MaxMetadataSize), yamllimit.MaxAliasExpansion, &spec); err != nil {
+	if err := yamllimit.Decode(packages.NewLimitedReader(zr, maxMetadataSize), yamllimit.MaxAliasExpansion, &spec); err != nil {
 		return nil, err
 	}
 

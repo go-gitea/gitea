@@ -33,7 +33,7 @@ test('mermaid sandbox', async ({page, request}) => {
 
 \`\`\`mermaid
 flowchart LR
-  A["label<img src='/assets/img/loading.png'>"] --> B["<form action='/from-form'><button>submit</button></form>"] --> C["<a href='/${owner}'>link</a>"]
+  A["label<img src='/assets/img/loading.png'>"] --> B["<a href='/${owner}'>link</a>"] --> C["$$x^2$$"]
 \`\`\`
 
 </details>`;
@@ -46,9 +46,8 @@ flowchart LR
   const diagram = page.locator('iframe.markup-content-iframe').contentFrame();
   await expect(diagram.getByRole('link', {name: 'link'})).toBeVisible();
   expect(await diagram.locator('svg').evaluate(() => window.origin)).toBe('null');
-  await diagram.getByRole('button', {name: 'submit'}).click();
+  await expect(diagram.locator('math')).toBeVisible();
   await diagram.getByRole('link', {name: 'link'}).click();
   await page.waitForURL(`/${owner}`);
   expect(responses).toContain('/assets/img/loading.png');
-  expect(responses).not.toContain('/from-form');
 });

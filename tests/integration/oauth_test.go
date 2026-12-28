@@ -150,7 +150,7 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 		{"FormUsesOtherUsersEmail", "new-user", user2.Email, "The email address is already used."},
 	} {
 		t.Run(form.name, func(t *testing.T) {
-			gothUser := goth.User{UserID: form.name, Email: "external@example.com"}
+			gothUser := goth.User{UserID: form.name, NickName: user2.Name, Email: "external@example.com"}
 			_, resp := signUp(t, gothUser, form.userName, form.email, http.StatusOK)
 			assert.Contains(t, resp.Body.String(), form.errMsg)
 			unittest.AssertNotExistsBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID}, unittest.OrderBy("external_id"))
@@ -158,9 +158,11 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 	}
 
 	t.Run("ExternalIdentityMatchesUser", func(t *testing.T) {
-		gothUser := goth.User{UserID: "user2-sub", Email: user2.Email}
-		session, _ := signUp(t, gothUser, user2.Name, user2.Email, http.StatusSeeOther)
-		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user2.ID}, unittest.OrderBy("external_id"))
+		user := &user_model.User{Name: "same-email", Email: "Same.Email@example.com"}
+		require.NoError(t, user_model.CreateUser(t.Context(), user, &user_model.Meta{}))
+		gothUser := goth.User{UserID: "same-email-sub", NickName: user2.Name, Email: "same.email@example.com"}
+		session, _ := signUp(t, gothUser, user2.Name, gothUser.Email, http.StatusSeeOther)
+		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user.ID}, unittest.OrderBy("external_id"))
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 	})
 }
@@ -169,14 +171,14 @@ func testOAuth2PrepareTestCode(t *testing.T) {
 	require.NoError(t, db.TruncateBeans(t.Context(), &auth_model.OAuth2AuthorizationCode{}))
 	err := db.Insert(t.Context(), &auth_model.OAuth2AuthorizationCode{
 		GrantID:             1,
-		Code:                "authcode",
+		CodeHash:            base.EncodeSha256("authcode"),
 		CodeChallenge:       "CjvyTLSdR47G5zYenDA-eDWW4lRrO8yvjcWwbD_deOg", // Code Verifier: N1Zo9-8Rfwhkt68r1r29ty8YwIraXR8eh_1Qwxg7yQXsonBt
 		CodeChallengeMethod: "S256",
 		RedirectURI:         "https://example.com",
 		ValidUntil:          timeutil.TimeStampNow() + 86400,
 	}, &auth_model.OAuth2AuthorizationCode{
 		GrantID:             4,
-		Code:                "authcodepublic",
+		CodeHash:            base.EncodeSha256("authcodepublic"),
 		CodeChallenge:       "CjvyTLSdR47G5zYenDA-eDWW4lRrO8yvjcWwbD_deOg", //# Code Verifier: N1Zo9-8Rfwhkt68r1r29ty8YwIraXR8eh_1Qwxg7yQXsonBt
 		CodeChallengeMethod: "S256",
 		RedirectURI:         "http://127.0.0.1/",
@@ -211,18 +213,9 @@ func issueOAuthAuthorizationCode(t *testing.T, user *user_model.User, app *api.O
 
 	verifier := "phase3-verifier-" + util.FastCryptoRandomHex(12)
 	challengeBytes := sha256.Sum256([]byte(verifier))
-	code := "phase3-code-" + util.FastCryptoRandomHex(10)
-
-	require.NoError(t, db.Insert(t.Context(), &auth_model.OAuth2AuthorizationCode{
-		GrantID:             grant.ID,
-		Code:                code,
-		CodeChallenge:       base64.RawURLEncoding.EncodeToString(challengeBytes[:]),
-		CodeChallengeMethod: "S256",
-		RedirectURI:         redirectURI,
-		ValidUntil:          timeutil.TimeStampNow() + 86400,
-	}))
-
-	return code, verifier
+	code, err := grant.GenerateNewAuthorizationCode(t.Context(), redirectURI, base64.RawURLEncoding.EncodeToString(challengeBytes[:]), "S256")
+	require.NoError(t, err)
+	return code.Code, verifier
 }
 
 func TestOAuth2(t *testing.T) {

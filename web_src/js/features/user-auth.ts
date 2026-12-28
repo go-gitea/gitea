@@ -9,9 +9,23 @@ export function initUserExternalLogins() {
   const container = document.querySelector('#external-login-navigator');
   if (!container) return;
 
+  const links = container.querySelectorAll<HTMLAnchorElement>('.external-login-link');
+  const rememberCheckbox = container.querySelector<HTMLInputElement>('input[name=remember]');
+  if (rememberCheckbox) {
+    const updateLinks = () => {
+      for (const link of links) {
+        const url = new URL(link.href);
+        url.searchParams.set('remember', String(rememberCheckbox.checked));
+        link.href = url.href;
+      }
+    };
+    rememberCheckbox.addEventListener('change', updateLinks);
+    window.addEventListener('pageshow', updateLinks); // browsers can restore the checkbox after DOMContentLoaded
+  }
+
   // whether the auth method requires app url check (need consistent ROOT_URL with visited URL)
   let needCheckAppUrl = false;
-  for (const link of container.querySelectorAll('.external-login-link')) {
+  for (const link of links) {
     needCheckAppUrl = needCheckAppUrl || link.getAttribute('data-require-appurl-check') === 'true';
     link.addEventListener('click', () => {
       container.classList.add('is-loading');

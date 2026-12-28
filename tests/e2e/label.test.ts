@@ -10,6 +10,7 @@ test('create a label in the modal with a color from the picker popup', async ({p
   const modal = page.getByRole('dialog');
   await modal.getByRole('button', {name: 'Save'}).click();
   await modal.getByPlaceholder('Label name').fill('e2e-label');
+  await expect(modal.locator('.color-picker-combo .preview-square')).toBeAttached();
   const colorInput = modal.locator('.color-picker-combo input');
   await colorInput.fill('');
   await page.locator('hex-color-picker').click({position: {x: 10, y: 10}});

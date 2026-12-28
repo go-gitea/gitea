@@ -180,6 +180,21 @@ func TestMirrorPull(t *testing.T) {
 			assert.Equal(t, "(Unchanged)", html.Find("#mirror_username").AttrOr("placeholder", ""), "stored credentials are only indicated")
 			assert.Equal(t, "https://lfs.example.com/store", html.GetInputValueByName("mirror_lfs_endpoint"))
 		})
+
+		t.Run("ConvertToNormal", func(t *testing.T) {
+			ctx := t.Context()
+			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{ID: mirrorRepo.ID, Description: "updated concurrently"}, "description"))
+			require.NoError(t, repo_service.ConvertMirrorToNormalRepository(ctx, mirrorRepo))
+
+			converted := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
+			assert.False(t, converted.IsMirror)
+			assert.Equal(t, "updated concurrently", converted.Description)
+			unittest.AssertNotExistsBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
+			unittest.AssertCount(t, &audit_model.Event{Action: audit_model.RepositoryConvertMirror}, 1)
+
+			_, err := git.GetRemoteAddress(ctx, converted, "origin")
+			assert.True(t, git.IsRemoteNotExistError(err))
+		})
 	})
 }
 

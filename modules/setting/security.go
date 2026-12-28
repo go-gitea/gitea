@@ -6,6 +6,7 @@ package setting
 import (
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"gitea.dev/modules/auth/password/hash"
@@ -39,27 +40,27 @@ func normalizePolicyMode(mode string) string {
 }
 
 var (
-	InstallLock                        bool
-	SecretKey                          string
-	InternalToken                      string // internal access token
-	LogInRememberDays                  int
-	CookieRememberName                 string
-	ReverseProxyAuthUser               string
-	ReverseProxyAuthEmail              string
-	ReverseProxyAuthFullName           string
-	ReverseProxyLimit                  int
-	ReverseProxyLogoutRedirect         string
-	ReverseProxyTrustedProxies         []string
-	MinPasswordLength                  int
-	DisableGitHooks                    = true
-	DisableWebhooks                    bool
-	OnlyAllowPushIfGiteaEnvironmentSet bool
-	PasswordComplexity                 []string
-	PasswordHashAlgo                   string
-	PasswordCheckPwn                   bool
-	DisableQueryAuthToken              bool
-	RecordUserSignupMetadata           = false
-	TwoFactorAuthEnforced              = false
+	InstallLock                bool
+	SecretKey                  string
+	InternalToken              string // internal access token
+	LogInRememberDays          int
+	LogInRememberMe            string
+	CookieRememberName         string
+	ReverseProxyAuthUser       string
+	ReverseProxyAuthEmail      string
+	ReverseProxyAuthFullName   string
+	ReverseProxyLimit          int
+	ReverseProxyLogoutRedirect string
+	ReverseProxyTrustedProxies []string
+	MinPasswordLength          int
+	DisableGitHooks            = true
+	DisableWebhooks            bool
+	PasswordComplexity         []string
+	PasswordHashAlgo           string
+	PasswordCheckPwn           bool
+	DisableQueryAuthToken      bool
+	RecordUserSignupMetadata   = false
+	TwoFactorAuthEnforced      = false
 )
 
 // loadSecret load the secret from ini by uriKey or verbatimKey, only one of them could be set
@@ -106,6 +107,7 @@ func loadSecret(sec ConfigSection, uriKey, verbatimKey string) string {
 
 type securityOptions struct {
 	LoginRememberDays          int
+	LoginRememberMe            string
 	CookieRememberName         string
 	ReverseProxyAuthUser       string `ini:"REVERSE_PROXY_AUTHENTICATION_USER"`
 	ReverseProxyAuthEmail      string `ini:"REVERSE_PROXY_AUTHENTICATION_EMAIL"`
@@ -120,27 +122,26 @@ type securityOptions struct {
 	PasswordComplexity []string
 	TwoFactorAuth      string
 
-	DisableGitHooks                    bool
-	DisableWebhooks                    bool
-	OnlyAllowPushIfGiteaEnvironmentSet bool
-	DisableQueryAuthToken              bool
-	RecordUserSignupMetadata           bool
+	DisableGitHooks          bool
+	DisableWebhooks          bool
+	DisableQueryAuthToken    bool
+	RecordUserSignupMetadata bool
 }
 
 func loadSecurityOptions(rootCfg ConfigProvider) securityOptions {
 	opts := securityOptions{
-		LoginRememberDays:                  31,
-		CookieRememberName:                 "gitea_remember",
-		ReverseProxyAuthUser:               "X-WEBAUTH-USER",
-		ReverseProxyAuthEmail:              "X-WEBAUTH-EMAIL",
-		ReverseProxyAuthFullName:           "X-WEBAUTH-FULLNAME",
-		ReverseProxyLimit:                  1,
-		ReverseProxyTrustedProxies:         []string{"127.0.0.0/8", "::1/128"},
-		MinPasswordLength:                  8,
-		PasswordComplexity:                 []string{"off"},
-		DisableGitHooks:                    true,
-		OnlyAllowPushIfGiteaEnvironmentSet: true,
-		DisableQueryAuthToken:              true,
+		LoginRememberDays:          31,
+		LoginRememberMe:            "checked",
+		CookieRememberName:         "gitea_remember",
+		ReverseProxyAuthUser:       "X-WEBAUTH-USER",
+		ReverseProxyAuthEmail:      "X-WEBAUTH-EMAIL",
+		ReverseProxyAuthFullName:   "X-WEBAUTH-FULLNAME",
+		ReverseProxyLimit:          1,
+		ReverseProxyTrustedProxies: []string{"127.0.0.0/8", "::1/128"},
+		MinPasswordLength:          8,
+		PasswordComplexity:         []string{"off"},
+		DisableGitHooks:            true,
+		DisableQueryAuthToken:      true,
 	}
 	mustMapSetting(rootCfg, "security", &opts)
 	return opts
@@ -153,6 +154,10 @@ func loadSecurityFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("security")
 	opts := loadSecurityOptions(rootCfg)
 	LogInRememberDays = opts.LoginRememberDays
+	LogInRememberMe = opts.LoginRememberMe
+	if !slices.Contains([]string{"never", "unchecked", "checked", "always"}, LogInRememberMe) {
+		log.Fatal("Invalid LOGIN_REMEMBER_ME option: %s", LogInRememberMe)
+	}
 	SecretKey = loadSecret(sec, "SECRET_KEY_URI", "SECRET_KEY")
 	if SecretKey == "" {
 		// FIXME: https://github.com/go-gitea/gitea/issues/16832
@@ -172,7 +177,6 @@ func loadSecurityFrom(rootCfg ConfigProvider) {
 	PasswordCheckPwn = opts.PasswordCheckPwn
 	DisableGitHooks = opts.DisableGitHooks
 	DisableWebhooks = opts.DisableWebhooks
-	OnlyAllowPushIfGiteaEnvironmentSet = opts.OnlyAllowPushIfGiteaEnvironmentSet
 	RecordUserSignupMetadata = opts.RecordUserSignupMetadata
 
 	// Ensure that the provided default hash algorithm is a valid hash algorithm

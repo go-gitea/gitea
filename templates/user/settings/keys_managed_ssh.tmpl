@@ -13,7 +13,7 @@
 	{{if .ManagedSSHKey}}
 	<div class="flex-text-block">
 		<code class="tw-break-anywhere">{{.ManagedSSHKey.PublicKey}}</code>
-		<button type="button" class="ui compact button" data-clipboard-text="{{.ManagedSSHKey.PublicKey}}" data-tooltip-content="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy" 14}}</button>
+		<button type="button" class="ui icon button" data-clipboard-text="{{.ManagedSSHKey.PublicKey}}" data-tooltip-content="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy" 14}}</button>
 	</div>
 	<div class="tw-mt-2 tw-text-text-light-2">{{.ManagedSSHKey.Fingerprint}}</div>
 	{{end}}

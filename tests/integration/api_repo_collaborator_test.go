@@ -176,3 +176,32 @@ func TestAPIRepositoryDelete(t *testing.T) {
 		unittest.AssertNotExistsBean(t, &repo_model.Repository{ID: targetRepo.ID})
 	})
 }
+
+func TestAPIRepoCollaboratorsPublicOnlyToken(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	limitedUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 33})
+	require.Equal(t, api.VisibleTypeLimited, limitedUser.Visibility)
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	for _, collaborator := range []*user_model.User{limitedUser, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})} {
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeWrite))
+	}
+
+	for _, list := range []string{"collaborators", "assignees", "reviewers"} {
+		getNames := func(scopes ...auth_model.AccessTokenScope) (names []string, total string) {
+			resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/"+list).AddTokenAuth(getUserToken(t, "user2", scopes...)), http.StatusOK)
+			for _, user := range DecodeJSON(t, resp, []*api.User{}) {
+				names = append(names, user.UserName)
+			}
+			return names, resp.Header().Get("X-Total-Count")
+		}
+		names, _ := getNames(auth_model.AccessTokenScopeReadRepository)
+		assert.Contains(t, names, "user4")
+		assert.Contains(t, names, limitedUser.Name)
+		names, total := getNames(auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopePublicOnly)
+		assert.Contains(t, names, "user4")
+		assert.NotContains(t, names, limitedUser.Name)
+		if list == "collaborators" {
+			assert.Equal(t, "1", total)
+		}
+	}
+}
