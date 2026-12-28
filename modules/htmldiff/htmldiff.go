@@ -31,7 +31,7 @@ const (
 	ancestorMemorySize = 24  // a pointer and a string header for each ancestor of a token
 )
 
-var maxDocumentDiffMemorySize int64 = 128 * 1024 * 1024
+var maxDocumentDiffMemorySize int64 = 256 * 1024 * 1024
 
 var blockClasses = map[string]string{
 	classAdded:   "rich-diff-block-added",
@@ -317,7 +317,7 @@ func (d *differ) tokenize(nodes []*html.Node, lines bool) (ret []token) {
 		case node.Type == html.TextNode:
 			parts := strings.Lines(node.Data)
 			if !lines {
-				parts = slices.Values(wordRegexp.FindAllString(node.Data, -1))
+				parts = slices.Values(wordRegexp.FindAllString(node.Data, int(d.budget/int64(size))+1))
 			}
 			for part := range parts {
 				if !d.spend(size) {
@@ -338,7 +338,7 @@ func (d *differ) tokenize(nodes []*html.Node, lines bool) (ret []token) {
 			chain, sigs = append(slices.Clip(chain), node), append(slices.Clip(sigs), d.startTagKey(node))
 			size += ancestorMemorySize
 			for _, attr := range node.Attr {
-				size += len(attr.Val)
+				size += len(html.EscapeString(attr.Val))
 			}
 			for child := range node.ChildNodes() {
 				walk(child, chain, sigs, size)
