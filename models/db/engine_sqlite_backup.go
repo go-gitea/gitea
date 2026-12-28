@@ -7,7 +7,6 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 
@@ -17,11 +16,11 @@ import (
 )
 
 // BackupSQLiteDatabase writes a consistent snapshot of the open SQLite
-// database to dstPath. It opens a second connection to the same file and uses
-// sqlite3_backup, which reads a consistent snapshot even while the source
-// connection is in use. The result is a complete database file, so restoring
-// it does not depend on SQL functions such as unistr() that older sqlite3
-// shells do not provide.
+// database to dstPath. sqlite3_backup runs on the engine's own connection, so
+// the snapshot includes that connection's uncheckpointed WAL frames. Opening
+// the file again would see a different database and can miss those frames.
+// The result is a complete database file, so restoring it does not depend on
+// SQL functions such as unistr() that older sqlite3 shells do not provide.
 func BackupSQLiteDatabase(ctx context.Context, dstPath string) error {
 	if xormEngine == nil {
 		return errors.New("database engine is not initialized")
@@ -29,20 +28,10 @@ func BackupSQLiteDatabase(ctx context.Context, dstPath string) error {
 	if !setting.Database.Type.IsSQLite3() {
 		return fmt.Errorf("database type %s is not sqlite3", setting.Database.Type)
 	}
-	dsn := xormEngine.DataSourceName()
-	if dsn == "" {
-		return errors.New("sqlite database source is empty")
-	}
 
-	raw, err := sql.Open(sqlDriverSQLite3, dsn)
+	conn, err := xormEngine.DB().Conn(ctx)
 	if err != nil {
-		return err
-	}
-	defer raw.Close()
-
-	conn, err := raw.Conn(ctx)
-	if err != nil {
-		return err
+		return fmt.Errorf("BackupSQLiteDatabase: %w", err)
 	}
 	defer conn.Close()
 

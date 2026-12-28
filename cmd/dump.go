@@ -104,8 +104,8 @@ var backupSQLiteDatabase = db.BackupSQLiteDatabase
 // addSQLiteDatabaseFile stores a consistent backup of a SQLite database that is
 // not already packed with the data directory. A PATH inside APP_DATA_PATH is
 // added by the recursive data dump, so it is left alone here to avoid a
-// duplicate archive entry. The live file is not copied: sqlite3_backup_step
-// produces a consistent snapshot while Gitea can still be running.
+// duplicate archive entry. The snapshot is taken from the open database
+// connection, not by copying the live file.
 func addSQLiteDatabaseFile(ctx context.Context, dumper *dump.Dumper, tmpDir string) error {
 	if !setting.Database.Type.IsSQLite3() {
 		return nil
