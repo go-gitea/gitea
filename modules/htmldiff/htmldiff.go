@@ -302,7 +302,7 @@ type token struct {
 // key is only built when comparing, a key per token would grow with the nesting depth
 func (t token) key() string { return strings.Join(t.sigs, "") + t.full }
 
-const wordChar = `(?:[^\P{L}\p{Han}\p{Hiragana}\p{Katakana}]|[\p{N}\p{M}_])` // Chinese and Japanese have no spaces, each character is a word
+const wordChar = `(?:[^\P{L}\p{Han}\p{Hiragana}\p{Katakana}ー]|[\p{N}\p{M}_])` // Chinese and Japanese have no spaces, each character is a word, "ー" belongs to no kana script
 
 var (
 	wordRegexp       = regexp.MustCompile(`(?s)` + wordChar + `*\p{N}(?:[.,]\p{N}+)+|` + wordChar + `+|\s+|.\p{M}*`)
