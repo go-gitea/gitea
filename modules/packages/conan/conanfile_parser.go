@@ -31,7 +31,7 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	ret.patternTopics = regexp.MustCompile(`(?im)^\s*topics\s*=\s*\((.+)\)`)
 	ret.patternTopicList = regexp.MustCompile(`\s*['"](.+?)['"]\s*,?`)
 	ret.namePattern = regexp.MustCompile(fmt.Sprintf(`^[a-zA-Z0-9_][a-zA-Z0-9_\+\.-]{%d,%d}$`, minChars-1, maxChars-1))
-	ret.revisionPattern = regexp.MustCompile(fmt.Sprintf(`^[a-zA-Z0-9]{1,%d}$`, maxChars))
+	ret.revisionPattern = regexp.MustCompile(fmt.Sprintf(`^[a-zA-Z0-9]{1,%d}$`, maxRevisionChars))
 	return ret
 })
 
