@@ -470,10 +470,12 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 		return perm, err
 	}
 
+	canAcceptTransfer := canAcceptOrgTransfer(ctx, repo, user)
+
 	// Prevent strangers from checking out public repo of private organization/users
 	// Allow user if they are a collaborator of a repo within a private user or a private organization but not a member of the organization itself
 	// TODO: rename it to "IsOwnerVisibleToDoer"
-	if !organization.HasOrgOrUserVisible(ctx, repo.Owner, user) && !perm.isCollaborator {
+	if !organization.HasOrgOrUserVisible(ctx, repo.Owner, user) && !perm.isCollaborator && !canAcceptTransfer {
 		perm.AccessMode = perm_model.AccessModeNone
 		return perm, nil
 	}
@@ -494,6 +496,9 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 	perm.AccessMode, err = modeByOwnerAndAccess(ctx, user, repo)
 	if err != nil {
 		return perm, err
+	}
+	if canAcceptTransfer {
+		perm.AccessMode = max(perm.AccessMode, perm_model.AccessModeRead)
 	}
 
 	if !repo.Owner.IsOrganization() {
@@ -684,6 +689,14 @@ func CheckRepoUnitUser(ctx context.Context, repo *repo_model.Repository, user *u
 	}
 
 	return perm.CanRead(unitType)
+}
+
+func canAcceptOrgTransfer(ctx context.Context, repo *repo_model.Repository, user *user_model.User) bool {
+	if user == nil || repo.Status != repo_model.RepositoryPendingTransfer {
+		return false
+	}
+	transfer, err := repo_model.GetPendingRepositoryTransfer(ctx, repo)
+	return err == nil && transfer.CanUserAcceptOrRejectTransfer(ctx, user) && transfer.Recipient.IsOrganization()
 }
 
 func PermissionNoAccess() Permission {

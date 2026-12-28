@@ -148,7 +148,7 @@ func deleteCollaboration(ctx context.Context, repo *repo_model.Repository, colla
 			return err
 		}
 
-		if err = ReconsiderWatches(ctx, repo, collaborator); err != nil {
+		if err = ReconsiderWatches(ctx, repo, collaborator); err != nil || collaborator.IsOrganization() { // organizations can't be assignees
 			return err
 		}
 
