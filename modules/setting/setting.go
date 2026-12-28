@@ -169,18 +169,35 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 	return nil
 }
 
-func loadRunModeFrom(rootCfg ConfigProvider) {
-	rootSec := rootCfg.Section("")
-	mustNotRunAsRoot(rootSec)
+type rootOptions struct {
+	// App name that shows in every page title
+	AppName string
 
-	runModeValue := os.Getenv("GITEA_RUN_MODE")
-	runModeValue = util.IfZero(runModeValue, rootSec.Key("RUN_MODE").String())
+	// RUN_USER will automatically detect the current user - but you can set it here change it if you run locally
+	RunUser string
+
+	// Application run mode, affects performance and debugging: "dev" or "prod", default is "prod"
+	// Mode "dev" makes Gitea easier to develop and debug, values other than "dev" are treated as "prod" which is for production use.
+	RunMode string
+
+	// The working directory, see the comment of AppWorkPath above
+	WorkPath string // see InitWorkPathAndCfgProvider
+}
+
+func loadRunModeFrom(rootCfg ConfigProvider) {
+	mustNotRunAsRoot(rootCfg.Section(""))
+
+	opts := rootOptions{AppName: "Gitea: Git with a cup of tea", RunMode: "prod"}
+	mustMapSetting(rootCfg, "", &opts)
+	AppName = opts.AppName
+
+	runModeValue := util.IfZero(os.Getenv("GITEA_RUN_MODE"), opts.RunMode)
 	// non-dev mode is treated as prod mode, to protect users from accidentally running in dev mode if there is a typo in this value.
 	IsProd = !strings.EqualFold(runModeValue, "dev") // TODO: can use case-sensitive comparing in the future
 	RunMode = util.Iif(IsProd, "prod", "dev")
 
 	// there is a separate check: mustCurrentRunUserMatch (IsRunUserMatchCurrentUser)
-	RunUser = rootSec.Key("RUN_USER").MustString(user.CurrentUsername())
+	RunUser = util.IfZero(opts.RunUser, user.CurrentUsername())
 }
 
 func mustNotRunAsRoot(rootSec ConfigSection) {

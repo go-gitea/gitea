@@ -168,8 +168,8 @@ func TestInvalidValues(t *testing.T) {
 	assert.Equal(t, []StartupProblem{
 		{log.ERROR, "Invalid config option `[a].BOOL`: \"ture\" is not a valid bool, using \"true\" instead"},
 		{log.ERROR, "Invalid config option `[a].INT`: \"1x\" is not a valid number, using \"3\" instead"},
-		{log.ERROR, "Invalid config option `[a].DUR`: \"0\" is not a positive duration, using \"1m0s\" instead"},
-		{log.ERROR, "Invalid config option `[a].LONG`: \"86400000000000\" is not a valid duration, using \"1h0m0s\" instead"},
+		{log.ERROR, "Invalid config option `[a].DUR`: \"0\" is not a positive duration, using \"1m\" instead"},
+		{log.ERROR, "Invalid config option `[a].LONG`: \"86400000000000\" is not a valid duration, using \"1h\" instead"},
 		{log.ERROR, "Invalid config option `[a].YES`: \"yes\" must be \"true\" or \"false\", using \"false\" instead"},
 	}, StartupProblems)
 }

@@ -219,6 +219,19 @@ ifneq "$(TAGS)" "$(shell cat $(TAGS_EVIDENCE) 2>/dev/null)"
 TAGS_PREREQ := $(TAGS_EVIDENCE)
 endif
 
+.PHONY: generate-config-example
+generate-config-example: ## generate app.example.ini from the config structs
+	$(GO) run build/generate-config-example.go
+
+.PHONY: config-example-check
+config-example-check: generate-config-example
+	@diff=$$(git diff --color=always custom/conf/app.example.ini); \
+	if [ -n "$$diff" ]; then \
+		echo "Please run 'make generate-config-example' and commit the result:"; \
+		printf "%s" "$${diff}"; \
+		exit 1; \
+	fi
+
 .PHONY: generate-swagger
 generate-swagger: $(SWAGGER_SPEC) $(OPENAPI3_SPEC) ## generate the swagger spec from code comments
 
@@ -265,7 +278,7 @@ checks: checks-frontend checks-backend ## run various consistency checks
 checks-frontend: lockfile-check svg-check ## check frontend files
 
 .PHONY: checks-backend
-checks-backend: tidy-check swagger-check openapi3-check fmt-check swagger-validate security-check ## check backend files
+checks-backend: tidy-check swagger-check openapi3-check config-example-check fmt-check swagger-validate security-check ## check backend files
 
 .PHONY: lint
 lint: lint-frontend lint-backend lint-templates lint-swagger lint-md lint-actions lint-json lint-yaml lint-shell ## lint everything

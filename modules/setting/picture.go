@@ -9,11 +9,21 @@ var (
 	Avatar = struct {
 		Storage *Storage `ini:"-"`
 
-		MaxWidth           int   `ini:"AVATAR_MAX_WIDTH"`
-		MaxHeight          int   `ini:"AVATAR_MAX_HEIGHT"`
-		MaxFileSize        int64 `ini:"AVATAR_MAX_FILE_SIZE"`
-		MaxOriginSize      int64 `ini:"AVATAR_MAX_ORIGIN_SIZE"`
-		RenderedSizeFactor int   `ini:"AVATAR_RENDERED_SIZE_FACTOR"`
+		// Max Width and Height of uploaded avatars.
+		// This is to limit the amount of RAM used when resizing the image.
+		MaxWidth  int `ini:"AVATAR_MAX_WIDTH"`
+		MaxHeight int `ini:"AVATAR_MAX_HEIGHT"`
+
+		// The multiplication factor for rendered avatar images.
+		// Larger values result in finer rendering on HiDPI devices.
+		RenderedSizeFactor int `ini:"AVATAR_RENDERED_SIZE_FACTOR"`
+
+		// Maximum allowed file size for uploaded avatars.
+		// This is to limit the amount of RAM used when resizing the image.
+		MaxFileSize int64 `ini:"AVATAR_MAX_FILE_SIZE"`
+
+		// If the uploaded file is not larger than this byte size, the image will be used as is, without resizing/converting.
+		MaxOriginSize int64 `ini:"AVATAR_MAX_ORIGIN_SIZE"`
 	}{
 		MaxWidth:           4096,
 		MaxHeight:          4096,
@@ -27,8 +37,12 @@ var (
 	RepoAvatar = struct {
 		Storage *Storage `ini:"-"`
 
-		Fallback      string `ini:"REPOSITORY_AVATAR_FALLBACK" enum:"none,random,image"`
-		FallbackImage string `ini:"REPOSITORY_AVATAR_FALLBACK_IMAGE"`
+		// How Gitea deals with missing repository avatars
+		// none = no avatar will be displayed; random = random avatar will be displayed; image = default image will be used
+		Fallback string `ini:"REPOSITORY_AVATAR_FALLBACK" enum:"none,random,image"`
+
+		// Image URL for the "image" fallback, used as-is, defaults to Gitea's builtin repository avatar
+		FallbackImage string `ini:"REPOSITORY_AVATAR_FALLBACK_IMAGE" example:""`
 	}{
 		Fallback: "none",
 	}
@@ -40,9 +54,10 @@ func loadAvatarsFrom(rootCfg ConfigProvider) error {
 	Avatar = defaultAvatar
 	mustMapSetting(rootCfg, "picture", &Avatar)
 	opts := struct {
-		AvatarStorageType string
-		AvatarUploadPath  string
-		GravatarSource    string
+		AvatarUploadPath string `example:"avatars"`
+
+		// "gravatar", "libravatar", or any other Gravatar-compatible source, like: https://cn.gravatar.com/avatar/
+		GravatarSource string
 	}{GravatarSource: "gravatar"}
 	mustMapSetting(rootCfg, "picture", &opts)
 
@@ -51,7 +66,7 @@ func loadAvatarsFrom(rootCfg ConfigProvider) error {
 	setKeyDefault(avatarSec, "PATH", opts.AvatarUploadPath)
 
 	var err error
-	Avatar.Storage, err = getStorage(rootCfg, "avatars", opts.AvatarStorageType, avatarSec)
+	Avatar.Storage, err = getStorage(rootCfg, "avatars", rootCfg.Section("picture").Key("AVATAR_STORAGE_TYPE").String(), avatarSec)
 	if err != nil {
 		return err
 	}
@@ -65,6 +80,15 @@ func loadAvatarsFrom(rootCfg ConfigProvider) error {
 		GravatarSource = opts.GravatarSource
 	}
 
+	declareOptionsOf(rootCfg.Section("picture"), &struct {
+		// Deprecated, see Web UI Admin Panel -> Config -> Settings
+		DisableGravatar bool `ini:"DISABLE_GRAVATAR"`
+
+		// Federated avatar lookup uses DNS to discover avatar associated
+		// with emails, see https://www.libravatar.org
+		// Deprecated, see Web UI Admin Panel -> Config -> Settings
+		EnableFederatedAvatar bool `ini:"ENABLE_FEDERATED_AVATAR"`
+	}{DisableGravatar: true}) // read by PictureStruct
 	deprecatedSettingDB(rootCfg, "picture", "DISABLE_GRAVATAR")
 	deprecatedSettingDB(rootCfg, "picture", "ENABLE_FEDERATED_AVATAR")
 
@@ -78,8 +102,7 @@ func loadRepoAvatarFrom(rootCfg ConfigProvider) error {
 	RepoAvatar.FallbackImage = AppSubURL + "/assets/img/repo_default.png"
 	mustMapSetting(rootCfg, "picture", &RepoAvatar)
 	var opts struct {
-		StorageType string `ini:"REPOSITORY_AVATAR_STORAGE_TYPE"`
-		UploadPath  string `ini:"REPOSITORY_AVATAR_UPLOAD_PATH"`
+		UploadPath string `ini:"REPOSITORY_AVATAR_UPLOAD_PATH" example:"repo-avatars"`
 	}
 	mustMapSetting(rootCfg, "picture", &opts)
 
@@ -88,6 +111,6 @@ func loadRepoAvatarFrom(rootCfg ConfigProvider) error {
 	setKeyDefault(repoAvatarSec, "PATH", opts.UploadPath)
 
 	var err error
-	RepoAvatar.Storage, err = getStorage(rootCfg, "repo-avatars", opts.StorageType, repoAvatarSec)
+	RepoAvatar.Storage, err = getStorage(rootCfg, "repo-avatars", rootCfg.Section("picture").Key("REPOSITORY_AVATAR_STORAGE_TYPE").String(), repoAvatarSec)
 	return err
 }

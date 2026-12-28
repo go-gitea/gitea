@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"gitea.dev/modules/ini" //nolint:depguard // wrapper for this package
 	"gitea.dev/modules/log"
@@ -67,7 +68,8 @@ type iniConfigProvider struct {
 
 	loadedFromEmpty bool     // whether the file has not existed previously
 	reported        sync.Map // names of the options which have been reported as invalid
-	options         sync.Map // optionName => default value (string or nil) of the options Gitea knows
+	declaredCount   atomic.Int64
+	options         sync.Map // optionName => *DeclaredOption (or nil) of the options Gitea knows
 }
 
 // iniConfigSection doesn't need to exist in the file, it is created by the first write
@@ -223,7 +225,7 @@ func (s *iniConfigSection) Name() string {
 }
 
 func (s *iniConfigSection) HasKey(key string) bool {
-	s.cfg.registerOption(s.name, key, "", false)
+	s.cfg.registerOption(s.name, key, nil)
 	return s.cfg.ini.Lookup(s.name, key) != nil
 }
 
@@ -239,13 +241,13 @@ func (s *iniConfigSection) NewKey(name, value string) (ConfigKey, error) {
 }
 
 func (s *iniConfigSection) Key(key string) ConfigKey {
-	s.cfg.registerOption(s.name, key, "", false)
+	s.cfg.registerOption(s.name, key, nil)
 	return &iniConfigKey{sec: s, name: key}
 }
 
 // OwnKey returns nil if the key isn't in this section, parent sections are ignored
 func (s *iniConfigSection) OwnKey(key string) ConfigKey {
-	s.cfg.registerOption(s.name, key, "", false)
+	s.cfg.registerOption(s.name, key, nil)
 	if sec := s.cfg.ini.Section(s.name); sec != nil && sec.Key(key) != nil {
 		return s.Key(key)
 	}

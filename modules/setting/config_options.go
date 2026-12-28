@@ -4,8 +4,10 @@
 package setting
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gitea.dev/modules/ini" //nolint:depguard // wrapper for this package
@@ -17,24 +19,48 @@ type optionName [2]string
 
 func (n optionName) String() string { return fmt.Sprintf("[%s].%s", n[0], n[1]) }
 
-// registerOption remembers which options Gitea knows, to report the unknown ones in app.ini
-func (p *iniConfigProvider) registerOption(section, key, defaultVal string, hasDefault bool) {
+// DeclaredOption is an option which is declared by a struct field, the comment of the field documents it in app.example.ini
+type DeclaredOption struct {
+	Section, Key, Default string
+
+	Struct reflect.Type
+	Field  reflect.StructField
+
+	order int64
+}
+
+// registerOption remembers which options Gitea knows, to report the unknown ones in app.ini. An option is only declared if it is read by MapTo
+func (p *iniConfigProvider) registerOption(section, key string, declared *DeclaredOption) {
 	name := optionName{section, key}
-	if !hasDefault {
-		p.options.LoadOrStore(name, nil)
-	} else if old, loaded := p.options.LoadOrStore(name, defaultVal); loaded && old == nil {
-		p.options.Store(name, defaultVal)
+	if declared != nil {
+		declared.order = p.declaredCount.Add(1)
+	}
+	if old, loaded := p.options.LoadOrStore(name, declared); loaded && declared != nil && old.(*DeclaredOption) == nil { //nolint:forcetypeassert // the map has only this type
+		p.options.Store(name, declared)
 	}
 }
 
-// declareOptions is for options which are only read under some condition, otherwise they would be reported as unknown
+// DeclaredOptions returns the options of all settings which have been loaded, in the order of their declaration
+func DeclaredOptions() (options []*DeclaredOption) {
+	if p, ok := CfgProvider.(*iniConfigProvider); ok {
+		for _, v := range p.options.Range {
+			if declared := v.(*DeclaredOption); declared != nil { //nolint:forcetypeassert // the map has only this type
+				options = append(options, declared)
+			}
+		}
+	}
+	slices.SortFunc(options, func(a, b *DeclaredOption) int { return cmp.Compare(a.order, b.order) })
+	return options
+}
+
+// declareOptions is for undocumented options which are only read under some condition, otherwise they would be reported as unknown
 func declareOptions(sec ConfigSection, keys ...string) {
 	for _, key := range keys {
 		sec.HasKey(key)
 	}
 }
 
-// declareOptionsOf declares the options of a struct which could be passed to ConfigSection.MapTo
+// declareOptionsOf declares the options of a struct which are only read under some condition, or not by ConfigSection.MapTo
 func declareOptionsOf(sec ConfigSection, setting any) {
 	if s, ok := sec.(*iniConfigSection); ok {
 		s.mapToStruct(reflect.ValueOf(setting).Elem(), false)
@@ -44,7 +70,7 @@ func declareOptionsOf(sec ConfigSection, setting any) {
 // declareSubsystemOptions declares the options which are read after the settings have been loaded, or only if they are used
 func declareSubsystemOptions(rootCfg ConfigProvider) {
 	for _, sec := range append(rootCfg.Section("storage").ChildSections(), rootCfg.Section("storage")) {
-		declareStorageOptions(sec)
+		declareStorageOptions(sec, "")
 	}
 	for _, sec := range append(rootCfg.Section("log").ChildSections(), rootCfg.Section("log.console")) {
 		opts := defaultLogWriterOptions()
@@ -56,7 +82,7 @@ func declareSubsystemOptions(rootCfg ConfigProvider) {
 		declareOptionsOf(sec, &opts)
 	}
 	declareOptions(rootCfg.Section("log"), "logger.default.MODE", "logger.access.MODE", "logger.router.MODE", "logger.xorm.MODE")
-	declareOptions(rootCfg.Section(""), "WORK_PATH", "I_AM_BEING_UNSAFE_RUNNING_AS_ROOT")
+	declareOptions(rootCfg.Section(""), "I_AM_BEING_UNSAFE_RUNNING_AS_ROOT")
 	rootCfg.Section("highlight.mapping").Keys() // any key is valid there
 
 	// these had been written by Gitea's install page or docker images, they have no effect but aren't a mistake of the user
@@ -78,10 +104,10 @@ type knownOptions struct {
 
 func (p *iniConfigProvider) knownOptions() *knownOptions {
 	known := &knownOptions{map[optionName]bool{}, map[string]bool{}, map[string][]string{}, map[optionName]string{}, ""}
-	for k, defaultVal := range p.options.Range {
+	for k, declared := range p.options.Range {
 		name := k.(optionName) //nolint:forcetypeassert // the map has only this type
 		section, key := name[0], name[1]
-		if defaultVal != nil {
+		if declared.(*DeclaredOption) != nil { //nolint:forcetypeassert // the map has only this type
 			known.sectionsByKey[key] = append(known.sectionsByKey[key], section)
 			known.similarKeys[optionName{section, normalizeKeyName(key)}] = key
 		}

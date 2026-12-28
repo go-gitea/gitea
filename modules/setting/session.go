@@ -14,21 +14,33 @@ import (
 
 // SessionConfig defines Session settings
 var SessionConfig = struct {
+	// Either "memory", "file", "redis" or "db", default is "file". "db" will reuse the configuration in [database]
 	Provider string
-	// Provider configuration, it's corresponding to provider.
+
+	// Provider config options
+	// memory: doesn't have any config yet
+	// file: session file path, e.g. `data/sessions`, relative paths will be made absolute against _`AppWorkPath`_.
+	// redis: default to [redis] CONN_STR
 	ProviderConfig string
-	// Cookie name to save session ID. Default is "MacaronSession".
+
+	// Session cookie name
 	CookieName string
+
 	// Cookie path to store. Default is "/".
 	CookiePath string `ini:"-"`
-	// GC interval time in seconds. Default is 3600.
+
+	// If you use session in https only: true or false. If not set, it defaults to `true` if the ROOT_URL is an HTTPS URL.
+	Secure bool `ini:"COOKIE_SECURE" example:""`
+
+	// Session GC time interval in seconds, default is 86400 (1 day)
 	Gclifetime int64 `ini:"GC_INTERVAL_TIME"`
-	// Max life time in seconds. Default is whatever GC interval time is.
+
+	// Session life time in seconds, default is 86400 (1 day)
 	Maxlifetime int64 `ini:"SESSION_LIFE_TIME"`
-	// Use HTTPS only. Default is false.
-	Secure bool `ini:"COOKIE_SECURE"`
-	// Cookie domain name. Default is empty.
+
+	// Domain of the session cookie, empty limits it to the host of the request
 	Domain string
+
 	// SameSite declares if your cookie should be restricted to a first-party or same-site context. Valid strings are "none", "lax", "strict". Default is "lax"
 	SameSite http.SameSite `ini:"-"`
 }{
@@ -66,6 +78,7 @@ func loadSessionFrom(rootCfg ConfigProvider) {
 	SessionConfig.Maxlifetime = cmp.Or(max(SessionConfig.Maxlifetime, 0), SessionConfig.Gclifetime)
 
 	cookie := struct {
+		// SameSite settings. Either "none", "lax", or "strict"
 		SameSite string `enum:"none,lax,strict"`
 	}{"lax"}
 	mustMapSetting(rootCfg, "session", &cookie)

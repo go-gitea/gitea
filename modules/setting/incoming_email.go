@@ -15,17 +15,40 @@ import (
 const IncomingEmailTokenPlaceholder = "%{token}"
 
 var IncomingEmail = struct {
-	Enabled              bool
-	ReplyToAddress       string
-	Host                 string
-	Port                 int
-	UseTLS               bool `ini:"USE_TLS"`
-	SkipTLSVerify        bool `ini:"SKIP_TLS_VERIFY"`
-	Username             string
-	Password             string
-	Mailbox              string
+	// Enable handling of incoming emails.
+	Enabled bool
+
+	// The email address including the %{token} placeholder that will be replaced per user/action.
+	// Example: incoming+%{token}@example.com
+	// The placeholder must appear in the user part of the address (before the @).
+	ReplyToAddress string
+
+	// IMAP server host
+	Host string
+
+	// IMAP server port
+	Port int `example:""`
+
+	// Username of the receiving account
+	Username string
+
+	// Password of the receiving account
+	Password string
+
+	// Whether the IMAP server uses TLS.
+	UseTLS bool `ini:"USE_TLS"`
+
+	// If set to true, completely ignores server certificate validation errors. This option is unsafe.
+	SkipTLSVerify bool `ini:"SKIP_TLS_VERIFY"`
+
+	// The mailbox name where incoming mail will end up.
+	Mailbox string
+
+	// Whether handled messages should be deleted from the mailbox.
 	DeleteHandledMessage bool
-	MaximumMessageSize   uint32
+
+	// Maximum size of a message to handle. Bigger messages are ignored. Set to 0 to allow every size.
+	MaximumMessageSize uint32
 }{
 	Mailbox:              "INBOX",
 	DeleteHandledMessage: true,

@@ -21,27 +21,69 @@ var (
 )
 
 type databaseSettings struct {
-	Type    DatabaseType `ini:"DB_TYPE"`
-	Host    string
-	Name    string
-	User    string
-	Passwd  string
-	Schema  string
-	SSLMode string
-	Path    string
+	// Database to use. Either "mysql", "postgres", "mssql" or "sqlite3".
+	Type DatabaseType `ini:"DB_TYPE" example:"mysql"`
 
-	SQLiteBusyTimeout int    `ini:"SQLITE_TIMEOUT"`
+	// Address of the database server or path of its unix socket, not used by "sqlite3". Examples:
+	// * mysql: 127.0.0.1:3306 or /var/run/mysqld/mysqld.sock
+	// * postgres: 127.0.0.1:5432 or /var/run/postgresql/
+	// * mssql: 172.17.0.2:1433
+	Host string `example:"127.0.0.1:3306"`
+
+	// Name of the database and the user to connect, not used by "sqlite3"
+	Name string `example:"gitea"`
+	User string `example:"root"`
+
+	// Use PASSWD = `your password` for quoting if you use special characters in the password.
+	Passwd string
+
+	// Whether to encrypt the connection:
+	// * mysql: "false" (default), "true" or "skip-verify"
+	// * postgres: "disable" (default), "require" or "verify-full"
+	SSLMode string
+
+	// Only for "mysql" and "mssql". Empty as default, Gitea will try to find a case-sensitive collation.
+	// Don't change it unless you clearly know what you need.
+	CharsetCollation string
+
+	// Schema to use, only for "postgres"
+	Schema string
+
+	// Path of the database file, only for "sqlite3". Defaults to "{APP_DATA_PATH}/gitea.db"
+	Path string `example:""`
+
+	// Query timeout in milliseconds, only for "sqlite3"
+	SQLiteBusyTimeout int `ini:"SQLITE_TIMEOUT"`
+
+	// Only for "sqlite3". Defaults to the default of the database (often DELETE), can be used to enable WAL mode.
+	// https://www.sqlite.org/pragma.html#pragma_journal_mode
 	SQLiteJournalMode string `ini:"SQLITE_JOURNAL_MODE"`
 
-	LogSQL             bool
-	CharsetCollation   string
-	DBConnectRetries   int           `ini:"DB_RETRIES"`
-	DBConnectBackoff   time.Duration `ini:"DB_RETRY_BACKOFF" zero:"allowed"`
-	MaxIdleConns       int
-	MaxOpenConns       int
-	ConnMaxLifetime    time.Duration `zero:"allowed"`
-	IterateBufferSize  int
-	AutoMigration      bool
+	// For iterate buffer, default is 50
+	IterateBufferSize int
+
+	// Show the database generated SQL
+	LogSQL bool
+
+	// Maximum number of DB Connect retries
+	DBConnectRetries int `ini:"DB_RETRIES"`
+
+	// Backoff time per DB retry (time.Duration)
+	DBConnectBackoff time.Duration `ini:"DB_RETRY_BACKOFF" zero:"allowed"`
+
+	// Max idle database connections on connection pool, default is 2
+	MaxIdleConns int
+
+	// Database connection max life time, 0 means no limit. Defaults to 3s for "mysql" (See #6804 & #7071 for reasoning)
+	ConnMaxLifetime time.Duration `zero:"allowed"`
+
+	// Database maximum number of open connections, default is 0 meaning no maximum
+	MaxOpenConns int
+
+	// Whether execute database models migrations automatically
+	AutoMigration bool
+
+	// Threshold value (in seconds) beyond which query execution time is logged as a warning in the xorm logger
 	SlowQueryThreshold time.Duration `zero:"allowed"`
 }
 

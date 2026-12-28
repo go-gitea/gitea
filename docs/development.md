@@ -100,10 +100,19 @@ make swagger-check
 
 ## Creating new configuration options
 
-When adding configuration options it is not enough to add them to the
-`modules/setting` files. Also update
-[`custom/conf/app.example.ini`](../custom/conf/app.example.ini), and document them in
-the [configuration cheat sheet](https://docs.gitea.com/administration/config-cheat-sheet),
+A configuration option is a field of a struct in `modules/setting` which is loaded by
+`mustMapSetting`. The struct is the only place where the option is maintained: its value
+before loading is the default value, and the comment of the field is the documentation
+for the users.
+
+Run `make generate-config-example` to update
+[`custom/conf/app.example.ini`](../custom/conf/app.example.ini), don't edit that file.
+If the default value depends on the environment or other options, set the value to show
+with an `example:"..."` tag. New sections, their introductions and the order of the
+sections are in `build/app.example.ini.tmpl`.
+
+Also document new options in the
+[configuration cheat sheet](https://docs.gitea.com/administration/config-cheat-sheet),
 which lives in the [documentation repository](https://gitea.com/gitea/docs).
 Every `app.example.ini` change needs a companion PR there that copies the ini text
 verbatim into every affected version's cheat sheet, translated where feasible, with a

@@ -18,36 +18,108 @@ import (
 )
 
 type sshSettings struct {
-	Disabled                              bool               `ini:"DISABLE_SSH"`
-	StartBuiltinServer                    bool               `ini:"START_SSH_SERVER"`
-	BuiltinServerUser                     string             `ini:"BUILTIN_SSH_SERVER_USER"`
-	UseProxyProtocol                      bool               `ini:"SSH_SERVER_USE_PROXY_PROTOCOL"`
-	Domain                                string             `ini:"SSH_DOMAIN"`
-	Port                                  int                `ini:"SSH_PORT"`
-	User                                  string             `ini:"SSH_USER"`
-	ListenHost                            string             `ini:"SSH_LISTEN_HOST"`
-	ListenPort                            int                `ini:"-"` // defaults to Port
-	RootPath                              string             `ini:"SSH_ROOT_PATH"`
-	ServerCiphers                         []string           `ini:"SSH_SERVER_CIPHERS"`
-	ServerKeyExchanges                    []string           `ini:"SSH_SERVER_KEY_EXCHANGES"`
-	ServerMACs                            []string           `ini:"SSH_SERVER_MACS"`
-	ServerHostKeys                        []string           `ini:"SSH_SERVER_HOST_KEYS"`
-	AuthorizedKeysBackup                  bool               `ini:"SSH_AUTHORIZED_KEYS_BACKUP"`
-	AuthorizedPrincipalsBackup            bool               `ini:"SSH_AUTHORIZED_PRINCIPALS_BACKUP"`
+	// Disable SSH feature when not available
+	Disabled bool `ini:"DISABLE_SSH"`
+
+	// Whether to use the builtin SSH server or not.
+	StartBuiltinServer bool `ini:"START_SSH_SERVER"`
+
+	// Expect PROXY protocol header on connections to the built-in SSH server
+	UseProxyProtocol bool `ini:"SSH_SERVER_USE_PROXY_PROTOCOL"`
+
+	// Username to use for the builtin SSH server. If blank, then it is the value of RUN_USER.
+	BuiltinServerUser string `ini:"BUILTIN_SSH_SERVER_USER" example:""`
+
+	// Domain name to be exposed in clone URL, defaults to the domain part of ROOT_URL
+	Domain string `ini:"SSH_DOMAIN" example:""`
+
+	// Port number to be exposed in clone URL.
+	// If you need a different "SSH clone port" from the real "SSH listen port", set the SSH_LISTEN_PORT separately.
+	Port int `ini:"SSH_PORT"`
+
+	// The network interface that the builtin SSH server should listen on
+	ListenHost string `ini:"SSH_LISTEN_HOST"`
+	ListenPort int    `ini:"-"` // defaults to Port
+
+	// SSH username displayed in clone URLs. It defaults to BUILTIN_SSH_SERVER_USER or RUN_USER.
+	// If it is set to "(DOER_USERNAME)", it will use current signed-in user's username.
+	// This option is only for some advanced users who have configured their SSH reverse-proxy
+	// and need to use different usernames for git SSH clone.
+	// Most users should just leave it blank.
+	User string `ini:"SSH_USER"`
+
+	// Root path of SSH user directory for the system's standalone SSH server if Gitea is not using its builtin SSH server.
+	// Default is the '.ssh' directory in the run user's home directory.
+	RootPath string `ini:"SSH_ROOT_PATH" example:""`
+
+	// Gitea will create an authorized_keys file by default when it is not using the builtin SSH server
+	// If you intend to use the AuthorizedKeysCommand functionality then you should turn this off.
+	CreateAuthorizedKeysFile bool `ini:"SSH_CREATE_AUTHORIZED_KEYS_FILE"`
+
+	// Gitea will create an authorized_principals file by default when it is not using the builtin SSH server
+	// If you intend to use the AuthorizedPrincipalsCommand functionality then you should turn this off.
+	CreateAuthorizedPrincipalsFile bool `ini:"SSH_CREATE_AUTHORIZED_PRINCIPALS_FILE"`
+
+	// For the builtin SSH server, choose the supported ciphers/key-exchange-algorithms/MACs for SSH connections.
+	// The supported names are listed in https://github.com/golang/crypto/blob/master/ssh/common.go.
+	// Leave them empty to use the Golang crypto's recommended default values.
+	// For system SSH (non-builtin SSH server), this setting has no effect.
+	ServerCiphers      []string `ini:"SSH_SERVER_CIPHERS"`
+	ServerKeyExchanges []string `ini:"SSH_SERVER_KEY_EXCHANGES"`
+	ServerMACs         []string `ini:"SSH_SERVER_MACS"`
+
+	// For the built-in SSH server, choose the keypair to offer as the host key
+	// The private key should be at SSH_SERVER_HOST_KEY and the public SSH_SERVER_HOST_KEY.pub
+	// relative paths are made absolute relative to the APP_DATA_PATH
+	// Missing gitea.* default keys are created on startup
+	ServerHostKeys []string `ini:"SSH_SERVER_HOST_KEYS"`
+
+	// Enable SSH Authorized Key Backup when rewriting all keys, default is false
+	AuthorizedKeysBackup bool `ini:"SSH_AUTHORIZED_KEYS_BACKUP"`
+
+	// Template for the command of each key in the authorized_keys file, available variables: AppPath, AppWorkPath, CustomConf, CustomPath, Key
 	AuthorizedKeysCommandTemplate         string             `ini:"SSH_AUTHORIZED_KEYS_COMMAND_TEMPLATE"`
 	AuthorizedKeysCommandTemplateTemplate *template.Template `ini:"-"`
-	MinimumKeySizeCheck                   bool
-	MinimumKeySizes                       map[string]int    `ini:"-"`
-	CreateAuthorizedKeysFile              bool              `ini:"SSH_CREATE_AUTHORIZED_KEYS_FILE"`
-	CreateAuthorizedPrincipalsFile        bool              `ini:"SSH_CREATE_AUTHORIZED_PRINCIPALS_FILE"`
-	ExposeAnonymous                       bool              `ini:"SSH_EXPOSE_ANONYMOUS"`
-	AuthorizedPrincipalsAllow             []string          `ini:"SSH_AUTHORIZED_PRINCIPALS_ALLOW"`
-	AuthorizedPrincipalsEnabled           bool              `ini:"-"`
-	TrustedUserCAKeys                     []string          `ini:"SSH_TRUSTED_USER_CA_KEYS"`
-	TrustedUserCAKeysFile                 string            `ini:"SSH_TRUSTED_USER_CA_KEYS_FILENAME"`
-	TrustedUserCAKeysParsed               []gossh.PublicKey `ini:"-"`
-	PerWriteTimeout                       time.Duration     `ini:"SSH_PER_WRITE_TIMEOUT" zero:"allowed"`
-	PerWritePerKbTimeout                  time.Duration     `ini:"SSH_PER_WRITE_PER_KB_TIMEOUT" zero:"allowed"`
+
+	// Determines which principals to allow
+	// - empty: if SSH_TRUSTED_USER_CA_KEYS is empty this will default to off, otherwise will default to email, username.
+	// - off: Do not allow authorized principals
+	// - email: the principal must match the user's email
+	// - username: the principal must match the user's username
+	// - anything: there will be no checking on the content of the principal
+	AuthorizedPrincipalsAllow   []string `ini:"SSH_AUTHORIZED_PRINCIPALS_ALLOW" example:"email, username"`
+	AuthorizedPrincipalsEnabled bool     `ini:"-"`
+
+	// Enable SSH Authorized Principals Backup when rewriting all keys, default is true
+	AuthorizedPrincipalsBackup bool `ini:"SSH_AUTHORIZED_PRINCIPALS_BACKUP"`
+
+	// Specifies the public keys of certificate authorities that are trusted to sign user certificates for authentication.
+	// Multiple keys should be comma separated.
+	// E.g."ssh-<algorithm> <key>". or "ssh-<algorithm> <key1>, ssh-<algorithm> <key2>".
+	// For more information see "TrustedUserCAKeys" in the sshd config manpages.
+	TrustedUserCAKeys []string `ini:"SSH_TRUSTED_USER_CA_KEYS"`
+
+	// Absolute path of the `TrustedUserCaKeys` file gitea will manage.
+	// Default this `RUN_USER`/.ssh/gitea-trusted-user-ca-keys.pem
+	// If you're running your own ssh server and you want to use the gitea managed file you'll also need to modify your
+	// sshd_config to point to this file. The official docker image will automatically work without further configuration.
+	TrustedUserCAKeysFile   string            `ini:"SSH_TRUSTED_USER_CA_KEYS_FILENAME"`
+	TrustedUserCAKeysParsed []gossh.PublicKey `ini:"-"`
+
+	// Enable exposure of SSH clone URL to anonymous visitors, default is false
+	ExposeAnonymous bool `ini:"SSH_EXPOSE_ANONYMOUS"`
+
+	// Timeout for any write to ssh connections. (Set to -1 to disable all timeouts.)
+	// Will default to the PER_WRITE_TIMEOUT.
+	PerWriteTimeout time.Duration `ini:"SSH_PER_WRITE_TIMEOUT" zero:"allowed"`
+
+	// Timeout per Kb written to ssh connections.
+	// Will default to the PER_WRITE_PER_KB_TIMEOUT.
+	PerWritePerKbTimeout time.Duration `ini:"SSH_PER_WRITE_PER_KB_TIMEOUT" zero:"allowed"`
+
+	// Indicate whether to check minimum key size with corresponding type
+	MinimumKeySizeCheck bool
+	MinimumKeySizes     map[string]int `ini:"-"`
 }
 
 var SSH = defaultSSHSettings()
@@ -111,6 +183,7 @@ func loadSSHFrom(rootCfg ConfigProvider) {
 	SSH.BuiltinServerUser = RunUser // ensure loadRunModeFrom has been executed before this
 	mustMapSetting(rootCfg, "server", &SSH)
 	var opts struct {
+		// The port number that the builtin SSH server should listen on, defaults to SSH_PORT
 		ListenPort optional.Option[int] `ini:"SSH_LISTEN_PORT"`
 	}
 	mustMapSetting(rootCfg, "server", &opts)

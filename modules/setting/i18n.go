@@ -56,7 +56,11 @@ var (
 )
 
 func loadI18nFrom(rootCfg ConfigProvider) {
-	opts := struct{ Langs, Names []string }{defaultI18nLangs(), defaultI18nNames()}
+	opts := struct {
+		// The first locale will be used as the default if user browser's language doesn't match any locale in the list.
+		Langs []string
+		Names []string
+	}{defaultI18nLangs(), defaultI18nNames()}
 	mustMapSetting(rootCfg, "i18n", &opts)
 	Langs, Names = opts.Langs, opts.Names
 }

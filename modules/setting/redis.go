@@ -4,6 +4,11 @@
 package setting
 
 type RedisType struct {
+	// Shared redis connection, used as the default for every redis-backed subsystem
+	// (cache, session, queue, global lock, etc.) whose own connection string is left empty.
+	// A per-subsystem connection value always takes precedence over this shared default.
+	// When left empty, each subsystem keeps its previous behavior (no shared default).
+	// e.g. `redis://127.0.0.1:6379/0` (or `redis+cluster://127.0.0.1:6379/0` for a Redis cluster)
 	ConnStr string
 }
 

@@ -15,15 +15,33 @@ import (
 type QueueSettings struct {
 	Name string `ini:"-"` // not an INI option, it is the name for [queue.the-name] section
 
-	Type    string
+	// General queue type, currently support: level, channel, redis, dummy
+	// default to level
+	Type string
+
+	// data-dir for storing level queues, individual queues will default to `queues/common` meaning the queue is shared.
+	// Relative paths will be made absolute against "APP_DATA_PATH"
 	Datadir string
-	ConnStr string // for leveldb or redis
-	Length  int    // max queue length before blocking
 
-	QueueName, SetName string // the name suffix for storage (db key, redis key), "set" is for unique queue
+	// Default queue length before a channel queue will block
+	Length int // max queue length before blocking
 
+	// Batch size to send for batched queues
 	BatchLength int
-	MaxWorkers  int
+
+	// When `TYPE` is `level`, this provides a directory for the underlying leveldb
+	// or additional options of the form `leveldb://path/to/db?option=value&....`, and will override `DATADIR`.
+	// When `TYPE` is `redis` and this is left empty, it falls back to the shared [redis] CONN_STR.
+	ConnStr string // for leveldb or redis
+
+	// Provides the suffix of the default redis/disk queue name - specific queues can be overridden within in their [queue.name] sections.
+	QueueName string // the name suffix for storage (db key, redis key), "set" is for unique queue
+
+	// Provides the suffix of the default redis/disk unique queue set name - specific queues can be overridden within in their [queue.name] sections.
+	SetName string // the name suffix for storage (db key, redis key), "set" is for unique queue
+
+	// Maximum number of worker go-routines for the queue. Default value is "CpuNum/2" clipped to between 1 and 10.
+	MaxWorkers int `example:""`
 }
 
 func defaultQueueSettings() QueueSettings {

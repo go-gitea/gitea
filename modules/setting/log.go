@@ -16,17 +16,41 @@ import (
 )
 
 type LogGlobalConfig struct {
-	RootPath string
+	// Root path for the log files - defaults to "{AppWorkPath}/log"
+	RootPath string `example:""`
 
-	Mode               string
-	Level              log.Level
+	// Either "console", "file" or "conn", default is "console"
+	// Use comma to separate multiple modes, e.g. "console, file"
+	Mode string
+
+	// Either "Trace", "Debug", "Info", "Warn", "Error" or "None", default is "Info"
+	Level log.Level
+
+	// Print Stacktrace with logs (rarely helpful, do not set) Either "Trace", "Debug", "Info", "Warn", "Error", default is "None"
 	StacktraceLogLevel log.Level `ini:"STACKTRACE_LEVEL"`
-	BufferLen          int
 
+	// Buffer length of the channel, keep it as it is if you don't know what it is.
+	BufferLen int
+
+	// Collect SSH logs (Creates log from ssh git request)
 	EnableSSHLog bool
 
+	// Print request id which parsed from request headers in access log, when access log is enabled.
+	// * E.g:
+	// * In request Header:         X-Request-ID: test-id-123
+	// * Configuration in app.ini:  REQUEST_ID_HEADERS = X-Request-ID
+	// * Print in log:              127.0.0.1:58384 - - [14/Feb/2023:16:33:51 +0800] "test-id-123"
+	//
+	// If you configure more than one in the .ini file, it will match in the order of configuration,
+	// and the first match will be finally printed in the log.
+	// * E.g:
+	// * In request Header:         X-Trace-ID: trace-id-1q2w3e4r
+	// * Configuration in app.ini:  REQUEST_ID_HEADERS = X-Request-ID, X-Trace-ID, X-Req-ID
+	// * Print in log:              127.0.0.1:58384 - - [14/Feb/2023:16:33:51 +0800] "trace-id-1q2w3e4r"
+	RequestIDHeaders []string
+
+	// Sets the template used to create the access log.
 	AccessLogTemplate string
-	RequestIDHeaders  []string
 }
 
 var Log LogGlobalConfig
@@ -104,30 +128,51 @@ func LogPrepareFilenameForWriter(fileName string) string {
 }
 
 type logWriterOptions struct {
-	Level           log.Level
-	StacktraceLevel log.Level
+	// Defaults to the LEVEL of [log]
+	Level log.Level `example:""`
+
+	// Defaults to the STACKTRACE_LEVEL of [log]
+	StacktraceLevel log.Level `example:""`
 	Prefix          string
-	Expression      string
-	Flags           string
 
-	// console
-	Stderr   bool
-	Colorize optional.Option[bool]
+	// Only write messages which match this regular expression
+	Expression string
+	Flags      string
+	Stderr     bool
+	Colorize   optional.Option[bool]
 
-	// file
-	FileName         string
-	LogRotate        bool
-	MaxSizeShift     int
-	DailyRotate      bool
-	MaxDays          int
-	Compress         bool
+	// Set the file_name for the logger. If this is a relative path this will be relative to ROOT_PATH
+	FileName string `example:""`
+
+	// This enables automated log rotate(switch of following options), default is true
+	LogRotate bool
+
+	// Max size shift of a single file, default is 28 means 1 << 28, 256MB
+	MaxSizeShift int
+
+	// Segment log daily, default is true
+	DailyRotate bool
+
+	// delete the log file after n days, default is 7
+	MaxDays int
+
+	// compress logs with gzip
+	Compress bool
+
+	// compression level see godoc for compress/gzip
 	CompressionLevel int
 
-	// conn
+	// Reconnect host for every single message, default is false
 	ReconnectOnMsg bool
-	Reconnect      bool
-	Protocol       string `enum:"tcp,unix,udp"`
-	Addr           string
+
+	// Try to reconnect when connection is lost, default is false
+	Reconnect bool
+
+	// Either "tcp", "unix" or "udp", default is "tcp"
+	Protocol string `enum:"tcp,unix,udp"`
+
+	// Host address
+	Addr string
 }
 
 func defaultLogWriterOptions() logWriterOptions {

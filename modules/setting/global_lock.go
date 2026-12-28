@@ -11,7 +11,10 @@ import (
 
 // GlobalLock represents configuration of global lock
 var GlobalLock = struct {
-	ServiceType    string
+	// Lock service type, could be memory or redis
+	ServiceType string
+
+	// Ignored for the "memory" type. For "redis", default to [redis] CONN_STR.
 	ServiceConnStr string
 }{
 	ServiceType: "memory",

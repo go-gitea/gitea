@@ -10,10 +10,18 @@ import (
 )
 
 var Camo = struct {
-	Enabled   bool
+	// Proxy external images through camo
+	Enabled bool
+
+	// url to a camo image proxy, it **is required** if camo is enabled.
 	ServerURL string `ini:"SERVER_URL"`
-	HMACKey   string `ini:"HMAC_KEY"`
-	Always    bool
+
+	// HMAC to encode urls with, it **is required** if camo is enabled.
+	HMACKey string `ini:"HMAC_KEY"`
+
+	// Set to true to use camo for https too lese only non https urls are proxyed
+	// ALLWAYS is deprecated and will be removed in the future
+	Always bool
 }{}
 
 var defaultCamo = Camo

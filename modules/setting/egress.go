@@ -121,11 +121,26 @@ func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 
 // loadEgressFrom reads [egress] and its rule sections; consumers without a scope fall back to the default policy
 func loadEgressFrom(rootCfg ConfigProvider) {
-	EgressPreresolve = rootCfg.Section("egress").Key("PRERESOLVE").MustBool(true)
+	opts := struct {
+		// Outgoing request policy for webhooks, migrations and OAuth2 clients.
+		// Deny rules are a global floor checked before any allow; allow rules are a global base
+		// that scope rules add to.
+		// Mode: "lax" allows public targets, requires non-public ones to be allowed;
+		// "strict" requires an explicit allow of every target.
+		Mode string
+
+		// Resolve hostnames before screening them. Set to false when the local resolver is
+		// unresponsive: hostnames are then screened by name only (DOMAINS rules), CIDRS and
+		// RESOLVE_CIDRS apply only to IP literals, and direct dials are still checked at
+		// connect time. Allow rules with a RESOLVE_CIDRS pin deny their names.
+		Preresolve bool
+	}{"lax", true}
+	mustMapSetting(rootCfg, "egress", &opts)
+	EgressPreresolve = opts.Preresolve
 	children := classifyEgressSections(rootCfg.Section("egress"))
 
 	def := EgressPolicy{
-		Mode:     egressMode(rootCfg.Section("egress"), policy.Lax),
+		Mode:     parseEgressMode(opts.Mode),
 		Allow:    loadRules(sortSectionsByName(children.allow), false),
 		Deny:     loadRules(sortSectionsByName(children.deny), true),
 		AllowKey: "egress.allow",

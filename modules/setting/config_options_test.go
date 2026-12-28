@@ -5,11 +5,8 @@ package setting
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
-	"time"
 
 	"gitea.dev/modules/test"
 
@@ -17,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestExampleConfig keeps app.example.ini in sync with the options and defaults in the code
+// TestExampleConfig checks the example values and the sections which are not generated
 func TestExampleConfig(t *testing.T) {
 	defer test.MockVariableValue(&CfgProvider)()
 	defer test.MockVariableValue(&StartupProblems, nil)()
@@ -26,52 +23,16 @@ func TestExampleConfig(t *testing.T) {
 
 	content, err := os.ReadFile("../../custom/conf/app.example.ini")
 	require.NoError(t, err)
-	example := test.UncommentExampleConfig(content)
+	example := regexp.MustCompile(`(?m)^; ?(\[[\w.-]+\]|[A-Za-z][\w.-]* *=)`).ReplaceAllString(string(content), "$1")
 	example = regexp.MustCompile(`(?m)^\w+_URI *= *file:.*$`).ReplaceAllString(example, "") // the files don't exist
 
-	load := func(content string) *iniConfigProvider {
-		CfgProvider, err = NewConfigProviderFromData(content)
-		require.NoError(t, err)
-		require.NoError(t, loadCommonSettingsFrom(CfgProvider))
-		validateLogSettings(CfgProvider)
-		loadSettings()
-		p, ok := CfgProvider.(*iniConfigProvider)
-		require.True(t, ok)
-		return p
-	}
-	documented := load(example)
+	CfgProvider, err = NewConfigProviderFromData(example)
+	require.NoError(t, err)
+	require.NoError(t, loadCommonSettingsFrom(CfgProvider))
+	validateLogSettings(CfgProvider)
+	loadSettings()
 	for _, problem := range StartupProblems {
-		assert.Contains(t, problem.Message, "but it only takes effect until the option is saved in admin panel", "every option in app.example.ini must be known and valid")
-	}
-
-	normalize := func(val string) string {
-		if d, err := time.ParseDuration(val); err == nil {
-			return d.String()
-		}
-		return strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(filepath.ToSlash(val), filepath.ToSlash(AppWorkPath)+"/"), ", ", ","))
-	}
-	undocumented := regexp.MustCompile(`^\[(storage|attachment|lfs|avatar|repo-avatar|packages|actions\.artifacts|log\.console|queue\.task)\b` + // all of them have the same options
-		`|^\[picture\]\.(REPOSITORY_)?AVATAR_STORAGE_TYPE$`) // replaced by other options
-	otherDefault := map[string]string{
-		"[database].CONN_MAX_LIFETIME": "3s", // only for MySQL
-		"[log].MODE":                   "console/file/conn/...",
-	}
-	for k, v := range load("").options.Range {
-		name, _ := k.(optionName)
-		defaultVal, hasDefault := v.(string)
-		if !hasDefault || undocumented.MatchString(name.String()) {
-			continue
-		}
-		sec := documented.ini.Section(name[0])
-		if !assert.True(t, sec != nil && sec.Key(name[1]) != nil, "%s is missing in app.example.ini", name) {
-			continue
-		}
-		// an option without default value may have an example value, an empty value has an explanation of the default value
-		val := sec.Key(name[1]).String()
-		if val == "" || defaultVal == "" || val == otherDefault[name.String()] {
-			continue
-		}
-		assert.Equal(t, normalize(defaultVal), normalize(val), "default value of %s in app.example.ini", name)
+		assert.Contains(t, problem.Message, "but it only takes effect until the option is saved in admin panel")
 	}
 }
 

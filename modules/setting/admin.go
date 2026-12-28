@@ -10,7 +10,10 @@ import (
 
 // Admin settings
 var Admin = struct {
-	DisableRegularOrgCreation   bool
+	// Disallow regular (non-admin) users from creating organizations.
+	DisableRegularOrgCreation bool
+
+	// Default configuration for email notifications for users (user configurable). Options: enabled, onmention, andyourown, disabled
 	DefaultEmailNotification    string                `ini:"DEFAULT_EMAIL_NOTIFICATIONS" enum:"enabled,onmention,andyourown,disabled"`
 	UserDisabledFeatures        container.Set[string] `ini:"-"`
 	ExternalUserDisableFeatures container.Set[string] `ini:"-"`
@@ -34,7 +37,22 @@ func loadAdminFrom(rootCfg ConfigProvider) {
 	Admin = defaultAdmin
 	mustMapSetting(rootCfg, "admin", &Admin)
 	var lists struct {
-		UserDisabledFeatures        []string
+		// Disabled features for users could be "deletion", "manage_ssh_keys", "manage_gpg_keys", "manage_mfa", "manage_credentials" more features can be disabled in future
+		// - deletion: a user cannot delete their own account
+		// - manage_ssh_keys: a user cannot configure ssh keys
+		// - manage_gpg_keys: a user cannot configure gpg keys
+		// - manage_mfa: a user cannot configure mfa devices
+		// - manage_credentials: a user cannot configure emails or passwords
+		UserDisabledFeatures []string
+
+		// Comma separated list of disabled features ONLY if the user has an external login type (eg. LDAP, Oauth, etc.), could be "deletion", "manage_ssh_keys", "manage_gpg_keys", "manage_mfa", "manage_credentials". This setting is independent from `USER_DISABLED_FEATURES` and supplements its behavior.
+		// - deletion: a user cannot delete their own account
+		// - manage_ssh_keys: a user cannot configure ssh keys
+		// - manage_gpg_keys: a user cannot configure gpg keys
+		// - manage_mfa: a user cannot configure mfa devices
+		// - manage_credentials: a user cannot configure emails or passwords
+		// - change_username: a user cannot change their username
+		// - change_full_name: a user cannot change their full name
 		ExternalUserDisableFeatures []string
 	}
 	mustMapSetting(rootCfg, "admin", &lists)

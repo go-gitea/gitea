@@ -40,18 +40,50 @@ func IsValidStorageType(storageType StorageType) bool {
 
 // S3StorageConfig represents the configuration for an S3-compatible storage
 type S3StorageConfig struct {
-	Endpoint           string `ini:"S3_ENDPOINT" json:",omitempty"`
-	AccessKeyID        string `ini:"S3_ACCESS_KEY_ID" json:",omitempty"`
-	SecretAccessKey    string `ini:"S3_SECRET_ACCESS_KEY" json:",omitempty"`
-	IamEndpoint        string `ini:"S3_IAM_ENDPOINT" json:",omitempty"`
-	Bucket             string `ini:"S3_BUCKET" json:",omitempty"`
-	Location           string `ini:"S3_LOCATION" json:",omitempty"`
-	BasePath           string `ini:"S3_BASE_PATH" json:",omitempty"`
-	UseSSL             bool   `ini:"S3_USE_SSL"`
-	InsecureSkipVerify bool   `ini:"S3_INSECURE_SKIP_VERIFY"`
-	ChecksumAlgorithm  string `ini:"S3_CHECKSUM_ALGORITHM" json:",omitempty"`
-	ServeDirect        bool   `ini:"SERVE_DIRECT"`
-	BucketLookUpType   string `ini:"S3_BUCKET_LOOKUP_TYPE" json:",omitempty"`
+	// Allows the storage driver to redirect to authenticated URLs to serve files directly
+	// Currently, only `s3` and `azureblob` is supported.
+	ServeDirect bool `ini:"SERVE_DIRECT"`
+
+	// S3 endpoint to connect only available when STORAGE_TYPE is `s3`.
+	// The S3_* options were named MINIO_* in earlier releases, the old names are deprecated.
+	Endpoint string `ini:"S3_ENDPOINT" json:",omitempty"`
+
+	// S3 access key ID to connect only available when STORAGE_TYPE is `s3`.
+	// If not provided and STORAGE_TYPE is `s3`, will search for credentials in known
+	// environment variables (AWS_ACCESS_KEY_ID, MINIO_ROOT_USER), credentials files
+	// (~/.aws/credentials, ~/.mc/config.json), and EC2 instance metadata.
+	AccessKeyID string `ini:"S3_ACCESS_KEY_ID" json:",omitempty"`
+
+	// S3 secret access key to connect only available when STORAGE_TYPE is `s3`
+	SecretAccessKey string `ini:"S3_SECRET_ACCESS_KEY" json:",omitempty"`
+
+	// Preferred IAM Endpoint to override the underlying S3 client's default IAM Endpoint resolution only available when STORAGE_TYPE is `s3`.
+	// If not provided and STORAGE_TYPE is `s3`, will search for and derive endpoint from known environment variables
+	// (AWS_CONTAINER_AUTHORIZATION_TOKEN, AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE, AWS_CONTAINER_CREDENTIALS_RELATIVE_URI,
+	// AWS_CONTAINER_CREDENTIALS_FULL_URI, AWS_WEB_IDENTITY_TOKEN_FILE, AWS_ROLE_ARN, AWS_ROLE_SESSION_NAME, AWS_REGION),
+	// or the DefaultIAMRoleEndpoint if not provided otherwise.
+	IamEndpoint string `ini:"S3_IAM_ENDPOINT" json:",omitempty"`
+
+	// S3 bucket to store the data only available when STORAGE_TYPE is `s3`
+	Bucket string `ini:"S3_BUCKET" json:",omitempty"`
+
+	// S3 location to create bucket only available when STORAGE_TYPE is `s3`
+	Location string `ini:"S3_LOCATION" json:",omitempty"`
+
+	// S3 base path on the bucket only available when STORAGE_TYPE is `s3`
+	BasePath string `ini:"S3_BASE_PATH" json:",omitempty"`
+
+	// S3 enabled ssl only available when STORAGE_TYPE is `s3`
+	UseSSL bool `ini:"S3_USE_SSL"`
+
+	// S3 skip SSL verification available when STORAGE_TYPE is `s3`
+	InsecureSkipVerify bool `ini:"S3_INSECURE_SKIP_VERIFY"`
+
+	// S3 checksum algorithm: default (for MinIO or AWS S3) or md5 (for Cloudflare or Backblaze)
+	ChecksumAlgorithm string `ini:"S3_CHECKSUM_ALGORITHM" json:",omitempty"`
+
+	// S3 bucket lookup method defaults to auto mode; set it to `dns` for virtual host style or `path` for path style, only available when STORAGE_TYPE is `s3`
+	BucketLookUpType string `ini:"S3_BUCKET_LOOKUP_TYPE" json:",omitempty"`
 }
 
 // minioToS3KeyRenames is a slice, not a map, for stable startup-log order
@@ -99,10 +131,20 @@ func (cfg *S3StorageConfig) ToShadow() {
 }
 
 type AzureBlobStorageConfig struct {
-	Endpoint    string `ini:"AZURE_BLOB_ENDPOINT" json:",omitempty"`
+	// Azure Blob endpoint to connect only available when STORAGE_TYPE is `azureblob`,
+	// e.g. https://accountname.blob.core.windows.net or http://127.0.0.1:10000/devstoreaccount1
+	Endpoint string `ini:"AZURE_BLOB_ENDPOINT" json:",omitempty"`
+
+	// Azure Blob account name to connect only available when STORAGE_TYPE is `azureblob`
 	AccountName string `ini:"AZURE_BLOB_ACCOUNT_NAME" json:",omitempty"`
-	AccountKey  string `ini:"AZURE_BLOB_ACCOUNT_KEY" json:",omitempty"`
-	Container   string `ini:"AZURE_BLOB_CONTAINER" json:",omitempty"`
+
+	// Azure Blob account key to connect only available when STORAGE_TYPE is `azureblob`
+	AccountKey string `ini:"AZURE_BLOB_ACCOUNT_KEY" json:",omitempty"`
+
+	// Azure Blob container to store the data only available when STORAGE_TYPE is `azureblob`
+	Container string `ini:"AZURE_BLOB_CONTAINER" json:",omitempty"`
+
+	// Azure Blob base path in the container only available when STORAGE_TYPE is `azureblob`
 	BasePath    string `ini:"AZURE_BLOB_BASE_PATH" json:",omitempty"`
 	ServeDirect bool   `ini:"SERVE_DIRECT"`
 }
@@ -139,22 +181,45 @@ func (storage *Storage) ServeDirect() bool {
 
 const storageSectionName = "storage"
 
-func declareStorageOptions(sec ConfigSection) {
-	declareOptions(sec, "STORAGE_TYPE", "PATH")
-	declareOptionsOf(sec, &S3StorageConfig{})
-	declareOptionsOf(sec, &AzureBlobStorageConfig{})
+// storageOptions are the options of all sections which configure a storage
+type storageOptions struct {
+	// Storage type: "local" for local disk, "s3" for S3-compatible object storage, "azureblob" for Azure Blob storage,
+	// or the name of a [storage.<name>] section
+	StorageType string
+
+	// Path for the "local" storage. Relative paths are resolved against APP_DATA_PATH.
+	Path string
+	S3StorageConfig
+	AzureBlobStorageConfig
+}
+
+func defaultStorageOptions() storageOptions {
+	return storageOptions{
+		StorageType:            string(LocalStorageType),
+		S3StorageConfig:        S3StorageConfig{Endpoint: "localhost:9000", Bucket: "gitea", Location: "us-east-1", ChecksumAlgorithm: "default", BucketLookUpType: "auto"},
+		AzureBlobStorageConfig: AzureBlobStorageConfig{Container: "gitea"},
+	}
+}
+
+func declareStorageOptions(sec ConfigSection, name string) {
+	opts := defaultStorageOptions()
+	if name != "" {
+		opts.Path, opts.S3StorageConfig.BasePath, opts.AzureBlobStorageConfig.BasePath = name, name+"/", name+"/"
+	}
+	declareOptionsOf(sec, &opts)
 }
 
 func getDefaultStorageSection(rootCfg ConfigProvider) ConfigSection {
 	storageSec := rootCfg.Section(storageSectionName)
+	defaults := defaultStorageOptions()
 	// all [storage.*] sections inherit these defaults, but only the storages which are loaded after the first one using [storage]
-	setKeyDefault(storageSec, "STORAGE_TYPE", "local")
-	setKeyDefault(storageSec, "S3_ENDPOINT", "localhost:9000")
-	setKeyDefault(storageSec, "S3_BUCKET", "gitea")
-	setKeyDefault(storageSec, "S3_LOCATION", "us-east-1")
-	setKeyDefault(storageSec, "S3_CHECKSUM_ALGORITHM", "default")
-	setKeyDefault(storageSec, "S3_BUCKET_LOOKUP_TYPE", "auto")
-	setKeyDefault(storageSec, "AZURE_BLOB_CONTAINER", "gitea")
+	setKeyDefault(storageSec, "STORAGE_TYPE", defaults.StorageType)
+	setKeyDefault(storageSec, "S3_ENDPOINT", defaults.S3StorageConfig.Endpoint)
+	setKeyDefault(storageSec, "S3_BUCKET", defaults.S3StorageConfig.Bucket)
+	setKeyDefault(storageSec, "S3_LOCATION", defaults.S3StorageConfig.Location)
+	setKeyDefault(storageSec, "S3_CHECKSUM_ALGORITHM", defaults.S3StorageConfig.ChecksumAlgorithm)
+	setKeyDefault(storageSec, "S3_BUCKET_LOOKUP_TYPE", defaults.S3StorageConfig.BucketLookUpType)
+	setKeyDefault(storageSec, "AZURE_BLOB_CONTAINER", defaults.AzureBlobStorageConfig.Container)
 	return storageSec
 }
 
@@ -166,7 +231,7 @@ func getStorage(rootCfg ConfigProvider, name, typ string, sec ConfigSection) (*S
 	}
 
 	if sec != nil {
-		declareStorageOptions(sec)
+		declareStorageOptions(sec, name)
 	}
 	targetSec, tp, err := getStorageTargetSection(rootCfg, name, typ, sec)
 	if err != nil {

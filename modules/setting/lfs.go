@@ -10,15 +10,26 @@ import "time"
 // but they are in "[server]" section due to historical reasons.
 // Could be refactored in the future while keeping backwards compatibility.
 var LFS = struct {
-	StartServer    bool          `ini:"LFS_START_SERVER"`
-	AllowPureSSH   bool          `ini:"LFS_ALLOW_PURE_SSH"`
-	JWTSecretBytes []byte        `ini:"-"`
-	HTTPAuthExpiry time.Duration `ini:"LFS_HTTP_AUTH_EXPIRY" zero:"allowed"`
-	MaxFileSize    int64         `ini:"LFS_MAX_FILE_SIZE"`
-	LocksPagingNum int           `ini:"LFS_LOCKS_PAGING_NUM"`
-	MaxBatchSize   int           `ini:"LFS_MAX_BATCH_SIZE"`
+	// Enables git-lfs support. true or false, default is false.
+	StartServer bool `ini:"LFS_START_SERVER"`
 
-	Storage *Storage `ini:"-"`
+	// Enables git-lfs SSH protocol support. true or false, default is false.
+	AllowPureSSH   bool   `ini:"LFS_ALLOW_PURE_SSH"`
+	JWTSecretBytes []byte `ini:"-"`
+
+	// LFS authentication validity period (in time.Duration), pushes taking longer than this may fail.
+	HTTPAuthExpiry time.Duration `ini:"LFS_HTTP_AUTH_EXPIRY" zero:"allowed"`
+
+	// Maximum allowed LFS file size in bytes (Set to 0 for no limit).
+	MaxFileSize int64 `ini:"LFS_MAX_FILE_SIZE"`
+
+	// Maximum number of locks returned per page
+	LocksPagingNum int `ini:"LFS_LOCKS_PAGING_NUM"`
+
+	// When clients make lfs batch requests, reject them if there are more pointers than this number
+	// zero means 'unlimited'
+	MaxBatchSize int      `ini:"LFS_MAX_BATCH_SIZE"`
+	Storage      *Storage `ini:"-"`
 }{
 	HTTPAuthExpiry: 24 * time.Hour,
 	LocksPagingNum: 50,
@@ -26,7 +37,10 @@ var LFS = struct {
 
 // LFSClient represents configuration for Gitea's LFS clients, for example: mirroring upstream Git LFS
 var LFSClient = struct {
-	BatchSize                 int `ini:"BATCH_SIZE"`
+	// Limit the number of pointers in each batch request to this number
+	BatchSize int `ini:"BATCH_SIZE"`
+
+	// Limit the number of concurrent upload/download operations within a batch
 	BatchOperationConcurrency int `ini:"BATCH_OPERATION_CONCURRENCY"`
 }{
 	BatchSize:                 20,
@@ -43,7 +57,13 @@ func loadLFSFrom(rootCfg ConfigProvider) error {
 	mustMapSetting(rootCfg, "lfs_client", &LFSClient)
 
 	mustMapSetting(rootCfg, "server", &LFS)
-	declareOptions(rootCfg.Section("server"), "LFS_JWT_SECRET", "LFS_JWT_SECRET_URI")
+	declareOptionsOf(rootCfg.Section("server"), &struct {
+		// LFS authentication secret, change this yourself
+		LFSJWTSecret string `ini:"LFS_JWT_SECRET"`
+
+		// Alternative location to specify LFS authentication secret. You cannot specify both this and LFS_JWT_SECRET, and must pick one
+		LFSJWTSecretURI string `ini:"LFS_JWT_SECRET_URI" example:"file:/etc/gitea/lfs_jwt_secret"`
+	}{})
 
 	lfsSec, _ := rootCfg.GetSection("lfs")
 

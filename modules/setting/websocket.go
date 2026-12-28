@@ -17,7 +17,13 @@ const (
 // backend is scoped to websocket messages only, it is not a general-purpose
 // pubsub service.
 type WebsocketConfig struct {
-	PubsubType    string `enum:"memory,redis"`
+	// Backend used to fan out websocket events.
+	// "memory" works for a single process, use "redis" when running multiple Gitea processes.
+	PubsubType string `enum:"memory,redis"`
+
+	// Redis connection string, used when PUBSUB_TYPE = redis
+	// e.g. redis://127.0.0.1:6379/0
+	// When PUBSUB_TYPE is `redis` and this is left empty, it falls back to the shared [redis] CONN_STR.
 	PubsubConnStr string
 }
 

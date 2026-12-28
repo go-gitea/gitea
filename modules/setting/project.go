@@ -6,6 +6,7 @@ package setting
 // Project settings
 var (
 	Project = struct {
+		// Default templates for project boards
 		ProjectBoardBasicKanbanType []string
 		ProjectBoardBugTriageType   []string
 	}{

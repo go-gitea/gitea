@@ -70,7 +70,7 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) {
 			panic(fmt.Sprintf("[%s].%s: %v %s", s.name, name, err, field.Type())) // a mistake in the code, not in app.ini
 		}
 		def, hasDefault := formatConfigValue(field)
-		s.cfg.registerOption(s.name, name, def, hasDefault)
+		s.cfg.registerOption(s.name, name, &DeclaredOption{Section: s.name, Key: name, Default: def, Struct: val.Type(), Field: tpField})
 		if hasDefault && key.String() == "" && field.Kind() != reflect.Slice {
 			key.setReferenceDefault(def) // the options can refer to each other in any order
 		}
@@ -116,6 +116,16 @@ func formatConfigValue(field reflect.Value) (string, bool) {
 	}
 	if field.Type() == reflect.TypeFor[[]string]() {
 		return strings.Join(field.Interface().([]string), ","), true //nolint:forcetypeassert // checked above
+	}
+	if d, ok := reflect.TypeAssert[time.Duration](field); ok {
+		str := d.String()
+		if strings.HasSuffix(str, "m0s") {
+			str = strings.TrimSuffix(str, "0s")
+		}
+		if strings.HasSuffix(str, "h0m") {
+			str = strings.TrimSuffix(str, "0m")
+		}
+		return str, true
 	}
 	return fmt.Sprint(field.Interface()), true
 }

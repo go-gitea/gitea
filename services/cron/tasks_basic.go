@@ -24,7 +24,13 @@ import (
 func registerUpdateMirrorTask() {
 	type UpdateMirrorTaskConfig struct {
 		BaseConfig
+
+		// Limit the number of mirrors added to the queue to this number
+		// (negative values mean no limit, 0 will result in no result in no mirrors being queued effectively disabling pull mirror updating.)
 		PullLimit int
+
+		// Limit the number of mirrors added to the queue to this number
+		// (negative values mean no limit, 0 will result in no mirrors being queued effectively disabling push mirror updating)
 		PushLimit int
 	}
 
@@ -44,8 +50,13 @@ func registerUpdateMirrorTask() {
 func registerRepoHealthCheck() {
 	type RepoHealthCheckConfig struct {
 		BaseConfig
+
+		// Timeout of the check of a repository
 		Timeout time.Duration
-		Args    []string `delim:" "`
+
+		// Arguments for command 'git fsck', e.g. "--unreachable --tags"
+		// see more on http://git-scm.com/docs/git-fsck
+		Args []string `delim:" "`
 	}
 	RegisterTaskFatal("repo_health_check", &RepoHealthCheckConfig{
 		BaseConfig: BaseConfig{

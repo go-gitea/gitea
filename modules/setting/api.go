@@ -5,12 +5,23 @@ package setting
 
 // API settings
 var API = struct {
-	EnableSwagger          bool
-	SwaggerURL             string `ini:"-"`
-	MaxResponseItems       int
-	DefaultPagingNum       int
+	// Enables the API documentation endpoints (/api/swagger, /api/v1/swagger, …). True or false.
+	EnableSwagger bool
+	SwaggerURL    string `ini:"-"`
+
+	// Max number of items in a page
+	MaxResponseItems int
+
+	// Default paging number of api
+	DefaultPagingNum int
+
+	// Default and maximum number of items per page for git trees api
 	DefaultGitTreesPerPage int
-	DefaultMaxBlobSize     int64
+
+	// Default max size of a blob returned by the blobs API (default is 10MiB)
+	DefaultMaxBlobSize int64
+
+	// Default max combined size of all blobs returned by the files API (default is 100MiB)
 	DefaultMaxResponseSize int64
 }{
 	EnableSwagger:          true,
