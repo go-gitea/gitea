@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 )
@@ -64,6 +63,9 @@ func parseFileDiffHunk(header string) FileDiffHunk {
 		return value
 	}
 	fields := globalVars().hunkRegex.FindStringSubmatch(header)
+	if fields == nil {
+		return FileDiffHunk{}
+	}
 	return FileDiffHunk{OldStart: number(fields[1]), OldCount: number(fields[2]), NewStart: number(fields[3]), NewCount: number(fields[4])}
 }
 
@@ -142,41 +144,9 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 
 // ParseDiffHunkString parse the diff hunk content and return
 func ParseDiffHunkString(diffHunk string) (leftLine, leftHunk, rightLine, rightHunk int) {
-	ss := strings.Split(diffHunk, "@@")
-	if len(ss) < 2 {
-		return 0, 0, 0, 0
-	}
-	hunkHeader := strings.TrimSpace(ss[1])
-	if hunkHeader == "" {
-		return 0, 0, 0, 0
-	}
-	ranges := strings.Split(hunkHeader, " ")
-	leftRange := strings.Split(ranges[0], ",")
-	if len(leftRange[0]) > 1 {
-		leftLine, _ = strconv.Atoi(leftRange[0][1:])
-	}
-	if len(leftRange) > 1 {
-		leftHunk, _ = strconv.Atoi(leftRange[1])
-	}
-	if len(ranges) > 1 {
-		rightRange := strings.Split(ranges[1], ",")
-		if len(rightRange[0]) > 0 {
-			rightLine, _ = strconv.Atoi(rightRange[0])
-		}
-		if len(rightRange) > 1 {
-			rightHunk, _ = strconv.Atoi(rightRange[1])
-		}
-	} else {
-		log.Debug("Parse line number failed: %v", diffHunk)
-		rightLine = leftLine
-		rightHunk = leftHunk
-	}
-	if rightLine == 0 {
-		// FIXME: GIT-DIFF-CUT-BUG search this tag to see details
-		// this is only a hacky patch, the rightLine&rightHunk might still be incorrect in some cases.
-		rightLine++
-	}
-	return leftLine, leftHunk, rightLine, rightHunk
+	hunk := parseFileDiffHunk(diffHunk)
+	// FIXME: GIT-DIFF-CUT-BUG the patch of a comment can wrongly start at right line 0
+	return int(hunk.OldStart), int(hunk.OldCount), max(int(hunk.NewStart), 1), int(hunk.NewCount)
 }
 
 const cmdDiffHead = "diff --git "

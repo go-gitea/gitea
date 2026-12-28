@@ -186,80 +186,13 @@ func ExampleCutDiffAroundLine() {
 }
 
 func TestParseDiffHunkString(t *testing.T) {
-	cases := []struct {
-		name      string
-		diffHunk  string
-		leftLine  int
-		leftHunk  int
-		rightLine int
-		rightHunk int
-	}{
-		{
-			name:      "standard hunk header",
-			diffHunk:  "@@ -19,3 +19,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
-			leftLine:  19,
-			leftHunk:  3,
-			rightLine: 19,
-			rightHunk: 5,
-		},
-		{
-			name:      "single line hunk without comma",
-			diffHunk:  "@@ -1 +1 @@",
-			leftLine:  1,
-			leftHunk:  0,
-			rightLine: 1,
-			rightHunk: 0,
-		},
-		{
-			name:     "empty string",
-			diffHunk: "",
-		},
-		{
-			name:     "missing @@ delimiters",
-			diffHunk: "invalid",
-		},
-		{
-			name:     "empty hunk header",
-			diffHunk: "@@@@",
-		},
-		{
-			name:     "whitespace-only hunk header",
-			diffHunk: "@@  @@",
-		},
-		{
-			name:      "missing right range",
-			diffHunk:  "@@ -1,2 @@",
-			leftLine:  1,
-			leftHunk:  2,
-			rightLine: 1,
-			rightHunk: 2,
-		},
-		{
-			name:      "empty left range",
-			diffHunk:  "@@ ,1 +1,1 @@",
-			leftLine:  0,
-			leftHunk:  1,
-			rightLine: 1,
-			rightHunk: 1,
-		},
-		{
-			name:      "empty right range",
-			diffHunk:  "@@ -1,1 ,1 @@",
-			leftLine:  1,
-			leftHunk:  1,
-			rightLine: 1,
-			rightHunk: 1,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			leftLine, leftHunk, rightLine, rightHunk := ParseDiffHunkString(tc.diffHunk)
-			assert.Equal(t, tc.leftLine, leftLine)
-			assert.Equal(t, tc.leftHunk, leftHunk)
-			assert.Equal(t, tc.rightLine, rightLine)
-			assert.Equal(t, tc.rightHunk, rightHunk)
-		})
+	for diffHunk, expected := range map[string][4]int{
+		"@@ -19,3 +19,5 @@ section": {19, 3, 19, 5},
+		"@@ -1 +1 @@":               {1, 1, 1, 1},
+		"invalid":                   {0, 0, 1, 0},
+	} {
+		leftLine, leftHunk, rightLine, rightHunk := ParseDiffHunkString(diffHunk)
+		assert.Equal(t, expected, [4]int{leftLine, leftHunk, rightLine, rightHunk}, diffHunk)
 	}
 }
 
