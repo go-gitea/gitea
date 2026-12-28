@@ -12,7 +12,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
@@ -33,6 +36,20 @@ import (
 
 // errInvalidTagName indicates an invalid tag name
 var errInvalidTagName = errors.New("The tag name is invalid")
+
+var versionLikePattern = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^v?(\d+\.\d+\.\d+|[\d.]+$)`)
+})
+
+// isVersionLike also matches partial versions like "v1.4", npm reads them as ranges
+func isVersionLike(name string) bool {
+	_, err := version.NewVersion(name) // also parses tags like "v4-lts" and "7ab3c2f"
+	return err == nil && versionLikePattern().MatchString(name)
+}
+
+func isValidTagName(tag string) bool {
+	return tag != "" && !isVersionLike(tag)
+}
 
 func apiError(ctx *context.Context, status int, obj any) {
 	message := helper.ProcessErrorForUser(ctx, status, obj)
@@ -102,7 +119,7 @@ func PackageVersionMetadata(ctx *context.Context) {
 		Name:       packages_model.SearchValue{ExactMatch: true, Value: packageNameFromParams(ctx)},
 		IsInternal: optional.Some(false),
 	}
-	if _, err := version.NewVersion(versionOrTag); err == nil {
+	if isVersionLike(versionOrTag) {
 		opts.Version = packages_model.SearchValue{ExactMatch: true, Value: versionOrTag}
 	} else { // a tag, since setPackageTag rejects version-like names
 		opts.Properties = map[string]string{npm_module.TagProperty: versionOrTag}
@@ -193,6 +210,12 @@ func UploadPackage(ctx *context.Context) {
 		return
 	}
 
+	// a rejected tag must not leave the version behind, it could not be published again
+	if slices.ContainsFunc(npmPackage.DistTags, func(tag string) bool { return !isValidTagName(tag) }) {
+		apiError(ctx, http.StatusBadRequest, errInvalidTagName)
+		return
+	}
+
 	buf, err := packages_module.CreateHashedBufferFromReader(bytes.NewReader(npmPackage.Data))
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
@@ -236,10 +259,6 @@ func UploadPackage(ctx *context.Context) {
 
 	for _, tag := range npmPackage.DistTags {
 		if err := setPackageTag(ctx, tag, pv, false); err != nil {
-			if err == errInvalidTagName {
-				apiError(ctx, http.StatusBadRequest, err)
-				return
-			}
 			apiError(ctx, http.StatusInternalServerError, err)
 			return
 		}
@@ -446,11 +465,7 @@ func DeletePackageTag(ctx *context.Context) {
 }
 
 func setPackageTag(ctx std_ctx.Context, tag string, pv *packages_model.PackageVersion, deleteOnly bool) error {
-	if tag == "" {
-		return errInvalidTagName
-	}
-	_, err := version.NewVersion(tag)
-	if err == nil {
+	if !isValidTagName(tag) {
 		return errInvalidTagName
 	}
 
