@@ -78,9 +78,9 @@ async function createMathPlugin(): Promise<ExtensionPlugin> {
   const {default: katex} = await import('katex');
 
   const createMath = (source: string, fontSize: number | string) => {
-    const html = katex.renderToString(source, {output: 'mathml', displayMode: true, maxSize: 25, throwOnError: false}); // the frame's csp blocks the css and fonts of html output
+    const html = katex.renderToString(source, {output: 'mathml', displayMode: true, maxSize: 25, throwOnError: false});
     const el = createElementFromHTML(html).querySelector('math');
-    if (el) el.style.cssText = `width: max-content; font: ${fontSize}px "STIX Two Math", "Cambria Math", math`;
+    if (el) el.style.cssText = `width: max-content; font: ${fontSize}px var(--fonts-math)`;
     return el;
   };
 
