@@ -97,10 +97,16 @@ func newDumpCommand() *cli.Command {
 	}
 }
 
-// addSQLiteDatabaseFile includes the SQLite database file when it is not already
-// packed with the data directory. A PATH inside APP_DATA_PATH is added by the
-// recursive data dump, so it is left alone here to avoid a duplicate archive entry.
-func addSQLiteDatabaseFile(dumper *dump.Dumper) error {
+// backupSQLiteDatabase is the consistent SQLite snapshot used by dump.
+// Tests replace it so the archive selection can be checked without an engine.
+var backupSQLiteDatabase = db.BackupSQLiteDatabase
+
+// addSQLiteDatabaseFile stores a consistent backup of a SQLite database that is
+// not already packed with the data directory. A PATH inside APP_DATA_PATH is
+// added by the recursive data dump, so it is left alone here to avoid a
+// duplicate archive entry. The live file is not copied: sqlite3_backup_step
+// produces a consistent snapshot while Gitea can still be running.
+func addSQLiteDatabaseFile(ctx context.Context, dumper *dump.Dumper, tmpDir string) error {
 	if !setting.Database.Type.IsSQLite3() {
 		return nil
 	}
@@ -115,15 +121,24 @@ func addSQLiteDatabaseFile(dumper *dump.Dumper) error {
 	if isInside {
 		return nil
 	}
-	fileInfo, err := os.Stat(dbPath)
+	backup, err := os.CreateTemp(tmpDir, "gitea-sqlite-*.db")
 	if err != nil {
 		return fmt.Errorf("addSQLiteDatabaseFile: %w", err)
 	}
-	if fileInfo.IsDir() {
-		return fmt.Errorf("addSQLiteDatabaseFile: database path %s is a directory", dbPath)
+	backupPath := backup.Name()
+	if err := backup.Close(); err != nil {
+		return fmt.Errorf("addSQLiteDatabaseFile: %w", err)
+	}
+	defer func() {
+		if err := os.Remove(backupPath); err != nil && !os.IsNotExist(err) {
+			log.Warn("Unable to remove temporary SQLite backup: %s: Error: %v", backupPath, err)
+		}
+	}()
+	if err := backupSQLiteDatabase(ctx, backupPath); err != nil {
+		return fmt.Errorf("addSQLiteDatabaseFile: %w", err)
 	}
 	archiveName := path.Join("data", filepath.Base(dbPath))
-	if err := dumper.AddFileByPath(archiveName, dbPath); err != nil {
+	if err := dumper.AddFileByPath(archiveName, backupPath); err != nil {
 		return fmt.Errorf("addSQLiteDatabaseFile: %w", err)
 	}
 	return nil
@@ -245,7 +260,7 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 		if err = dumper.AddFileByPath("gitea-db.sql", dbDump.Name()); err != nil {
 			fatal("Failed to include gitea-db.sql: %v", err)
 		}
-		if err := addSQLiteDatabaseFile(dumper); err != nil {
+		if err := addSQLiteDatabaseFile(ctx, dumper, tmpDir); err != nil {
 			fatal("Failed to include SQLite database: %v", err)
 		}
 	}
