@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -57,6 +58,13 @@ func TestParseMetadataFromBox(t *testing.T) {
 		assert.Empty(t, metadata.Description)
 		assert.Empty(t, metadata.ProjectURL)
 		assert.Empty(t, metadata.RepositoryURL)
+	})
+
+	t.Run("NonStringValues", func(t *testing.T) {
+		metadata, err := ParseInfoFile(strings.NewReader(`{"author":"` + author + `","description":null,"build":1,"tools":["git"]}`))
+		require.NoError(t, err)
+		assert.Equal(t, author, metadata.Author)
+		assert.Empty(t, metadata.Description)
 	})
 
 	for name, parse := range map[string]func([]byte) (*Metadata, error){
