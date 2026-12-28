@@ -69,25 +69,15 @@ func LinkAccount(ctx *context.Context) {
 	ctx.Data["user_name"] = uname
 	ctx.Data["email"] = email
 
-	if email != "" {
-		u, err := user_model.GetUserByEmail(ctx, email)
-		if err != nil && !user_model.IsErrUserNotExist(err) {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if u != nil {
-			ctx.Data["user_exists"] = true
-		}
-	} else if uname != "" {
-		u, err := user_model.GetUserByName(ctx, uname)
-		if err != nil && !user_model.IsErrUserNotExist(err) {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if u != nil {
-			ctx.Data["user_exists"] = true
-		}
+	_, err = user_model.GetUserByEmail(ctx, email)
+	if user_model.IsErrUserNotExist(err) && setting.Service.EnablePasswordSignInForm {
+		_, err = user_model.GetIndividualUserByName(ctx, uname)
 	}
+	if err != nil && !user_model.IsErrUserNotExist(err) {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["user_exists"] = err == nil
 
 	ctx.HTML(http.StatusOK, tplLinkAccount)
 }
