@@ -224,11 +224,6 @@ func runHookPreReceive(ctx context.Context, c *cli.Command) error {
 	}
 
 	for scanner.Scan() {
-		// TODO: support news feeds for wiki
-		if isWiki {
-			continue
-		}
-
 		oldCommitID, newCommitID, refFullName, ok := parseGitHookCommitRefLine(scanner.Text())
 		if !ok {
 			continue

@@ -143,7 +143,7 @@ func runMigrateTask(ctx context.Context, t *admin_model.Task) (err error) {
 
 	if err == nil {
 		log.Trace("Repository migrated [%d]: %s/%s", t.Repo.ID, t.Owner.Name, t.Repo.Name)
-		notify_service.MigrateRepository(ctx, t.Doer, t.Owner, t.Repo)
+		notify_service.MigrateRepository(graceful.GetManager().ShutdownContext(), t.Doer, t.Owner, t.Repo)
 		return nil
 	}
 

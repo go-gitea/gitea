@@ -39,6 +39,10 @@ func TestGitSmartHTTP(t *testing.T) {
 				MakeRequest(t, NewRequest(t, "GET", link).AddBasicAuth("user15"), http.StatusNotFound)
 			}
 		})
+		t.Run("GzipBeforeAccessCheck", func(t *testing.T) {
+			req := NewRequestWithBody(t, "POST", "/user2/repo1/git-receive-pack", strings.NewReader("")).SetHeader("Content-Encoding", "gzip")
+			MakeRequest(t, req, http.StatusBadRequest)
+		})
 		t.Run("BeingCreated", func(t *testing.T) {
 			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: 1, Status: repo_model.RepositoryBeingMigrated}, "status"))
 			MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/info/refs?service=git-receive-pack").AddBasicAuth("user2"), http.StatusForbidden)
