@@ -104,9 +104,8 @@ func handleFileViewRenderSource(ctx *context.Context, attrs *attribute.Attribute
 		return false
 	}
 
-	if !fInfo.st.IsText() {
+	if fInfo.st.IsSvgImage() && setting.UI.SVG.Enabled {
 		if ctx.FormString("display") == "" {
-			// not text but representable as text, e.g. SVG
 			// since there is no "display" is specified, let other renders to handle
 			return false
 		}

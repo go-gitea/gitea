@@ -145,15 +145,11 @@ func DetectContentType(data []byte) SniffedType {
 
 	vars := globalVars()
 	// SVG is unsupported by http.DetectContentType, https://github.com/golang/go/issues/15888
-	detectByHTML := strings.Contains(ct, "text/plain") || strings.Contains(ct, "text/html")
-	detectByXML := strings.Contains(ct, "text/xml")
-	if detectByHTML || detectByXML {
-		dataProcessed := vars.svgComment.ReplaceAll(data, nil)
-		dataProcessed = bytes.TrimSpace(dataProcessed)
-		// a UTF-8 BOM makes http.DetectContentType report text/plain, even for XML content
-		dataProcessed = bytes.TrimSpace(bytes.TrimPrefix(dataProcessed, []byte("\xef\xbb\xbf")))
-		if detectByHTML && (vars.svgTagRegex.Match(dataProcessed) || vars.svgTagInXMLRegex.Match(dataProcessed)) ||
-			detectByXML && vars.svgTagInXMLRegex.Match(dataProcessed) {
+	if strings.HasPrefix(ct, "text/") {
+		dataProcessed, hasBOM := bytes.CutPrefix(data, []byte("\ufeff"))
+		dataProcessed = bytes.TrimSpace(vars.svgComment.ReplaceAll(dataProcessed, nil))
+		maybeXML := hasBOM || strings.HasPrefix(ct, "text/xml") // Golang detects XML with BOM as text/plain
+		if vars.svgTagRegex.Match(dataProcessed) || maybeXML && vars.svgTagInXMLRegex.Match(dataProcessed) {
 			ct = MimeTypeImageSvg
 		}
 	}
