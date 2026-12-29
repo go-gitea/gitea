@@ -67,9 +67,9 @@ type PullRequest struct {
 	// Whether the pull request can be merged now, omitted in lists
 	// enum: ["clean","dirty","blocked","unknown"]
 	MergeableState string `json:"mergeable_state,omitempty"`
-	// The combined status of the pull request head commit, null if no statuses exist
+	// The combined state of the latest status checks, null if there are none
 	// enum: ["pending","success","failure"]
-	HeadCommitStatus *commitstatus.CommitStatusState `json:"head_commit_status"`
+	StatusCheckState *commitstatus.CommitStatusState `json:"status_check_state"`
 	// The scheduled auto merge, null if the pull request is not scheduled to auto merge
 	AutoMerge *PullRequestAutoMerge `json:"auto_merge"`
 	// Whether the pull request has been merged

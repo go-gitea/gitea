@@ -9915,16 +9915,6 @@
           "head": {
             "$ref": "#/components/schemas/PRBranchInfo"
           },
-          "head_commit_status": {
-            "description": "The combined status of the pull request head commit, null if no statuses exist",
-            "enum": [
-              "pending",
-              "success",
-              "failure"
-            ],
-            "type": "string",
-            "x-go-name": "HeadCommitStatus"
-          },
           "html_url": {
             "description": "The HTML URL to view the pull request",
             "format": "uri",
@@ -10039,6 +10029,16 @@
               }
             ],
             "description": "The current state of the pull request"
+          },
+          "status_check_state": {
+            "description": "The combined state of the latest status checks, null if there are none",
+            "enum": [
+              "pending",
+              "success",
+              "failure"
+            ],
+            "type": "string",
+            "x-go-name": "StatusCheckState"
           },
           "title": {
             "description": "The title of the pull request",

@@ -29,7 +29,7 @@ import (
 	"gitea.dev/services/gitdiff"
 )
 
-func toHeadCommitStatus(statuses []*git_model.CommitStatus) *commitstatus.CommitStatusState {
+func toStatusCheckState(statuses []*git_model.CommitStatus) *commitstatus.CommitStatusState {
 	combined := git_model.CalcCommitStatus(slices.DeleteFunc(slices.Clone(statuses), git_model.IsWorkflowDispatchStatus))
 	if combined == nil {
 		return nil
@@ -300,7 +300,7 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		if err != nil {
 			log.Error("GetLatestCommitStatus[%d, %s]: %v", pr.BaseRepoID, apiPullRequest.Head.Sha, err)
 		} else {
-			apiPullRequest.HeadCommitStatus = toHeadCommitStatus(statuses)
+			apiPullRequest.StatusCheckState = toStatusCheckState(statuses)
 		}
 	}
 
@@ -553,7 +553,7 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 			return nil, err
 		}
 		for _, apiPullRequest := range apiPullRequests {
-			apiPullRequest.HeadCommitStatus = toHeadCommitStatus(statusMap[apiPullRequest.Head.Sha])
+			apiPullRequest.StatusCheckState = toStatusCheckState(statusMap[apiPullRequest.Head.Sha])
 		}
 	}
 
