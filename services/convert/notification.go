@@ -5,7 +5,6 @@ package convert
 
 import (
 	"context"
-	"net/url"
 
 	activities_model "gitea.dev/models/activities"
 	access_model "gitea.dev/models/perm/access"
@@ -74,10 +73,10 @@ func ToNotificationThread(ctx context.Context, n *activities_model.Notification)
 			}
 		}
 	case activities_model.NotificationSourceCommit:
-		commitURL := n.Repository.HTMLURL() + "/commit/" + url.PathEscape(n.CommitID())
+		commitURL := n.HTMLURL(ctx)
 		result.Subject = &api.NotificationSubject{
 			Type:    api.NotifySubjectCommit,
-			Title:   util.IfZero(n.Title, n.CommitID()),
+			Title:   n.DisplayTitle(),
 			URL:     commitURL,
 			HTMLURL: commitURL,
 		}

@@ -69,15 +69,6 @@ func (opts FindNotificationOptions) ToOrders() string {
 func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, notificationAuthorID, receiverID int64) ([]int64, error) {
 	// init
 	var toNotify container.Set[int64]
-	var notifications []*Notification
-	if err := db.GetEngine(ctx).Where(issueNotificationCond(issueID)).Find(&notifications); err != nil {
-		return nil, err
-	}
-	existing := make(map[int64]*Notification, len(notifications))
-	for _, notification := range notifications {
-		existing[notification.UserID] = notification
-	}
-
 	issue, err := issues_model.GetIssueByID(ctx, issueID)
 	if err != nil {
 		return nil, err
@@ -160,12 +151,15 @@ func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, n
 			continue
 		}
 
-		if notification := existing[userID]; notification != nil {
-			err = updateIssueNotification(ctx, notification, issue, commentID, notificationAuthorID)
-		} else {
-			err = createIssueNotification(ctx, userID, issue, commentID, notificationAuthorID)
-		}
-		if err != nil {
+		if _, err := CreateOrReopenNotification(ctx, &Notification{
+			Source:    NotificationSourceForIssue(issue),
+			UserID:    userID,
+			RepoID:    issue.RepoID,
+			SubjectID: issue.ID,
+			Title:     issue.Title,
+			CommentID: commentID,
+			UpdatedBy: notificationAuthorID,
+		}); err != nil {
 			return nil, err
 		}
 		notifiedIDs = append(notifiedIDs, userID)
@@ -418,8 +412,8 @@ func (nl NotificationList) LoadComments(ctx context.Context) ([]int, error) {
 func (nl NotificationList) loadReleases(ctx context.Context) error {
 	pending := make(map[int64][]*Notification)
 	for _, notification := range nl {
-		if notification.Release == nil && notification.ReleaseID() != 0 {
-			pending[notification.ReleaseID()] = append(pending[notification.ReleaseID()], notification)
+		if notification.Release == nil && notification.releaseID() != 0 {
+			pending[notification.releaseID()] = append(pending[notification.releaseID()], notification)
 		}
 	}
 	return db.QueryAndProcessByChunk(util.KeysOfMap(pending), func(ids []int64) (releases []*repo_model.Release, err error) {

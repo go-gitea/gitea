@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 
 	"gitea.dev/models/db"
@@ -16,6 +15,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -91,20 +91,12 @@ func (n *Notification) IssueID() int64 {
 	return 0
 }
 
-// ReleaseID returns the release this notification is about, or 0 for other sources.
-func (n *Notification) ReleaseID() int64 {
+// releaseID returns the release this notification is about, or 0 for other sources.
+func (n *Notification) releaseID() int64 {
 	if n.Source == NotificationSourceRelease {
 		return n.SubjectID
 	}
 	return 0
-}
-
-// CommitID returns the commit sha this notification is about, or "" for other sources.
-func (n *Notification) CommitID() string {
-	if n.Source == NotificationSourceCommit {
-		return n.SubjectRef
-	}
-	return ""
 }
 
 // TableIndices implements xorm's TableIndices interface
@@ -151,21 +143,22 @@ func NotificationSourceForIssue(issue *issues_model.Issue) NotificationSource {
 	return util.Iif(issue.IsPull, NotificationSourcePullRequest, NotificationSourceIssue)
 }
 
-// CreateOrReopenNotification notifies a user about a repository, commit or release, and reports whether
-// the user's unread count changed. A known commit stays as it is, because merging pushes the same commit again.
+// CreateOrReopenNotification notifies a user about a subject, and reports whether the user's unread count changed.
+// A known commit stays as it is, because merging pushes the same commit again.
 func CreateOrReopenNotification(ctx context.Context, n *Notification) (bool, error) {
-	existing, err := findNotificationBySubject(ctx, n)
+	subject := builder.Eq{"user_id": n.UserID, "repo_id": n.RepoID, "source": n.Source, "subject_id": n.SubjectID, "subject_ref": n.SubjectRef}
+	existing, has, err := db.Get[Notification](ctx, subject)
 	if err != nil {
 		return false, err
 	}
-	if existing == nil {
+	if !has {
 		n.Status = NotificationStatusUnread
 		insertErr := db.Insert(ctx, n)
 		if insertErr == nil {
 			return true, nil
 		}
 		// another queue worker may have inserted the same notification
-		if existing, err = findNotificationBySubject(ctx, n); err != nil || existing == nil {
+		if existing, has, err = db.Get[Notification](ctx, subject); err != nil || !has {
 			return false, insertErr
 		}
 	}
@@ -173,90 +166,21 @@ func CreateOrReopenNotification(ctx context.Context, n *Notification) (bool, err
 		return false, nil
 	}
 
-	cols := []string{"updated_by", "title"}
-	reopen := existing.Status == NotificationStatusRead
-	if reopen {
-		cols = append(cols, "status")
-	}
-	_, err = db.GetEngine(ctx).ID(existing.ID).Cols(cols...).
-		Update(&Notification{UpdatedBy: n.UpdatedBy, Title: n.Title, Status: NotificationStatusUnread})
-	return reopen && err == nil, err
-}
-
-// findNotificationBySubject returns nil if the user has no notification for the subject
-func findNotificationBySubject(ctx context.Context, subject *Notification) (*Notification, error) {
-	notification := new(Notification)
-	has, err := db.GetEngine(ctx).Where(builder.Eq{
-		"user_id":     subject.UserID,
-		"repo_id":     subject.RepoID,
-		"source":      subject.Source,
-		"subject_id":  subject.SubjectID,
-		"subject_ref": subject.SubjectRef,
-	}).Get(notification)
-	if err != nil || !has {
-		return nil, err
-	}
-	return notification, nil
-}
-
-func createIssueNotification(ctx context.Context, userID int64, issue *issues_model.Issue, commentID, updatedByID int64) error {
-	notification := &Notification{
-		Source:    NotificationSourceForIssue(issue),
-		UserID:    userID,
-		RepoID:    issue.RepoID,
-		SubjectID: issue.ID,
-		Title:     issue.Title,
-		Status:    NotificationStatusUnread,
-		CommentID: commentID,
-		UpdatedBy: updatedByID,
-	}
-	insertErr := db.Insert(ctx, notification)
-	if insertErr == nil {
-		return nil
-	}
-	// another queue worker may have inserted the same notification
-	existing, err := findNotificationBySubject(ctx, notification)
-	if err != nil || existing == nil {
-		return insertErr
-	}
-	return updateIssueNotification(ctx, existing, issue, commentID, updatedByID)
-}
-
-func updateIssueNotification(ctx context.Context, notification *Notification, issue *issues_model.Issue, commentID, updatedByID int64) error {
-	// NOTICE: Only update comment id when the before notification on this issue is read, otherwise you may miss some old comments.
 	// Always update so that updated_unix moves the notification to the top of the list
 	// Actually, it's unclear what UpdatedBy is used for, or maybe not used at all, or maybe it should just be dropped.
 	cols := []string{"updated_by", "title"}
-	notification.UpdatedBy = updatedByID
-	notification.Title = issue.Title
-	if notification.Status == NotificationStatusRead {
-		notification.Status = NotificationStatusUnread
-		notification.CommentID = commentID
+	reopen := existing.Status == NotificationStatusRead
+	if reopen {
+		// NOTICE: Only update comment id when the before notification on this issue is read, otherwise you may miss some old comments.
 		cols = append(cols, "status", "comment_id")
 	}
-
-	_, err := db.GetEngine(ctx).ID(notification.ID).Cols(cols...).Update(notification)
-	return err
+	_, err = db.GetEngine(ctx).ID(existing.ID).Cols(cols...).
+		Update(&Notification{UpdatedBy: n.UpdatedBy, Title: n.Title, CommentID: n.CommentID, Status: NotificationStatusUnread})
+	return reopen && err == nil, err
 }
 
-func issueNotificationCond(issueID int64) builder.Cond {
-	return builder.In("source", NotificationSourceIssue, NotificationSourcePullRequest).And(builder.Eq{"subject_id": issueID})
-}
-
-// GetIssueNotification return the notification about an issue
-func GetIssueNotification(ctx context.Context, userID, issueID int64) (*Notification, error) {
-	notification := new(Notification)
-	has, err := db.GetEngine(ctx).Where(issueNotificationCond(issueID)).And("user_id = ?", userID).Get(notification)
-	if err != nil {
-		return nil, err
-	} else if !has {
-		return nil, db.ErrNotExist{Resource: "notification", ID: issueID}
-	}
-	return notification, nil
-}
-
-// LoadAttributes loads the repo, subject, user and comment of a notification. A missing issue or release
-// is not an error, the notification is then rendered from its stored title.
+// LoadAttributes loads the repo, subject, user and comment of a notification.
+// A missing subject or comment is not an error, the stored title is shown then.
 func (n *Notification) LoadAttributes(ctx context.Context) error {
 	if err := n.loadRepo(ctx); err != nil {
 		return err
@@ -270,7 +194,10 @@ func (n *Notification) LoadAttributes(ctx context.Context) error {
 	if err := n.loadUser(ctx); err != nil {
 		return err
 	}
-	return n.loadComment(ctx)
+	if err := n.loadComment(ctx); err != nil && !errors.Is(err, util.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (n *Notification) loadRepo(ctx context.Context) (err error) {
@@ -311,12 +238,12 @@ func (n *Notification) loadComment(ctx context.Context) (err error) {
 }
 
 func (n *Notification) loadRelease(ctx context.Context) error {
-	if n.Release != nil || n.ReleaseID() == 0 {
+	if n.Release != nil || n.releaseID() == 0 {
 		return nil
 	}
-	release, err := repo_model.GetReleaseByID(ctx, n.ReleaseID())
+	release, err := repo_model.GetReleaseByID(ctx, n.releaseID())
 	if err != nil {
-		return fmt.Errorf("GetReleaseByID [%d]: %w", n.ReleaseID(), err)
+		return fmt.Errorf("GetReleaseByID [%d]: %w", n.releaseID(), err)
 	}
 	n.setRelease(release)
 	return nil
@@ -360,7 +287,7 @@ func (n *Notification) HTMLURL(ctx context.Context) string {
 			return n.Issue.HTMLURL(ctx)
 		}
 	case NotificationSourceCommit:
-		return n.Repository.HTMLURL(ctx) + "/commit/" + url.PathEscape(n.SubjectRef)
+		return httplib.MakeAbsoluteURL(ctx, n.Repository.CommitLink(n.SubjectRef))
 	case NotificationSourceRelease:
 		if n.Release != nil {
 			return n.Release.HTMLURL()
@@ -379,7 +306,7 @@ func (n *Notification) Link(ctx context.Context) string {
 			return n.Issue.Link()
 		}
 	case NotificationSourceCommit:
-		return n.Repository.Link() + "/commit/" + url.PathEscape(n.SubjectRef)
+		return n.Repository.CommitLink(n.SubjectRef)
 	case NotificationSourceRelease:
 		if n.Release != nil {
 			return n.Release.Link()
@@ -411,8 +338,8 @@ func (n *Notification) DisplayTitle() string {
 		return n.Issue.Title
 	case n.Release != nil:
 		return util.IfZero(n.Release.Title, n.Release.TagName)
-	case n.Title != "":
-		return n.Title
+	case n.Title != "" || n.SubjectRef != "":
+		return util.IfZero(n.Title, n.SubjectRef)
 	default:
 		return n.Repository.FullName()
 	}
@@ -450,7 +377,7 @@ func SetIssueReadBy(ctx context.Context, issueID, userID int64) (bool, error) {
 		return false, err
 	}
 
-	return markNotificationRead(ctx, userID, issueNotificationCond(issueID))
+	return markNotificationRead(ctx, userID, builder.In("source", NotificationSourceIssue, NotificationSourcePullRequest).And(builder.Eq{"subject_id": issueID}))
 }
 
 // SetRepoReadBy sets repo to be visited by given user.
@@ -470,9 +397,12 @@ func SetCommitReadBy(ctx context.Context, userID, repoID int64, commitID string)
 
 // markNotificationRead reports whether an unread notification was changed
 func markNotificationRead(ctx context.Context, userID int64, subject builder.Cond) (bool, error) {
-	count, err := db.GetEngine(ctx).
-		Where(builder.Eq{"user_id": userID, "status": NotificationStatusUnread}.And(subject)).
-		Cols("status").
+	cond := builder.Eq{"user_id": userID, "status": NotificationStatusUnread}.And(subject)
+	// it is called by page views, so avoid the write lock if there is nothing to change
+	if has, err := db.Exist[Notification](ctx, cond); err != nil || !has {
+		return false, err
+	}
+	count, err := db.GetEngine(ctx).Where(cond).Cols("status").
 		Update(&Notification{Status: NotificationStatusRead})
 	return count > 0, err
 }

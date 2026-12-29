@@ -311,14 +311,14 @@ func Diff(ctx *context.Context) {
 		commitID = commit.ID.String()
 	}
 
-	if ctx.IsSigned {
+	fileOnly := ctx.FormBool("file-only")
+	if ctx.IsSigned && !fileOnly {
 		if err := notifications.SetCommitReadBy(ctx, ctx.Doer.ID, ctx.Repo.Repository.ID, commitID); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
 
-	fileOnly := ctx.FormBool("file-only")
 	maxLines, maxFiles := setting.Git.MaxGitDiffLines, setting.Git.MaxGitDiffFiles
 	files := ctx.FormStrings("files")
 	if fileOnly && (len(files) == 2 || len(files) == 1) {

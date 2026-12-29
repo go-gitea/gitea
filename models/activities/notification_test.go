@@ -37,6 +37,7 @@ func TestCreateOrUpdateIssueNotifications(t *testing.T) {
 		UserID: 4, Source: activities_model.NotificationSourceIssue, SubjectID: issue.ID,
 	})
 	assert.Equal(t, activities_model.NotificationStatusUnread, notf.Status)
+	assert.Equal(t, issue.Title, notf.Title)
 
 	// unread notification should get latest updated_unix when re-notified
 	_, err = db.GetEngine(t.Context()).ID(notf.ID).NoAutoTime().Cols("updated_unix").Update(&activities_model.Notification{UpdatedUnix: 123})
@@ -49,21 +50,6 @@ func TestCreateOrUpdateIssueNotifications(t *testing.T) {
 	notf = unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{ID: notf.ID})
 	assert.NotEqualValues(t, 123, notf.UpdatedUnix)
 	assert.EqualValues(t, 3, notf.UpdatedBy)
-}
-
-// The title is snapshotted when the notification is written so the list never has to load
-// the issue to render a row.
-func TestCreateOrUpdateIssueNotificationsSnapshotsTitle(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
-	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
-
-	_, err := activities_model.CreateOrUpdateIssueNotifications(t.Context(), issue.ID, 0, 2, 0)
-	require.NoError(t, err)
-
-	notf := unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{
-		UserID: 4, Source: activities_model.NotificationSourceIssue, SubjectID: issue.ID,
-	})
-	assert.Equal(t, issue.Title, notf.Title)
 }
 
 func TestCreateOrUpdateIssueNotificationsForAssigneeAndReviewer(t *testing.T) {
@@ -102,6 +88,7 @@ func TestCreateOrUpdateIssueNotificationsIgnored(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Empty(t, notified)
 }
+
 func TestNotificationsForUser(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
@@ -267,8 +254,7 @@ func TestSetIssueReadBy(t *testing.T) {
 		return err
 	}))
 
-	nt, err := activities_model.GetIssueNotification(t.Context(), user.ID, issue.ID)
-	assert.NoError(t, err)
+	nt := unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: user.ID, Source: activities_model.NotificationSourceIssue, SubjectID: issue.ID})
 	assert.Equal(t, activities_model.NotificationStatusRead, nt.Status)
 }
 
@@ -327,7 +313,7 @@ func TestNotificationLoadSubject(t *testing.T) {
 
 	// a deleted comment must not hide the issue
 	issue := &activities_model.Notification{UserID: 2, RepoID: 1, Source: activities_model.NotificationSourceIssue, SubjectID: 1, CommentID: unittest.NonexistentID}
-	assert.True(t, issues_model.IsErrCommentNotExist(issue.LoadAttributes(t.Context())))
+	require.NoError(t, issue.LoadAttributes(t.Context()))
 	assert.Equal(t, "issue1", issue.DisplayTitle())
 
 	load := func() []string {

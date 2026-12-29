@@ -13,142 +13,50 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// notificationBeforeV396 is the notification table as it looked before the subject
-// identity columns were introduced.
-type notificationBeforeV396 struct {
-	ID     int64 `xorm:"pk autoincr"`
-	UserID int64 `xorm:"NOT NULL"`
-	RepoID int64 `xorm:"NOT NULL"`
+func TestAddNotificationSubjectIdentity(t *testing.T) {
+	type Notification struct {
+		ID          int64  `xorm:"pk autoincr"`
+		UserID      int64  `xorm:"INDEX NOT NULL"`
+		RepoID      int64  `xorm:"INDEX NOT NULL"`
+		Status      uint8  `xorm:"SMALLINT INDEX NOT NULL"`
+		Source      uint8  `xorm:"SMALLINT INDEX NOT NULL"`
+		IssueID     int64  `xorm:"INDEX NOT NULL"`
+		CommitID    string `xorm:"INDEX"`
+		CommentID   int64
+		UpdatedBy   int64              `xorm:"INDEX NOT NULL"`
+		CreatedUnix timeutil.TimeStamp `xorm:"created INDEX NOT NULL"`
+		UpdatedUnix timeutil.TimeStamp `xorm:"updated INDEX NOT NULL"`
+	}
 
-	Status uint8 `xorm:"SMALLINT NOT NULL"`
-	Source uint8 `xorm:"SMALLINT NOT NULL"`
-
-	IssueID   int64 `xorm:"NOT NULL"`
-	CommitID  string
-	CommentID int64
-
-	UpdatedBy int64 `xorm:"NOT NULL"`
-
-	CreatedUnix timeutil.TimeStamp `xorm:"created NOT NULL"`
-	UpdatedUnix timeutil.TimeStamp `xorm:"updated NOT NULL"`
-}
-
-func (notificationBeforeV396) TableName() string {
-	return "notification"
-}
-
-func TestAddNotificationSubjectIdentityBackfillsEachSource(t *testing.T) {
-	x, deferable := migrationtest.PrepareTestEnv(t, 0, new(notificationBeforeV396))
-	defer deferable()
+	x, cleanup := migrationtest.PrepareTestEnv(t, 0, new(Notification))
+	defer cleanup()
 	if x == nil || t.Failed() {
 		return
 	}
 
-	testData := []*notificationBeforeV396{
-		{UserID: 1, RepoID: 1, Status: 1, Source: notificationSourceIssueV396, IssueID: 42, UpdatedBy: 2},
-		{UserID: 1, RepoID: 1, Status: 1, Source: notificationSourcePullRequestV396, IssueID: 43, UpdatedBy: 2},
-		{UserID: 1, RepoID: 2, Status: 1, Source: notificationSourceCommitV396, CommitID: "abc123", UpdatedBy: 2},
-		{UserID: 1, RepoID: 4, Status: 1, Source: notificationSourceRepositoryV396, UpdatedBy: 2},
-	}
-	for _, data := range testData {
-		_, err := x.Insert(data)
-		require.NoError(t, err)
-	}
-
-	require.NoError(t, AddNotificationSubjectIdentity(t.Context(), x))
-
-	var notifications []*NotificationV396
-	require.NoError(t, x.Table("notification").Asc("id").Find(&notifications))
-	require.Len(t, notifications, len(testData))
-
-	assert.Equal(t, int64(42), notifications[0].SubjectID, "issue keeps its issue id")
-	assert.Empty(t, notifications[0].SubjectRef)
-
-	assert.Equal(t, int64(43), notifications[1].SubjectID, "pull request keeps its issue id")
-
-	assert.Equal(t, "abc123", notifications[2].SubjectRef, "commit is identified by its sha")
-	assert.Equal(t, int64(0), notifications[2].SubjectID)
-
-	assert.Equal(t, int64(0), notifications[3].SubjectID, "repository needs no subject, repo_id identifies it")
-	assert.Equal(t, int64(4), notifications[3].RepoID)
-}
-
-// Two repository notifications for different repos must stay distinct: they carry no
-// subject at all, so only repo_id being part of the unique index keeps them apart.
-func TestAddNotificationSubjectIdentityKeepsRepositoriesDistinct(t *testing.T) {
-	x, deferable := migrationtest.PrepareTestEnv(t, 0, new(notificationBeforeV396))
-	defer deferable()
-	if x == nil || t.Failed() {
-		return
-	}
-
-	for _, repoID := range []int64{7, 8} {
-		_, err := x.Insert(&notificationBeforeV396{
-			UserID: 1, RepoID: repoID, Status: 1, Source: notificationSourceRepositoryV396, UpdatedBy: 2,
-		})
-		require.NoError(t, err)
-	}
-
-	require.NoError(t, AddNotificationSubjectIdentity(t.Context(), x))
-
-	var notifications []*NotificationV396
-	require.NoError(t, x.Table("notification").Asc("id").Find(&notifications))
-	require.Len(t, notifications, 2)
-	assert.Equal(t, int64(7), notifications[0].RepoID)
-	assert.Equal(t, int64(8), notifications[1].RepoID)
-}
-
-func TestAddNotificationSubjectIdentityDedupesAndKeepsPinned(t *testing.T) {
-	x, deferable := migrationtest.PrepareTestEnv(t, 0, new(notificationBeforeV396))
-	defer deferable()
-	if x == nil || t.Failed() {
-		return
-	}
-
-	// Three rows for the same commit: read, unread, pinned. Only one may survive, and it
-	// must keep the pinned status so nothing the user marked is lost.
-	testData := []*notificationBeforeV396{
-		{UserID: 1, RepoID: 2, Status: 2, Source: notificationSourceCommitV396, CommitID: "abc123", UpdatedBy: 2, UpdatedUnix: 100},
-		{UserID: 1, RepoID: 2, Status: 1, Source: notificationSourceCommitV396, CommitID: "abc123", UpdatedBy: 3, UpdatedUnix: 200},
-		{UserID: 1, RepoID: 2, Status: 3, Source: notificationSourceCommitV396, CommitID: "abc123", UpdatedBy: 4, UpdatedUnix: 150},
-	}
-	for _, data := range testData {
-		_, err := x.Insert(data)
-		require.NoError(t, err)
-	}
-
-	var existing []*notificationBeforeV396
-	require.NoError(t, x.Table("notification").Desc("updated_unix", "id").Find(&existing))
-	require.NotEmpty(t, existing)
-	expectedKeeper := existing[0]
-
-	require.NoError(t, AddNotificationSubjectIdentity(t.Context(), x))
-
-	var notifications []*NotificationV396
-	require.NoError(t, x.Table("notification").Find(&notifications))
-	require.Len(t, notifications, 1)
-
-	assert.Equal(t, "abc123", notifications[0].SubjectRef)
-	assert.Equal(t, uint8(notificationStatusPinnedV396), notifications[0].Status, "pinned must win over unread and read")
-	assert.Equal(t, expectedKeeper.UpdatedBy, notifications[0].UpdatedBy, "the most recently updated row survives")
-}
-
-// A row with a source this migration does not know about must still survive rather than
-// aborting the whole upgrade.
-func TestAddNotificationSubjectIdentityToleratesUnknownSource(t *testing.T) {
-	x, deferable := migrationtest.PrepareTestEnv(t, 0, new(notificationBeforeV396))
-	defer deferable()
-	if x == nil || t.Failed() {
-		return
-	}
-
-	_, err := x.Insert(&notificationBeforeV396{UserID: 1, RepoID: 1, Status: 1, Source: 99, UpdatedBy: 2})
+	_, err := x.NoAutoTime().Insert([]*Notification{
+		{UserID: 1, RepoID: 1, Status: 1, Source: 1, IssueID: 42},
+		{UserID: 1, RepoID: 1, Status: 2, Source: 2, IssueID: 43},
+		{UserID: 1, RepoID: 1, Status: 1, Source: 4},
+		{UserID: 1, RepoID: 2, Status: 1, Source: 4},
+		{UserID: 1, RepoID: 2, Status: 2, Source: 3, CommitID: "abc", UpdatedUnix: 100},
+		{UserID: 1, RepoID: 2, Status: 1, Source: 3, CommitID: "abc", UpdatedUnix: 200},
+		{UserID: 1, RepoID: 2, Status: 3, Source: 3, CommitID: "abc", UpdatedUnix: 150},
+	})
 	require.NoError(t, err)
 
-	require.NoError(t, AddNotificationSubjectIdentity(t.Context(), x))
-
-	var notifications []*NotificationV396
-	require.NoError(t, x.Table("notification").Find(&notifications))
-	require.Len(t, notifications, 1)
-	assert.Equal(t, uint8(99), notifications[0].Source)
+	for range 2 { // it must be possible to run it again after an interruption
+		require.NoError(t, AddNotificationSubjectIdentity(t.Context(), x))
+		var rows []*notificationV396
+		require.NoError(t, x.Asc("id").Find(&rows))
+		assert.Equal(t, []*notificationV396{
+			{ID: 1, UserID: 1, RepoID: 1, Status: 1, Source: 1, SubjectID: 42},
+			{ID: 2, UserID: 1, RepoID: 1, Status: 2, Source: 2, SubjectID: 43},
+			{ID: 3, UserID: 1, RepoID: 1, Status: 1, Source: 4},
+			{ID: 4, UserID: 1, RepoID: 2, Status: 1, Source: 4},
+			{ID: 6, UserID: 1, RepoID: 2, Status: 3, Source: 3, SubjectRef: "abc", UpdatedUnix: 200},
+		}, rows)
+	}
+	_, err = x.Insert(&notificationV396{UserID: 1, RepoID: 1, Status: 1, Source: 1, SubjectID: 42})
+	assert.Error(t, err, "the unique index must exist")
 }

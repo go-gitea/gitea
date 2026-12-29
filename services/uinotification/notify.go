@@ -5,7 +5,6 @@ package uinotification
 
 import (
 	"context"
-	"errors"
 
 	activities_model "gitea.dev/models/activities"
 	issues_model "gitea.dev/models/issues"
@@ -18,7 +17,6 @@ import (
 	"gitea.dev/modules/queue"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/repository"
-	"gitea.dev/modules/util"
 	notify_service "gitea.dev/services/notify"
 )
 
@@ -29,7 +27,7 @@ type (
 	}
 
 	notificationOpts struct {
-		Source               activities_model.NotificationSource // 0 for issues and pull requests
+		Source               activities_model.NotificationSource // 0 for issues and pull requests, also for items queued by older versions
 		IssueID              int64
 		CommentID            int64
 		RepoID               int64
@@ -58,35 +56,6 @@ func NewNotifier() notify_service.Notifier {
 		log.Fatal("Unable to create notification-service queue")
 	}
 	return ns
-}
-
-func handler(items ...notificationOpts) []notificationOpts {
-	ctx := graceful.GetManager().ShutdownContext()
-	for _, opts := range items {
-		var notifiedIDs []int64
-		var err error
-		switch opts.Source {
-		case activities_model.NotificationSourceRepository:
-			notifiedIDs, err = notifyRepoTransfer(ctx, opts)
-		case activities_model.NotificationSourceCommit:
-			notifiedIDs, err = notifyCommitMention(ctx, opts)
-		case activities_model.NotificationSourceRelease:
-			notifiedIDs, err = notifyRelease(ctx, opts)
-		default:
-			notifiedIDs, err = activities_model.CreateOrUpdateIssueNotifications(ctx, opts.IssueID, opts.CommentID, opts.NotificationAuthorID, opts.ReceiverID)
-		}
-		if err != nil {
-			// the subject can be gone by now, e.g. its repository was deleted
-			if !errors.Is(err, util.ErrNotExist) {
-				log.Error("Unable to create notification: %v", err)
-			}
-			continue
-		}
-		for _, userID := range notifiedIDs {
-			notify_service.NotificationCountChange(ctx, userID)
-		}
-	}
-	return nil
 }
 
 func (ns *notificationService) Run() {
