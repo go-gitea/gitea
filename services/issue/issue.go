@@ -185,11 +185,9 @@ func DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model
 
 	// delete pull request related git data
 	if issue.IsPull {
-		if err := issue.PullRequest.LoadBaseRepo(ctx); err != nil {
-			return err
-		}
+		ctx = context.WithoutCancel(ctx) // nothing else removes the refs of a deleted pull request
 		for _, ref := range []git.RefName{git.RefNameFromPullIndex(issue.Index), git.MergeRefNameFromPullIndex(issue.Index), git.MergedRefNameFromPullIndex(issue.Index)} {
-			if err := git.RemoveRef(ctx, issue.PullRequest.BaseRepo, ref.String()); err != nil {
+			if err := git.RemoveRef(ctx, issue.Repo, ref.String()); err != nil {
 				log.Error("RemoveRef %s: %v", ref, err)
 			}
 		}

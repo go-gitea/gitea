@@ -63,18 +63,12 @@ func ToPayloadPullRequest(ctx context.Context, pr *issues_model.PullRequest, doe
 // Required - Issue
 // Optional - Merger
 func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, isPayload bool) *api.PullRequest {
-	var (
-		baseBranch string
-		baseCommit *git.Commit
-		err        error
-	)
-
-	if err = pr.LoadIssue(ctx); err != nil {
+	if err := pr.LoadIssue(ctx); err != nil {
 		log.Error("pr.LoadIssue[%d]: %v", pr.ID, err)
 		return nil
 	}
 
-	if err = pr.Issue.LoadRepo(ctx); err != nil {
+	if err := pr.Issue.LoadRepo(ctx); err != nil {
 		log.Error("pr.Issue.LoadRepo[%d]: %v", pr.ID, err)
 		return nil
 	}
@@ -133,18 +127,13 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 			RepoID:     pr.BaseRepoID,
 			Repository: ToRepo(ctx, pr.BaseRepo, repoUserPerm),
 		},
-		Head: &api.PRBranchInfo{
-			Name:   pr.HeadBranch,
-			Ref:    pr.GetGitHeadRefName(),
-			RepoID: -1,
-		},
 	}
 
-	if err = pr.LoadRequestedReviewers(ctx); err != nil {
+	if err := pr.LoadRequestedReviewers(ctx); err != nil {
 		log.Error("LoadRequestedReviewers[%d]: %v", pr.ID, err)
 		return nil
 	}
-	if err = pr.LoadRequestedReviewersTeams(ctx); err != nil {
+	if err := pr.LoadRequestedReviewersTeams(ctx); err != nil {
 		log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
 		return nil
 	}
@@ -177,45 +166,20 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 	}
 
 	if exist {
-		baseCommit, err = gitRepo.GetBranchCommit(ctx, pr.BaseBranch)
+		apiPullRequest.Base.Sha, err = gitRepo.GetBranchCommitID(ctx, pr.BaseBranch)
 		if err != nil && !git.IsErrNotExist(err) {
-			log.Error("GetCommit[%s]: %v", baseBranch, err)
+			log.Error("GetBranchCommitID[%s]: %v", pr.BaseBranch, err)
 			return nil
 		}
-
-		if err == nil {
-			apiPullRequest.Base.Sha = baseCommit.ID.String()
-		}
 	}
 
-	if pr.Flow == issues_model.PullRequestFlowAGit {
-		apiPullRequest.Head.RepoID = pr.BaseRepoID
-		apiPullRequest.Head.Repository = apiPullRequest.Base.Repository
-		apiPullRequest.Head.Name = ""
+	apiPullRequest.Head, err = toAPIPullRequestHead(ctx, gitRepo, pr, apiPullRequest.Base.Repository, doer, isPayload)
+	if err != nil {
+		log.Error("toAPIPullRequestHead %-v: %v", pr, err)
+		return nil
 	}
 
-	if pr.HeadRepo != nil && pr.Flow == issues_model.PullRequestFlowGithub {
-		if pr.IsSameRepo() {
-			apiPullRequest.Head.Repository = apiPullRequest.Base.Repository
-		} else if headRepoPerm := doerRepoPermission(ctx, pr.HeadRepo, doer); isPayload || headRepoPerm.HasAnyUnitAccessOrPublicAccess() {
-			apiPullRequest.Head.Repository = ToRepo(ctx, pr.HeadRepo, headRepoPerm)
-		}
-
-		if apiPullRequest.Head.Repository != nil {
-			apiPullRequest.Head.RepoID = pr.HeadRepo.ID
-			exist, err = git_model.IsBranchExist(ctx, pr.HeadRepoID, pr.HeadBranch)
-			if err != nil {
-				log.Error("GetBranch[%s]: %v", pr.HeadBranch, err)
-				return nil
-			}
-			if exist {
-				apiPullRequest.Head.Ref = pr.HeadBranch
-			}
-		}
-	}
-
-	apiPullRequest.Head.Sha, err = gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
-	if err == nil {
+	if apiPullRequest.Head.Sha != "" {
 		diffShortStats, err := gitdiff.GetDiffShortStat(ctx, gitRepo, &gitdiff.DiffCommonOptions{BeforeCommitID: pr.MergeBase, AfterCommitID: apiPullRequest.Head.Sha})
 		if err != nil {
 			log.Error("GetDiffShortStat: %v", err)
@@ -224,9 +188,6 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 			apiPullRequest.Additions = &diffShortStats.TotalAddition
 			apiPullRequest.Deletions = &diffShortStats.TotalDeletion
 		}
-	} else if !git.IsErrNotExist(err) { // a migrated pull request may have no head
-		log.Error("GetRefCommitID[%s]: %v", pr.GetGitHeadRefName(), err)
-		return nil
 	}
 
 	if pr.HasMerged {
@@ -242,6 +203,41 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 	}
 
 	return apiPullRequest
+}
+
+// toAPIPullRequestHead uses the PR ref for the commit, the head branch can move on after the pull request is closed
+func toAPIPullRequestHead(ctx context.Context, gitRepo *git.Repository, pr *issues_model.PullRequest, apiBaseRepo *api.Repository, doer *user_model.User, isPayload bool) (*api.PRBranchInfo, error) {
+	head := &api.PRBranchInfo{
+		Name:   util.Iif(pr.IsAgitFlow(), "", pr.HeadBranch),
+		Ref:    pr.GetGitHeadRefName(),
+		RepoID: -1,
+	}
+	if pr.IsSameRepo() {
+		head.Repository = apiBaseRepo
+	} else if pr.HeadRepo != nil {
+		if headRepoPerm := doerRepoPermission(ctx, pr.HeadRepo, doer); isPayload || headRepoPerm.HasAnyUnitAccessOrPublicAccess() {
+			head.Repository = ToRepo(ctx, pr.HeadRepo, headRepoPerm)
+		}
+	}
+	if head.Repository != nil {
+		head.RepoID = pr.HeadRepoID
+		if !pr.IsAgitFlow() {
+			exist, err := git_model.IsBranchExist(ctx, pr.HeadRepoID, pr.HeadBranch)
+			if err != nil {
+				return nil, err
+			}
+			if exist {
+				head.Ref = pr.HeadBranch
+			}
+		}
+	}
+
+	commitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+	if err != nil && !git.IsErrNotExist(err) { // a migrated pull request may have no head
+		return nil, err
+	}
+	head.Sha = commitID
+	return head, nil
 }
 
 func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, baseRepoPerm access_model.Permission, prs issues_model.PullRequestList, doer *user_model.User) ([]*api.PullRequest, error) {
@@ -371,11 +367,6 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 				RepoID:     pr.BaseRepoID,
 				Repository: apiRepo,
 			},
-			Head: &api.PRBranchInfo{
-				Name:   pr.HeadBranch,
-				Ref:    pr.GetGitHeadRefName(),
-				RepoID: -1,
-			},
 		}
 
 		pr.RequestedReviewers = reviewersMap[pr.IssueID]
@@ -410,46 +401,9 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		if baseBranch != nil {
 			apiPullRequest.Base.Sha = baseBranch.CommitID
 		}
-		if pr.HeadRepoID == pr.BaseRepoID {
-			apiPullRequest.Head.Repository = apiPullRequest.Base.Repository
-		}
-
-		// pull request head branch, both repository and branch could not exist
-		if pr.HeadRepo != nil && pr.HeadRepoID != pr.BaseRepoID {
-			if headRepoPerm := doerRepoPermission(ctx, pr.HeadRepo, doer); headRepoPerm.HasAnyUnitAccessOrPublicAccess() {
-				apiPullRequest.Head.Repository = ToRepo(ctx, pr.HeadRepo, headRepoPerm)
-			}
-		}
-		if apiPullRequest.Head.Repository != nil {
-			apiPullRequest.Head.RepoID = pr.HeadRepo.ID
-		}
-		if pr.IsAgitFlow() {
-			apiPullRequest.Head.Name = ""
-		} else if apiPullRequest.Head.Repository != nil {
-			exist, err := git_model.IsBranchExist(ctx, pr.HeadRepo.ID, pr.HeadBranch)
-			if err != nil {
-				log.Error("IsBranchExist[%d]: %v", pr.HeadRepo.ID, err)
-				return nil, err
-			}
-			if exist && pr.HeadBranch != "" {
-				apiPullRequest.Head.Ref = pr.HeadBranch
-			}
-		}
-		apiPullRequest.Head.Sha, err = gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+		apiPullRequest.Head, err = toAPIPullRequestHead(ctx, gitRepo, pr, apiRepo, doer, false)
 		if err != nil {
-			log.Error("GetRefCommitID[%s]: %v", pr.GetGitHeadRefName(), err)
-		}
-
-		if len(apiPullRequest.Head.Sha) == 0 && len(apiPullRequest.Head.Ref) != 0 {
-			refs, err := gitRepo.GetRefsFiltered(ctx, apiPullRequest.Head.Ref)
-			if err != nil {
-				log.Error("GetRefsFiltered[%s]: %v", apiPullRequest.Head.Ref, err)
-				return nil, err
-			} else if len(refs) == 0 {
-				log.Error("unable to resolve PR head ref")
-			} else {
-				apiPullRequest.Head.Sha = refs[0].Object.String()
-			}
+			return nil, err
 		}
 
 		if pr.HasMerged {
