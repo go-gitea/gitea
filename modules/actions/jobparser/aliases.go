@@ -57,6 +57,9 @@ func resolveYamlAliases(content []byte) (*yaml.Node, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
+	if err := yamllimit.RefuseRepeatedKeys(doc); err != nil {
+		return nil, err
+	}
 	return doc, rejectMergeKeys(doc)
 }
 

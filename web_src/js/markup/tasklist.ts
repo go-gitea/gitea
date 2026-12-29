@@ -31,7 +31,7 @@ export function initMarkupTasklist(elMarkup: HTMLElement): void {
   if (!elMarkup.matches('[data-can-edit=true]')) return;
 
   const container = elMarkup.parentNode!;
-  const checkboxes = elMarkup.querySelectorAll<HTMLInputElement>(`.task-list-item input[type=checkbox]`);
+  const checkboxes = elMarkup.querySelectorAll<HTMLInputElement>(`input[type=checkbox][data-source-position]`);
 
   for (const checkbox of checkboxes) {
     if (checkbox.hasAttribute('data-editable')) {

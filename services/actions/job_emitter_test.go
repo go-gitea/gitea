@@ -193,6 +193,23 @@ jobs:
 			note: "Error when evaluating `runs-on` for job `job2`.",
 		},
 		{
+			name: "invalid outputs of a reusable workflow fail the job with an annotation",
+			jobs: actions_model.ActionJobList{
+				{ID: 1, RepoID: 1, JobID: "job1", Status: actions_model.StatusSuccess, IsReusableCaller: true, IsExpanded: true, ReusableWorkflowContent: []byte(`on: {workflow_call: {outputs: {bad: {value: "${{ fromJSON('x') }}"}}}}`)},
+				{ID: 2, RepoID: 1, JobID: "job2", Status: actions_model.StatusBlocked, Needs: []string{"job1"}, WorkflowPayload: []byte("jobs: {job2: {if: always()}}")},
+			},
+			want: map[int64]actions_model.Status{2: actions_model.StatusFailure},
+			note: "Error when evaluating `needs` for job `job2`.",
+		},
+		{
+			name: "missing outputs of a failed reusable workflow are empty",
+			jobs: actions_model.ActionJobList{
+				{ID: 1, RepoID: 1, JobID: "job1", Status: actions_model.StatusFailure, IsReusableCaller: true, IsExpanded: true, ReusableWorkflowContent: []byte("on: {workflow_call: {outputs: {bad: {value: '${{ fromJSON(jobs.x.outputs.y) }}'}}}}")},
+				{ID: 2, RepoID: 1, JobID: "job2", Status: actions_model.StatusBlocked, Needs: []string{"job1"}, WorkflowPayload: []byte("jobs: {job2: {if: failure(), runs-on: ubuntu-latest}}")},
+			},
+			want: map[int64]actions_model.Status{2: actions_model.StatusWaiting},
+		},
+		{
 			name: "max-parallel: a freed slot promotes the lowest blocked job id",
 			jobs: actions_model.ActionJobList{
 				{ID: 1, JobID: "build", Status: actions_model.StatusSuccess, Needs: []string{}, MaxParallel: 1},

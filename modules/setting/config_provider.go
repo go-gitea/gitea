@@ -238,6 +238,10 @@ func (s *iniConfigSection) ChildSections() (sections []ConfigSection) {
 	return sections
 }
 
+func configNameMapper(fieldName string) string {
+	return strings.ToUpper(util.ToSnakeCase(fieldName)) // unlike ini.SnackCase, keeps acronyms together
+}
+
 func configProviderLoadOptions() ini.LoadOptions {
 	return ini.LoadOptions{
 		KeyValueDelimiterOnWrite: " = ",
@@ -251,7 +255,7 @@ func NewConfigProviderFromData(configContent string) (ConfigProvider, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg.NameMapper = ini.SnackCase
+	cfg.NameMapper = configNameMapper
 	return &iniConfigProvider{
 		ini:             cfg,
 		loadedFromEmpty: true,
@@ -277,7 +281,7 @@ func NewConfigProviderFromFile(file string) (ConfigProvider, error) {
 		}
 	}
 
-	cfg.NameMapper = ini.SnackCase
+	cfg.NameMapper = configNameMapper
 	return &iniConfigProvider{
 		file:            file,
 		ini:             cfg,
@@ -332,20 +336,16 @@ func (p *iniConfigProvider) Save() error {
 			return fmt.Errorf("failed to create %q: %v", filename, err)
 		}
 	}
-	if err := p.ini.SaveTo(filename); err != nil {
+	file, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE, 0o600) // restrict access before any secret is written
+	if err != nil {
 		return fmt.Errorf("failed to save %q: %v", filename, err)
 	}
-
-	// Change permissions to be more restrictive
-	fi, err := os.Stat(filename)
-	if err != nil {
-		return fmt.Errorf("failed to determine current conf file permissions: %v", err)
+	defer file.Close()
+	if err := file.Chmod(0o600); err != nil {
+		log.Warn("Failed changing conf file permissions to -rw-------. Consider changing them manually.")
 	}
-
-	if fi.Mode().Perm() > 0o600 {
-		if err = os.Chmod(filename, 0o600); err != nil {
-			log.Warn("Failed changing conf file permissions to -rw-------. Consider changing them manually.")
-		}
+	if err := p.ini.SaveTo(filename); err != nil {
+		return fmt.Errorf("failed to save %q: %v", filename, err)
 	}
 	return nil
 }

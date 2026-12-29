@@ -58,7 +58,10 @@ type IndexObjectInfo struct {
 }
 
 // AddObjectsToIndex adds the provided object hashes to the index at the provided filenames
-func (repo *Repository) AddObjectsToIndex(ctx context.Context, objects ...IndexObjectInfo) error {
+func AddObjectsToIndex(ctx context.Context, repo RepositoryFacade, objects ...IndexObjectInfo) error {
+	if len(objects) == 0 {
+		return nil
+	}
 	cmd := gitcmd.NewCommand("update-index", "--add", "--replace", "-z", "--index-info")
 	input := new(bytes.Buffer)
 	for _, object := range objects {
@@ -73,7 +76,7 @@ func (repo *Repository) AddObjectsToIndex(ctx context.Context, objects ...IndexO
 
 // AddObjectToIndex adds the provided object hash to the index at the provided filename
 func (repo *Repository) AddObjectToIndex(ctx context.Context, mode string, object ObjectID, filename string) error {
-	return repo.AddObjectsToIndex(ctx, IndexObjectInfo{Mode: mode, Object: object, Filename: filename})
+	return AddObjectsToIndex(ctx, repo, IndexObjectInfo{Mode: mode, Object: object, Filename: filename})
 }
 
 // WriteTree writes the current index as a tree to the object db and returns its hash

@@ -280,13 +280,14 @@ func TestAPICreateRelease(t *testing.T) {
 
 			if scenario == "InvalidTarget" {
 				urlStr := fmt.Sprintf("/api/v1/repos/%s/%s/releases", owner.Name, repo.Name)
-				req := NewRequestWithJSON(t, "POST", urlStr, &api.CreateReleaseOption{
-					TagName: "i-point-to-an-invalid-target",
-					Title:   "Invalid Target",
-					Target:  "invalid-target",
-				}).AddTokenAuth(token)
-
-				MakeRequest(t, req, http.StatusNotFound)
+				for _, target := range []string{"invalid-target", "refs/pull/2/head"} {
+					req := NewRequestWithJSON(t, "POST", urlStr, &api.CreateReleaseOption{
+						TagName: "i-point-to-an-invalid-target",
+						Title:   "Invalid Target",
+						Target:  target,
+					}).AddTokenAuth(token)
+					MakeRequest(t, req, http.StatusNotFound)
+				}
 			} else {
 				createNewReleaseUsingAPI(t, token, owner, repo, "v0.0.1", "", "v0.0.1", "test")
 			}

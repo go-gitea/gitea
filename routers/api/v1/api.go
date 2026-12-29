@@ -787,7 +787,7 @@ func reqProjectsUnitAccess(accessMode perm.AccessMode) func(ctx *context.APICont
 		if ctx.IsUserSiteAdmin() {
 			return
 		}
-		// individual visibility is handled by individualPermsChecker
+		// individual visibility is handled by reqContextUserVisible
 		if ctx.ContextUser.IsOrganization() &&
 			organization.OrgFromUser(ctx.ContextUser).AnyRepoUnitPermission(ctx, ctx.Doer, unit.TypeProjects) < accessMode {
 			ctx.APIErrorNotFound()
@@ -952,10 +952,16 @@ func verifyAuthWithOptionsAPI(options *common.VerifyOptions) func(ctx *context.A
 	}
 }
 
-func individualPermsChecker(ctx *context.APIContext) {
-	// org permissions have been checked in context.OrgAssignment(), but individual permissions haven't been checked.
-	if ctx.ContextUser.IsIndividual() && !user_model.IsUserVisibleToViewer(ctx, ctx.ContextUser, ctx.Doer) {
-		ctx.APIErrorNotFound()
+func reqContextUserVisible(ctx *context.APIContext) {
+	if !context.IsProfileVisibleToDoer(ctx, ctx.ContextUser, ctx.Doer) {
+		ctx.APIErrorAuto(util.NewNotExistErrorf("user not found")) // the same response as for a user that doesn't exist
+	}
+}
+
+// followedOrVisibleUser lets the doer still check and unfollow a followed user who became hidden
+func followedOrVisibleUser(ctx *context.APIContext) {
+	if !user_model.IsFollowing(ctx, ctx.Doer.ID, ctx.ContextUser.ID) {
+		reqContextUserVisible(ctx)
 	}
 }
 
@@ -986,9 +992,19 @@ func Routes() *web.Router {
 	}))
 
 	addRunnerGroupRoutes := func() {
-		m.Get("", shared.ListRunnerGroups)
-		m.Get("/{runner_group_id}", shared.GetRunnerGroup)
-		m.Get("/{runner_group_id}/runners", shared.ListRunnerGroupRunners)
+		m.Combo("").Get(shared.ListRunnerGroups).
+			Post(bind(api.CreateActionRunnerGroupOption{}), shared.CreateRunnerGroup)
+		m.Combo("/{runner_group_id}").Get(shared.GetRunnerGroup).
+			Patch(bind(api.EditActionRunnerGroupOption{}), shared.EditRunnerGroup).
+			Delete(shared.DeleteRunnerGroup)
+		m.Combo("/{runner_group_id}/repositories").Get(shared.ListRunnerGroupRepositories).
+			Put(bind(api.SetActionRunnerGroupRepositoriesOption{}), shared.SetRunnerGroupRepositories)
+		m.Combo("/{runner_group_id}/repositories/{repository_id}").Put(shared.AddRunnerGroupRepository).
+			Delete(shared.RemoveRunnerGroupRepository)
+		m.Combo("/{runner_group_id}/runners").Get(shared.ListRunnerGroupRunners).
+			Put(bind(api.SetActionRunnerGroupRunnersOption{}), shared.SetRunnerGroupRunners)
+		m.Combo("/{runner_group_id}/runners/{runner_id}").Put(shared.AddRunnerGroupRunner).
+			Delete(shared.RemoveRunnerGroupRunner)
 		m.Post("/{runner_group_id}/registration-token", shared.CreateRunnerGroupRegistrationToken)
 	}
 
@@ -1080,6 +1096,8 @@ func Routes() *web.Router {
 		// Users (requires user scope)
 		m.Group("/users", func() {
 			m.Get("/search", reqExploreSignIn(), reqUsersExploreEnabled(), user.Search)
+			// not in the group below: collaborators can list the repositories of a hidden owner
+			m.Get("/{username}/repos", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), reqExploreSignIn(), context.UserAssignmentAPI(), user.ListUserRepos)
 
 			m.Group("/{username}", func() {
 				m.Get("", reqExploreSignIn(), user.GetInfo)
@@ -1088,7 +1106,6 @@ func Routes() *web.Router {
 					m.Get("/heatmap", user.GetUserHeatmapData)
 				}
 
-				m.Get("/repos", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), reqExploreSignIn(), user.ListUserRepos)
 				m.Get("/projects", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryIssue), reqExploreSignIn(),
 					reqProjectsUnitAccess(perm.AccessModeRead), shared.ListProjects)
 				m.Group("/tokens", func() {
@@ -1098,7 +1115,7 @@ func Routes() *web.Router {
 				}, reqSelfOrAdmin(), reqBasicOrRevProxyAuth())
 
 				m.Get("/activities/feeds", user.ListUserActivityFeeds)
-			}, context.UserAssignmentAPI(), individualPermsChecker)
+			}, context.UserAssignmentAPI(), reqContextUserVisible)
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser))
 
 		// Users (requires user scope)
@@ -1116,7 +1133,7 @@ func Routes() *web.Router {
 				m.Get("/starred", reqStarsEnabled(), user.GetStarredRepos)
 
 				m.Get("/subscriptions", user.GetWatchedRepos)
-			}, context.UserAssignmentAPI(), individualPermsChecker)
+			}, context.UserAssignmentAPI(), reqContextUserVisible)
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser), reqToken())
 
 		// Users (requires user scope)
@@ -1176,9 +1193,9 @@ func Routes() *web.Router {
 			m.Group("/following", func() {
 				m.Get("", user.ListMyFollowing)
 				m.Group("/{username}", func() {
-					m.Get("", user.CheckMyFollowing)
-					m.Put("", individualPermsChecker, user.Follow)
-					m.Delete("", user.Unfollow)
+					m.Get("", followedOrVisibleUser, user.CheckMyFollowing)
+					m.Put("", reqContextUserVisible, user.Follow)
+					m.Delete("", followedOrVisibleUser, user.Unfollow)
 				}, context.UserAssignmentAPI())
 			})
 
@@ -1424,7 +1441,7 @@ func Routes() *web.Router {
 				}, reqRepoReader(unit.TypeActions))
 				m.Group("/keys", func() {
 					m.Combo("").Get(repo.ListDeployKeys).
-						Post(bind(api.CreateKeyOption{}), repo.CreateDeployKey)
+						Post(bind(api.CreateDeployKeyOption{}), repo.CreateDeployKey)
 					m.Post("/tokens", bind(api.CreateDeployKeyTokenOption{}), repo.CreateDeployToken)
 					m.Combo("/{id}").Get(repo.GetDeployKey).
 						Delete(repo.DeleteDeployKey)
@@ -1524,6 +1541,7 @@ func Routes() *web.Router {
 						m.Combo("/requested_reviewers", reqToken()).
 							Delete(bind(api.PullReviewRequestOptions{}), repo.DeleteReviewRequests).
 							Post(bind(api.PullReviewRequestOptions{}), repo.CreateReviewRequests)
+						m.Get("/comments", repo.ListPullReviewComments)
 						m.Post("/comments/{id}/replies", reqToken(), mustNotBeArchived, bind(api.CreatePullReviewCommentReplyOptions{}), repo.CreatePullReviewCommentReply)
 					})
 					m.Get("/{base}/*", repo.GetPullRequestByBaseHead)
@@ -1536,7 +1554,7 @@ func Routes() *web.Router {
 						m.Get("/{sha}", repo.GetSingleCommit) // GitHub-compatible endpoint
 						m.Get("/{sha}.{diffType:diff|patch}", repo.DownloadCommitDiffOrPatch)
 					}, context.ReferencesGitRepo(true))
-					m.Get("/{sha}/pull", repo.GetCommitPullRequest)
+					m.Get("/{sha}/pull", mustEnableUnit(unit.TypePullRequests), repo.GetCommitPullRequest)
 				}, reqRepoReader(unit.TypeCode))
 				m.Group("/git", func() {
 					m.Group("/commits", func() {
@@ -1550,6 +1568,10 @@ func Routes() *web.Router {
 					m.Get("/tags/{sha}", repo.GetAnnotatedTag)
 					m.Get("/notes/{sha}", repo.GetNote)
 				}, context.ReferencesGitRepo(true), reqRepoReader(unit.TypeCode))
+				m.Group("/commits/{sha}", func() {
+					m.Post("/cherry-pick", repo.CherryPick)
+					m.Post("/revert", repo.RevertCommit)
+				}, mustEnableEditor, reqToken(), bind(api.CherryPickOptions{}), repo.ReqChangeRepoFileOptionsAndCheck)
 				m.Post("/diffpatch", mustEnableEditor, reqToken(), bind(api.ApplyDiffPatchFileOptions{}), repo.ReqChangeRepoFileOptionsAndCheck, repo.ApplyDiffPatch)
 				m.Group("/contents", func() {
 					m.Get("", repo.GetContentsList)
@@ -1774,28 +1796,30 @@ func Routes() *web.Router {
 			})
 
 			m.Get("/", packages.ListPackages)
-		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryPackage), context.UserAssignmentAPI(), context.PackageAssignmentAPI(), reqPackageAccess(perm.AccessModeRead))
+		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryPackage), context.UserAssignmentAPI(), reqContextUserVisible, context.PackageAssignmentAPI(), reqPackageAccess(perm.AccessModeRead))
 
 		// Organizations
 		m.Group("/users/{username}/orgs", func() {
 			m.Get("", reqToken(), org.ListUserOrgs)
 			m.Get("/{org}/permissions", reqToken(), org.GetUserOrgsPermissions)
-		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser, auth_model.AccessTokenScopeCategoryOrganization), context.UserAssignmentAPI(), individualPermsChecker)
+		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser, auth_model.AccessTokenScopeCategoryOrganization), context.UserAssignmentAPI(), reqContextUserVisible)
 		m.Post("/orgs", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), reqToken(), rejectPublicOnly(), bind(api.CreateOrgOption{}), org.Create)
 		m.Get("/orgs", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), org.GetAll)
+		// not in the group below: collaborators can list the repositories of a hidden organization
+		m.Get("/orgs/{org}/repos", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), orgAssignment(true), user.ListOrgRepos)
 		m.Group("/orgs/{org}", func() {
 			m.Combo("").Get(org.Get).
 				Patch(reqToken(), reqOrgOwnership(), bind(api.EditOrgOption{}), org.Edit).
 				Delete(reqToken(), reqOrgOwnership(), org.Delete)
 			m.Post("/rename", reqToken(), reqOrgOwnership(), bind(api.RenameOrgOption{}), org.Rename)
-			m.Combo("/repos").Get(user.ListOrgRepos).
+			m.Combo("/repos").
 				Post(reqToken(), tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), rejectPublicOnly(), bind(api.CreateRepoOption{}), repo.CreateOrgRepo).
 				Delete(reqToken(), reqOrgOwnership(), tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), org.DeleteOrgRepos)
 			m.Group("/members", func() {
 				m.Get("", reqToken(), org.ListMembers)
 				m.Combo("/{username}").Get(reqToken(), org.IsMember).
 					Delete(reqToken(), reqOrgOwnership(), org.DeleteMember)
-			}, reqOrgVisible())
+			})
 			addActionsRoutes(
 				m,
 				reqOrgMembership(),
@@ -1812,7 +1836,7 @@ func Routes() *web.Router {
 				m.Combo("/{username}").Get(org.IsPublicMember).
 					Put(reqToken(), reqOrgMembership(), org.PublicizeMember).
 					Delete(reqToken(), reqOrgMembership(), org.ConcealMember)
-			}, reqOrgVisible())
+			})
 			m.Group("/teams", func() {
 				m.Get("", org.ListTeams)
 				m.Post("", reqOrgOwnership(), bind(api.CreateTeamOption{}), org.CreateTeam)
@@ -1827,7 +1851,7 @@ func Routes() *web.Router {
 				m.Combo("/{id}").Get(reqToken(), org.GetLabel).
 					Patch(reqToken(), reqOrgOwnership(), bind(api.EditLabelOption{}), org.EditLabel).
 					Delete(reqToken(), reqOrgOwnership(), org.DeleteLabel)
-			}, reqOrgVisible())
+			})
 			m.Group("/hooks", func() {
 				m.Combo("").Get(org.ListHooks).
 					Post(bind(api.CreateHookOption{}), org.CreateHook)
@@ -1860,7 +1884,7 @@ func Routes() *web.Router {
 				m.Get("", shared.GetManagedSSHKey)
 				m.Post("/regenerate", shared.RegenerateManagedSSHKey)
 			}, reqToken(), reqOrgOwnership())
-		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), orgAssignment(true))
+		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), orgAssignment(true), reqOrgVisible())
 		m.Group("/teams/{teamid}", func() {
 			m.Combo("").Patch(reqToken(), reqOrgOwnership(), bind(api.EditTeamOption{}), org.EditTeam).
 				Delete(reqToken(), reqOrgOwnership(), org.DeleteTeam)
@@ -1886,7 +1910,7 @@ func Routes() *web.Router {
 					Put(reqToken(), reqTeamMembership(), org.AddTeamRepository).
 					Delete(reqToken(), reqTeamMembership(), org.RemoveTeamRepository)
 			})
-		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), orgAssignment(false, true), reqToken())
+		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), orgAssignment(false, true), reqOrgVisible(), reqToken())
 
 		m.Group("/admin", func() {
 			m.Group("/cron", func() {

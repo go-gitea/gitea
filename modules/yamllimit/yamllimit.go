@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"io"
 
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/util"
 
 	"go.yaml.in/yaml/v4"
@@ -62,7 +63,30 @@ func Decode(r io.Reader, maxAliasExpansion int, out any) error {
 	if _, err := io.Copy(io.Discard, r); err != nil {
 		return err
 	}
+	if err := RefuseRepeatedKeys(&node); err != nil {
+		return err
+	}
 	return node.Decode(out)
+}
+
+// RefuseRepeatedKeys rejects more than a few repeated keys, the decoder's error would list every pair of them.
+func RefuseRepeatedKeys(root *yaml.Node) error {
+	const maxRepeatedKeys = 10
+	if count := countRepeatedKeys(root); count > maxRepeatedKeys {
+		return util.NewInvalidArgumentErrorf("yaml: %d mapping keys are already defined", count)
+	}
+	return nil
+}
+
+func countRepeatedKeys(node *yaml.Node) (count int) {
+	keys := make(container.Set[string])
+	for i, child := range node.Content {
+		if node.Kind == yaml.MappingNode && i%2 == 0 && !keys.Add(child.Value) {
+			count++
+		}
+		count += countRepeatedKeys(child)
+	}
+	return count
 }
 
 func withinAliasBudget(root *yaml.Node, limit int) bool {

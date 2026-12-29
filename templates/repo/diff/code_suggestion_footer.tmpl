@@ -1,0 +1,22 @@
+{{$suggestion := printf "%d:%d:%d" .Comment.ID .Comment.ContentVersion .Index -}}
+<div class="code-suggestion-footer" {{if not .Reason}}data-suggestion="{{$suggestion}}"{{end}}>
+	{{if .Reason}}
+		{{ctx.Locale.Tr .Reason}}
+	{{else}}
+		<div class="flex-text-block code-suggestion-actions">
+			<button type="button" class="ui tiny basic button" data-global-click="toggleCodeSuggestionBatch">{{ctx.Locale.Tr "repo.diff.suggestion.add_to_batch"}}</button>
+			<button type="button" class="ui tiny primary button show-modal" data-modal="#code-suggestion-modal"
+				data-modal-comment_ids="{{$suggestion}}" data-modal-commit_summary="Apply suggestion from @{{.Comment.Poster.Name}}">
+				{{ctx.Locale.Tr "repo.diff.suggestion.apply"}}
+			</button>
+		</div>
+		<div class="flex-text-block code-suggestion-actions tw-hidden">
+			<button type="button" class="ui tiny basic button" data-global-click="toggleCodeSuggestionBatch">{{ctx.Locale.Tr "repo.diff.suggestion.remove_from_batch"}}</button>
+			<button type="button" class="ui tiny primary button show-modal" data-modal="#code-suggestion-modal"
+				data-modal-header="{{ctx.Locale.Tr "repo.diff.suggestion.commit_batch"}}" data-modal-commit_summary="Apply batched suggestions from code review">
+				{{ctx.Locale.Tr "repo.diff.suggestion.commit_batch"}} <span class="ui small label"></span>
+			</button>
+		</div>
+		<div class="tw-hidden">{{ctx.Locale.Tr "repo.diff.suggestion.not_appliable.overlap"}}</div>
+	{{end}}
+</div>

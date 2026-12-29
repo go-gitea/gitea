@@ -27,8 +27,6 @@ const (
 	ObjectBlob ObjectType = "blob"
 	// ObjectTag tag object type
 	ObjectTag ObjectType = "tag"
-	// ObjectBranch branch object type
-	ObjectBranch ObjectType = "branch"
 )
 
 // Bytes returns the byte array for the Object Type

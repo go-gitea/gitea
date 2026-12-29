@@ -60,6 +60,8 @@ func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Iss
 		Comments:    issue.NumComments,
 		Created:     issue.CreatedUnix.AsTime(),
 		Updated:     issue.UpdatedUnix.AsTime(),
+		Closed:      issue.ClosedUnix.AsTimePtr(),
+		Deadline:    issue.DeadlineUnix.AsTimePtr(),
 		PinOrder:    util.Iif(issue.PinOrder == -1, 0, issue.PinOrder), // -1 means loaded with no pin order
 
 		TimeEstimate:   issue.TimeEstimate,
@@ -82,10 +84,6 @@ func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Iss
 			Owner:    issue.Repo.OwnerName,
 			FullName: issue.Repo.FullName(),
 		}
-	}
-
-	if issue.ClosedUnix != 0 {
-		apiIssue.Closed = issue.ClosedUnix.AsTimePtr()
 	}
 
 	if err := issue.LoadMilestone(ctx); err != nil {
@@ -127,9 +125,6 @@ func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Iss
 			// Add pr's html url
 			apiIssue.PullRequest.HTMLURL = issue.HTMLURL(ctx)
 		}
-	}
-	if issue.DeadlineUnix != 0 {
-		apiIssue.Deadline = issue.DeadlineUnix.AsTimePtr()
 	}
 
 	return apiIssue
@@ -298,7 +293,7 @@ func ToLabelList(labels []*issues_model.Label, repo *repo_model.Repository, org 
 
 // ToAPIMilestone converts Milestone into API Format
 func ToAPIMilestone(m *issues_model.Milestone) *api.Milestone {
-	apiMilestone := &api.Milestone{
+	return &api.Milestone{
 		ID:           m.ID,
 		State:        m.State(),
 		Title:        m.Name,
@@ -307,14 +302,9 @@ func ToAPIMilestone(m *issues_model.Milestone) *api.Milestone {
 		ClosedIssues: m.NumClosedIssues,
 		Created:      m.CreatedUnix.AsTime(),
 		Updated:      m.UpdatedUnix.AsTimePtr(),
+		Closed:       util.Iif(m.IsClosed, m.ClosedDateUnix.AsTimePtr(), nil),
+		Deadline:     m.DeadlineUnix.AsTimePtr(),
 	}
-	if m.IsClosed {
-		apiMilestone.Closed = m.ClosedDateUnix.AsTimePtr()
-	}
-	if m.DeadlineUnix > 0 {
-		apiMilestone.Deadline = m.DeadlineUnix.AsTimePtr()
-	}
-	return apiMilestone
 }
 
 // ToLabelTemplate converts Label to API format
