@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -176,7 +177,7 @@ func TestAPIViewPulls(t *testing.T) {
 			"":                                            {2, 5},
 			"state=closed":                                {3},
 			"state=all":                                   {2, 3, 5},
-			"state=all&labels=1&labels=4":                 {2},
+			"state=all&labels=1&labels=2&labels=4":        {2},
 			"state=all&base_branch=branch2":               {5},
 			"state=all&base=branch2":                      {5},
 			"state=all&head=branch2":                      {3},
@@ -188,7 +189,9 @@ func TestAPIViewPulls(t *testing.T) {
 			"state=all&head=user2/repo-not-exist:branch2": {},
 		} {
 			req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls?%s", owner.Name, repo.Name, query).AddTokenAuth(ctx.Token)
-			listed := DecodeJSON(t, ctx.Session.MakeRequest(t, req, http.StatusOK), []*api.PullRequest{})
+			resp := ctx.Session.MakeRequest(t, req, http.StatusOK)
+			assert.Equal(t, strconv.Itoa(len(want)), resp.Header().Get("X-Total-Count"), query)
+			listed := DecodeJSON(t, resp, []*api.PullRequest{})
 			indexes := make([]int64, 0, len(listed))
 			for _, pr := range listed {
 				indexes = append(indexes, pr.Index)
