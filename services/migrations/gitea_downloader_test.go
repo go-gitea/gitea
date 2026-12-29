@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/json"
 	base "gitea.dev/modules/migration"
+	gitea_sdk "gitea.dev/sdk"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -278,18 +280,19 @@ func TestGiteaDownloadRepo(t *testing.T) {
 			Dismissed:    true,
 			Comments: []*base.ReviewComment{
 				{
-					ID:        116561,
-					InReplyTo: 0,
-					Content:   "is one `\\newline` to less?",
-					TreePath:  "README.md",
-					DiffHunk:  "@@ -2,3 +2,3 @@\n \n-Test repository for testing migration from gitea 2 gitea\n\\ No newline at end of file\n+Test repository for testing migration from gitea 2 gitea",
-					Position:  0,
-					Line:      4,
-					CommitID:  "187ece0cb6631e2858a6872e5733433bb3ca3b03",
-					PosterID:  689,
-					Reactions: nil,
-					CreatedAt: time.Date(2020, 9, 1, 16, 12, 58, 0, time.UTC),
-					UpdatedAt: time.Date(2024, 6, 3, 1, 18, 36, 0, time.UTC),
+					ID:         116561,
+					InReplyTo:  0,
+					Content:    "is one `\\newline` to less?",
+					TreePath:   "README.md",
+					DiffHunk:   "@@ -2,3 +2,3 @@\n \n-Test repository for testing migration from gitea 2 gitea\n\\ No newline at end of file\n+Test repository for testing migration from gitea 2 gitea",
+					Line:       4,
+					CommitID:   "187ece0cb6631e2858a6872e5733433bb3ca3b03",
+					PosterID:   689,
+					PosterName: "6543",
+					Resolved:   true,
+					Reactions:  nil,
+					CreatedAt:  time.Date(2020, 9, 1, 16, 12, 58, 0, time.UTC),
+					UpdatedAt:  time.Date(2024, 6, 3, 1, 18, 36, 0, time.UTC),
 				},
 			},
 		},
@@ -317,6 +320,54 @@ func TestGiteaDownloadRepo(t *testing.T) {
 			Content:      "looks good",
 		},
 	}, reviews)
+}
+
+func TestConvertGiteaReviewComments(t *testing.T) {
+	for _, testCase := range []struct {
+		name     string
+		payload  string
+		expected []*base.ReviewComment
+	}{
+		{
+			name: "v29",
+			payload: `[
+				{"id": 1, "path": "file.go", "position": 12, "line": null, "side": "RIGHT", "start_line": null, "start_side": "LEFT",
+				 "original_line": 9, "original_start_line": 4, "commit_id": "blame", "original_commit_id": "head",
+				 "user": {"id": 1, "login": "alice"}, "resolver": {"id": 1}},
+				{"id": 2, "path": "file.go", "position": 12, "line": null, "side": "RIGHT", "start_line": null, "start_side": "LEFT",
+				 "original_line": 9, "original_start_line": 4, "in_reply_to_id": 1, "commit_id": "blame", "original_commit_id": "head",
+				 "user": {"id": 2, "login": "bob"}},
+				{"id": 3, "path": "file.go", "original_position": 7, "line": 7, "side": "LEFT", "start_line": 5, "start_side": "LEFT",
+				 "original_line": 7, "original_start_line": 5, "commit_id": "head", "original_commit_id": "head", "user": {"id": 1, "login": "alice"}}
+			]`,
+			expected: []*base.ReviewComment{
+				{ID: 1, TreePath: "file.go", OriginalLine: 9, OriginalStartLine: -4, Outdated: true, CommitID: "head", PosterID: 1, PosterName: "alice", Resolved: true},
+				{ID: 2, TreePath: "file.go", OriginalLine: 9, OriginalStartLine: -4, Outdated: true, InReplyTo: 1, CommitID: "head", PosterID: 2, PosterName: "bob"},
+				{ID: 3, TreePath: "file.go", Line: -7, StartLine: -5, OriginalLine: -7, OriginalStartLine: -5, CommitID: "head", PosterID: 1, PosterName: "alice"},
+			},
+		},
+		{
+			name: "legacy",
+			payload: `[
+				{"id": 1, "path": "file.go", "original_position": 7, "user": {"id": 1, "login": "alice"}},
+				{"id": 2, "path": "file.go", "original_position": 7, "user": {"id": 2, "login": "bob"}},
+				{"id": 3, "path": "other.go", "position": 7, "line": 7, "side": "RIGHT", "original_line": 7, "commit_id": "blame", "user": {"id": 2, "login": "bob"}},
+				{"id": 4, "path": "other.go", "position": 7, "line": null, "side": "RIGHT", "original_line": 7, "commit_id": "blame", "user": {"id": 1, "login": "alice"}}
+			]`,
+			expected: []*base.ReviewComment{
+				{ID: 1, TreePath: "file.go", Line: -7, PosterID: 1, PosterName: "alice"},
+				{ID: 2, TreePath: "file.go", Line: -7, InReplyTo: 1, PosterID: 2, PosterName: "bob"},
+				{ID: 3, TreePath: "other.go", Line: 7, CommitID: "blame", PosterID: 2, PosterName: "bob"},
+				{ID: 4, TreePath: "other.go", Line: 7, Outdated: true, InReplyTo: 3, CommitID: "blame", PosterID: 1, PosterName: "alice"},
+			},
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			var comments []*gitea_sdk.PullReviewComment
+			require.NoError(t, json.Unmarshal([]byte(testCase.payload), &comments))
+			assert.Equal(t, testCase.expected, convertGiteaReviewComments(comments))
+		})
+	}
 }
 
 func TestGiteaDownloadCommentsPaging(t *testing.T) {

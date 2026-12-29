@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,9 +19,14 @@ import (
 
 func TestCodeCommitDownloadRepo(t *testing.T) {
 	accessKeyID, secretAccessKey := os.Getenv("CODECOMMIT_ACCESS_KEY_ID"), os.Getenv("CODECOMMIT_SECRET_ACCESS_KEY")
+	var commentRequests atomic.Int32
 	mockServer := unittest.NewMockWebServer(t, "https://codecommit.us-east-1.amazonaws.com", "_mock_data/TestCodeCommitDownloadRepo", accessKeyID != "", unittest.MockServerOptions{
 		FixtureName: func(r *http.Request, body []byte) string {
-			return r.Header.Get("X-Amz-Target") + "_" + url.QueryEscape(string(body))
+			target := r.Header.Get("X-Amz-Target")
+			if target == "CodeCommit_20150413.GetCommentsForPullRequest" {
+				commentRequests.Add(1)
+			}
+			return target + "_" + url.QueryEscape(string(body))
 		},
 	})
 	proxyURL, _ := url.Parse(mockServer.URL)
@@ -69,4 +75,16 @@ func TestCodeCommitDownloadRepo(t *testing.T) {
 		Created:    time.Date(2026, time.September, 16, 16, 5, 10, 0, time.UTC),
 		Updated:    time.Date(2026, time.September, 16, 16, 5, 10, 0, time.UTC),
 	}}, comments)
+
+	reviews, err := downloader.GetReviews(ctx, prs[0])
+	require.NoError(t, err)
+	require.EqualValues(t, 1, commentRequests.Load())
+	inlineComment := base.ReviewComment{
+		ID: 1, Content: "Test inline comment", TreePath: "README.md", OriginalLine: -3, CommitID: "55f907d7c82311e8567c306e1d6e0e86fefe58ca",
+		PosterName: "gitea-codecommit", CreatedAt: time.Unix(1789574711, 0), UpdatedAt: time.Unix(1789574711, 0),
+	}
+	inlineReply := inlineComment
+	inlineReply.ID, inlineReply.InReplyTo, inlineReply.Content, inlineReply.PosterName = 2, 1, "Test inline reply", "codecommit-reviewer"
+	inlineReply.CreatedAt, inlineReply.UpdatedAt = time.Unix(1789574712, 0), time.Unix(1789574712, 0)
+	assertReviewsEqual(t, []*base.Review{newCommentReview(4, &inlineComment), newCommentReview(4, &inlineReply)}, reviews)
 }

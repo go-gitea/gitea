@@ -201,8 +201,8 @@ type bbsAnchor struct {
 	FileType string `json:"fileType"` // FROM, TO
 	Path     string `json:"path"`
 	SrcPath  string `json:"srcPath"`
-	FromHash string `json:"fromHash"`
 	ToHash   string `json:"toHash"`
+	Orphaned bool   `json:"orphaned"`
 
 	// set when the comment spans several lines, Line is then the last one
 	MultilineMarker struct {
@@ -216,16 +216,11 @@ type bbsAnchor struct {
 	} `json:"multilineSpan"`
 }
 
-// lineRange returns the first and last line of a multi-line comment, in the numbering of the commented side
-func (a *bbsAnchor) lineRange() (start, end int, ok bool) {
-	start, end = a.MultilineSpan.DstStart, a.MultilineSpan.DstEnd
+func (a *bbsAnchor) signedLines() (start, end int) {
 	if a.FileType == "FROM" {
-		start, end = a.MultilineSpan.SrcStart, a.MultilineSpan.SrcEnd
+		return -cmp.Or(a.MultilineSpan.SrcStart, a.MultilineMarker.StartLine), -cmp.Or(a.MultilineSpan.SrcEnd, a.Line)
 	}
-	if start == 0 || end == 0 {
-		start, end = a.MultilineMarker.StartLine, a.Line
-	}
-	return start, end, start > 0 && start < end
+	return cmp.Or(a.MultilineSpan.DstStart, a.MultilineMarker.StartLine), cmp.Or(a.MultilineSpan.DstEnd, a.Line)
 }
 
 func (a *bbsAnchor) isInline() bool {
@@ -562,29 +557,29 @@ func (d *BitbucketServerDownloader) getActivities(ctx context.Context, prID int6
 
 // walkBitbucketServerComments visits each non-empty comment once, with the anchor of its thread.
 // Deleted comments are skipped, also in the activity that added them.
-func walkBitbucketServerComments(activities []*bbsActivity, visit func(c *bbsComment, anchor *bbsAnchor, isRoot bool)) {
+func walkBitbucketServerComments(activities []*bbsActivity, visit func(c *bbsComment, anchor *bbsAnchor, inReplyTo int64)) {
 	seen := map[int64]bool{}
 	for _, activity := range activities {
 		if activity.CommentAction == "DELETED" && activity.Comment != nil {
 			seen[activity.Comment.ID] = true
 		}
 	}
-	var walk func(c *bbsComment, anchor *bbsAnchor, isRoot bool)
-	walk = func(c *bbsComment, anchor *bbsAnchor, isRoot bool) {
+	var walk func(c *bbsComment, anchor *bbsAnchor, inReplyTo int64)
+	walk = func(c *bbsComment, anchor *bbsAnchor, inReplyTo int64) {
 		if c == nil || seen[c.ID] {
 			return
 		}
 		seen[c.ID] = true
 		if strings.TrimSpace(c.Text) != "" {
-			visit(c, anchor, isRoot)
+			visit(c, anchor, inReplyTo)
 		}
 		for _, reply := range c.Comments {
-			walk(reply, anchor, false)
+			walk(reply, anchor, cmp.Or(inReplyTo, c.ID))
 		}
 	}
 	for _, activity := range activities {
 		if activity.Action == "COMMENTED" {
-			walk(activity.Comment, activity.CommentAnchor, true)
+			walk(activity.Comment, activity.CommentAnchor, 0)
 		}
 	}
 }
@@ -597,7 +592,7 @@ func (d *BitbucketServerDownloader) GetComments(ctx context.Context, commentable
 	}
 
 	var comments []*base.Comment
-	walkBitbucketServerComments(activities, func(c *bbsComment, anchor *bbsAnchor, _ bool) {
+	walkBitbucketServerComments(activities, func(c *bbsComment, anchor *bbsAnchor, _inReplyTo int64) {
 		if anchor.isInline() {
 			return
 		}
@@ -648,19 +643,10 @@ func (d *BitbucketServerDownloader) GetReviews(ctx context.Context, reviewable b
 	}
 
 	var reviews []*base.Review
-	walkBitbucketServerComments(activities, func(c *bbsComment, anchor *bbsAnchor, isRoot bool) {
-		if !anchor.isInline() {
-			return
+	walkBitbucketServerComments(activities, func(c *bbsComment, anchor *bbsAnchor, inReplyTo int64) {
+		if anchor.isInline() {
+			reviews = append(reviews, newCommentReview(reviewable.GetLocalIndex(), c.toReviewComment(anchor, inReplyTo)))
 		}
-		// every comment becomes its own review so that replies keep their author
-		reviews = append(reviews, &base.Review{
-			IssueIndex:   reviewable.GetLocalIndex(),
-			ReviewerID:   c.Author.ID,
-			ReviewerName: c.Author.login(),
-			CreatedAt:    time.UnixMilli(c.CreatedDate),
-			State:        base.ReviewStateCommented,
-			Comments:     []*base.ReviewComment{c.toReviewComment(anchor, isRoot)},
-		})
 	})
 
 	lastVote := map[string]*bbsActivity{} // the last vote of every reviewer wins
@@ -690,28 +676,21 @@ func (d *BitbucketServerDownloader) GetReviews(ctx context.Context, reviewable b
 	return reviews, nil
 }
 
-// toReviewComment converts a comment of a code thread, isRoot marks the first one, which carries the resolved state and line range
-func (c *bbsComment) toReviewComment(anchor *bbsAnchor, isRoot bool) *base.ReviewComment {
-	rc := &base.ReviewComment{
-		ID:        c.ID,
-		Content:   c.Text,
-		TreePath:  anchor.Path,
-		Line:      anchor.Line,
-		CommitID:  anchor.ToHash,
-		PosterID:  c.Author.ID,
-		CreatedAt: time.UnixMilli(c.CreatedDate),
-		UpdatedAt: c.updated(),
-		Resolved:  isRoot && c.ThreadResolved,
+func (c *bbsComment) toReviewComment(anchor *bbsAnchor, inReplyTo int64) *base.ReviewComment {
+	startLine, line := anchor.signedLines()
+	return &base.ReviewComment{
+		ID:                c.ID,
+		InReplyTo:         inReplyTo,
+		Content:           c.Text,
+		TreePath:          anchor.Path,
+		OriginalStartLine: startLine,
+		OriginalLine:      line,
+		CommitID:          anchor.ToHash,
+		Outdated:          anchor.Orphaned,
+		PosterID:          c.Author.ID,
+		PosterName:        c.Author.login(),
+		CreatedAt:         time.UnixMilli(c.CreatedDate),
+		UpdatedAt:         c.updated(),
+		Resolved:          c.ThreadResolved,
 	}
-	side := ""
-	if anchor.FileType == "FROM" {
-		side = " (before the change)"
-		rc.Line = -anchor.Line // a negative line addresses the old side of the diff
-		rc.CommitID = anchor.FromHash
-	}
-	// Gitea anchors a code comment to a single line only, so the range is kept in the text
-	if start, end, ok := anchor.lineRange(); isRoot && ok {
-		rc.Content = fmt.Sprintf("Lines %d-%d%s:\n\n%s", start, end, side, c.Text)
-	}
-	return rc
 }

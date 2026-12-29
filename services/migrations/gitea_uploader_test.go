@@ -26,6 +26,7 @@ import (
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/structs"
+	"gitea.dev/services/gitdiff"
 	repo_service "gitea.dev/services/repository"
 
 	"github.com/stretchr/testify/assert"
@@ -287,10 +288,11 @@ func TestGiteaUploadRemapExternalUser(t *testing.T) {
 	assert.Equal(t, linkedUser.ID, target.GetUserID())
 }
 
-func TestGiteaUploadReviewCommentResolved(t *testing.T) {
+func TestGiteaUploadReviewComments(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	ctx := t.Context()
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	other := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 1})
 	require.NoError(t, pull.LoadIssue(ctx))
@@ -298,34 +300,127 @@ func TestGiteaUploadReviewCommentResolved(t *testing.T) {
 	uploader := NewGiteaLocalUploader(ctx, doer, repo.OwnerName, repo.Name)
 	var err error
 	uploader.repo = repo
+	uploader.sameApp = true
 	uploader.gitRepo, err = git.OpenRepository(ctx, repo)
 	require.NoError(t, err)
 	defer uploader.Close()
 	uploader.issues[pull.Issue.Index] = pull.Issue
 
-	headCommitID, err := uploader.gitRepo.GetBranchCommitID(ctx, repo.DefaultBranch)
+	headCommitID, err := uploader.gitRepo.GetBranchCommitID(ctx, "branch2")
 	require.NoError(t, err)
 	require.NoError(t, git.UpdateRef(ctx, repo, pull.GetGitHeadRefName(), headCommitID))
+	originalCommitID, err := uploader.gitRepo.GetRefCommitID(ctx, headCommitID+"^")
+	require.NoError(t, err)
+	reviewsBefore := unittest.GetCount(t, &issues_model.Review{IssueID: pull.Issue.ID})
 
+	reaction := &base.Reaction{UserID: other.ID, UserName: other.Name, Content: "+1"}
 	require.NoError(t, uploader.CreateReviews(ctx, &base.Review{
-		IssueIndex: pull.Issue.Index,
-		ReviewerID: doer.ID,
-		State:      base.ReviewStateCommented,
+		IssueIndex:   pull.Issue.Index,
+		ReviewerID:   doer.ID,
+		ReviewerName: doer.Name,
+		State:        base.ReviewStateCommented,
 		Comments: []*base.ReviewComment{
-			{Content: "resolved thread", TreePath: "README.md", Line: 1, Resolved: true},
-			{Content: "open thread", TreePath: "README.md", Line: 1},
+			{
+				ID: 100, Content: "moved range", TreePath: "README.md", StartLine: 4, Line: 5, Resolved: true,
+				OriginalStartLine: 3, OriginalLine: 4, CommitID: originalCommitID,
+				DiffHunk:  "@@ -1,2 +1,4 @@\n # repo1\n \n+first source line\n+last source line",
+				Reactions: []*base.Reaction{reaction},
+			},
+			{ID: 101, InReplyTo: 999, Content: "independent thread", TreePath: "README.md", Line: 5},
+			{ID: 102, Content: "outdated", TreePath: "README.md", OriginalLine: 5, CommitID: originalCommitID, Outdated: true},
+			{ID: 103, Content: "missing commit", TreePath: "README.md", OriginalLine: 1},
+			{ID: 104, Content: "old side", TreePath: "README.md", Line: -1},
+			{ID: 105, Content: "whole file", TreePath: "README.md"},
 		},
+	}, &base.Review{
+		IssueIndex:   pull.Issue.Index,
+		ReviewerID:   doer.ID,
+		ReviewerName: doer.Name,
+		State:        base.ReviewStateCommented,
+		Comments: []*base.ReviewComment{
+			{ID: 106, InReplyTo: 100, Content: "reply", PosterID: other.ID, PosterName: other.Name, Resolved: true, Reactions: []*base.Reaction{reaction}},
+			{ID: 107, InReplyTo: 106, Content: "nested reply"},
+			{ID: 108, InReplyTo: 105, Content: "plain reply", TreePath: "README.md", Line: 5},
+		},
+	}, &base.Review{
+		IssueIndex:   pull.Issue.Index,
+		ReviewerID:   doer.ID,
+		ReviewerName: doer.Name,
+		State:        base.ReviewStatePending,
+		Comments: []*base.ReviewComment{
+			{InReplyTo: 100, Content: "draft reply"},
+			{Content: "draft on file", TreePath: "README.md"},
+		},
+	}, &base.Review{
+		IssueIndex:   pull.Issue.Index,
+		ReviewerID:   doer.ID,
+		ReviewerName: doer.Name,
+		State:        base.ReviewStateCommented,
+		Dismissed:    true,
 	}))
 
-	comments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{IssueID: pull.Issue.ID, Type: issues_model.CommentTypeCode})
-	require.NoError(t, err)
-	resolved := map[string]bool{}
-	for _, c := range comments {
-		if c.Content == "resolved thread" || c.Content == "open thread" {
-			resolved[c.Content] = c.ResolveDoerID == doer.ID
-		}
+	loadComment := func(content string, kind issues_model.CommentType) *issues_model.Comment {
+		t.Helper()
+		comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pull.Issue.ID, Content: content})
+		require.Equal(t, kind, comment.Type)
+		return comment
 	}
-	assert.Equal(t, map[string]bool{"resolved thread": true, "open thread": false}, resolved)
+	moved := loadComment("moved range", issues_model.CommentTypeCode)
+	assert.Equal(t, doer.ID, moved.PosterID)
+	assert.Equal(t, doer.ID, moved.ResolveDoerID)
+	assert.Equal(t, moved.ID, moved.CodeThreadID())
+	assert.Equal(t, issues_model.CodeLines{Start: 4, End: 5, CommitID: headCommitID}, moved.CodeLines())
+	assert.Equal(t, issues_model.CodeLines{Start: 3, End: 4, CommitID: originalCommitID}, moved.OriginalCodeLines())
+	patch, err := gitdiff.CommentAsDiff(ctx, moved)
+	require.NoError(t, err)
+	require.Len(t, patch.Files, 1)
+	assert.Equal(t, "README.md", patch.Files[0].Name)
+	require.Len(t, patch.Files[0].Sections[0].Lines, 3)
+	assert.Equal(t, "+last source line", patch.Files[0].Sections[0].Lines[2].Content)
+	assert.Equal(t, 4, patch.Files[0].Sections[0].Lines[2].RightIdx)
+
+	reply := loadComment("reply", issues_model.CommentTypeCode)
+	assert.Equal(t, moved.ReviewID, reply.ReviewID)
+	assert.Equal(t, moved.ID, reply.CodeThreadID())
+	assert.Equal(t, moved.CodeLines(), reply.CodeLines())
+	assert.Equal(t, moved.OriginalCodeLines(), reply.OriginalCodeLines())
+	assert.Equal(t, moved.Patch, reply.Patch)
+	assert.Equal(t, moved.CommitSHA, reply.CommitSHA)
+	assert.Zero(t, reply.ResolveDoerID)
+	assert.Equal(t, other.ID, reply.PosterID)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Reaction{IssueID: pull.Issue.ID, CommentID: reply.ID, UserID: other.ID, Type: "+1"})
+	assert.Equal(t, moved.ID, loadComment("nested reply", issues_model.CommentTypeCode).CodeThreadID())
+
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Reaction{IssueID: pull.Issue.ID, CommentID: moved.ID, UserID: other.ID, Type: "+1"})
+
+	independent := loadComment("independent thread", issues_model.CommentTypeCode)
+	assert.Equal(t, moved.Line, independent.Line)
+	assert.Equal(t, independent.ID, independent.CodeThreadID())
+	assert.Zero(t, independent.ResolveDoerID)
+	outdated := loadComment("outdated", issues_model.CommentTypeCode)
+	assert.True(t, outdated.Invalidated)
+	assert.Equal(t, issues_model.CodeLines{Start: 5, End: 5, CommitID: originalCommitID}, outdated.CodeLines())
+	assert.Contains(t, outdated.Patch, "And change for branch2")
+	missing := loadComment("missing commit", issues_model.CommentTypeCode)
+	assert.True(t, missing.Invalidated)
+	assert.Equal(t, git.Sha1ObjectFormat.EmptyObjectID().String(), missing.CodeCommitID())
+	assert.Equal(t, missing.ID, missing.CodeThreadID())
+	oldSide := loadComment("old side", issues_model.CommentTypeCode)
+	assert.Equal(t, issues_model.CodeLines{Start: -1, End: -1, CommitID: pull.MergeBase}, oldSide.CodeLines())
+	loadComment("Comment on `README.md`:\n\nwhole file", issues_model.CommentTypeComment)
+	loadComment("plain reply", issues_model.CommentTypeComment)
+	require.NoError(t, git.RemoveRef(ctx, repo, pull.GetGitHeadRefName()))
+	require.NoError(t, uploader.CreateReviews(ctx, &base.Review{
+		IssueIndex:   pull.Issue.Index,
+		ReviewerID:   doer.ID,
+		ReviewerName: doer.Name,
+		State:        base.ReviewStateCommented,
+		Comments:     []*base.ReviewComment{{Content: "lost anchor", TreePath: "README.md", Line: -3}},
+	}))
+	loadComment("Comment on `README.md` line 3:\n\nlost anchor", issues_model.CommentTypeComment)
+	unittest.AssertCount(t, &issues_model.Review{IssueID: pull.Issue.ID}, reviewsBefore+3)
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: pull.Issue.ID, Content: "draft reply"})
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: pull.Issue.ID, Content: "Comment on `README.md`:\n\ndraft on file"})
 }
 
 func TestGiteaUploadForkPullRequestHeadInRepository(t *testing.T) {
@@ -374,46 +469,6 @@ func TestGiteaUploadForkPullRequestHeadInRepository(t *testing.T) {
 	remotes, _, err := gitcmd.NewCommand("remote").WithRepo(repo).RunStdString(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, strings.TrimSpace(remotes))
-}
-
-func TestGiteaUploadReviewCommentsWithoutHead(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-	ctx := t.Context()
-	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 1})
-	require.NoError(t, pull.LoadIssue(ctx))
-
-	uploader := NewGiteaLocalUploader(ctx, doer, repo.OwnerName, repo.Name)
-	var err error
-	uploader.repo = repo
-	uploader.gitRepo, err = git.OpenRepository(ctx, repo)
-	require.NoError(t, err)
-	defer uploader.Close()
-	uploader.issues[pull.Issue.Index] = pull.Issue
-	require.NoError(t, git.RemoveRef(ctx, repo, pull.GetGitHeadRefName()))
-
-	opts := issues_model.FindReviewOptions{IssueID: pull.Issue.ID}
-	reviewsBefore, err := issues_model.CountReviews(ctx, opts)
-	require.NoError(t, err)
-
-	require.NoError(t, uploader.CreateReviews(ctx, &base.Review{
-		IssueIndex: pull.Issue.Index,
-		ReviewerID: doer.ID,
-		State:      base.ReviewStateCommented,
-		Comments:   []*base.ReviewComment{{Content: "lost anchor", TreePath: "README.md", Line: -3}},
-	}))
-
-	comments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{IssueID: pull.Issue.ID, Type: issues_model.CommentTypeComment})
-	require.NoError(t, err)
-	var contents []string
-	for _, c := range comments {
-		contents = append(contents, c.Content)
-	}
-	assert.Contains(t, contents, "Comment on `README.md` line 3:\n\nlost anchor")
-	reviewsAfter, err := issues_model.CountReviews(ctx, opts)
-	require.NoError(t, err)
-	assert.Equal(t, reviewsBefore, reviewsAfter) // no empty review is left behind
 }
 
 func TestGiteaMigrateAgitHead(t *testing.T) {

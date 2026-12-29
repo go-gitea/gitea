@@ -4,7 +4,6 @@
 package migrations
 
 import (
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -86,12 +85,13 @@ func TestBitbucketDownloadRepo(t *testing.T) {
 
 func TestBitbucketDownloader(t *testing.T) {
 	headSHA := strings.Repeat("a", 40)
+	const reviewedSHA = "991e75b388f1"
 	var commentRequests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "Bearer tok", r.Header.Get("Authorization"))
 		switch r.URL.Path {
 		case "/2.0/repositories/w/r/pullrequests":
-			_, _ = w.Write([]byte(`{"values":[{"id":3,"state":"OPEN","draft":true,"comment_count":5,"updated_on":"2024-01-03T00:00:00Z","source":{"commit":{"hash":"` + headSHA + `"},"repository":{"full_name":"w/r"}},"participants":[
+			_, _ = w.Write([]byte(`{"values":[{"id":3,"state":"OPEN","draft":true,"comment_count":6,"updated_on":"2024-01-03T00:00:00Z","source":{"commit":{"hash":"` + headSHA + `"},"repository":{"full_name":"w/r"}},"participants":[
 				{"user":{"nickname":"alice"},"approved":true,"participated_on":"2024-01-02T00:00:00Z"},
 				{"user":{"nickname":"bob"},"state":"changes_requested"},
 				{"user":{"nickname":"carol"}}]}]}`))
@@ -99,10 +99,11 @@ func TestBitbucketDownloader(t *testing.T) {
 			commentRequests.Add(1)
 			_, _ = w.Write([]byte(`{"values":[
 				{"id":1,"content":{"raw":"general"},"user":{"nickname":"alice"}},
-				{"id":2,"content":{"raw":"inline"},"user":{"nickname":"bob"},"inline":{"path":"a.txt","to":5},"resolution":{}},
-				{"id":3,"content":{"raw":"old side"},"user":{"nickname":"bob"},"inline":{"path":"a.txt","from":7},"parent":{"id":2}},
+				{"id":2,"content":{"raw":"range"},"user":{"nickname":"bob"},"inline":{"path":"a.txt","start_to":3,"to":5},"resolution":{}},
+				{"id":3,"content":{"raw":"earlier commit"},"user":{"nickname":"bob"},"inline":{"path":"a.txt","start_from":5,"from":7,"context_lines":"--- a/a.txt\n+++ b/a.txt\n@@ -5,4 +5,2 @@\n five\n-six\n-seven\n eight\n"},"links":{"code":{"href":"https://api.bitbucket.org/2.0/repositories/w/r/diff/w/r:` + reviewedSHA + `..d3d92ee74d85?path=a.txt"}}},
 				{"id":4,"content":{"raw":"gone"},"user":{"nickname":"bob"},"deleted":true},
-				{"id":5,"content":{"raw":"file"},"user":{"nickname":"bob"},"inline":{"path":"b.txt"}}]}`))
+				{"id":5,"content":{"raw":"file"},"user":{"nickname":"bob"},"inline":{"path":"b.txt"}},
+				{"id":6,"content":{"raw":"reply"},"user":{"nickname":"carol"},"created_on":"2024-01-01T00:00:00Z","parent":{"id":3}}]}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -117,25 +118,27 @@ func TestBitbucketDownloader(t *testing.T) {
 
 	comments, _, err := downloader.GetComments(t.Context(), prs[0])
 	require.NoError(t, err)
-	require.Len(t, comments, 2)
+	require.Len(t, comments, 1)
 	assert.Equal(t, "general", comments[0].Content)
-	assert.Equal(t, "Comment on `b.txt`:\n\nfile", comments[1].Content)
 
 	reviews, err := downloader.GetReviews(t.Context(), prs[0])
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, commentRequests.Load())
-	var inline, states []string
-	for _, review := range reviews {
-		if len(review.Comments) > 0 {
-			reviewComment := review.Comments[0]
-			inline = append(inline, fmt.Sprintf("%s:%d:%v", reviewComment.TreePath, reviewComment.Line, reviewComment.Resolved))
-			assert.Equal(t, headSHA, reviewComment.CommitID)
-		} else {
-			states = append(states, review.ReviewerName+":"+review.State)
-		}
-	}
-	assert.ElementsMatch(t, []string{"a.txt:5:true", "a.txt:-7:false"}, inline)
-	assert.ElementsMatch(t, []string{"alice:APPROVED", "bob:CHANGES_REQUESTED"}, states)
+	bobID := bitbucketUserID(bitbucketUser{Nickname: "bob"})
+	assertReviewsEqual(t, []*base.Review{
+		newCommentReview(3, &base.ReviewComment{ID: 2, Content: "range", TreePath: "a.txt", OriginalStartLine: 3, OriginalLine: 5, PosterID: bobID, PosterName: "bob", Resolved: true}),
+		newCommentReview(3, &base.ReviewComment{
+			ID: 3, Content: "earlier commit", TreePath: "a.txt", OriginalStartLine: -5, OriginalLine: -7,
+			DiffHunk: "@@ -5,4 +5,2 @@\n five\n-six\n-seven\n eight\n", CommitID: reviewedSHA, PosterID: bobID, PosterName: "bob",
+		}),
+		newCommentReview(3, &base.ReviewComment{ID: 5, Content: "file", TreePath: "b.txt", PosterID: bobID, PosterName: "bob"}),
+		newCommentReview(3, &base.ReviewComment{
+			ID: 6, InReplyTo: 3, Content: "reply", TreePath: "a.txt", OriginalStartLine: -5, OriginalLine: -7, DiffHunk: "@@ -5,4 +5,2 @@\n five\n-six\n-seven\n eight\n", PosterID: bitbucketUserID(bitbucketUser{Nickname: "carol"}),
+			PosterName: "carol", CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+		}),
+		{IssueIndex: 3, ReviewerID: bitbucketUserID(bitbucketUser{Nickname: "alice"}), ReviewerName: "alice", State: base.ReviewStateApproved, CreatedAt: time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC)},
+		{IssueIndex: 3, ReviewerID: bobID, ReviewerName: "bob", State: base.ReviewStateChangesRequested, CreatedAt: time.Date(2024, 1, 3, 0, 0, 0, 0, time.UTC)},
+	}, reviews)
 
 	cloneURL, err := downloader.FormatCloneURL(base.MigrateOptions{AuthUsername: "me@example.com", AuthPassword: "tok"}, "https://bitbucket.org/w/r")
 	require.NoError(t, err)

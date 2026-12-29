@@ -238,6 +238,7 @@ func TestGraphQLQueryGating(t *testing.T) {
 					assert.Equal(t, !skipComments, strings.Contains(query, "comments("))
 					assert.Equal(t, !skipComments && name == "pullRequests", strings.Contains(query, "reviews("))
 					assert.Equal(t, !skipComments && name == "pullRequests", strings.Contains(query, "reviewRequests("))
+					assert.Equal(t, !skipComments && name == "pullRequests", strings.Contains(query, "reviewThreads("))
 					assert.Equal(t, !skipReactions, strings.Contains(query, "reactions("))
 					assert.LessOrEqual(t, strings.Count(query, "reactions("), 1)
 					assert.Contains(t, query, "id number title")

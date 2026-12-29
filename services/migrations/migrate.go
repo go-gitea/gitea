@@ -376,10 +376,10 @@ func migrateItemChildren[T base.Reviewable, C any](ctx context.Context, name str
 		}
 		pending = append(pending, children...)
 		if len(pending) >= batchSize {
-			if err := upload(ctx, pending[:batchSize]...); err != nil {
+			if err := upload(ctx, pending...); err != nil {
 				return err
 			}
-			pending = pending[batchSize:]
+			pending = pending[:0]
 		}
 	}
 	if len(pending) > 0 {

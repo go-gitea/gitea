@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
+	"gitea.dev/modules/util"
 )
 
 // WarnAndNotice will log the provided message and send a repository notice
@@ -102,4 +103,32 @@ func CheckAndEnsureSafePR(pr *base.PullRequest, commonCloneBaseURL string, g bas
 	pr.EnsuredSafe = true
 
 	return valid
+}
+
+func newCommentReview(issueIndex int64, comment *base.ReviewComment) *base.Review {
+	return &base.Review{
+		IssueIndex:   issueIndex,
+		ReviewerID:   comment.PosterID,
+		ReviewerName: comment.PosterName,
+		CreatedAt:    comment.CreatedAt,
+		State:        base.ReviewStateCommented,
+		Comments:     []*base.ReviewComment{comment},
+	}
+}
+
+func signedLines(startLine, line int, startSide, side string) (start, end int) {
+	return util.Iif(startSide == "LEFT", -startLine, startLine), util.Iif(side == "LEFT", -line, line)
+}
+
+// attachReviewComments gives comments from before GitHub had reviews one each
+func attachReviewComments(issueIndex int64, reviews []*base.Review, comments map[int64][]*base.ReviewComment) []*base.Review {
+	all := make([]*base.Review, 0, len(reviews)+len(comments[0]))
+	for _, comment := range comments[0] {
+		all = append(all, newCommentReview(issueIndex, comment))
+	}
+	delete(comments, 0) // requested reviewers have no review ID either
+	for _, review := range reviews {
+		review.Comments = comments[review.ID]
+	}
+	return append(all, reviews...)
 }

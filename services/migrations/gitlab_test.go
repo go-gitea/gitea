@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -218,7 +219,7 @@ func TestGitlabDownloadRepo(t *testing.T) {
 	comments, _, err := downloader.GetComments(ctx, &base.Issue{
 		Number:       2,
 		ForeignIndex: 2,
-		Context:      gitlabIssueContext{IsMergeRequest: false},
+		Context:      &gitlabIssueContext{},
 	})
 	assert.NoError(t, err)
 	assertCommentsEqual(t, []*base.Comment{
@@ -289,7 +290,6 @@ func TestGitlabDownloadRepo(t *testing.T) {
 			MergedTime:     nil,
 			MergeCommitSHA: "",
 			ForeignIndex:   4,
-			Context:        gitlabIssueContext{IsMergeRequest: true},
 		},
 		{
 			Number:     5,
@@ -325,7 +325,6 @@ func TestGitlabDownloadRepo(t *testing.T) {
 			MergedTime:     nil,
 			MergeCommitSHA: "",
 			ForeignIndex:   3,
-			Context:        gitlabIssueContext{IsMergeRequest: true},
 		},
 	}, prs)
 	assert.True(t, len(prs) > 0 && prs[0].HeadUntrusted)
@@ -522,6 +521,60 @@ func TestGitlabGetReviews(t *testing.T) {
 	rvs, err := downloader.GetReviews(ctx, &base.Issue{Number: 4, ForeignIndex: 4})
 	require.NoError(t, err)
 	assert.Empty(t, rvs)
+
+	t.Run("diff notes with missing approvals", func(t *testing.T) {
+		prPath := fmt.Sprintf("/api/v4/projects/%d/merge_requests/5", repoID)
+		var discussionRequests atomic.Int32
+		const timestamp = `"created_at":"2020-04-19T19:24:21Z"`
+		const currentPosition = `{"position_type":"text","head_sha":"current","new_path":"file.go","old_line":8,"new_line":10,
+			"line_range":{"start":{"old_line":7,"new_line":9}}}`
+		mux.HandleFunc(prPath+"/discussions", func(w http.ResponseWriter, _ *http.Request) {
+			discussionRequests.Add(1)
+			fmt.Fprint(w, `[
+				{"notes":[
+					{"id":1,"body":"Root","author":{"id":12,"username":"alice"},"resolved":true,
+					 "position":`+currentPosition+`,`+timestamp+`},
+					{"id":2,"body":"Reply","author":{"id":34,"username":"bob"},"resolved":true,
+					 "position":`+currentPosition+`,`+timestamp+`},
+					{"id":3,"internal":true,"position":`+currentPosition+`},
+					{"id":4,"body":"resolved all threads","system":true,"position":`+currentPosition+`,`+timestamp+`}
+				]},
+				{"notes":[{"id":6,"body":"Deleted line",`+timestamp+`,"position":{
+					"position_type":"text","head_sha":"current","new_path":"file.go","old_line":6,"new_line":null
+				}}]},
+				{"notes":[{"id":7,"body":"Whole file",`+timestamp+`,"position":{
+					"position_type":"file","head_sha":"current","new_path":"file.go"
+				}}]},
+				{"notes":[{"id":8,"body":"Image",`+timestamp+`,"position":{"position_type":"image"}}]},
+				{"notes":[{"id":9,"body":"Timeline",`+timestamp+`}]}
+			]`)
+		})
+		mux.HandleFunc(prPath+"/resource_state_events", func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `[]`)
+		})
+		mux.HandleFunc(prPath+"/approvals", http.NotFound)
+
+		pr := &base.PullRequest{Number: 15, ForeignIndex: 5, Context: &gitlabIssueContext{IsMergeRequest: true}}
+		comments, _, err := downloader.GetComments(t.Context(), pr)
+		require.NoError(t, err)
+		require.Len(t, comments, 3)
+		assert.Equal(t, []int64{4, 8, 9}, []int64{comments[0].Index, comments[1].Index, comments[2].Index})
+
+		reviews, err := downloader.GetReviews(t.Context(), pr)
+		require.NoError(t, err)
+		expected := make([]*base.Review, 0, 4)
+		for _, comment := range []*base.ReviewComment{
+			{ID: 1, Content: "Root", PosterID: 12, PosterName: "alice", TreePath: "file.go", CommitID: "current", OriginalLine: 10, OriginalStartLine: 9, Resolved: true},
+			{ID: 2, InReplyTo: 1, Content: "Reply", PosterID: 34, PosterName: "bob", TreePath: "file.go", CommitID: "current", OriginalLine: 10, OriginalStartLine: 9, Resolved: true},
+			{ID: 6, Content: "Deleted line", TreePath: "file.go", CommitID: "current", OriginalLine: -6},
+			{ID: 7, Content: "Whole file", TreePath: "file.go", CommitID: "current"},
+		} {
+			comment.CreatedAt = createdAt
+			expected = append(expected, newCommentReview(pr.Number, comment))
+		}
+		assertReviewsEqual(t, expected, reviews)
+		assert.EqualValues(t, 1, discussionRequests.Load())
+	})
 }
 
 func TestGitlabSkipsConfidentialIssuesAndInternalNotes(t *testing.T) {

@@ -183,7 +183,8 @@ func TestOneDevDownloadRepo(t *testing.T) {
 	}, comments)
 
 	prs, _, err := downloader.GetPullRequests(ctx, 1, 1)
-	assert.NoError(t, err)
+	require.NoError(t, err)
+	require.Len(t, prs, 1)
 	assertPullRequestsEqual(t, []*base.PullRequest{
 		{
 			Number:     5,
@@ -209,8 +210,10 @@ func TestOneDevDownloadRepo(t *testing.T) {
 		},
 	}, prs)
 
-	rvs, err := downloader.GetReviews(ctx, &base.PullRequest{Number: 5, ForeignIndex: 186})
-	assert.NoError(t, err)
+	rvs, err := downloader.GetReviews(ctx, prs[0])
+	require.NoError(t, err)
+	commentDate := time.Date(2021, time.August, 10, 0, 0, 0, 0, time.UTC)
+	replyDate := commentDate.Add(time.Minute)
 	assertReviewsEqual(t, []*base.Review{
 		{
 			IssueIndex:   5,
@@ -218,5 +221,61 @@ func TestOneDevDownloadRepo(t *testing.T) {
 			ReviewerName: "User 317",
 			State:        "PENDING",
 		},
+		newCommentReview(5, &base.ReviewComment{
+			ID:                1,
+			Content:           "Keep these lines",
+			TreePath:          "README.md",
+			OriginalStartLine: -1,
+			OriginalLine:      -3,
+			CommitID:          "343deffe3526b9bc84e873743ff7f6e6d8b827c0",
+			PosterID:          317,
+			PosterName:        "User 317",
+			Resolved:          true,
+			CreatedAt:         commentDate,
+			UpdatedAt:         commentDate,
+		}),
+		newCommentReview(5, &base.ReviewComment{
+			InReplyTo:  1,
+			Content:    "Restored",
+			PosterID:   336,
+			PosterName: "User 336",
+			CreatedAt:  replyDate,
+			UpdatedAt:  replyDate,
+		}),
+		newCommentReview(5, &base.ReviewComment{
+			ID:                2,
+			Content:           "Clarify this",
+			TreePath:          "new.txt",
+			OriginalStartLine: 5,
+			OriginalLine:      5,
+			CommitID:          "0123456789abcdef0123456789abcdef01234567",
+			PosterID:          317,
+			PosterName:        "User 317",
+			CreatedAt:         commentDate,
+			UpdatedAt:         commentDate,
+		}),
 	}, rvs)
+}
+
+func TestOneDevLegacyReviews(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/~api/pulls/186/reviews" {
+			_, _ = io.WriteString(w, `[{"userId":317,"status":"APPROVED"}]`)
+		} else {
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	baseURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	downloader := NewOneDevDownloader(t.Context(), baseURL, "", "", "repo")
+	downloader.userMap[317] = &onedevUser{ID: 317, Name: "reviewer"}
+	reviews, err := downloader.GetReviews(t.Context(), &base.PullRequest{Number: 5, ForeignIndex: 186})
+	require.NoError(t, err)
+	assertReviewsEqual(t, []*base.Review{{
+		IssueIndex:   5,
+		ReviewerID:   317,
+		ReviewerName: "reviewer",
+		State:        base.ReviewStateApproved,
+	}}, reviews)
 }

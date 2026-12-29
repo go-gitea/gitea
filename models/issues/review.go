@@ -661,13 +661,13 @@ func DismissReview(ctx context.Context, review *Review, isDismiss bool) (err err
 func InsertReviews(ctx context.Context, reviews []*Review) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		sess := db.GetEngine(ctx)
-
+		comments := make([]*Comment, 0, len(reviews))
 		for _, review := range reviews {
 			if _, err := sess.NoAutoTime().Insert(review); err != nil {
 				return err
 			}
 
-			if _, err := sess.NoAutoTime().Insert(&Comment{
+			comments = append(comments, &Comment{
 				Type:             CommentTypeReview,
 				Content:          review.Content,
 				PosterID:         review.ReviewerID,
@@ -677,25 +677,13 @@ func InsertReviews(ctx context.Context, reviews []*Review) error {
 				ReviewID:         review.ID,
 				CreatedUnix:      review.CreatedUnix,
 				UpdatedUnix:      review.UpdatedUnix,
-			}); err != nil {
-				return err
+			})
+			for _, comment := range review.Comments {
+				comment.ReviewID = review.ID
 			}
-
-			for _, c := range review.Comments {
-				c.ReviewID = review.ID
-			}
-
-			if len(review.Comments) > 0 {
-				if _, err := sess.NoAutoTime().Insert(review.Comments); err != nil {
-					return err
-				}
-			}
-
-			if err := UpdateIssueNumComments(ctx, review.IssueID); err != nil {
-				return err
-			}
+			comments = append(comments, review.Comments...)
 		}
-		return nil
+		return InsertIssueComments(ctx, comments)
 	})
 }
 

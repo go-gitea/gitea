@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 )
 
 var (
@@ -117,47 +118,103 @@ func (c *CodeCommitDownloader) GetRepoInfo(ctx context.Context) (*base.Repositor
 	}, nil
 }
 
-// GetComments returns comments of an issue or PR
-func (c *CodeCommitDownloader) GetComments(ctx context.Context, commentable base.Commentable) ([]*base.Comment, bool, error) {
-	var comments []*base.Comment
-	input := map[string]string{"pullRequestId": strconv.FormatInt(commentable.GetForeignIndex(), 10)}
+type codeCommitPRContext struct {
+	comments []*base.Comment // nil until requested
+	reviews  []*base.Review
+}
 
+func (c *CodeCommitDownloader) pullRequestComments(ctx context.Context, reviewable base.Reviewable) (*codeCommitPRContext, error) {
+	prCtx, ok := reviewable.GetContext().(*codeCommitPRContext)
+	if !ok {
+		return nil, fmt.Errorf("pullRequestComments: missing CodeCommit context for pull request %d", reviewable.GetForeignIndex())
+	}
+	if prCtx.comments != nil {
+		return prCtx, nil
+	}
+
+	input := map[string]string{"pullRequestId": strconv.FormatInt(reviewable.GetForeignIndex(), 10)}
+	comments, reviews, reviewCommentIDs := []*base.Comment{}, []*base.Review{}, map[string]int64{}
 	for {
 		var resp struct {
 			CommentsForPullRequestData []struct {
+				AfterCommitID string `json:"afterCommitId"`
+				Location      struct {
+					FilePath            string `json:"filePath"`
+					FilePosition        int    `json:"filePosition"`
+					RelativeFileVersion string `json:"relativeFileVersion"`
+				} `json:"location"`
 				Comments []struct {
 					AuthorArn        string  `json:"authorArn"`
+					ID               string  `json:"commentId"`
+					InReplyTo        string  `json:"inReplyTo"`
 					Content          string  `json:"content"`
 					CreationDate     float64 `json:"creationDate"`
 					LastModifiedDate float64 `json:"lastModifiedDate"`
+					Deleted          bool    `json:"deleted"`
 				} `json:"comments"`
 			} `json:"commentsForPullRequestData"`
 			NextToken string `json:"nextToken"`
 		}
 		if err := c.callAPI(ctx, "GetCommentsForPullRequest", input, &resp); err != nil {
-			return nil, false, err
+			return nil, err
 		}
 
-		for _, prComment := range resp.CommentsForPullRequestData {
-			for _, ccComment := range prComment.Comments {
-				comment := &base.Comment{
-					IssueIndex: commentable.GetForeignIndex(),
-					PosterName: c.getUsernameFromARN(ccComment.AuthorArn),
-					Content:    ccComment.Content,
-					Created:    time.Unix(int64(ccComment.CreationDate), 0),
-					Updated:    time.Unix(int64(ccComment.LastModifiedDate), 0),
+		for _, group := range resp.CommentsForPullRequestData {
+			for _, comment := range group.Comments {
+				if comment.Deleted {
+					continue
 				}
-				comments = append(comments, comment)
+				posterName := c.getUsernameFromARN(comment.AuthorArn)
+				created, updated := time.Unix(int64(comment.CreationDate), 0), time.Unix(int64(comment.LastModifiedDate), 0)
+				if group.Location.FilePath == "" {
+					comments = append(comments, &base.Comment{
+						IssueIndex: reviewable.GetLocalIndex(),
+						PosterName: posterName,
+						Content:    comment.Content,
+						Created:    created,
+						Updated:    updated,
+					})
+					continue
+				}
+				reviewCommentIDs[comment.ID] = int64(len(reviews) + 1)
+				reviews = append(reviews, newCommentReview(reviewable.GetLocalIndex(), &base.ReviewComment{
+					ID:           reviewCommentIDs[comment.ID],
+					InReplyTo:    reviewCommentIDs[comment.InReplyTo],
+					Content:      comment.Content,
+					TreePath:     group.Location.FilePath,
+					OriginalLine: util.Iif(group.Location.RelativeFileVersion == "BEFORE", -group.Location.FilePosition, group.Location.FilePosition),
+					CommitID:     group.AfterCommitID,
+					PosterName:   posterName,
+					CreatedAt:    created,
+					UpdatedAt:    updated,
+				}))
 			}
 		}
 
 		if resp.NextToken == "" {
-			break
+			prCtx.comments, prCtx.reviews = comments, reviews
+			return prCtx, nil
 		}
 		input["nextToken"] = resp.NextToken
 	}
+}
 
-	return comments, true, nil
+// GetComments returns comments of an issue or PR
+func (c *CodeCommitDownloader) GetComments(ctx context.Context, commentable base.Commentable) ([]*base.Comment, bool, error) {
+	prCtx, err := c.pullRequestComments(ctx, commentable)
+	if err != nil {
+		return nil, false, err
+	}
+	return prCtx.comments, true, nil
+}
+
+// GetReviews returns the comments on lines
+func (c *CodeCommitDownloader) GetReviews(ctx context.Context, reviewable base.Reviewable) ([]*base.Review, error) {
+	prCtx, err := c.pullRequestComments(ctx, reviewable)
+	if err != nil {
+		return nil, err
+	}
+	return prCtx.reviews, nil
 }
 
 // GetPullRequests returns pull requests according page and perPage
@@ -229,6 +286,7 @@ func (c *CodeCommitDownloader) GetPullRequests(ctx context.Context, page, perPag
 				RepoName: c.repoName,
 			},
 			ForeignIndex: number,
+			Context:      &codeCommitPRContext{},
 		}
 
 		if orig.PullRequestStatus == "CLOSED" {

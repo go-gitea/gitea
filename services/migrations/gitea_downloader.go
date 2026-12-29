@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	gitea_sdk "gitea.dev/sdk"
@@ -681,6 +682,46 @@ func (g *GiteaDownloader) GetPullRequests(ctx context.Context, page, perPage int
 	return allPRs, isEnd, nil
 }
 
+func convertGiteaReviewComments(comments []*gitea_sdk.PullReviewComment) []*base.ReviewComment {
+	type location struct {
+		path string
+		line int
+	}
+	legacyRoots := make(map[location]int64)
+	converted := make([]*base.ReviewComment, 0, len(comments))
+	for _, source := range comments {
+		comment := &base.ReviewComment{
+			ID:         source.ID,
+			Content:    source.Body,
+			TreePath:   source.Path,
+			DiffHunk:   source.DiffHunk,
+			CommitID:   cmp.Or(source.OrigCommitID, source.CommitID),
+			PosterID:   source.Reviewer.ID,
+			PosterName: source.Reviewer.UserName,
+			Resolved:   source.Resolver != nil,
+			CreatedAt:  source.Created,
+			UpdatedAt:  source.Updated,
+			Outdated:   source.Side != "" && source.Line == nil,
+		}
+		if source.OrigCommitID != "" {
+			startSide := string(optional.FromPtr(source.StartSide).Value())
+			comment.StartLine, comment.Line = signedLines(int(optional.FromPtr(source.StartLine).Value()), int(optional.FromPtr(source.Line).Value()), startSide, string(source.Side))
+			comment.OriginalStartLine, comment.OriginalLine = signedLines(int(optional.FromPtr(source.OriginalStartLine).Value()), int(source.OriginalLine), startSide, string(source.Side))
+			comment.InReplyTo = source.InReplyToID
+		} else { // written before v29, a conversation was the comments of a review on the same line
+			comment.Line = cmp.Or(-int(source.OldLineNum), int(source.LineNum))
+			key := location{source.Path, comment.Line}
+			if root, ok := legacyRoots[key]; ok {
+				comment.InReplyTo = root
+			} else {
+				legacyRoots[key] = comment.ID
+			}
+		}
+		converted = append(converted, comment)
+	}
+	return converted
+}
+
 // GetReviews returns pull requests review
 func (g *GiteaDownloader) GetReviews(ctx context.Context, reviewable base.Reviewable) ([]*base.Review, error) {
 	if err := g.client.CheckServerVersionConstraint(g.ctx, ">=1.12"); err != nil {
@@ -713,30 +754,13 @@ func (g *GiteaDownloader) GetReviews(ctx context.Context, reviewable base.Review
 				continue
 			}
 
-			var rcl []*gitea_sdk.PullReviewComment
+			var reviewComments []*base.ReviewComment
 			if pr.CodeCommentsCount > 0 {
-				if rcl, _, err = g.client.PullRequests.ListPullReviewComments(g.ctx, g.repoOwner, g.repoName, reviewable.GetForeignIndex(), pr.ID); err != nil {
+				comments, _, err := g.client.PullRequests.ListPullReviewComments(ctx, g.repoOwner, g.repoName, reviewable.GetForeignIndex(), pr.ID)
+				if err != nil {
 					return nil, err
 				}
-			}
-			var reviewComments []*base.ReviewComment
-			for i := range rcl {
-				line := int(rcl[i].LineNum)
-				if rcl[i].OldLineNum > 0 {
-					line = int(rcl[i].OldLineNum) * -1
-				}
-
-				reviewComments = append(reviewComments, &base.ReviewComment{
-					ID:        rcl[i].ID,
-					Content:   rcl[i].Body,
-					TreePath:  rcl[i].Path,
-					DiffHunk:  rcl[i].DiffHunk,
-					Line:      line,
-					CommitID:  rcl[i].CommitID,
-					PosterID:  rcl[i].Reviewer.ID,
-					CreatedAt: rcl[i].Created,
-					UpdatedAt: rcl[i].Updated,
-				})
+				reviewComments = convertGiteaReviewComments(comments)
 			}
 
 			review := &base.Review{

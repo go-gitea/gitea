@@ -16,8 +16,8 @@ gitea.com/xorm/sqlfiddle v0.0.0-20180821085327-62ce714f951a h1:lSA0F4e9A2NcQSqGq
 gitea.com/xorm/sqlfiddle v0.0.0-20180821085327-62ce714f951a/go.mod h1:EXuID2Zs0pAQhH8yz+DNjUbjppKQzKFAn28TMYPB6IU=
 gitea.dev/actionslib v1.8.0 h1:KgmlpBbjBwZ/UMNh/ohyviAC4MSKQqhd+ZY9lG4DURA=
 gitea.dev/actionslib v1.8.0/go.mod h1:YRjXktJCZNWrZPio5OcTPCmJm6d9LdX7B7E0Lfaa3Es=
-gitea.dev/sdk v1.6.0 h1:v9+j6V4UqccCTcbP+rQEZo/tUoBt8lm4cPxQbXOXi54=
-gitea.dev/sdk v1.6.0/go.mod h1:nED40XQE75d2IC+L/HQZYUCuSpi5kw8ojuXtYjuu5ik=
+gitea.dev/sdk v1.7.0 h1:lr28l4oZ1F9txj9tU3mmhnuUPmYSNxEs6dlI7BZKLME=
+gitea.dev/sdk v1.7.0/go.mod h1:IVrCXbfQRJkmt0SI9mt/6wgVgJJ5Ez5SvBMvaaLF7ME=
 github.com/42wim/httpsig v1.3.0 h1:HK2bieeZ99X9IvOoc1ST6yrhLek0f4MqlEGES2JCP3g=
 github.com/42wim/httpsig v1.3.0/go.mod h1:lgC3Yrvp4lxi1odEF1ge3kQBu/VM+SRcZQu5YwiR3dU=
 github.com/42wim/sshsig v0.0.0-20260317195500-b9f38cf0d432 h1:3Fcz1QzlS7Jv4FT2KI3cHNSZL+KPN3dXxurn9f3YL/Y=
