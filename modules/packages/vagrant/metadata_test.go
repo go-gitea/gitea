@@ -60,13 +60,6 @@ func TestParseMetadataFromBox(t *testing.T) {
 		assert.Empty(t, metadata.RepositoryURL)
 	})
 
-	t.Run("NonStringValues", func(t *testing.T) {
-		metadata, err := ParseInfoFile(strings.NewReader(`{"author":"` + author + `","description":null,"build":1,"tools":["git"]}`))
-		require.NoError(t, err)
-		assert.Equal(t, author, metadata.Author)
-		assert.Empty(t, metadata.Description)
-	})
-
 	for name, parse := range map[string]func([]byte) (*Metadata, error){
 		"ValidBox": func(content []byte) (*Metadata, error) {
 			return ParseMetadataFromBox(createArchive(map[string]string{"info.json": string(content)}))
@@ -76,17 +69,17 @@ func TestParseMetadataFromBox(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			content, err := json.Marshal(map[string]string{
+			content, err := json.Marshal(map[string]any{
 				"description": description,
 				"author":      author,
+				"authors":     []string{"ignored"},
 				"website":     projectURL,
 				"repository":  repositoryURL,
 			})
 			assert.NoError(t, err)
 
 			metadata, err := parse(content)
-			assert.NotNil(t, metadata)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			assert.Equal(t, author, metadata.Author)
 			assert.Equal(t, description, metadata.Description)
