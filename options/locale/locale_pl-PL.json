@@ -2097,7 +2097,6 @@
   "repo.settings.transfer_in_progress": "Obecnie trwa transfer. Proszę go anulować, jeśli chcesz przenieść to repozytorium do innego użytkownika.",
   "repo.settings.transfer_notices_1": "- Stracisz dostęp do tego repozytorium, jeśli przeniesiesz je do innego użytkownika.",
   "repo.settings.transfer_notices_2": "- Utrzymasz dostęp do tego repozytorium, jeśli przeniesiesz je do organizacji, której jesteś (współ-)właścicielem.",
-  "repo.settings.transfer_notices_3": "- Jeśli repozytorium jest prywatne i jest przenoszone do indywidualnego użytkownika, ta czynność upewnia się, że użytkownik ma co najmniej uprawnienia do odczytu (i w razie potrzeby zmienia uprawnienia).",
   "repo.settings.transfer_notices_4": "- Jeśli repozytorium należy do organizacji i przeniesiesz je do innej lub do prywatnego konta, stracisz łącza pomiędzy zgłoszeniami do repozytorium i tablicy projektu organizacji.",
   "repo.settings.transfer_owner": "Nowy właściciel",
   "repo.settings.transfer_perform": "Wykonaj transfer",

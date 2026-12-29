@@ -103,11 +103,15 @@ func TestStartRepositoryTransferSetPermission(t *testing.T) {
 	assert.NoError(t, err)
 	assert.False(t, hasAccess)
 
-	for _, name := range []string{"RevokeAccessAfterRejection", "RevokeAccessAfterCancel"} {
+	for name, newOwner := range map[string]*user_model.User{
+		"RevokeAccessAfterRejection": recipient,
+		"RevokeAccessAfterCancel":    recipient,
+		"RevokeOrgAccessAfterCancel": unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 6}),
+	} {
 		t.Run(name, func(t *testing.T) {
 			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 			assert.NoError(t, repo.LoadOwner(t.Context()))
-			assert.NoError(t, StartRepositoryTransfer(t.Context(), doer, recipient, repo, nil))
+			assert.NoError(t, StartRepositoryTransfer(t.Context(), doer, newOwner, repo, nil))
 			hasAccess, err = access_model.HasAnyUnitAccess(t.Context(), recipient.ID, repo)
 			assert.NoError(t, err)
 			assert.True(t, hasAccess)
