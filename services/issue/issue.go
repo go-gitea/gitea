@@ -181,6 +181,8 @@ func DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model
 		system_model.RemoveStorageWithNotice(ctx, storage.Attachments, "Delete issue attachment", attachmentPath)
 	}
 
+	notify_service.DeleteIssue(ctx, doer, issue)
+
 	// delete pull request related git data
 	if issue.IsPull {
 		if err := issue.PullRequest.LoadBaseRepo(ctx); err != nil {
@@ -192,8 +194,6 @@ func DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model
 			}
 		}
 	}
-
-	notify_service.DeleteIssue(ctx, doer, issue)
 
 	return nil
 }

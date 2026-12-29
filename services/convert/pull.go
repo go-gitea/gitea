@@ -65,7 +65,6 @@ func ToPayloadPullRequest(ctx context.Context, pr *issues_model.PullRequest, doe
 func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, isPayload bool) *api.PullRequest {
 	var (
 		baseBranch string
-		headBranch string
 		baseCommit *git.Commit
 		err        error
 	)
@@ -190,79 +189,34 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 	}
 
 	if pr.Flow == issues_model.PullRequestFlowAGit {
-		apiPullRequest.Head.Sha, err = gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
-		if err != nil && !git.IsErrNotExist(err) { // a migrated pull request may have no head
-			log.Error("GetRefCommitID[%s]: %v", pr.GetGitHeadRefName(), err)
-			return nil
-		}
 		apiPullRequest.Head.RepoID = pr.BaseRepoID
 		apiPullRequest.Head.Repository = apiPullRequest.Base.Repository
 		apiPullRequest.Head.Name = ""
 	}
 
 	if pr.HeadRepo != nil && pr.Flow == issues_model.PullRequestFlowGithub {
-		var headRepoPerm access_model.Permission
-		if pr.IsFromFork() {
-			headRepoPerm = doerRepoPermission(ctx, pr.HeadRepo, doer)
+		if pr.IsSameRepo() {
+			apiPullRequest.Head.Repository = apiPullRequest.Base.Repository
+		} else if headRepoPerm := doerRepoPermission(ctx, pr.HeadRepo, doer); isPayload || headRepoPerm.HasAnyUnitAccessOrPublicAccess() {
+			apiPullRequest.Head.Repository = ToRepo(ctx, pr.HeadRepo, headRepoPerm)
 		}
 
-		// a hidden head repository is read from the base repository's PR ref
-		headGitRepo := gitRepo
-		exist = false
-		if isPayload || pr.IsSameRepo() || headRepoPerm.HasAnyUnitAccessOrPublicAccess() {
+		if apiPullRequest.Head.Repository != nil {
 			apiPullRequest.Head.RepoID = pr.HeadRepo.ID
-			if pr.IsFromFork() { // not request-cached, a lingering cat-file would block deleting the fork on Windows
-				apiPullRequest.Head.Repository = ToRepo(ctx, pr.HeadRepo, headRepoPerm)
-				headGitRepo, err = git.OpenRepository(ctx, pr.HeadRepo)
-				if err != nil {
-					log.Error("OpenRepository[%s]: %v", pr.HeadRepo.FullName(), err)
-					return nil
-				}
-				defer headGitRepo.Close()
-			} else {
-				apiPullRequest.Head.Repository = apiPullRequest.Base.Repository
-			}
-
 			exist, err = git_model.IsBranchExist(ctx, pr.HeadRepoID, pr.HeadBranch)
 			if err != nil {
 				log.Error("GetBranch[%s]: %v", pr.HeadBranch, err)
 				return nil
 			}
-		}
-
-		// Outer scope variables to be used in diff calculation
-		var (
-			startCommitID string
-			endCommitID   string
-		)
-
-		if !exist {
-			headCommitID, err := headGitRepo.GetRefCommitID(ctx, apiPullRequest.Head.Ref)
-			if err != nil && !git.IsErrNotExist(err) {
-				log.Error("GetCommit[%s]: %v", pr.HeadBranch, err)
-				return nil
-			}
-			if err == nil {
-				apiPullRequest.Head.Sha = headCommitID
-				endCommitID = headCommitID
-			}
-		} else {
-			commit, err := headGitRepo.GetBranchCommit(ctx, pr.HeadBranch)
-			if err != nil && !git.IsErrNotExist(err) {
-				log.Error("GetCommit[%s]: %v", headBranch, err)
-				return nil
-			}
-			if err == nil {
+			if exist {
 				apiPullRequest.Head.Ref = pr.HeadBranch
-				apiPullRequest.Head.Sha = commit.ID.String()
-				endCommitID = commit.ID.String()
 			}
 		}
+	}
 
-		// Calculate diff
-		startCommitID = pr.MergeBase
-
-		diffShortStats, err := gitdiff.GetDiffShortStat(ctx, gitRepo, &gitdiff.DiffCommonOptions{BeforeCommitID: startCommitID, AfterCommitID: endCommitID})
+	apiPullRequest.Head.Sha, err = gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+	if err == nil {
+		diffShortStats, err := gitdiff.GetDiffShortStat(ctx, gitRepo, &gitdiff.DiffCommonOptions{BeforeCommitID: pr.MergeBase, AfterCommitID: apiPullRequest.Head.Sha})
 		if err != nil {
 			log.Error("GetDiffShortStat: %v", err)
 		} else {
@@ -270,18 +224,9 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 			apiPullRequest.Additions = &diffShortStats.TotalAddition
 			apiPullRequest.Deletions = &diffShortStats.TotalDeletion
 		}
-	}
-
-	if len(apiPullRequest.Head.Sha) == 0 && len(apiPullRequest.Head.Ref) != 0 {
-		refs, err := gitRepo.GetRefsFiltered(ctx, apiPullRequest.Head.Ref)
-		if err != nil {
-			log.Error("GetRefsFiltered[%s]: %v", apiPullRequest.Head.Ref, err)
-			return nil
-		} else if len(refs) == 0 {
-			log.Error("unable to resolve PR head ref")
-		} else {
-			apiPullRequest.Head.Sha = refs[0].Object.String()
-		}
+	} else if !git.IsErrNotExist(err) { // a migrated pull request may have no head
+		log.Error("GetRefCommitID[%s]: %v", pr.GetGitHeadRefName(), err)
+		return nil
 	}
 
 	if pr.HasMerged {
