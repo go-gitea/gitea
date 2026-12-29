@@ -37,7 +37,7 @@ export function showGlobalErrorMessage(msg: string, msgType: Intent = 'error', d
   // merge duplicated messages into "the message (count)" format
   const msgCount = Number(msgContainer.getAttribute(`data-global-error-msg-count`)) + 1;
   msgContainer.setAttribute(`data-global-error-msg-compact`, msgCompact);
-  msgContainer.setAttribute(`data-global-error-msg-count`, msgCount.toString());
+  msgContainer.setAttribute(`data-global-error-msg-count`, String(msgCount));
 
   const msgElem = msgContainer.querySelector('details')!;
   const msgSummary = msgElem.querySelector('summary')!;
@@ -74,9 +74,9 @@ export function processWindowErrorEvent({error, reason, message, type, filename,
     if (windowConfig()?.runModeIsProd) return;
   }
 
-  // Don't show network errors, happens on ref-issue when clicking on the
+  // Don't show network errors and aborts, happens on ref-issue when clicking on the
   // issue link while the fetch request is still running.
-  if (isNetworkError(err)) return;
+  if (isNetworkError(err) || errorName(err) === 'AbortError') return;
 
   // Filter out errors from browser extensions or other non-Gitea scripts.
   if (!isGiteaError(filename ?? '', err?.stack ?? '')) return;

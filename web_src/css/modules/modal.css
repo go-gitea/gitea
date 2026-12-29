@@ -3,10 +3,12 @@
 }
 
 .modal-dialog {
+  position: static;
+  margin-top: auto;
+  margin-bottom: auto;
   text-align: left;
   background: var(--color-body);
   border: none;
-  margin: 0;
   padding: 0;
   color: inherit;
   box-shadow: 1px 3px 3px 0 var(--color-shadow), 1px 3px 15px 2px var(--color-shadow);
@@ -17,9 +19,9 @@
   /* on small screens, the modal should not exceed 90% of the viewport width;
     on large screens, the modal should not exceed 800px in width (ref: ".ui.container" width is 1280px) */
   max-width: min(800px, 90vw);
-  /* on small screens, the modal should not be smaller than 300px or 90vw in width;
+  /* on small screens, the modal should not be smaller than 600px or 90vw in width;
     on large screens, the minimum width is 30% of the viewport width, capped at 800px */
-  min-width: min(800px, max(min(300px, 90vw), 30vw));
+  min-width: clamp(min(600px, 90vw), 30vw, 800px);
 }
 
 .modal-dialog > :first-child {
@@ -93,28 +95,21 @@
   background: var(--color-secondary-bg);
   padding: 1rem;
   border-top: 1px solid var(--color-secondary);
-  text-align: right;
   border-radius: 0 0 var(--border-radius) var(--border-radius);
 }
 
 .modal-dialog .content > form > .actions,
 .modal-dialog .content > .actions {
   padding-top: 1em;
-  text-align: right;
 }
 
-.modal-dialog .actions > .ui.button {
-  display: inline-flex;
-  gap: var(--gap-inline);
-  align-items: center;
-  padding-inline: 10px 12px;
-  margin-left: 0.75em;
-  margin-right: 0;
+.modal-dialog .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--gap-block);
 }
 
 .modal-dialog .actions > .ui.button.danger {
-  display: block;
   width: 100%;
-  margin: 0 auto;
-  text-align: center;
 }

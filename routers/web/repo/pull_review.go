@@ -6,24 +6,32 @@ package repo
 import (
 	"errors"
 	"fmt"
+	"html/template"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	pull_model "gitea.dev/models/pull"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/json"
+	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
+	"gitea.dev/routers/common"
 	"gitea.dev/services/context"
 	"gitea.dev/services/context/upload"
 	"gitea.dev/services/forms"
+	"gitea.dev/services/gitdiff"
 	issue_service "gitea.dev/services/issue"
+	markup_service "gitea.dev/services/markup"
 	pull_service "gitea.dev/services/pull"
-	user_service "gitea.dev/services/user"
+	files_service "gitea.dev/services/repository/files"
 )
 
 const (
@@ -32,6 +40,27 @@ const (
 	tplTimelineConversation templates.TplName = "repo/issue/view_content/conversation"
 	tplNewComment           templates.TplName = "repo/diff/new_comment"
 )
+
+// pullFilesView is which commits the files page shows, "Query" passes it on to handlers that render a part of the page
+type pullFilesView struct {
+	BeforeCommitID, AfterCommitID string
+	IsCommitView                  bool
+	Query                         template.URL
+}
+
+func preparePullFilesView(ctx *context.Context, beforeCommitID, afterCommitID string, isAllCommits bool) pullFilesView {
+	query := templates.QueryBuild("before_commit_id", beforeCommitID, "after_commit_id", afterCommitID, "all_commits", isAllCommits)
+	ctx.Data["PageIsPullFiles"] = afterCommitID != ""
+	ctx.Data["BeforeCommitID"] = beforeCommitID
+	ctx.Data["AfterCommitID"] = afterCommitID
+	ctx.Data["IsShowingAllCommits"] = isAllCommits
+	ctx.Data["PullFilesQuery"] = query
+	return pullFilesView{beforeCommitID, afterCommitID, afterCommitID != "" && !isAllCommits, query}
+}
+
+func restorePullFilesView(ctx *context.Context) pullFilesView {
+	return preparePullFilesView(ctx, ctx.FormString("before_commit_id"), ctx.FormString("after_commit_id"), ctx.FormBool("all_commits"))
+}
 
 // RenderNewCodeCommentForm will render the form for creating a new review comment
 func RenderNewCodeCommentForm(ctx *context.Context) {
@@ -44,21 +73,35 @@ func RenderNewCodeCommentForm(ctx *context.Context) {
 	}
 	currentReview, err := issues_model.GetCurrentReview(ctx, ctx.Doer, issue)
 	if err != nil && !issues_model.IsErrReviewNotExist(err) {
-		ctx.ServerError("GetCurrentReview", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["PageIsPullFiles"] = true
 	ctx.Data["Issue"] = issue
 	ctx.Data["CurrentReview"] = currentReview
-	pullHeadCommitID, err := ctx.Repo.GitRepo.GetRefCommitID(ctx, issue.PullRequest.GetGitHeadRefName())
-	if err != nil {
-		ctx.ServerError("GetRefCommitID", err)
-		return
+	view := restorePullFilesView(ctx)
+	startLine, line := ctx.FormInt64("start_line"), ctx.FormInt64("line")
+	if startLine < 0 && line > 0 && view.IsCommitView {
+		startLine = line // ranges across both sides start in the merge base, not in the displayed commit
 	}
-	ctx.Data["AfterCommitID"] = pullHeadCommitID
-	ctx.Data["ReviewCommitID"] = pullHeadCommitID // it's questionable why it only needs the head commit ID but not correct "AfterCommitID" (single commit review)
+	ctx.Data["NewReviewComment"] = &issues_model.Comment{
+		TreePath: ctx.FormString("path"),
+		Line:     line,
+		CommentMetaData: &issues_model.CommentMetaData{
+			CodeCommitID:  util.Iif(line < 0, view.BeforeCommitID, view.AfterCommitID),
+			CodeStartLine: startLine,
+		},
+	}
 	upload.AddUploadContext(ctx, "comment")
 	ctx.HTML(http.StatusOK, tplNewComment)
+}
+
+func RenderCodeSuggestionSource(ctx *context.Context) {
+	original, err := markup_service.ReadCodeSuggestionOriginal(ctx, ctx.Repo.GitRepo, common.CodeSuggestionAnchorFromForm(ctx.Base))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.PlainText(http.StatusOK, original)
 }
 
 // CreateCodeComment will create a code comment including an pending review if required
@@ -82,30 +125,14 @@ func CreateCodeComment(ctx *context.Context) {
 		return
 	}
 
-	signedLine := form.Line
-	if form.Side == "previous" {
-		signedLine *= -1
-	}
-
 	var attachments []string
 	if setting.Attachment.Enabled {
 		attachments = form.Files
 	}
 
-	comment, err := pull_service.CreateCodeComment(ctx,
-		ctx.Doer,
-		ctx.Repo.GitRepo,
-		issue,
-		signedLine,
-		form.Content,
-		form.TreePath,
-		!form.SingleReview,
-		form.Reply,
-		form.LatestCommitID,
-		attachments,
-	)
+	comment, err := createCodeCommentFromForm(ctx, issue, form, attachments)
 	if err != nil {
-		ctx.ServerError("CreateCodeComment", err)
+		ctx.JSONErrorAuto(err)
 		return
 	}
 
@@ -120,6 +147,19 @@ func CreateCodeComment(ctx *context.Context) {
 	renderConversation(ctx, comment, form.Origin)
 }
 
+func createCodeCommentFromForm(ctx *context.Context, issue *issues_model.Issue, form *forms.CodeCommentForm, attachments []string) (*issues_model.Comment, error) {
+	if form.Reply != 0 {
+		parent, err := issues_model.GetCommentByID(ctx, form.Reply)
+		if err != nil {
+			return nil, err
+		}
+		return pull_service.ReplyToCodeComment(ctx, ctx.Doer, issue, parent, form.Content, form.CodeCommitID, attachments)
+	}
+	lines := issues_model.CodeLines{CommitID: form.CodeCommitID, Start: form.StartLine, End: form.Line}
+	return pull_service.CreateCodeComment(ctx, ctx.Doer, ctx.Repo.GitRepo, issue, lines, form.Content, form.TreePath,
+		!form.SingleReview, ctx.FormString("after_commit_id"), attachments)
+}
+
 // UpdateResolveConversation add or remove an Conversation resolved mark
 func UpdateResolveConversation(ctx *context.Context) {
 	origin := ctx.FormString("origin")
@@ -128,23 +168,23 @@ func UpdateResolveConversation(ctx *context.Context) {
 
 	comment, err := issues_model.GetCommentByID(ctx, commentID)
 	if err != nil {
-		ctx.ServerError("GetIssueByID", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	if err = comment.LoadIssue(ctx); err != nil {
-		ctx.ServerError("comment.LoadIssue", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	if comment.Issue.RepoID != ctx.Repo.Repository.ID {
-		ctx.NotFound(errors.New("comment's repoID is incorrect"))
+		ctx.NotFound()
 		return
 	}
 
 	var permResult bool
-	if permResult, err = issues_model.CanMarkConversation(ctx, comment.Issue, ctx.Doer); err != nil {
-		ctx.ServerError("CanMarkConversation", err)
+	if permResult, err = issues_model.CanMarkConversation(ctx, comment.Issue, ctx.Doer, ctx.Repo.Permission); err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if !permResult {
@@ -160,7 +200,7 @@ func UpdateResolveConversation(ctx *context.Context) {
 	if action == "Resolve" || action == "UnResolve" {
 		err = issues_model.MarkConversation(ctx, comment, ctx.Doer, action == "Resolve")
 		if err != nil {
-			ctx.ServerError("MarkConversation", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	} else {
@@ -171,14 +211,41 @@ func UpdateResolveConversation(ctx *context.Context) {
 	renderConversation(ctx, comment, origin)
 }
 
-func renderConversation(ctx *context.Context, comment *issues_model.Comment, origin string) {
-	ctx.Data["PageIsPullFiles"] = origin == "diff"
+func renderCodeComments(ctx *context.Context, issue *issues_model.Issue, comments issues_model.CommentList, isCommitView bool) error {
+	for _, comment := range comments {
+		if err := comment.RenderContent(ctx, ctx.Repo.Repository); err != nil {
+			return err
+		}
+	}
+	pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, issue, comments, isCommitView)
+	for _, comment := range comments {
+		for index, reason := range comment.CodeSuggestionReasons {
+			footer, err := ctx.RenderToHTML("repo/diff/code_suggestion_footer", map[string]any{"Comment": comment, "Index": index, "Reason": reason})
+			if err != nil {
+				return err
+			}
+			comment.RenderedContent = template.HTML(strings.Replace(string(comment.RenderedContent), fmt.Sprintf(`<div class="code-suggestion-footer-%d"></div>`, index), string(footer), 1))
+		}
+	}
+	return nil
+}
 
-	showOutdatedComments := origin == "timeline" || GetShowOutdatedComments(ctx)
-	comments, err := issues_model.FetchCodeCommentsByLine(ctx, comment.Issue, ctx.Doer, comment.TreePath, comment.Line, showOutdatedComments)
+func renderConversation(ctx *context.Context, comment *issues_model.Comment, origin string) {
+	comments, err := issues_model.FetchCodeCommentsByLine(ctx, comment.Issue, ctx.Doer, comment.TreePath, comment.Line)
 	if err != nil {
-		ctx.ServerError("FetchCodeCommentsByLine", err)
+		ctx.ServerErrorAuto(err)
 		return
+	}
+	comments = comments.CodeConversation(comment)
+	view := restorePullFilesView(ctx)
+	if origin == "diff" {
+		lineComments, err := gitdiff.FollowCodeComments(ctx, ctx.Repo.GitRepo, map[int64]issues_model.CommentList{comment.Line: comments},
+			view.BeforeCommitID, view.AfterCommitID, !view.IsCommitView && GetShowOutdatedComments(ctx))
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		comments = slices.Concat(slices.Collect(maps.Values(lineComments))...)
 	}
 	if len(comments) == 0 {
 		// if the comments are empty (deleted, outdated, etc), it's better to tell the users that it is outdated
@@ -186,8 +253,8 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 		return
 	}
 
-	if err := comments.LoadAttachments(ctx); err != nil {
-		ctx.ServerError("LoadAttachments", err)
+	if err := renderCodeComments(ctx, comment.Issue, comments, view.IsCommitView); err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -195,25 +262,12 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 	upload.AddUploadContext(ctx, "comment")
 
 	ctx.Data["comments"] = comments
-	if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, comment.Issue, ctx.Doer); err != nil {
-		ctx.ServerError("CanMarkConversation", err)
+	if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, comment.Issue, ctx.Doer, ctx.Repo.Permission); err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Issue"] = comment.Issue
-	if err = comment.Issue.LoadPullRequest(ctx); err != nil {
-		ctx.ServerError("comment.Issue.LoadPullRequest", err)
-		return
-	}
-	pullHeadCommitID, err := ctx.Repo.GitRepo.GetRefCommitID(ctx, comment.Issue.PullRequest.GetGitHeadRefName())
-	if err != nil {
-		ctx.ServerError("GetRefCommitID", err)
-		return
-	}
-	ctx.Data["AfterCommitID"] = pullHeadCommitID
-	ctx.Data["ReviewCommitID"] = pullHeadCommitID // it's questionable why it only needs the head commit ID but not correct "AfterCommitID" (single commit review)
-	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
-		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
-	}
+	prepareConvContentPermissions(ctx, comment.Issue)
 
 	switch origin {
 	case "diff":
@@ -248,7 +302,7 @@ func SubmitReview(ctx *context.Context) {
 	reviewType := form.ReviewType()
 	switch reviewType {
 	case issues_model.ReviewTypeUnknown:
-		ctx.ServerError("ReviewType", fmt.Errorf("unknown ReviewType: %s", form.Type))
+		ctx.ServerErrorAuto(fmt.Errorf("unknown ReviewType: %s", form.Type))
 		return
 
 	// can not approve/reject your own PR
@@ -280,7 +334,7 @@ func SubmitReview(ctx *context.Context) {
 		} else if errors.Is(err, pull_service.ErrSubmitReviewOnClosedPR) {
 			ctx.Status(http.StatusUnprocessableEntity)
 		} else {
-			ctx.ServerError("SubmitReview", err)
+			ctx.JSONErrorAuto(err)
 		}
 		return
 	}
@@ -296,7 +350,7 @@ func DismissReview(ctx *context.Context) {
 			ctx.Status(http.StatusForbidden)
 			return
 		}
-		ctx.ServerError("pull_service.DismissReview", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -319,10 +373,9 @@ func UpdateViewedFiles(ctx *context.Context) {
 	pull := issue.PullRequest
 
 	var data *viewedFilesUpdate
-	err := json.NewDecoder(ctx.Req.Body).Decode(&data)
+	err := jsonlimit.DecodeFromRequest(ctx.Resp, ctx.Req, 10*1024*1024, &data)
 	if err != nil {
-		log.Warn("Attempted to update a review but could not parse request body: %v", err)
-		ctx.Resp.WriteHeader(http.StatusBadRequest)
+		ctx.JSONError("invalid request body")
 		return
 	}
 
@@ -342,7 +395,7 @@ func UpdateViewedFiles(ctx *context.Context) {
 	}
 
 	if _, err := pull_model.UpdateReviewState(ctx, ctx.Doer.ID, pull.ID, data.HeadCommitSHA, updatedFiles); err != nil {
-		ctx.ServerError("UpdateReview", err)
+		ctx.ServerErrorAuto(err)
 	}
 }
 
@@ -364,7 +417,7 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 
 	for _, issue := range issues {
 		if err := issue.LoadRepo(ctx); err != nil {
-			ctx.ServerError("issue.LoadRepo", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
@@ -379,7 +432,7 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 		if reviewID < 0 {
 			// negative reviewIDs represent team requests
 			if err := issue.Repo.LoadOwner(ctx); err != nil {
-				ctx.ServerError("issue.Repo.LoadOwner", err)
+				ctx.ServerErrorAuto(err)
 				return
 			}
 
@@ -394,7 +447,7 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 
 			team, err := organization.GetTeamByID(ctx, -reviewID)
 			if err != nil {
-				ctx.ServerError("GetTeamByID", err)
+				ctx.ServerErrorAuto(err)
 				return
 			}
 
@@ -406,7 +459,13 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 				return
 			}
 
-			_, err = issue_service.TeamReviewRequest(ctx, issue, ctx.Doer, team, action == "attach")
+			if action == "attach" {
+				if err = issue_service.CheckReviewerTeams(ctx, issue, ctx.Doer, team); err == nil {
+					_, err = issue_service.AddTeamReviewRequests(ctx, issue, ctx.Doer, team)
+				}
+			} else {
+				err = issue_service.RemoveTeamReviewRequests(ctx, issue, ctx.Doer, team)
+			}
 			if err != nil {
 				if issues_model.IsErrNotValidReviewRequest(err) {
 					log.Warn(
@@ -417,7 +476,7 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 					ctx.Status(http.StatusForbidden)
 					return
 				}
-				ctx.ServerError("TeamReviewRequest", err)
+				ctx.ServerErrorAuto(err)
 				return
 			}
 			continue
@@ -434,7 +493,7 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 				ctx.Status(http.StatusForbidden)
 				return
 			}
-			ctx.ServerError("GetUserByID", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
@@ -453,10 +512,42 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 				ctx.Status(http.StatusForbidden)
 				return
 			}
-			ctx.ServerError("ReviewRequest", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
 
 	ctx.JSONOK()
+}
+
+func ApplyCodeSuggestions(ctx *context.Context) {
+	pr, err := issues_model.GetPullRequestByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if err != nil {
+		ctx.JSONErrorAuto(err)
+		return
+	}
+	pr.Issue.Repo = ctx.Repo.Repository
+
+	form := context.GetFetchActionForm[*forms.ApplyCodeSuggestionsForm](ctx)
+	if form == nil {
+		return
+	}
+	var suggestions []pull_service.CodeSuggestionVersion
+	for item := range strings.SplitSeq(form.CommentIDs, ",") {
+		var suggestion pull_service.CodeSuggestionVersion
+		_, _ = fmt.Sscanf(item, "%d:%d:%d", &suggestion.CommentID, &suggestion.ContentVersion, &suggestion.Index)
+		suggestions = append(suggestions, suggestion)
+	}
+	changes, err := pull_service.PrepareCodeSuggestionChanges(ctx, ctx.Doer, pr, suggestions, form.HeadCommitID)
+	if err != nil {
+		ctx.JSONErrorAuto(err)
+		return
+	}
+	message := form.CommitSummary + "\n\n" + form.CommitMessage
+	if err := files_service.ApplyCodeSuggestions(ctx, ctx.Doer, ctx.Repo.Permission, pr, changes, form.HeadCommitID, message); err != nil {
+		editorHandleFileOperationError(ctx, pr.HeadBranch, err)
+		return
+	}
+
+	ctx.JSONRedirect("")
 }

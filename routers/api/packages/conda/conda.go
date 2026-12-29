@@ -23,6 +23,8 @@ import (
 	"github.com/dsnet/compress/bzip2"
 )
 
+const noarchSubdir = "noarch"
+
 func apiError(ctx *context.Context, status int, obj any) {
 	message := helper.ProcessErrorForUser(ctx, status, obj)
 	ctx.JSON(status, struct {
@@ -66,6 +68,7 @@ func EnumeratePackages(ctx *context.Context) {
 		Build         string   `json:"build"`
 		BuildNumber   int64    `json:"build_number"`
 		Dependencies  []string `json:"depends"`
+		Constrains    []string `json:"constrains,omitempty"`
 		License       string   `json:"license"`
 		LicenseFamily string   `json:"license_family"`
 		HashMD5       string   `json:"md5"`
@@ -99,7 +102,7 @@ func EnumeratePackages(ctx *context.Context) {
 		return
 	}
 
-	if len(pfs) == 0 {
+	if len(pfs) == 0 && repoData.Info.Subdir != noarchSubdir { // Conda requires noarch/repodata.json to exist even when empty
 		apiError(ctx, http.StatusNotFound, nil)
 		return
 	}
@@ -149,6 +152,7 @@ func EnumeratePackages(ctx *context.Context) {
 			Build:         fileMetadata.Build,
 			BuildNumber:   fileMetadata.BuildNumber,
 			Dependencies:  util.SliceNilAsEmpty(fileMetadata.Dependencies),
+			Constrains:    fileMetadata.Constrains,
 			License:       versionMetadata.License,
 			LicenseFamily: versionMetadata.LicenseFamily,
 			HashMD5:       pfd.Blob.HashMD5,

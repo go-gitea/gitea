@@ -40,7 +40,7 @@ func TestArchivedOrg(t *testing.T) {
 		assert.Contains(t, resp.Body.String(), errMsg)
 		assert.True(t, NewHTMLParser(t, resp.Body).Find(`button[data-url$="/archive?archive=true"]`).HasClass("disabled"))
 
-		resp = session.MakeRequest(t, NewRequest(t, "POST", "/org/org3/settings/archive?archive=true"), http.StatusBadRequest)
+		resp = session.MakeRequest(t, NewRequest(t, "POST", "/org/org3/settings/archive?archive=true"), http.StatusUnprocessableEntity)
 		assert.Contains(t, resp.Body.String(), errMsg)
 
 		req := NewRequestWithJSON(t, "PATCH", "/api/v1/orgs/org3", &api.EditOrgOption{Archived: new(true), Description: new("changed")}).AddTokenAuth(token)
@@ -74,7 +74,7 @@ func TestArchivedOrg(t *testing.T) {
 	t.Run("RepoUnarchiveBlocked", func(t *testing.T) {
 		req := NewRequestWithJSON(t, "PATCH", "/api/v1/repos/org3/repo3", &api.EditRepoOption{Archived: new(false)}).AddTokenAuth(token)
 		MakeRequest(t, req, http.StatusUnprocessableEntity)
-		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/repo3/settings", map[string]string{"action": "unarchive"}), http.StatusSeeOther)
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/repo3/settings", map[string]string{"action": "unarchive"}), http.StatusOK)
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3}).IsArchived)
 
 		resp := session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/settings"), http.StatusOK)
@@ -91,6 +91,9 @@ func TestArchivedOrg(t *testing.T) {
 			NewRequestWithJSON(t, "POST", "/api/v1/orgs/org3/labels", &api.CreateLabelOption{Name: "l", Color: "#123456"}),
 			NewRequestWithJSON(t, "DELETE", "/api/v1/orgs/org3/hooks/"+hookID, nil),
 			NewRequestWithJSON(t, "PUT", "/api/v1/orgs/org3/actions/secrets/S", &api.CreateOrUpdateSecretOption{Data: "x"}),
+			NewRequestWithJSON(t, "POST", "/api/v1/orgs/org3/actions/runner-groups", &api.CreateActionRunnerGroupOption{Name: "g"}),
+			NewRequest(t, "PUT", "/api/v1/orgs/org3/actions/scoped-workflows/sources/repo3"),
+			NewRequest(t, "POST", "/api/v1/orgs/org3/managed-ssh-key/regenerate"),
 			NewRequestWithJSON(t, "PATCH", "/api/v1/orgs/org3", &api.EditOrgOption{Description: new("changed")}),
 		} {
 			MakeRequest(t, req.AddTokenAuth(token), http.StatusLocked)
@@ -100,6 +103,7 @@ func TestArchivedOrg(t *testing.T) {
 		for _, req := range []*RequestWrapper{
 			NewRequestWithValues(t, "POST", "/org/org3/settings", map[string]string{"name": "org3", "full_name": "x"}),
 			NewRequestWithValues(t, "POST", "/org/org3/settings/labels/new", map[string]string{"title": "l", "color": "#123456"}),
+			NewRequest(t, "POST", "/org/org3/settings/managed_ssh_key/regenerate"),
 			NewRequestWithValues(t, "POST", "/org3/-/projects/new", map[string]string{"title": "new"}),
 			NewRequest(t, "POST", "/org3/-/projects/16/close"),
 		} {
@@ -119,6 +123,7 @@ func TestArchivedOrg(t *testing.T) {
 			"/org/org3/settings/hooks":           `a[href$="/hooks/gitea/new"]`,
 			"/org/org3/settings/hooks/" + hookID: `[data-url$="/delete?id=` + hookID + `"]`,
 			"/org/org3/settings/actions/secrets": `[data-modal="#add-secret-modal"]`,
+			"/org/org3/settings/managed_ssh_key": `[data-url$="/regenerate"]`,
 			"/org3/-/projects":                   `a[href$="/projects/new"]`,
 		} {
 			resp := session.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK)

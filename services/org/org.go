@@ -9,19 +9,17 @@ import (
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
-	activities_model "gitea.dev/models/activities"
 	audit_model "gitea.dev/models/audit"
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	org_model "gitea.dev/models/organization"
 	packages_model "gitea.dev/models/packages"
-	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	secret_model "gitea.dev/models/secret"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git/gitrepo"
-	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/storage"
-	"gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
@@ -36,6 +34,11 @@ func deleteOrganization(ctx context.Context, org *org_model.Organization) error 
 		return fmt.Errorf("%s is a user not an organization", org.Name)
 	}
 
+	if _, err := db.GetEngine(ctx).In("reviewer_team_id", builder.Select("id").From("team").Where(builder.Eq{"org_id": org.ID})).
+		Delete(&issues_model.Review{Type: issues_model.ReviewTypeRequest}); err != nil { // Team review requests can survive repository transfers.
+		return fmt.Errorf("deleteOrganization: delete team review requests: %w", err)
+	}
+
 	if err := db.DeleteBeans(ctx,
 		&org_model.Team{OrgID: org.ID},
 		&org_model.OrgUser{OrgID: org.ID},
@@ -44,11 +47,19 @@ func deleteOrganization(ctx context.Context, org *org_model.Organization) error 
 		&org_model.TeamInvite{OrgID: org.ID},
 		&secret_model.Secret{OwnerID: org.ID},
 		&user_model.Blocking{BlockerID: org.ID},
+		&user_model.Setting{UserID: org.ID},
 		&actions_model.ActionRunner{OwnerID: org.ID},
 		&actions_model.ActionRunnerToken{OwnerID: org.ID},
 		&actions_model.ActionScopedWorkflowSource{OwnerID: org.ID},
 	); err != nil {
 		return fmt.Errorf("DeleteBeans: %w", err)
+	}
+	if err := actions_model.DeleteRunnerGroupsByOwner(ctx, org.ID); err != nil {
+		return err
+	}
+
+	if err := auth_model.DeleteOAuth2RelictsByUserID(ctx, org.ID); err != nil {
+		return err
 	}
 
 	if _, err := db.GetEngine(ctx).ID(org.ID).Delete(new(user_model.User)); err != nil {
@@ -112,90 +123,6 @@ func DeleteOrganization(ctx context.Context, org *org_model.Organization, purge 
 	return nil
 }
 
-func updateRepoForVisibilityChanged(ctx context.Context, repo *repo_model.Repository, makePrivate bool) error {
-	if err := repo.LoadOwner(ctx); err != nil {
-		return fmt.Errorf("LoadOwner: %w", err)
-	}
-
-	// Organization repository need to recalculate access table when visibility is changed.
-	if err := access_model.RecalculateAccesses(ctx, repo); err != nil {
-		return fmt.Errorf("RecalculateAccesses: %w", err)
-	}
-
-	if makePrivate {
-		if _, err := db.GetEngine(ctx).Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{
-			IsPrivate: true,
-		}); err != nil {
-			return err
-		}
-
-		// the repo is no longer publicly visible, so drop stars and watches from users who can no longer
-		// see it, matching the direct repository-private transition (see services/repository)
-		if err := repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
-			return err
-		}
-		if err := repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
-			return err
-		}
-	}
-
-	// Create/Remove git-daemon-export-ok for git-daemon...
-	if err := repo_service.CheckDaemonExportOK(ctx, repo); err != nil {
-		return err
-	}
-
-	// If visibility is changed, we need to update the issue indexer.
-	// Since the data in the issue indexer have field to indicate if the repo is public or not.
-	// FIXME: it should check organization visibility instead of repository visibility only.
-	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-
-	forkRepos, err := repo_model.GetRepositoriesByForkID(ctx, repo.ID)
-	if err != nil {
-		return fmt.Errorf("getRepositoriesByForkID: %w", err)
-	}
-	for i := range forkRepos {
-		if err := updateRepoForVisibilityChanged(ctx, forkRepos[i], makePrivate); err != nil {
-			return fmt.Errorf("updateRepoForVisibilityChanged[%s]: %w", forkRepos[i].FullName(), err)
-		}
-	}
-	return nil
-}
-
-func ChangeOrganizationVisibility(ctx context.Context, org *org_model.Organization, visibility structs.VisibleType) error {
-	if org.Visibility == visibility {
-		return nil
-	}
-
-	oldVisibility := org.Visibility
-	org.Visibility = visibility
-	// FIXME: If it's a big forks network(forks and sub forks), the database transaction will be too long to fail.
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
-		if err := user_model.UpdateUserColsNoAutoTime(ctx, org.AsUser(), "visibility"); err != nil {
-			return err
-		}
-
-		repos, _, err := repo_model.GetUserRepositories(ctx, repo_model.SearchRepoOptions{
-			OwnerID: org.ID, Private: true, ListOptions: db.ListOptionsAll,
-		})
-		if err != nil {
-			return err
-		}
-		for _, repo := range repos {
-			if err := updateRepoForVisibilityChanged(ctx, repo, visibility == structs.VisibleTypePrivate); err != nil {
-				return fmt.Errorf("updateRepoForVisibilityChanged: %w", err)
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	audit.Record(ctx, audit_model.OrganizationVisibility, org.AsUser(),
-		"old_visibility", oldVisibility.String(), "new_visibility", visibility.String())
-
-	return nil
-}
-
 func GetMirrorNames(ctx context.Context, orgID int64) ([]string, error) {
 	var names []string
 	return names, db.GetEngine(ctx).Table("repository").Where(builder.Eq{"owner_id": orgID, "is_mirror": true}).
@@ -219,7 +146,7 @@ func SetOrganizationArchived(ctx context.Context, org *org_model.Organization, a
 	var repos []*repo_model.Repository
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		// update the org row first, its lock orders this against repo creations and transfers into the org
-		if err := user_model.UpdateUserColsNoAutoTime(ctx, &user_model.User{ID: org.ID, IsArchived: archived}, "is_archived"); err != nil {
+		if err := user_model.UpdateUserCols(ctx, &user_model.User{ID: org.ID, IsArchived: archived}, "is_archived"); err != nil {
 			return err
 		}
 		if !archived {

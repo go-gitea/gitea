@@ -5,7 +5,7 @@ RUN_MODE = prod
 [database]
 DB_TYPE  = mssql
 HOST     = {{TEST_MSSQL_HOST}}
-NAME     = {{TEST_MSSQL_DBNAME}}
+NAME     = {{TEST_MSSQL_DBNAME}}{{TEST_DB_SUFFIX}}
 USER     = {{TEST_MSSQL_USERNAME}}
 PASSWD   = {{TEST_MSSQL_PASSWORD}}
 SSL_MODE = disable
@@ -14,6 +14,9 @@ SSL_MODE = disable
 REPO_INDEXER_ENABLED = true
 
 [queue.issue_indexer]
+TYPE = level
+
+[queue.merge_queue]
 TYPE = level
 
 [queue]
@@ -37,7 +40,7 @@ HTTP_PORT        = {{TEST_HTTP_PORT}}
 ROOT_URL         = http://localhost:{{TEST_HTTP_PORT}}/
 LOCAL_ROOT_URL   = http://127.0.0.1:{{TEST_HTTP_PORT}}/
 DISABLE_SSH      = false
-SSH_LISTEN_HOST  = localhost
+SSH_LISTEN_HOST  = 127.0.0.1
 SSH_PORT         = {{TEST_SSH_PORT}}
 START_SSH_SERVER = true
 LFS_START_SERVER = true
@@ -50,8 +53,8 @@ ENABLED = true
 PROTOCOL = dummy
 FROM = mssql-integration-test@gitea.io
 
-[migrations]
-ALLOWED_HOST_LIST = private, loopback
+[egress.scopes.migrations.allow.local]
+CIDRS = private, loopback
 
 [service]
 REGISTER_EMAIL_CONFIRM            = false
@@ -83,14 +86,13 @@ LEVEL                = Debug
 INSTALL_LOCK   = true
 SECRET_KEY     = 9pCviYTWSb
 INTERNAL_TOKEN = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYmYiOjE0OTU1NTE2MTh9.hhSVGOANkaKk3vfCd2jDOIww4pUk0xtg9JRde5UogyQ
-DISABLE_QUERY_AUTH_TOKEN = true
 
 [storage]
 STORAGE_TYPE = azureblob
 AZURE_BLOB_ENDPOINT = http://devstoreaccount1.azurite.local:10000
 AZURE_BLOB_ACCOUNT_NAME = devstoreaccount1
 AZURE_BLOB_ACCOUNT_KEY = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="
-AZURE_BLOB_CONTAINER = gitea
+AZURE_BLOB_CONTAINER = gitea{{TEST_DB_SUFFIX}}
 SERVE_DIRECT = false
 
 [packages]
@@ -99,5 +101,5 @@ ENABLED = true
 [actions]
 ENABLED = true
 
-[webhook]
-ALLOWED_HOST_LIST = 127.0.0.1
+[egress.scopes.webhook.allow.local]
+CIDRS = 127.0.0.1/32

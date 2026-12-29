@@ -8,15 +8,20 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 
 	asymkey_model "gitea.dev/models/asymkey"
+	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	deploykey_model "gitea.dev/models/deploykey"
 	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -66,20 +71,22 @@ func TestCreateDeployKey(t *testing.T) {
 			session := loginUser(t, repoOwner.Name)
 			token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 			keysURL := fmt.Sprintf("/api/v1/repos/%s/%s/keys", repoOwner.Name, repo.Name)
-			rawKeyBody := api.CreateKeyOption{
+			expiresAt := time.Now().Add(time.Hour)
+			rawKeyBody := api.CreateDeployKeyOption{ExpiresAt: &expiresAt, CreateKeyOption: api.CreateKeyOption{
 				Title:    testCase.name,
 				Key:      "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC4cn+iXnA4KvcQYSV88vGn0Yi91vG47t1P7okprVmhNTkipNRIHWr6WdCO4VDr/cvsRkuVJAsLO2enwjGWWueOO6BodiBgyAOZ/5t5nJNMCNuLGT5UIo/RI1b0WRQwxEZTRjt6mFNw6lH14wRd8ulsr9toSWBPMOGWoYs1PDeDL0JuTjL+tr1SZi/EyxCngpYszKdXllJEHyI79KQgeD0Vt3pTrkbNVTOEcCNqZePSVmUH8X8Vhugz3bnE0/iE9Pb5fkWO9c4AnM1FgI/8Bvp27Fw2ShryIXuR6kKvUqhVMTuOSDHwu6A8jLE5Owt3GAYugDpDYuwTVNGrHLXKpPzrGGPE/jPmaLCMZcsdkec95dYeU3zKODEm8UQZFhmJmDeWVJ36nGrGZHL4J5aTTaeFUJmmXDaJYiJ+K2/ioKgXqnXvltu0A9R8/LGy4nrTJRr4JMLuJFoUXvGm1gXQ70w2LSpk6yl71RNC0hCtsBe8BP8IhYCM0EP5jh7eCMQZNvM= nocomment\n",
 				ReadOnly: testCase.readOnly,
-			}
+			}}
 			req := NewRequestWithJSON(t, "POST", keysURL, rawKeyBody).
 				AddTokenAuth(token)
 			resp := MakeRequest(t, req, http.StatusCreated)
 
 			newDeployKey := DecodeJSON(t, resp, &api.DeployKey{})
 			unittest.AssertExistsAndLoadBean(t, &deploykey_model.DeployKey{
-				ID:   newDeployKey.ID,
-				Name: rawKeyBody.Title,
-				Mode: testCase.mode,
+				ID:          newDeployKey.ID,
+				Name:        rawKeyBody.Title,
+				Mode:        testCase.mode,
+				ExpiresUnix: timeutil.TimeStamp(expiresAt.Unix()),
 			})
 
 			// Using the ID of a key that does not belong to the repository must fail
@@ -100,6 +107,7 @@ func TestCreateDeployKey(t *testing.T) {
 
 func TestCreateUserKey(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
+	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user1"})
 
 	session := loginUser(t, "user1")
@@ -124,6 +132,8 @@ func TestCreateUserKey(t *testing.T) {
 		Fingerprint: fingerprint,
 		Mode:        perm.AccessModeWrite,
 	})
+	event := unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserKeySSHAdd, ScopeID: user.ID})
+	assert.Equal(t, fingerprint, audit_model.DecodeMetadata(event.Metadata)["fingerprint"])
 
 	// Search by fingerprint
 	for _, url := range []string{
@@ -180,6 +190,9 @@ func TestCreateUserKey(t *testing.T) {
 
 	fingerprintPublicKeys = DecodeJSON(t, resp, []api.PublicKey{})
 	assert.Empty(t, fingerprintPublicKeys)
+
+	MakeRequest(t, NewRequestf(t, "GET", "/api/v1/user/keys/%d", newPublicKey.ID).AddTokenAuth(token2), http.StatusNotFound)
+	MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/user/keys/%d", newPublicKey.ID).AddTokenAuth(token2), http.StatusNotFound)
 }
 
 func TestCreateDeployToken(t *testing.T) {
@@ -191,11 +204,13 @@ func TestCreateDeployToken(t *testing.T) {
 	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 	keysURL := fmt.Sprintf("/api/v1/repos/%s/%s/keys", repoOwner.Name, repo.Name)
 
-	req := NewRequestWithJSON(t, "POST", keysURL+"/tokens", api.CreateDeployKeyTokenOption{Title: "ci", ReadOnly: true}).
+	expiresAt := time.Now().Add(time.Hour)
+	req := NewRequestWithJSON(t, "POST", keysURL+"/tokens", api.CreateDeployKeyTokenOption{Title: "ci", ReadOnly: true, ExpiresAt: &expiresAt}).
 		AddTokenAuth(token)
 	created := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.DeployKey{})
 	assert.NotEmpty(t, created.Token)
 	assert.True(t, created.ReadOnly)
+	assert.Equal(t, expiresAt.Unix(), created.ExpiresAt.Unix())
 
 	// a token is listed and deleted like a deploy key, but it is never readable again
 	resp := MakeRequest(t, NewRequest(t, "GET", keysURL).AddTokenAuth(token), http.StatusOK)

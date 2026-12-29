@@ -68,7 +68,7 @@ func NewCodeCommitDownloader(_ context.Context, repoName, baseURL, accessKeyID, 
 	downloader := CodeCommitDownloader{
 		repoName:        repoName,
 		baseURL:         baseURL,
-		client:          getMigrationHTTPClient(),
+		client:          newMigrationHTTPClient("", ""),
 		endpoint:        "https://codecommit." + region + ".amazonaws.com",
 		region:          region,
 		accessKeyID:     accessKeyID,

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	gohtml "html"
 	"html/template"
+	"iter"
 	"strings"
 	"sync"
 
@@ -16,9 +17,10 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 
-	"github.com/alecthomas/chroma/v2"
-	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
-	"github.com/alecthomas/chroma/v2/styles"
+	"github.com/alecthomas/chroma/v3"
+	chromahtml "github.com/alecthomas/chroma/v3/formatters/html"
+	"github.com/alecthomas/chroma/v3/lexers"
+	"github.com/alecthomas/chroma/v3/styles"
 )
 
 // don't highlight files larger than this many bytes for performance purposes
@@ -27,6 +29,7 @@ const sizeLimit = 1024 * 1024
 type globalVarsType struct {
 	highlightMapping map[string]string
 	githubStyles     *chroma.Style
+	htmlFormatter    *chromahtml.Formatter // shared because it caches the CSS built from the style
 }
 
 var (
@@ -42,6 +45,10 @@ func globalVars() *globalVarsType {
 		globalVarsPtr = &globalVarsType{}
 		globalVarsPtr.githubStyles = styles.Get("github")
 		globalVarsPtr.highlightMapping = setting.GetHighlightMapping()
+		globalVarsPtr.htmlFormatter = chromahtml.New(chromahtml.WithClasses(true),
+			chromahtml.WithLineNumbers(false),
+			chromahtml.PreventSurroundingPre(true),
+		)
 	}
 	return globalVarsPtr
 }
@@ -82,6 +89,13 @@ func htmlEscape(code string) template.HTML {
 	return template.HTML(gohtml.EscapeString(code))
 }
 
+func normalizeLexer(lexer chroma.Lexer) chroma.Lexer {
+	if lexer != lexers.Fallback {
+		lexer = chroma.Coalesce(lexer)
+	}
+	return lexer
+}
+
 // RenderCodeSlowGuess tries to get a lexer by file name and language first,
 // if not found, it will try to guess the lexer by code content, which is slow (more than several hundreds of milliseconds).
 func RenderCodeSlowGuess(fileName, language, code string) (output template.HTML, lexer chroma.Lexer, lexerDisplayName string) {
@@ -96,30 +110,87 @@ func RenderCodeSlowGuess(fileName, language, code string) (output template.HTML,
 	}
 
 	lexer = detectChromaLexerWithAnalyze(fileName, language, util.UnsafeStringToBytes(code)) // it is also slow
+	lexer = normalizeLexer(lexer)
 	return RenderCodeByLexer(lexer, code), lexer, formatLexerName(lexer.Config().Name)
 }
 
-// RenderCodeByLexer returns a HTML version of code string with chroma syntax highlighting classes
+// RenderCodeByLexer returns an HTML version of code string with chroma syntax highlighting classes
 func RenderCodeByLexer(lexer chroma.Lexer, code string) template.HTML {
-	formatter := chromahtml.New(chromahtml.WithClasses(true),
-		chromahtml.WithLineNumbers(false),
-		chromahtml.PreventSurroundingPre(true),
-	)
-
-	iterator, err := lexer.Tokenise(nil, code)
+	if lexer == lexers.Fallback {
+		return htmlEscape(code) // chroma is 3x slower for plain text
+	}
+	iterator, err := lexer.Tokenise(code)
 	if err != nil {
 		log.Error("Can't tokenize code: %v", err)
 		return htmlEscape(code)
 	}
-
-	htmlBuf := &bytes.Buffer{}
-	// style not used for live site but need to pass something
-	err = formatter.Format(htmlBuf, globalVars().githubStyles, iterator)
+	html, err := formatTokens(iterator)
 	if err != nil {
 		log.Error("Can't format code: %v", err)
 		return htmlEscape(code)
 	}
-	return template.HTML(util.UnsafeBytesToString(htmlBuf.Bytes()))
+	return html
+}
+
+// RenderCodeLinesByLexer highlights the ascending zero-based lines with all preceding code as lexer context
+func RenderCodeLinesByLexer(lexer chroma.Lexer, code string, lineNumbers []int) map[int]template.HTML {
+	iterator := chroma.Literator(chroma.Token{Type: chroma.Text, Value: code})
+	if lexer != lexers.Fallback {
+		var err error
+		if iterator, err = lexer.Tokenise(code); err != nil {
+			log.Error("Can't tokenize code: %v", err)
+			return nil
+		}
+	}
+	html, err := formatTokens(codeTokensForLines(iterator, lineNumbers))
+	if err != nil {
+		log.Error("Can't format code: %v", err)
+		return nil
+	}
+	lines := make(map[int]template.HTML, len(lineNumbers))
+	for idx, line := range UnsafeSplitHighlightedLines(html) {
+		lines[lineNumbers[idx]] = template.HTML(util.UnsafeBytesToString(line))
+	}
+	return lines
+}
+
+func codeTokensForLines(tokens iter.Seq[chroma.Token], lineNumbers []int) iter.Seq[chroma.Token] {
+	return func(yield func(chroma.Token) bool) {
+		if len(lineNumbers) == 0 {
+			return
+		}
+		line, target := 0, 0
+		for pending := range tokens {
+			for pending.Value != "" {
+				token := pending
+				nl := strings.IndexByte(token.Value, '\n')
+				if nl >= 0 {
+					token.Value = token.Value[:nl+1]
+				}
+				pending.Value = pending.Value[len(token.Value):]
+				selected := line == lineNumbers[target]
+				if nl >= 0 {
+					line++
+					if selected {
+						target++
+					}
+				}
+				if selected && !yield(token) {
+					return
+				}
+				if target == len(lineNumbers) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func formatTokens(tokens iter.Seq[chroma.Token]) (template.HTML, error) {
+	htmlBuf := &bytes.Buffer{}
+	vars := globalVars()
+	err := vars.htmlFormatter.Format(htmlBuf, vars.githubStyles, tokens) // the style is unused with classes
+	return template.HTML(util.UnsafeBytesToString(htmlBuf.Bytes())), err
 }
 
 // RenderFullFile returns a slice of chroma syntax highlighted HTML lines of code and the matched lexer name
@@ -128,6 +199,7 @@ func RenderFullFile(fileName, language string, code []byte) ([]template.HTML, st
 		return renderPlainText(code), formatLexerName(LanguagePlaintext)
 	}
 	lexer := detectChromaLexerWithAnalyze(fileName, language, code)
+	lexer = normalizeLexer(lexer)
 	lexerName := formatLexerName(lexer.Config().Name)
 	rendered := RenderCodeByLexer(lexer, util.UnsafeBytesToString(code))
 	unsafeLines := UnsafeSplitHighlightedLines(rendered)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"gitea.dev/models/packages"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
@@ -43,7 +44,7 @@ func ListPackages(ctx *context.APIContext) {
 	//   in: query
 	//   description: package type filter
 	//   type: string
-	//   enum: [alpine, cargo, chef, composer, conan, conda, container, cran, debian, generic, go, helm, maven, npm, nuget, pub, pypi, rpm, rubygems, swift, terraform, vagrant]
+	//   enum: [alpine, arch, cargo, chef, composer, conan, conda, container, cran, debian, generic, go, helm, maven, npm, nuget, pub, pypi, rpm, rubygems, swift, terraform, terraform-module, vagrant]
 	// - name: q
 	//   in: query
 	//   description: name filter
@@ -145,7 +146,7 @@ func DeletePackage(ctx *context.APIContext) {
 
 	err := packages_service.RemovePackage(ctx, ctx.Doer, ctx.Package.Descriptor.Package)
 	if err != nil {
-		ctx.APIErrorInternal(err)
+		ctx.APIErrorAuto(err)
 		return
 	}
 	ctx.Status(http.StatusNoContent)
@@ -185,7 +186,7 @@ func DeletePackageVersion(ctx *context.APIContext) {
 
 	err := packages_service.RemovePackageVersion(ctx, ctx.Doer, ctx.Package.Descriptor.Version)
 	if err != nil {
-		ctx.APIErrorInternal(err)
+		ctx.APIErrorAuto(err)
 		return
 	}
 	ctx.Status(http.StatusNoContent)
@@ -397,6 +398,16 @@ func LinkPackage(ctx *context.APIContext) {
 		} else {
 			ctx.APIErrorInternal(err)
 		}
+		return
+	}
+
+	perm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	if !perm.HasAnyUnitAccessOrPublicAccess() {
+		ctx.APIError(http.StatusNotFound, repo_model.ErrRepoNotExist{UID: ctx.ContextUser.ID, Name: ctx.PathParam("repo_name")}.Error()) // the same response as for a missing repository
 		return
 	}
 

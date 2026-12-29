@@ -17,12 +17,12 @@ func IssueStartStopwatch(c *context.Context) {
 	}
 
 	if !c.Repo.CanUseTimetracker(c, issue, c.Doer) {
-		c.NotFound(nil)
+		c.NotFound()
 		return
 	}
 
 	if ok, err := issues_model.CreateIssueStopwatch(c, c.Doer, issue); err != nil {
-		c.ServerError("CreateIssueStopwatch", err)
+		c.ServerErrorAuto(err)
 		return
 	} else if !ok {
 		c.Flash.Warning(c.Tr("repo.issues.stopwatch_already_created"))
@@ -40,13 +40,13 @@ func IssueStopStopwatch(c *context.Context) {
 		return
 	}
 
-	if !c.Repo.CanUseTimetracker(c, issue, c.Doer) {
-		c.NotFound(nil)
+	if !c.Repo.Repository.IsTimetrackerEnabled(c) { // the lock of the issue doesn't matter for a running stopwatch
+		c.NotFound()
 		return
 	}
 
 	if ok, err := issues_model.FinishIssueStopwatch(c, c.Doer, issue); err != nil {
-		c.ServerError("FinishIssueStopwatch", err)
+		c.ServerErrorAuto(err)
 		return
 	} else if !ok {
 		c.Flash.Warning(c.Tr("repo.issues.stopwatch_already_stopped"))
@@ -62,13 +62,9 @@ func CancelStopwatch(c *context.Context) {
 	if c.Written() {
 		return
 	}
-	if !c.Repo.CanUseTimetracker(c, issue, c.Doer) {
-		c.NotFound(nil)
-		return
-	}
 
 	if _, err := issues_model.CancelStopwatch(c, c.Doer, issue); err != nil {
-		c.ServerError("CancelStopwatch", err)
+		c.ServerErrorAuto(err)
 		return
 	}
 

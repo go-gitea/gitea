@@ -131,8 +131,7 @@ func (d *OneDevDownloader) callAPI(ctx context.Context, endpoint string, paramet
 	}
 	defer resp.Body.Close()
 
-	decoder := json.NewDecoder(resp.Body)
-	return decoder.Decode(&result)
+	return json.NewDecoder(resp.Body).Decode(result)
 }
 
 func (d *OneDevDownloader) getServerVersionByEndpoint(ctx context.Context, endpoint string) (*version.Version, error) {
@@ -441,9 +440,12 @@ func (d *OneDevDownloader) GetComments(ctx context.Context, commentable base.Com
 	}
 
 	rawChanges := make([]struct {
-		Date   time.Time      `json:"date"`
-		UserID int64          `json:"userId"`
-		Data   map[string]any `json:"data"`
+		Date   time.Time `json:"date"`
+		UserID int64     `json:"userId"`
+		Data   struct {
+			Content json.Value `json:"content"`
+			Comment json.Value `json:"comment"`
+		} `json:"data"`
 	}, 0, 100)
 
 	if context.IsPullRequest {
@@ -480,15 +482,12 @@ func (d *OneDevDownloader) GetComments(ctx context.Context, commentable base.Com
 		})
 	}
 	for _, change := range rawChanges {
-		contentV, ok := change.Data["content"]
-		if !ok {
-			contentV, ok = change.Data["comment"]
-			if !ok {
-				continue
-			}
+		rawContent := change.Data.Content
+		if rawContent == nil {
+			rawContent = change.Data.Comment
 		}
-		content, ok := contentV.(string)
-		if !ok || len(content) == 0 {
+		var content string
+		if err := json.Unmarshal(rawContent, &content); err != nil || content == "" {
 			continue
 		}
 
@@ -518,6 +517,8 @@ func (d *OneDevDownloader) GetPullRequests(ctx context.Context, page, perPage in
 		Description    string     `json:"description"`
 		TargetBranch   string     `json:"targetBranch"`
 		SourceBranch   string     `json:"sourceBranch"`
+		TargetProject  int64      `json:"targetProjectId"`
+		SourceProject  int64      `json:"sourceProjectId"`
 		BaseCommitHash string     `json:"baseCommitHash"`
 		CloseDate      *time.Time `json:"closeDate"`
 		Status         string     `json:"status"` // Possible values: OPEN, MERGED, DISCARDED
@@ -592,8 +593,9 @@ func (d *OneDevDownloader) GetPullRequests(ctx context.Context, page, perPage in
 				SHA:      mergePreview.TargetHeadCommitHash,
 				RepoName: d.repoPath,
 			},
-			ForeignIndex: pr.ID,
-			Context:      onedevIssueContext{IsPullRequest: true},
+			ForeignIndex:  pr.ID,
+			Context:       onedevIssueContext{IsPullRequest: true},
+			HeadUntrusted: pr.SourceProject != pr.TargetProject,
 		})
 
 		// SECURITY: Ensure that the PR is safe

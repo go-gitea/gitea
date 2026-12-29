@@ -49,11 +49,11 @@ func commonLdapCLIFlags() []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:  "host",
-			Usage: "The address where the LDAP server can be reached.",
+			Usage: "Comma-separated LDAP hosts or ldap://, ldaps:// or ldap+starttls:// URLs, tried in order.",
 		},
 		&cli.IntFlag{
 			Name:  "port",
-			Usage: "The port to use when connecting to the LDAP server.",
+			Usage: "The port to use when connecting to hosts given without a URL.",
 		},
 		&cli.StringFlag{
 			Name:  "user-search-base",
@@ -94,6 +94,10 @@ func commonLdapCLIFlags() []cli.Flag {
 		&cli.StringFlag{
 			Name:  "public-ssh-key-attribute",
 			Usage: "The attribute of the user’s LDAP record containing the user’s public ssh key.",
+		},
+		&cli.StringFlag{
+			Name:  "public-gpg-key-attribute",
+			Usage: "The LDAP attribute containing the user’s ASCII-armored public GPG keys.",
 		},
 		&cli.BoolFlag{
 			Name:  "ssh-keys-are-verified",
@@ -245,7 +249,9 @@ func parseAuthSourceLdap(c *cli.Command, authSource *auth.Source) {
 	if c.IsSet("disable-synchronize-users") {
 		authSource.IsSyncEnabled = !c.Bool("disable-synchronize-users")
 	}
-	authSource.TwoFactorPolicy = util.Iif(c.Bool("skip-local-2fa"), "skip", "")
+	if c.IsSet("skip-local-2fa") {
+		authSource.TwoFactorPolicy = util.Iif(c.Bool("skip-local-2fa"), "skip", "")
+	}
 }
 
 // parseLdapConfig assigns values on config according to command line flags.
@@ -298,6 +304,9 @@ func parseLdapConfig(c *cli.Command, config *ldap.Source) error {
 	}
 	if c.IsSet("public-ssh-key-attribute") {
 		config.AttributeSSHPublicKey = c.String("public-ssh-key-attribute")
+	}
+	if c.IsSet("public-gpg-key-attribute") {
+		config.AttributeGPGPublicKey = strings.TrimSpace(c.String("public-gpg-key-attribute"))
 	}
 	if c.IsSet("ssh-keys-are-verified") {
 		config.SSHKeysAreVerified = c.Bool("ssh-keys-are-verified")

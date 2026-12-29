@@ -12,7 +12,9 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	issues_model "gitea.dev/models/issues"
@@ -95,7 +97,7 @@ type GitlabDownloader struct {
 //	Use either a username/password, personal token entered into the username field, or anonymous/public access
 //	Note: Public access only allows very basic access
 func NewGitlabDownloader(ctx context.Context, baseURL, repoPath, token string) (*GitlabDownloader, error) {
-	transport := authTransport(getMigrationTransport(), baseURL, util.Iif(token != "", "Bearer "+token, "")) // not retrying, the SDK retries rate limits itself
+	transport := limitJSON(authTransport(getMigrationTransport(), baseURL, util.Iif(token != "", "Bearer "+token, ""))) // not retrying, the SDK retries rate limits itself
 	gitlabClient, err := gitlab.NewAuthSourceClient(gitlab.Unauthenticated{}, gitlab.WithBaseURL(baseURL), gitlab.WithHTTPClient(&http.Client{Transport: transport}))
 	if err != nil {
 		log.Trace("Error logging into gitlab: %v", err)
@@ -363,6 +365,7 @@ func (g *GitlabDownloader) GetReleases(ctx context.Context) ([]*base.Release, er
 			break
 		}
 	}
+	slices.Reverse(releases)
 	return releases, nil
 }
 
@@ -562,7 +565,9 @@ func (g *GitlabDownloader) GetComments(ctx context.Context, commentable base.Com
 	return allComments, true, nil
 }
 
-var targetBranchChangeRegexp = regexp.MustCompile("^changed target branch from `(.*?)` to `(.*?)`$")
+var targetBranchChangeRegexp = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile("^changed target branch from `(.*?)` to `(.*?)`$")
+})
 
 func (g *GitlabDownloader) convertNoteToComment(localIndex int64, note *gitlab.Note) *base.Comment {
 	comment := &base.Comment{
@@ -578,7 +583,7 @@ func (g *GitlabDownloader) convertNoteToComment(localIndex int64, note *gitlab.N
 
 	// Try to find the underlying event of system notes.
 	if note.System {
-		if match := targetBranchChangeRegexp.FindStringSubmatch(note.Body); match != nil {
+		if match := targetBranchChangeRegexp().FindStringSubmatch(note.Body); match != nil {
 			comment.CommentType = issues_model.CommentTypeChangeTargetBranch.String()
 			comment.Meta["OldRef"] = match[1]
 			comment.Meta["NewRef"] = match[2]
@@ -708,10 +713,11 @@ func (g *GitlabDownloader) GetPullRequests(ctx context.Context, page, perPage in
 				RepoName:  g.repoName,
 				OwnerName: pr.Author.Username,
 			},
-			PatchURL:     pr.WebURL + ".patch",
-			ForeignIndex: pr.IID,
-			Context:      gitlabIssueContext{IsMergeRequest: true},
-			IsDraft:      pr.Draft,
+			PatchURL:      pr.WebURL + ".patch",
+			ForeignIndex:  pr.IID,
+			Context:       gitlabIssueContext{IsMergeRequest: true},
+			IsDraft:       pr.Draft,
+			HeadUntrusted: pr.SourceProjectID != pr.TargetProjectID,
 		})
 
 		// SECURITY: Ensure that the PR is safe

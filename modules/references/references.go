@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"gitea.dev/modules/log"
@@ -19,33 +20,42 @@ import (
 	"gitea.dev/modules/util"
 )
 
-var (
+var globalVars = sync.OnceValue(func() (ret struct {
+	validNamePattern                  *regexp.Regexp
+	mentionPattern                    *regexp.Regexp
+	issueNumericPattern               *regexp.Regexp
+	issueAlphanumericPattern          *regexp.Regexp
+	crossReferenceIssueNumericPattern *regexp.Regexp
+	crossReferenceCommitPattern       *regexp.Regexp
+	timeLogPattern                    *regexp.Regexp
+},
+) {
 	// validNamePattern performs only the most basic validation for user or repository names
 	// Repository name should contain only alphanumeric, dash ('-'), underscore ('_') and dot ('.') characters.
-	validNamePattern = regexp.MustCompile(`^[a-z0-9_.-]+$`)
+	ret.validNamePattern = regexp.MustCompile(`^[a-z0-9_.-]+$`)
 
 	// NOTE: All below regex matching do not perform any extra validation.
-	// Thus a link is produced even if the linked entity does not exist.
-	// While fast, this is also incorrect and leads to false positives.
-	// TODO: fix invalid linking issue
 
 	// mentionPattern matches all mentions in the form of "@user" or "@org/team"
-	mentionPattern = regexp.MustCompile(`(?:\s|^|\(|\[)(@[-\w][-.\w]*?|@[-\w][-.\w]*?/[-\w][-.\w]*?)(?:\s|$|[:,;.?!](\s|$)|'|\)|\])`)
+	ret.mentionPattern = regexp.MustCompile(`(?:\s|^|\(|\[)(@[-\w][-.\w]*?|@[-\w][-.\w]*?/[-\w][-.\w]*?)(?:\s|$|[:,;.?!](\s|$)|'|\)|\])`)
 	// issueNumericPattern matches string that references to a numeric issue, e.g. #1287
-	issueNumericPattern = regexp.MustCompile(`(?:\s|^|\(|\[|\'|\")([#!][0-9]+)(?:\s|$|\)|\]|\'|\"|[:;,.?!]\s|[:;,.?!]$)`)
+	// TODO: REFERENCE-REGEXP-PATTERN: findValidReferenceIndex checks a non-ASCII trailing character
+	ret.issueNumericPattern = regexp.MustCompile(`(?:\s|^|\(|\[|\'|\"|[^\x00-\x7f])([#!][0-9]+)(?:\s|$|\)|\]|\'|\"|[:;,.?!]\s|[:;,.?!]$|[^\x00-\x7f])`)
 	// issueAlphanumericPattern matches string that references to an alphanumeric issue, e.g. ABC-1234
-	issueAlphanumericPattern = regexp.MustCompile(`(?:\s|^|\(|\[|\"|\')([A-Z]{1,10}-[1-9][0-9]*)(?:\s|$|\)|\]|:|\.(\s|$)|\"|\'|,)`)
+	ret.issueAlphanumericPattern = regexp.MustCompile(`(?:\s|^|\(|\[|\"|\')([A-Z]{1,10}-[1-9][0-9]*)(?:\s|$|\)|\]|:|\.(\s|$)|\"|\'|,)`)
 	// crossReferenceIssueNumericPattern matches string that references a numeric issue in a different repository
 	// e.g. org/repo#12345
-	crossReferenceIssueNumericPattern = regexp.MustCompile(`(?:\s|^|\(|\[)([0-9a-zA-Z-_\.]+/[0-9a-zA-Z-_\.]+[#!][0-9]+)(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)`)
+	// TODO: REFERENCE-REGEXP-PATTERN: findValidReferenceIndex checks a non-ASCII trailing character
+	ret.crossReferenceIssueNumericPattern = regexp.MustCompile(`(?:\s|^|\(|\[|[^\x00-\x7f])([0-9a-zA-Z-_\.]+/[0-9a-zA-Z-_\.]+[#!][0-9]+)(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$|[^\x00-\x7f])`)
 	// crossReferenceCommitPattern matches a string that references a commit in a different repository
 	// e.g. go-gitea/gitea@d8a994ef, go-gitea/gitea@d8a994ef243349f321568f9e36d5c3f444b99cae (7-40 characters)
-	crossReferenceCommitPattern = regexp.MustCompile(`(?:\s|^|\(|\[)([0-9a-zA-Z-_\.]+)/([0-9a-zA-Z-_\.]+)@([0-9a-f]{7,64})(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)`)
-	// spaceTrimmedPattern let's find the trailing space
-	spaceTrimmedPattern = regexp.MustCompile(`(?:.*[0-9a-zA-Z-_])\s`)
+	ret.crossReferenceCommitPattern = regexp.MustCompile(`(?:\s|^|\(|\[)([0-9a-zA-Z-_\.]+)/([0-9a-zA-Z-_\.]+)@([0-9a-f]{7,64})(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)`)
 	// timeLogPattern matches string for time tracking
-	timeLogPattern = regexp.MustCompile(`(?:\s|^|\(|\[)(@([0-9]+([\.,][0-9]+)?(w|d|m|h))+)(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)`)
+	ret.timeLogPattern = regexp.MustCompile(`(?:\s|^|\(|\[)(@([0-9]+([\.,][0-9]+)?(w|d|m|h))+)(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)`)
+	return ret
+})
 
+var (
 	issueCloseKeywordsPat, issueReopenKeywordsPat *regexp.Regexp
 	issueKeywordWindow                            int
 	issueKeywordsOnce                             sync.Once
@@ -61,6 +71,8 @@ var (
 		"neutered",
 	}
 )
+
+const maxIssueReferences = 1000 // Allow a squash message of 50 commits with 20 references each.
 
 // XRefAction represents the kind of effect a cross reference has once is resolved
 type XRefAction int64
@@ -90,12 +102,24 @@ type IssueReference struct {
 	TimeLog string
 }
 
+func (ref IssueReference) LookupKey() IssueReference {
+	ref.TimeLog = ""
+	return ref
+}
+
+func PrioritizeActions(refs []IssueReference) {
+	slices.SortStableFunc(refs, func(a, b IssueReference) int {
+		return util.Iif(a.Action == XRefActionNone, 1, 0) - util.Iif(b.Action == XRefActionNone, 1, 0)
+	})
+}
+
 // RenderizableReference contains an unverified cross-reference to with rendering information
 // The IsPull member means that a `!num` reference was used instead of `#num`.
 // This kind of reference is used to make pulls available when an external issue tracker
 // is used. Otherwise, `#` and `!` are completely interchangeable.
 type RenderizableReference struct {
 	Issue          string
+	Index          int64
 	Owner          string
 	Name           string
 	CommitSha      string
@@ -224,17 +248,12 @@ func FindAllMentionsBytes(content []byte) []RefSpan {
 	ret := make([]RefSpan, 0, 5)
 	pos := 0
 	for {
-		match := mentionPattern.FindSubmatchIndex(content[pos:])
+		match := globalVars().mentionPattern.FindSubmatchIndex(content[pos:])
 		if match == nil {
 			break
 		}
 		ret = append(ret, RefSpan{Start: match[2] + pos, End: match[3] + pos})
-		notrail := spaceTrimmedPattern.FindSubmatchIndex(content[match[2]+pos : match[3]+pos])
-		if notrail == nil {
-			pos = match[3] + pos
-		} else {
-			pos = match[3] + pos + notrail[1] - notrail[3]
-		}
+		pos += match[3]
 	}
 	return ret
 }
@@ -242,7 +261,10 @@ func FindAllMentionsBytes(content []byte) []RefSpan {
 // FindFirstMentionBytes matches the first mention in then given content
 // and returns the location of the unvalidated username, including the @ prefix.
 func FindFirstMentionBytes(content []byte) (bool, RefSpan) {
-	mention := mentionPattern.FindSubmatchIndex(content)
+	if bytes.IndexByte(content, '@') == -1 { // the regexp is slow, skip texts which can't match
+		return false, RefSpan{}
+	}
+	mention := globalVars().mentionPattern.FindSubmatchIndex(content)
 	if mention == nil {
 		return false, RefSpan{}
 	}
@@ -274,7 +296,7 @@ func convertFullHTMLReferencesToShortRefs(re *regexp.Regexp, contentBytes *[]byt
 	// !123456789
 
 	pos := 0
-	for {
+	for range maxIssueReferences + 1 { // Include the first omitted URL so the time log scan knows where to stop.
 		// re looks for something like: (\s|^|\(|\[)https://ourgitea.com/git/(owner/repo)/(issues)/(123456789)(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)
 		match := re.FindSubmatchIndex((*contentBytes)[pos:])
 		if match == nil {
@@ -338,24 +360,94 @@ func FindAllIssueReferences(content string) []IssueReference {
 	return rawToIssueReferenceList(findAllIssueReferencesBytes(contentBytes, []string{}, nil))
 }
 
-// FindRenderizableReferenceNumeric returns the first unvalidated reference found in a string.
-func FindRenderizableReferenceNumeric(content string, prOnly, crossLinkOnly bool) *RenderizableReference {
-	var match []int
-	if !crossLinkOnly {
-		match = issueNumericPattern.FindStringSubmatchIndex(content)
-	}
-	if match == nil {
-		if match = crossReferenceIssueNumericPattern.FindStringSubmatchIndex(content); match == nil {
+func isReferencePostBoundary(r rune) bool {
+	isWordChar := unicode.In(r, unicode.L, unicode.M, unicode.Nd, unicode.Nl, unicode.Pc, unicode.Other_Alphabetic, unicode.Join_Control)
+	return !isWordChar
+}
+
+// findValidReferenceIndex returns the first match from pos that isn't followed by a word character
+func findValidReferenceIndex(pattern *regexp.Regexp, content []byte, pos int) []int {
+	for pos < len(content) {
+		match := pattern.FindSubmatchIndex(content[pos:])
+		if match == nil {
 			return nil
 		}
+		for i := range match {
+			match[i] += pos
+		}
+		// TODO: REFERENCE-REGEXP-PATTERN: it depends on the regex pattern: the target is in the second capture group.
+		// It is very fragile because the pattern is passed in freely.
+		remaining := content[match[3]:]
+		if r, _ := utf8.DecodeRune(remaining); isReferencePostBoundary(r) {
+			return match
+		}
+		pos = match[3]
 	}
-	r := getCrossReference(util.UnsafeStringToBytes(content), match[2], match[3], false, prOnly)
+	return nil
+}
+
+// forwardMatch keeps the first match of one pattern until the search offset has passed it
+type forwardMatch struct {
+	searched bool
+	match    []int // indexes into the whole content, nil if nothing matches anymore
+}
+
+func (m *forwardMatch) find(content string, start int, search func(string) []int) []int {
+	if m.searched && (m.match == nil || m.match[0] >= start) {
+		return m.match
+	}
+	m.searched = true
+	m.match = search(content[start:])
+	for i, index := range m.match {
+		if index >= 0 { // it is -1 for a group that didn't take part in the match
+			m.match[i] = start + index
+		}
+	}
+	return m.match
+}
+
+// RenderizableReferenceFinder finds the first reference in content[start:], its locations are relative to start.
+// It is for a caller that goes through one content reference by reference, so "start" never decreases:
+// searching again from each offset is quadratic when a pattern matches nowhere or only far ahead.
+// Example: in "see #1 and ABC-2" the numeric pattern matches "#1" at 4 and the alphanumeric one "ABC-2" at 11.
+// Once "#1" is replaced the caller asks again with start=6, and "ABC-2" is returned at 11-6=5 without a new search.
+// A found match is kept until start has passed it, so a pattern anchored with "^" is not tried again at each new start.
+type RenderizableReferenceFinder struct {
+	numeric, crossNumeric, alphanumeric, userRegexp forwardMatch
+}
+
+// FindNumeric returns the first unvalidated reference found in a string.
+func (f *RenderizableReferenceFinder) FindNumeric(content string, start int, prOnly, crossLinkOnly bool) *RenderizableReference {
+	find := func(cached *forwardMatch, pattern *regexp.Regexp, requiredChars string) []int {
+		return cached.find(content, start, func(suffix string) []int {
+			if !strings.ContainsAny(suffix, requiredChars) { // the regexp is slow, skip texts which can't match
+				return nil
+			}
+			suffixBytes := util.UnsafeStringToBytes(suffix)
+			match := findValidReferenceIndex(pattern, suffixBytes, 0)
+			for prOnly && match != nil && !bytes.Contains(suffixBytes[match[2]:match[3]], []byte("!")) {
+				match = findValidReferenceIndex(pattern, suffixBytes, match[3])
+			}
+			return match
+		})
+	}
+	match := find(&f.crossNumeric, globalVars().crossReferenceIssueNumericPattern, "/")
+	if !crossLinkOnly {
+		if numeric := find(&f.numeric, globalVars().issueNumericPattern, "#!"); match == nil || numeric != nil && numeric[2] < match[2] {
+			match = numeric
+		}
+	}
+	if match == nil {
+		return nil
+	}
+	r := getCrossReference(util.UnsafeStringToBytes(content[start:]), match[2]-start, match[3]-start, false)
 	if r == nil {
 		return nil
 	}
 
 	return &RenderizableReference{
 		Issue:          r.issue,
+		Index:          r.index,
 		Owner:          r.owner,
 		Name:           r.name,
 		IsPull:         r.isPull,
@@ -367,7 +459,10 @@ func FindRenderizableReferenceNumeric(content string, prOnly, crossLinkOnly bool
 
 // FindRenderizableCommitCrossReference returns the first unvalidated commit cross reference found in a string.
 func FindRenderizableCommitCrossReference(content string) (bool, *RenderizableReference) {
-	m := crossReferenceCommitPattern.FindStringSubmatchIndex(content)
+	if !strings.Contains(content, "@") { // the regexp is slow, skip texts which can't match
+		return false, nil
+	}
+	m := globalVars().crossReferenceCommitPattern.FindStringSubmatchIndex(content)
 	if len(m) < 8 {
 		return false, nil
 	}
@@ -380,10 +475,10 @@ func FindRenderizableCommitCrossReference(content string) (bool, *RenderizableRe
 	}
 }
 
-// FindRenderizableReferenceRegexp returns the first regexp unvalidated references found in a string.
-func FindRenderizableReferenceRegexp(content string, pattern *regexp.Regexp) *RenderizableReference {
-	match := pattern.FindStringSubmatchIndex(content)
-	if len(match) < 4 {
+// FindRegexp returns the first regexp unvalidated references found in a string.
+func (f *RenderizableReferenceFinder) FindRegexp(content string, start int, pattern *regexp.Regexp) *RenderizableReference {
+	match := f.userRegexp.find(content, start, pattern.FindStringSubmatchIndex)
+	if len(match) < 4 || match[0] == match[1] { // an empty match would leave the caller at the same position forever
 		return nil
 	}
 
@@ -401,30 +496,24 @@ func FindRenderizableReferenceRegexp(content string, pattern *regexp.Regexp) *Re
 		return nil
 	}
 
-	action, location := findActionKeywords([]byte(content), issueStart)
+	// no action keyword: external issues can't be closed (see IsXrefActionable), and the pattern may match the keyword itself
 	return &RenderizableReference{
-		Issue:          content[issueStart:issueEnd],
-		RefLocation:    &RefSpan{Start: match[0], End: match[1]},
-		Action:         action,
-		ActionLocation: location,
-		IsPull:         false,
+		Issue:       content[issueStart:issueEnd],
+		RefLocation: &RefSpan{Start: match[0] - start, End: match[1] - start},
 	}
 }
 
-// FindRenderizableReferenceAlphanumeric returns the first alphanumeric unvalidated references found in a string.
-func FindRenderizableReferenceAlphanumeric(content string) *RenderizableReference {
-	match := issueAlphanumericPattern.FindStringSubmatchIndex(content)
+// FindAlphanumeric returns the first alphanumeric unvalidated references found in a string.
+func (f *RenderizableReferenceFinder) FindAlphanumeric(content string, start int) *RenderizableReference {
+	match := f.alphanumeric.find(content, start, globalVars().issueAlphanumericPattern.FindStringSubmatchIndex)
 	if match == nil {
 		return nil
 	}
 
-	action, location := findActionKeywords([]byte(content), match[2])
+	// no action keyword: external issues can't be closed (see IsXrefActionable)
 	return &RenderizableReference{
-		Issue:          content[match[2]:match[3]],
-		RefLocation:    &RefSpan{Start: match[2], End: match[3]},
-		Action:         action,
-		ActionLocation: location,
-		IsPull:         false,
+		Issue:       content[match[2]:match[3]],
+		RefLocation: &RefSpan{Start: match[2] - start, End: match[3] - start},
 	}
 }
 
@@ -432,48 +521,28 @@ func FindRenderizableReferenceAlphanumeric(content string) *RenderizableReferenc
 // originalContent is optional and used to detect closing/reopening keywords for URL references.
 func findAllIssueReferencesBytes(content []byte, links []string, originalContent []byte) []*rawReference {
 	ret := make([]*rawReference, 0, 10)
-	pos := 0
 
 	// Sadly we can't use FindAllSubmatchIndex because our pattern checks for starting and
 	// trailing spaces (\s#ref,\s), so if we get two consecutive references, the space
 	// from the second reference will be "eaten" by the first one:
 	// ...\s#ref1\s#ref2\s...	--> ...`\s#ref1\s`, (not) `#ref2,\s...`
-	for {
-		match := issueNumericPattern.FindSubmatchIndex(content[pos:])
-		if match == nil {
-			break
-		}
-		if ref := getCrossReference(content, match[2]+pos, match[3]+pos, false, false); ref != nil {
-			ret = append(ret, ref)
-		}
-		notrail := spaceTrimmedPattern.FindSubmatchIndex(content[match[2]+pos : match[3]+pos])
-		if notrail == nil {
-			pos = match[3] + pos
-		} else {
-			pos = match[3] + pos + notrail[1] - notrail[3]
-		}
-	}
-
-	pos = 0
-
-	for {
-		match := crossReferenceIssueNumericPattern.FindSubmatchIndex(content[pos:])
-		if match == nil {
-			break
-		}
-		if ref := getCrossReference(content, match[2]+pos, match[3]+pos, false, false); ref != nil {
-			ret = append(ret, ref)
-		}
-		notrail := spaceTrimmedPattern.FindSubmatchIndex(content[match[2]+pos : match[3]+pos])
-		if notrail == nil {
-			pos = match[3] + pos
-		} else {
-			pos = match[3] + pos + notrail[1] - notrail[3]
+	for _, pattern := range []*regexp.Regexp{globalVars().issueNumericPattern, globalVars().crossReferenceIssueNumericPattern} {
+		for match := findValidReferenceIndex(pattern, content, 0); match != nil; match = findValidReferenceIndex(pattern, content, match[3]) {
+			if ref := getCrossReference(content, match[2], match[3], false); ref != nil {
+				if len(ret) == maxIssueReferences {
+					content = content[:match[2]] // An omitted issue's time must not go to an earlier issue.
+					break
+				}
+				ret = append(ret, ref)
+			}
 		}
 	}
 
 	localhost := getGiteaHostName()
 	for _, link := range links {
+		if len(ret) == maxIssueReferences {
+			break
+		}
 		if u, err := url.Parse(link); err == nil {
 			// Note: we're not attempting to match the URL scheme (http/https)
 			host := strings.ToLower(u.Host)
@@ -495,7 +564,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 				continue
 			}
 			refBytes := []byte(parts[1] + "/" + parts[2] + sep + parts[4])
-			if ref := getCrossReference(refBytes, 0, len(refBytes), true, false); ref != nil {
+			if ref := getCrossReference(refBytes, 0, len(refBytes), true); ref != nil {
 				ref.refLocation = nil
 				// Detect closing/reopening keywords by finding the URL position in original content
 				if originalContent != nil {
@@ -524,10 +593,10 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 		return ret
 	}
 
-	pos = 0
+	pos := 0
 
 	for {
-		match := timeLogPattern.FindSubmatchIndex(content[pos:])
+		match := globalVars().timeLogPattern.FindSubmatchIndex(content[pos:])
 		if match == nil {
 			break
 		}
@@ -555,15 +624,12 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 	return ret
 }
 
-func getCrossReference(content []byte, start, end int, fromLink, prOnly bool) *rawReference {
+func getCrossReference(content []byte, start, end int, fromLink bool) *rawReference {
 	sep := bytes.IndexAny(content[start:end], "#!")
 	if sep < 0 {
 		return nil
 	}
 	isPull := content[start+sep] == '!'
-	if prOnly && !isPull {
-		return nil
-	}
 	repo := string(content[start : start+sep])
 	issue := string(content[start+sep+1 : end])
 	index, err := strconv.ParseInt(issue, 10, 64)
@@ -590,7 +656,7 @@ func getCrossReference(content []byte, start, end int, fromLink, prOnly bool) *r
 		return nil
 	}
 	owner, name := parts[0], parts[1]
-	if !validNamePattern.MatchString(owner) || !validNamePattern.MatchString(name) {
+	if !globalVars().validNamePattern.MatchString(owner) || !globalVars().validNamePattern.MatchString(name) {
 		return nil
 	}
 	action, location := findActionKeywords(content, start)

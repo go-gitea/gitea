@@ -81,22 +81,21 @@ func ellipsisDisplayString(str string, limit int, widthGuess func(rune) int) (re
 	// because the returned string will also be used as database value. UTF-8 VARCHAR(10) could store 10 rune characters,
 	// So each rune must be countered as at least 1 width.
 	// Even if there are some special Unicode characters (zero-width, combining, etc.), they should NEVER be counted as zero.
-	pos, used := 0, 0
+	used := 0
 	for i, r := range str {
 		encounterInvalid = encounterInvalid || r == utf8.RuneError
-		pos = i
+		offset = i
 		runeWidth := widthGuess(r)
 		if used+runeWidth+3 > limit {
 			break
 		}
 		used += runeWidth
-		offset += utf8.RuneLen(r)
 	}
 
 	// if the remaining are fewer than 3 runes, then maybe we could add them, no need to ellipse
-	if len(str)-pos <= 12 {
+	if len(str)-offset <= 12 {
 		var nextCnt, nextWidth int
-		for _, r := range str[pos:] {
+		for _, r := range str[offset:] {
 			if nextCnt >= 4 {
 				break
 			}
@@ -125,22 +124,29 @@ func EllipsisTruncateRunes(str string, limit int) (left, right string) {
 // TruncateRunes returns a truncated string with given rune limit,
 // it returns input string if its rune length doesn't exceed the limit.
 func TruncateRunes(str string, limit int) string {
-	if utf8.RuneCountInString(str) < limit {
+	if len(str) <= limit {
 		return str
 	}
-	return string([]rune(str)[:limit])
+	for i := range str {
+		limit--
+		if limit < 0 {
+			return str[:i]
+		}
+	}
+	return str
 }
 
 // TruncateStringBytes returns a truncated string with given byte limit,
 // it returns input string if its byte length doesn't exceed the limit.
 func TruncateStringBytes(str string, limit int) string {
-	l := 0
+	if len(str) <= limit {
+		return str
+	}
 	for i, r := range str {
-		rl := utf8.RuneLen(r)
-		if l+rl > limit {
+		limit -= utf8.RuneLen(r)
+		if limit < 0 {
 			return str[:i]
 		}
-		l += rl
 	}
 	return str
 }

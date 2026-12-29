@@ -9,12 +9,15 @@ import (
 	"fmt"
 	"strings"
 
+	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
-	pwd "gitea.dev/modules/auth/password"
+	"gitea.dev/modules/auth/password"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 
 	"github.com/urfave/cli/v3"
 )
@@ -50,6 +53,10 @@ func microcmdUserCreate() *cli.Command {
 			&cli.StringFlag{
 				Name:  "password",
 				Usage: "User password",
+			},
+			&cli.StringFlag{
+				Name:  "password-file",
+				Usage: "Read user password from file or stdin '-'",
 			},
 			&cli.StringFlag{
 				Name:     "email",
@@ -109,18 +116,6 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	if userType != user_model.UserTypeIndividual {
-		// Some other commands like "change-password" also only support regular user accounts.
-		// It needs to clarify the "password" behavior for bot users in the future.
-		// At the moment, we do not allow setting password for bot users.
-		if c.IsSet("password") || c.IsSet("random-password") {
-			return errors.New("password can only be set for user accounts")
-		}
-	}
-
-	if c.IsSet("password") && c.IsSet("random-password") {
-		return errors.New("cannot set both -random-password and -password flags")
-	}
 
 	var username string
 	if c.IsSet("username") {
@@ -130,27 +125,40 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 		_, _ = fmt.Fprintf(c.ErrWriter, "--name flag is deprecated. Use --username instead.\n")
 	}
 
+	var passwords []string
+	pw, has, err := cliReadSecret(c, "password-file", "password")
+	if err != nil {
+		return err
+	} else if has {
+		passwords = append(passwords, pw)
+	}
+	if c.IsSet("random-password") {
+		pw, err = password.Generate(c.Int("random-password-length"))
+		if err != nil {
+			return err
+		}
+		passwords = append(passwords, pw)
+	}
+
+	if userType == user_model.UserTypeIndividual {
+		if len(passwords) != 1 {
+			return errors.New("must set exactly one of --password, --password-file or --random-password")
+		}
+	} else {
+		// Some other commands like "change-password" also only support regular user accounts.
+		// It needs to clarify the "password" behavior for bot users in the future.
+		// At the moment, we do not allow setting password for bot users.
+		if len(passwords) != 0 {
+			return errors.New("password can only be set for user accounts")
+		}
+	}
+
 	if !setting.IsInTesting {
 		// FIXME: need to refactor the "initDB" related code later
 		// it doesn't make sense to call it in (almost) every command action function
 		if err := initDB(ctx); err != nil {
 			return err
 		}
-	}
-
-	var password string
-	if c.IsSet("password") {
-		password = c.String("password")
-	} else if c.IsSet("random-password") {
-		var err error
-		password, err = pwd.Generate(c.Int("random-password-length"))
-		if err != nil {
-			return err
-		}
-		// codeql[disable-next-line=go/clear-text-logging]
-		cprintf(c, "generated random password is '%s'\n", password)
-	} else if userType == user_model.UserTypeIndividual {
-		return errors.New("must set either password or random-password flag")
 	}
 
 	isAdmin := c.Bool("admin")
@@ -188,7 +196,7 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 		Email:              c.String("email"),
 		IsAdmin:            isAdmin,
 		Type:               userType,
-		Passwd:             password,
+		Passwd:             util.OptionalArg(passwords),
 		MustChangePassword: mustChangePassword,
 		Visibility:         visibility,
 		FullName:           c.String("fullname"),
@@ -197,6 +205,10 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 	overwriteDefault := &user_model.CreateUserOverwriteOptions{
 		IsActive:     optional.Some(true),
 		IsRestricted: restricted,
+	}
+
+	if c.IsSet("random-password") {
+		cprintf(c, "generated random password is '%s'\n", util.OptionalArg(passwords))
 	}
 
 	var accessTokenName string
@@ -224,6 +236,7 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 	if err := user_model.CreateUser(ctx, u, &user_model.Meta{}, overwriteDefault); err != nil {
 		return fmt.Errorf("CreateUser: %w", err)
 	}
+	audit.Record(ctx, audit_model.UserCreate, u)
 	cprintf(c, "New user '%s' has been successfully created!\n", username)
 
 	// create the access token
@@ -232,6 +245,7 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 		if err := auth_model.NewAccessToken(ctx, t); err != nil {
 			return err
 		}
+		audit.Record(ctx, audit_model.UserAccessTokenAdd, u, "token", t.Name, "token_scope", t.Scope)
 		cprintf(c, "Access token was successfully created... %s\n", t.Token)
 	}
 	return nil

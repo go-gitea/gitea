@@ -4,18 +4,20 @@
 package pypi
 
 import (
+	"cmp"
 	"encoding/hex"
 	"io"
 	"net/http"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/httplib"
 	packages_module "gitea.dev/modules/packages"
 	pypi_module "gitea.dev/modules/packages/pypi"
-	"gitea.dev/modules/setting"
 	"gitea.dev/modules/validation"
 	"gitea.dev/routers/api/packages/helper"
 	"gitea.dev/services/context"
@@ -23,20 +25,25 @@ import (
 )
 
 // https://peps.python.org/pep-0426/#name
-var (
-	normalizer  = strings.NewReplacer(".", "-", "_", "-")
-	nameMatcher = regexp.MustCompile(`\A(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\.\-_]*[a-zA-Z0-9])\z`)
-)
+var globalVars = sync.OnceValue(func() (ret struct {
+	nameMatcher    *regexp.Regexp
+	versionMatcher *regexp.Regexp
+},
+) {
+	ret.nameMatcher = regexp.MustCompile(`\A(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\.\-_]*[a-zA-Z0-9])\z`)
+	// https://peps.python.org/pep-0440/#appendix-b-parsing-version-strings-with-regular-expressions
+	ret.versionMatcher = regexp.MustCompile(`\Av?` +
+		`(?:[0-9]+!)?` + // epoch
+		`[0-9]+(?:\.[0-9]+)*` + // release segment
+		`(?:[-_\.]?(?:a|b|c|rc|alpha|beta|pre|preview)[-_\.]?[0-9]*)?` + // pre-release
+		`(?:-[0-9]+|[-_\.]?(?:post|rev|r)[-_\.]?[0-9]*)?` + // post release
+		`(?:[-_\.]?dev[-_\.]?[0-9]*)?` + // dev release
+		`(?:\+[a-z0-9]+(?:[-_\.][a-z0-9]+)*)?` + // local version
+		`\z`)
+	return ret
+})
 
-// https://peps.python.org/pep-0440/#appendix-b-parsing-version-strings-with-regular-expressions
-var versionMatcher = regexp.MustCompile(`\Av?` +
-	`(?:[0-9]+!)?` + // epoch
-	`[0-9]+(?:\.[0-9]+)*` + // release segment
-	`(?:[-_\.]?(?:a|b|c|rc|alpha|beta|pre|preview)[-_\.]?[0-9]*)?` + // pre-release
-	`(?:-[0-9]+|[-_\.]?(?:post|rev|r)[-_\.]?[0-9]*)?` + // post release
-	`(?:[-_\.]?dev[-_\.]?[0-9]*)?` + // dev release
-	`(?:\+[a-z0-9]+(?:[-_\.][a-z0-9]+)*)?` + // local version
-	`\z`)
+var normalizer = strings.NewReplacer(".", "-", "_", "-")
 
 func apiError(ctx *context.Context, status int, obj any) {
 	message := helper.ProcessErrorForUser(ctx, status, obj)
@@ -68,7 +75,7 @@ func PackageMetadata(ctx *context.Context) {
 		return strings.Compare(pds[i].Version.Version, pds[j].Version.Version) < 0
 	})
 
-	ctx.Data["RegistryURL"] = setting.AppURL + "api/packages/" + ctx.Package.Owner.Name + "/pypi"
+	ctx.Data["RegistryURL"] = httplib.GuessCurrentAppURL(ctx) + "api/packages/" + ctx.Package.Owner.Name + "/pypi"
 	ctx.Data["PackageDescriptor"] = pds[0]
 	ctx.Data["PackageDescriptors"] = pds
 	ctx.HTML(http.StatusOK, "api/packages/pypi/simple")
@@ -136,11 +143,8 @@ func UploadPackageFile(ctx *context.Context) {
 		return
 	}
 
-	// Ensure ctx.Req.Form exists.
-	_ = ctx.Req.ParseForm()
-
 	var homepageURL string
-	projectURLs := ctx.Req.Form["project_urls"]
+	projectURLs := ctx.FormStrings("project_urls")
 	for _, purl := range projectURLs {
 		label, url, found := strings.Cut(purl, ",")
 		if !found {
@@ -179,7 +183,7 @@ func UploadPackageFile(ctx *context.Context) {
 				LongDescription: ctx.Req.FormValue("long_description"),
 				Summary:         ctx.Req.FormValue("summary"),
 				ProjectURL:      homepageURL,
-				License:         ctx.Req.FormValue("license"),
+				License:         cmp.Or(ctx.Req.FormValue("license_expression"), ctx.Req.FormValue("license")), // PEP 639: License-Expression supersedes License
 				RequiresPython:  ctx.Req.FormValue("requires_python"),
 			},
 		},
@@ -225,5 +229,5 @@ func normalizeLabel(label string) string {
 }
 
 func isValidNameAndVersion(packageName, packageVersion string) bool {
-	return nameMatcher.MatchString(packageName) && versionMatcher.MatchString(packageVersion)
+	return globalVars().nameMatcher.MatchString(packageName) && globalVars().versionMatcher.MatchString(packageVersion)
 }

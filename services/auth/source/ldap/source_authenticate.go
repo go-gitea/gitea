@@ -5,11 +5,10 @@ package ldap
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
-	asymkey_model "gitea.dev/models/asymkey"
 	audit_model "gitea.dev/models/audit"
-	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	auth_module "gitea.dev/modules/auth"
 	"gitea.dev/modules/log"
@@ -29,7 +28,7 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 	if user != nil {
 		loginName = user.LoginName
 	}
-	sr := source.SearchEntry(loginName, password, source.AuthSource.Type == auth.DLDAP)
+	sr := source.SearchEntry(loginName, password, source.AuthSource.IsDLDAP())
 	if sr == nil {
 		// User is not in LDAP database, or password is invalid (direct bind)
 		return nil, user_model.ErrUserNotExist{Name: loginName, ExtraMsg: "not in LDAP database or invalid password"}
@@ -43,49 +42,58 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 		}
 		sr.Username = userName
 	}
+	username := normalizeUsername(sr.Username)
 	if sr.Mail == "" {
-		sr.Mail = sr.Username + "@localhost.local"
+		sr.Mail = username + "@localhost.local"
 	}
 	isAttributeSSHPublicKeySet := strings.TrimSpace(source.AttributeSSHPublicKey) != ""
 
-	// Update User admin flag if exist
-	if isExist, err := user_model.IsUserExist(ctx, 0, sr.Username); err != nil {
-		return nil, err
-	} else if isExist {
-		if user == nil {
-			user, err = user_model.GetUserByName(ctx, sr.Username)
-			if err != nil {
-				return nil, err
-			}
+	if user == nil {
+		candidate, err := user_model.GetIndividualUserByName(ctx, username)
+		if err != nil && !user_model.IsErrUserNotExist(err) {
+			return nil, err
 		}
-		if user != nil && !user.ProhibitLogin {
-			opts := &user_service.UpdateOptions{}
-			if source.AdminFilter != "" && user.IsAdmin != sr.IsAdmin {
-				// Change existing admin flag only if AdminFilter option is set
-				opts.IsAdmin = user_service.UpdateOptionFieldFromSync(sr.IsAdmin)
-			}
-			if !sr.IsAdmin && source.RestrictedFilter != "" && user.IsRestricted != sr.IsRestricted {
-				// Change existing restricted flag only if RestrictedFilter option is set
-				opts.IsRestricted = optional.Some(sr.IsRestricted)
-			}
-			if opts.IsAdmin.Has() || opts.IsRestricted.Has() {
-				if err := user_service.UpdateUser(ctx, user, opts); err != nil {
-					return nil, err
-				}
+		// names can collide after normalization, and another source can have the same LDAP username for someone else
+		if candidate != nil && directoryUsername(candidate) == strings.ToLower(sr.Username) &&
+			(username == sr.Username || candidate.LoginSource == source.AuthSource.ID) {
+			user = candidate
+		}
+	}
+
+	// Update User admin flag if exist
+	if user != nil && !user.ProhibitLogin {
+		opts := &user_service.UpdateOptions{}
+		if source.AdminFilter != "" && user.IsAdmin != sr.IsAdmin {
+			// Change existing admin flag only if AdminFilter option is set
+			opts.IsAdmin = user_service.UpdateOptionFieldFromSync(sr.IsAdmin)
+		}
+		if !sr.IsAdmin && source.RestrictedFilter != "" && user.IsRestricted != sr.IsRestricted {
+			// Change existing restricted flag only if RestrictedFilter option is set
+			opts.IsRestricted = optional.Some(sr.IsRestricted)
+		}
+		if opts.IsAdmin.Has() || opts.IsRestricted.Has() {
+			if err := user_service.UpdateUser(ctx, user, opts); err != nil {
+				return nil, err
 			}
 		}
 	}
 
 	if user != nil {
-		if isAttributeSSHPublicKeySet && asymkey_model.SynchronizePublicKeys(ctx, user, source.AuthSource, sr.SSHPublicKey, source.SSHKeysAreVerified) {
+		if isAttributeSSHPublicKeySet && asymkey_service.SynchronizePublicKeys(ctx, user, source.AuthSource, sr.SSHPublicKey, source.SSHKeysAreVerified) {
 			if err := asymkey_service.RewriteAllPublicKeys(ctx); err != nil {
 				return user, err
 			}
 		}
 	} else {
+		if username != sr.Username && !strings.EqualFold(userName, sr.Username) {
+			// the entered name is an alias like the email, but directoryUsername needs the LDAP username as LoginName
+			if source.SearchEntry(sr.Username, password, source.AuthSource.IsDLDAP()) == nil {
+				return nil, fmt.Errorf("LDAP username %q is not a valid Gitea username and can't be used to sign in to this source", sr.Username)
+			}
+			userName = sr.Username
+		}
 		user = &user_model.User{
-			LowerName:   strings.ToLower(sr.Username),
-			Name:        sr.Username,
+			Name:        username,
 			FullName:    composeFullName(sr.Name, sr.Surname, sr.Username),
 			Email:       sr.Mail,
 			LoginType:   source.AuthSource.Type,
@@ -105,7 +113,7 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 
 		audit.Record(ctx, audit_model.UserCreate, user)
 
-		if isAttributeSSHPublicKeySet && asymkey_model.AddPublicKeysBySource(ctx, user, source.AuthSource, sr.SSHPublicKey, source.SSHKeysAreVerified) {
+		if isAttributeSSHPublicKeySet && asymkey_service.AddPublicKeysBySource(ctx, user, source.AuthSource, sr.SSHPublicKey, source.SSHKeysAreVerified) {
 			if err := asymkey_service.RewriteAllPublicKeys(ctx); err != nil {
 				return user, err
 			}
@@ -114,6 +122,8 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 			_ = user_service.UploadAvatar(ctx, user, sr.Avatar)
 		}
 	}
+
+	source.syncGPGKeys(ctx, user, sr.GPGPublicKey)
 
 	if source.GroupsEnabled && (source.GroupTeamMap != "" || source.GroupTeamMapRemoval) {
 		groupTeamMapping, err := auth_module.UnmarshalGroupTeamMapping(source.GroupTeamMap)

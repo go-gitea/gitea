@@ -80,10 +80,12 @@ func TestConvertToViewModel(t *testing.T) {
 	for _, c := range []struct {
 		name             string
 		task             actions_model.ActionTask
+		cursors          []LogCursor
 		expectedViewJobs []*ViewJobStep
+		expectedLogs     []*ViewStepLog
 	}{
 		{
-			name: "success",
+			name: "success with one log per expanded step",
 			task: actions_model.ActionTask{
 				Status: actions_model.StatusSuccess,
 				Steps: []*actions_model.ActionTaskStep{
@@ -91,10 +93,22 @@ func TestConvertToViewModel(t *testing.T) {
 				},
 				Stopped: timeutil.TimeStamp(20),
 			},
+			cursors: []LogCursor{
+				{Step: -1, Expanded: true},
+				{Step: 1, Cursor: 1},
+				{Step: 1, Expanded: true},
+				{Step: 0, Expanded: true},
+				{Step: 1, Cursor: 1, Expanded: true},
+				{Step: 3, Expanded: true},
+			},
 			expectedViewJobs: []*ViewJobStep{
 				{Summary: "Set up job", Duration: "0s", Status: "success"},
 				{Summary: "Run step-name", Duration: "4s", Status: "success"},
 				{Summary: "Complete job", Duration: "15s", Status: "success"},
+			},
+			expectedLogs: []*ViewStepLog{
+				{Step: 1, Lines: []*ViewStepLogLine{}},
+				{Step: 0, Lines: []*ViewStepLogLine{}},
 			},
 		},
 		{
@@ -113,18 +127,10 @@ func TestConvertToViewModel(t *testing.T) {
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			viewJobSteps, _, err := convertToViewModel(t.Context(), translation.MockLocale{}, nil, &c.task)
+			viewJobSteps, logs, err := convertToViewModel(t.Context(), translation.MockLocale{}, c.cursors, &c.task)
 			require.NoError(t, err)
-
-			if c.task.Status == actions_model.StatusSuccess {
-				t.Run("out of range cursor step", func(t *testing.T) {
-					cursors := []LogCursor{{Step: -1, Expanded: true}, {Step: 3, Expanded: true}}
-					_, logs, err := convertToViewModel(t.Context(), translation.MockLocale{}, cursors, &c.task)
-					require.NoError(t, err)
-					assert.Empty(t, logs)
-				})
-			}
 			assert.Equal(t, c.expectedViewJobs, viewJobSteps)
+			assert.Equal(t, c.expectedLogs, logs)
 		})
 	}
 }

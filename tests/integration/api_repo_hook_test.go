@@ -6,6 +6,8 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -98,9 +100,17 @@ func TestAPICreateHook(t *testing.T) {
 	clearResp := MakeRequest(t, clearReq, http.StatusOK)
 	cleared := DecodeJSON(t, clearResp, &api.Hook{})
 	assert.Empty(t, cleared.Name)
+
+	longFilter := strings.Repeat("a", 4001)
+	MakeRequest(t, NewRequestWithJSON(t, "POST", hooksURL, api.CreateHookOption{
+		Type:         "gitea",
+		Config:       api.CreateHookOptionConfig{"content_type": "json", "url": "http://example.com/"},
+		BranchFilter: longFilter,
+	}).AddTokenAuth(token), http.StatusUnprocessableEntity)
+	MakeRequest(t, NewRequestWithJSON(t, "PATCH", hookURL, api.EditHookOption{BranchFilter: &longFilter}).AddTokenAuth(token), http.StatusUnprocessableEntity)
 }
 
-func TestAPIListAndGetRepoHookDeliveries(t *testing.T) {
+func TestAPIListAndGetHookDeliveries(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 37})
@@ -162,5 +172,43 @@ func TestAPIListAndGetRepoHookDeliveries(t *testing.T) {
 	for _, suffix := range []string{"", "/" + tasks[0].UUID} {
 		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/hooks/%d/deliveries%s", otherOwner.Name, otherRepo.Name, hook.ID, suffix)).
 			AddTokenAuth(token), http.StatusNotFound)
+	}
+
+	scopesToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteOrganization, auth_model.AccessTokenScopeWriteUser, auth_model.AccessTokenScopeWriteAdmin)
+	hooksURLs := []string{"/api/v1/orgs/org3/hooks", "/api/v1/orgs/org6/hooks", "/api/v1/user/hooks", "/api/v1/admin/hooks"}
+	for _, hooksURL := range hooksURLs {
+		t.Run(hooksURL, func(t *testing.T) {
+			scopeHook := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", hooksURL, api.CreateHookOption{
+				Type: "gitea",
+				Config: api.CreateHookOptionConfig{
+					"content_type":      "json",
+					"url":               "http://example.com/",
+					"is_system_webhook": strconv.FormatBool(hooksURL == "/api/v1/admin/hooks"),
+				},
+			}).AddTokenAuth(scopesToken), http.StatusCreated), &api.Hook{})
+			task, err := webhook_model.CreateHookTask(t.Context(), &webhook_model.HookTask{
+				HookID:         scopeHook.ID,
+				EventType:      webhook_module.HookEventPush,
+				PayloadVersion: 2,
+			})
+			require.NoError(t, err)
+
+			deliveriesURL := fmt.Sprintf("%s/%d/deliveries", hooksURL, scopeHook.ID)
+			deliveries := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", deliveriesURL).AddTokenAuth(scopesToken), http.StatusOK), &api.HookDeliveryList{})
+			require.Len(t, *deliveries, 1)
+			assert.Equal(t, task.UUID, (*deliveries)[0].UUID)
+			delivery := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", deliveriesURL+"/"+task.UUID).AddTokenAuth(scopesToken), http.StatusOK), &api.HookDelivery{})
+			assert.Equal(t, task.UUID, delivery.UUID)
+
+			notFoundURLs := []string{fmt.Sprintf("%s/%d/deliveries", hooksURL, hook.ID), fmt.Sprintf("%s/%d/deliveries/%s", hooksURL, hook.ID, tasks[0].UUID)}
+			for _, otherURL := range hooksURLs {
+				if otherURL != hooksURL {
+					notFoundURLs = append(notFoundURLs, fmt.Sprintf("%s/%d/deliveries", otherURL, scopeHook.ID), fmt.Sprintf("%s/%d/deliveries/%s", otherURL, scopeHook.ID, task.UUID))
+				}
+			}
+			for _, url := range notFoundURLs {
+				MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(scopesToken), http.StatusNotFound)
+			}
+		})
 	}
 }

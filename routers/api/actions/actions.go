@@ -6,13 +6,16 @@ package actions
 import (
 	"net/http"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/actions/ping"
 	"gitea.dev/routers/api/actions/runner"
+	"gitea.dev/routers/common"
 )
 
 func Routes(prefix string) *web.Router {
 	m := web.NewRouter()
+	m.AfterRouting(common.AuditOrigin(audit_model.OriginAPI))
 	m.Group("/oidc", func() {
 		m.Get("/.well-known/openid-configuration", oidcConfiguration)
 		m.Get("/jwks", oidcKeys)

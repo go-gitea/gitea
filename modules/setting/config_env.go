@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"gitea.dev/modules/log"
 )
@@ -20,7 +21,15 @@ const (
 
 const escapeRegexpString = "_0[xX](([0-9a-fA-F][0-9a-fA-F])+)_"
 
-var escapeRegex = regexp.MustCompile(escapeRegexpString)
+var globalVars = sync.OnceValue(func() (ret struct {
+	escapeRegex  *regexp.Regexp
+	extensionReg *regexp.Regexp
+},
+) {
+	ret.escapeRegex = regexp.MustCompile(escapeRegexpString)
+	ret.extensionReg = regexp.MustCompile(`^(\.[-\w]+)+$`)
+	return ret
+})
 
 func CollectEnvConfigKeys() (keys []string) {
 	for _, env := range os.Environ() {
@@ -41,13 +50,13 @@ func ClearEnvConfigKeys() {
 // decodeEnvSectionKey will decode a portable string encoded Section__Key pair
 // Portable strings are considered to be of the form [A-Z0-9_]*
 // We will encode a disallowed value as the UTF8 byte string preceded by _0X and
-// followed by _. E.g. _0X2C_ for a '-' and _0X2E_ for '.'
+// followed by _. E.g. _0X2D_ for a '-' and _0X2E_ for '.'
 // Section and Key are separated by a plain '__'.
 // The entire section can be encoded as a UTF8 byte string
 func decodeEnvSectionKey(encoded string) (ok bool, section, key string) {
 	inKey := false
 	last := 0
-	escapeStringIndices := escapeRegex.FindAllStringIndex(encoded, -1)
+	escapeStringIndices := globalVars().escapeRegex.FindAllStringIndex(encoded, -1)
 	for _, unescapeIdx := range escapeStringIndices {
 		preceding := encoded[last:unescapeIdx[0]]
 		if !inKey {

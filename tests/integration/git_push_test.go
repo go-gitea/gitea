@@ -16,6 +16,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	repo_service "gitea.dev/services/repository"
@@ -53,11 +54,15 @@ func TestGitPush(t *testing.T) {
 			u.User = url.UserPassword(user.LowerName, userPassword)
 			doGitAddRemote(gitPath, "origin", u)(t)
 
+			files := test.NewFileHelper(gitrepo.RepoLocalPath(repo))
+			files.WriteFile(t, "git-daemon-export-ok", "")
+
 			// The first push into an empty repository is a "push-to-create", so the
 			// repo.private push option is honored to set the initial visibility.
 			doGitPushTestRepository(gitPath, "origin", "master", "-o", "repo.private=true")(t)
 			repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
 			assert.True(t, repo.IsPrivate, "repo.private option should apply on push-to-create")
+			files.AssertExists(t, "git-daemon-export-ok", false)
 
 			// The repository is now populated; a later push must NOT silently flip
 			// visibility, otherwise a repo admin could change it bypassing the audit
@@ -103,7 +108,13 @@ func testGitPush(t *testing.T, u *url.URL) {
 				doGitCreateBranch(gitPath, branchName)(t)
 			}
 			pushed = append(pushed, "master")
-			doGitPushTestRepository(gitPath, "origin", "--all")(t)
+			_, stderr, err := gitcmd.NewCommand("push", "origin", "--all").WithDir(gitPath).RunStdString(t.Context())
+			require.NoError(t, err)
+			assert.NotContains(t, stderr, "Create a new pull request")
+
+			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: 2, LowerName: "repo-to-push"})
+			assert.False(t, repo.IsEmpty)
+			assert.Equal(t, "master", repo.DefaultBranch)
 			return pushed, deleted
 		})
 	})
@@ -139,7 +150,9 @@ func testGitPush(t *testing.T, u *url.URL) {
 			pushed = append(pushed, "master")
 
 			// push all, so that master is not changed
-			doGitPushTestRepository(gitPath, "origin", "--all")(t)
+			_, stderr, err := gitcmd.NewCommand("push", "origin", "--all").WithDir(gitPath).RunStdString(t.Context())
+			require.NoError(t, err)
+			assert.Contains(t, stderr, "Create a new pull request for 'branch-2'")
 
 			return pushed, deleted
 		})

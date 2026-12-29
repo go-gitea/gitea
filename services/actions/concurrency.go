@@ -6,12 +6,16 @@ package actions
 import (
 	"context"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	act_model "gitea.dev/actionslib/pkg/model"
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/modules/actions/jobparser"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
+	webhook_module "gitea.dev/modules/webhook"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -29,7 +33,7 @@ func EvaluateRunConcurrencyFillModel(ctx context.Context, run *actions_model.Act
 	actionsRunCtx := GenerateGiteaContext(ctx, run, attempt, nil)
 	jobResults := map[string]*jobparser.JobResult{"": {}}
 	if inputs == nil {
-		if run.Event == "workflow_dispatch" {
+		if run.Event == webhook_module.HookEventWorkflowDispatch {
 			setting.PanicInDevOrTesting("run %d: workflow_dispatch inputs must be resolved by the caller", run.ID)
 		}
 		inputs = map[string]any{}
@@ -40,6 +44,7 @@ func EvaluateRunConcurrencyFillModel(ctx context.Context, run *actions_model.Act
 	if err != nil {
 		return fmt.Errorf("evaluate concurrency: %w", err)
 	}
+	attempt.ConcurrencyGroup = normalizeConcurrencyGroup(attempt.ConcurrencyGroup)
 	return nil
 }
 
@@ -48,7 +53,7 @@ func EvaluateRunConcurrencyFillModel(ctx context.Context, run *actions_model.Act
 // Job-level concurrency may depend on other job's outputs (via `needs`): `concurrency.group: my-group-${{ needs.job1.outputs.out1 }}`
 // If the needed jobs haven't been executed yet, this evaluation will also fail.
 // See https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idconcurrency
-func EvaluateJobConcurrencyFillModel(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, actionRunJob *actions_model.ActionRunJob, vars map[string]string, inputs map[string]any) error {
+func EvaluateJobConcurrencyFillModel(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, actionRunJob *actions_model.ActionRunJob, jobResults map[string]*jobparser.JobResult, vars map[string]string, inputs map[string]any) error {
 	if err := actionRunJob.LoadAttributes(ctx); err != nil {
 		return fmt.Errorf("job LoadAttributes: %w", err)
 	}
@@ -59,11 +64,6 @@ func EvaluateJobConcurrencyFillModel(ctx context.Context, run *actions_model.Act
 	}
 
 	actionsJobCtx := GenerateGiteaContext(ctx, run, attempt, actionRunJob)
-
-	jobResults, err := findJobNeedsAndFillJobResults(ctx, actionRunJob)
-	if err != nil {
-		return fmt.Errorf("find job needs and fill job results: %w", err)
-	}
 
 	if inputs == nil {
 		var err error
@@ -82,6 +82,15 @@ func EvaluateJobConcurrencyFillModel(ctx context.Context, run *actions_model.Act
 	if err != nil {
 		return util.NewInvalidArgumentErrorf("%v", err)
 	}
+	actionRunJob.ConcurrencyGroup = normalizeConcurrencyGroup(actionRunJob.ConcurrencyGroup)
 	actionRunJob.IsConcurrencyEvaluated = true
 	return nil
+}
+
+func normalizeConcurrencyGroup(group string) string {
+	group = strings.ToLower(group)
+	if utf8.RuneCountInString(group) > 255 {
+		return base.EncodeSha256(group)
+	}
+	return group
 }

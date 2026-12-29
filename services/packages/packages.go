@@ -25,19 +25,21 @@ import (
 	packages_module "gitea.dev/modules/packages"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
+	"gitea.dev/modules/util"
 	notify_service "gitea.dev/services/notify"
 )
 
 var (
-	ErrQuotaTypeSize   = errors.New("maximum allowed package type size exceeded")
-	ErrQuotaTotalSize  = errors.New("maximum allowed package storage quota exceeded")
-	ErrQuotaTotalCount = errors.New("maximum allowed package count exceeded")
+	ErrQuotaTypeSize   = util.NewPermissionDeniedErrorf("maximum allowed package type size exceeded")
+	ErrQuotaTotalSize  = util.NewPermissionDeniedErrorf("maximum allowed package storage quota exceeded")
+	ErrQuotaTotalCount = util.NewPermissionDeniedErrorf("maximum allowed package count exceeded")
 )
 
 type Specialization interface {
 	PublicPropertyNames() []string // only properties locating the file, the others are internal and can be large
 	OnBeforeRemovePackageAll(ctx context.Context, doer *user_model.User, pkg *packages_model.Package, pds []*packages_model.PackageDescriptor) error
 	OnBeforeRemovePackageVersion(ctx context.Context, doer *user_model.User, pd *packages_model.PackageDescriptor) error
+	OnAfterRemovePackage(ctx context.Context, pkg *packages_model.Package) error // called after the package or one of its versions was removed
 	GetViewPackageVersionData(ctx context.Context, pd *packages_model.PackageDescriptor) (any, error)
 	RenderSetupManual(ctx context.Context, pkg *packages_model.PackageDescriptor, viewData any) template.HTML
 }
@@ -83,7 +85,7 @@ func CreatePackageAndAddFile(ctx context.Context, pvci *PackageCreationInfo, pfc
 
 // CreatePackageOrAddFileToExisting creates a package with a file or adds the file if the package exists already
 func CreatePackageOrAddFileToExisting(ctx context.Context, pvci *PackageCreationInfo, pfci *PackageFileCreationInfo) (pv *packages_model.PackageVersion, pf *packages_model.PackageFile, err error) {
-	lockKey := fmt.Sprintf("pkg-upsert-%v-%v-%v", pvci.PackageType, pvci.Name, pvci.Version)
+	lockKey := fmt.Sprintf("pkg-upsert-%d-%v-%v-%v", pvci.Owner.ID, pvci.PackageType, pvci.Name, pvci.Version)
 	err = globallock.LockAndDo(ctx, lockKey, func(ctx context.Context) error {
 		pv, pf, err = createPackageAndAddFile(ctx, pvci, pfci, true)
 		return err
@@ -437,6 +439,8 @@ func CheckSizeQuotaExceeded(ctx context.Context, doer, owner *user_model.User, p
 		typeSpecificSize = setting.Packages.LimitSizeRubyGems
 	case packages_model.TypeSwift:
 		typeSpecificSize = setting.Packages.LimitSizeSwift
+	case packages_model.TypeTerraformModule:
+		typeSpecificSize = setting.Packages.LimitSizeTerraformModule
 	case packages_model.TypeTerraformState:
 		typeSpecificSize = setting.Packages.LimitSizeTerraformState
 	case packages_model.TypeVagrant:
@@ -518,7 +522,8 @@ func RemovePackageVersion(ctx context.Context, doer *user_model.User, pv *packag
 	if err != nil {
 		return err
 	}
-	if err := GetSpecManager().Get(pd.Package.Type).OnBeforeRemovePackageVersion(ctx, doer, pd); err != nil {
+	spec := GetSpecManager().Get(pd.Package.Type)
+	if err := spec.OnBeforeRemovePackageVersion(ctx, doer, pd); err != nil {
 		return err
 	}
 	// HINT: PACKAGE-DEFER-STORAGE-DELETE: Blobs are not deleted immediately, instead they are deleted by the cleanup_packages cron task.
@@ -532,7 +537,7 @@ func RemovePackageVersion(ctx context.Context, doer *user_model.User, pv *packag
 
 	notify_service.PackageDelete(ctx, doer, pd)
 
-	return nil
+	return spec.OnAfterRemovePackage(ctx, pd.Package)
 }
 
 // RemovePackageFileAndVersionIfUnreferenced deletes the package file and the version if there are no referenced files afterwards
@@ -679,7 +684,8 @@ func RemovePackage(ctx context.Context, doer *user_model.User, p *packages_model
 	if err != nil {
 		return err
 	}
-	if err := GetSpecManager().Get(p.Type).OnBeforeRemovePackageAll(ctx, doer, p, pds); err != nil {
+	spec := GetSpecManager().Get(p.Type)
+	if err := spec.OnBeforeRemovePackageAll(ctx, doer, p, pds); err != nil {
 		return err
 	}
 
@@ -714,7 +720,7 @@ func RemovePackage(ctx context.Context, doer *user_model.User, p *packages_model
 	for _, pd := range pds {
 		notify_service.PackageDelete(ctx, doer, pd)
 	}
-	return nil
+	return spec.OnAfterRemovePackage(ctx, p)
 }
 
 // RemoveAllPackages for User

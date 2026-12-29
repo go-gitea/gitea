@@ -1,12 +1,14 @@
 <h4 class="ui top attached header">
-	{{.CustomHeaderTitle}}
-	<div class="ui right type dropdown{{if ctx.RootData.IsOrgArchived}} disabled{{end}}">
-		<div class="text flex-text-inline">
-			{{template "shared/webhook/icon" (dict "Size" 20 "HookType" ctx.RootData.HookType)}}
-			{{ctx.Locale.Tr (print "repo.settings.web_hook_name_" ctx.RootData.HookType)}}
+	{{ctx.RootData.Title}}
+	<div class="ui right">
+		<div class="ui dropdown tiny btn interact-bg{{if ctx.RootData.IsOrgArchived}} disabled{{end}}">
+			<div class="text flex-text-inline">
+				{{template "shared/webhook/icon" (dict "Size" 20 "HookType" ctx.RootData.HookType)}}
+				{{ctx.Locale.Tr (print "repo.settings.web_hook_name_" ctx.RootData.HookType)}}
+			</div>
+			{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+			{{template "repo/settings/webhook/link_menu" ctx.RootData}}
 		</div>
-		{{svg "octicon-triangle-down" 14 "dropdown icon"}}
-		{{template "repo/settings/webhook/link_menu" ctx.RootData}}
 	</div>
 </h4>
 <div class="ui attached segment" data-global-init="initCompWebHookEditorForm">
@@ -24,4 +26,16 @@
 	{{template "repo/settings/webhook/packagist" ctx.RootData}}
 	</fieldset>
 </div>
-{{template "repo/settings/webhook/history" ctx.RootData}}
+{{if ctx.RootData.PageIsSettingsHooksEdit}}
+	<h4 class="ui top attached header flex-left-right">
+		<span>{{ctx.Locale.Tr "repo.settings.recent_deliveries"}}</span>
+		{{if ctx.RootData.Permission.IsAdmin}}
+			<button type="button" class="ui tiny button" data-fetch-url="{{ctx.RootData.WebhookLink}}/test" data-fetch-method="POST"
+				data-fetch-sync="$body #webhook-history" data-tooltip-content="{{ctx.Locale.Tr "repo.settings.webhook.test_delivery_desc"}}"
+			>
+				{{ctx.Locale.Tr "repo.settings.webhook.test_delivery"}}
+			</button>
+		{{end}}
+	</h4>
+	{{template "repo/settings/webhook/history" ctx.RootData}}
+{{end}}

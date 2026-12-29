@@ -1,17 +1,17 @@
 <div class="ui container flex-container">
 	<div>{{ctx.AvatarUtils.Avatar .Org 100}}</div>
-	<div class="flex-relaxed-list tw-flex-1">
+	<div class="flex-relaxed-list tw-flex-1 tw-break-anywhere">
 		<div class="ui header flex-left-right tw-m-0">
 			<div class="flex-text-block">
-				<span class="tw-text-2xl">{{.Org.DisplayName}}</span>
+				<span class="tw-text-24">{{.Org.DisplayName}}</span>
 				{{if .Org.IsArchived}}<span class="ui large basic horizontal label">{{ctx.Locale.Tr "repo.desc.archived"}}</span>{{end}}
 				{{if .Org.Visibility.IsLimited}}<span class="ui large basic horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</span>{{end}}
 				{{if .Org.Visibility.IsPrivate}}<span class="ui large basic horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</span>{{end}}
 			</div>
 			<div class="flex-text-block">
 				{{if .EnableFeed}}
-					<a class="ui basic label button" href="{{.Org.HomeLink}}.rss" data-tooltip-content="{{ctx.Locale.Tr "rss_feed"}}">
-						{{svg "octicon-rss" 24}}
+					<a class="ui basic icon button" href="{{.Org.HomeLink}}.rss" data-tooltip-content="{{ctx.Locale.Tr "rss_feed"}}">
+						{{svg "octicon-rss"}}
 					</a>
 				{{end}}
 				{{if .IsSigned}}

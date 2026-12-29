@@ -28,6 +28,18 @@ const (
 // ReviewStateUnknown is an internal sentinel for unknown review state, not a valid API value.
 const ReviewStateUnknown = ""
 
+// DiffSide is the side of a diff in split view
+//
+// swagger:enum DiffSide
+type DiffSide string
+
+const (
+	// DiffSideLeft are deleted lines and the unchanged lines before them
+	DiffSideLeft DiffSide = "LEFT"
+	// DiffSideRight are added and unchanged lines
+	DiffSideRight DiffSide = "RIGHT"
+)
+
 // PullReview represents a pull request review
 type PullReview struct {
 	ID                int64           `json:"id"`
@@ -64,12 +76,29 @@ type PullReviewComment struct {
 	// swagger:strfmt date-time
 	Updated time.Time `json:"updated_at"`
 
-	Path         string `json:"path"`
-	CommitID     string `json:"commit_id"`
+	Path     string `json:"path"`
+	CommitID string `json:"commit_id"`
+	// the pull request head the comment was written on
 	OrigCommitID string `json:"original_commit_id"`
 	DiffHunk     string `json:"diff_hunk"`
-	LineNum      uint64 `json:"position"`
-	OldLineNum   uint64 `json:"original_position"`
+	// the line if it is on the right side, otherwise 0
+	LineNum uint64 `json:"position"`
+	// the line if it is on the left side, otherwise 0
+	OldLineNum uint64 `json:"original_position"`
+
+	// the last commented line in the current diff, null if the comment is outdated
+	Line *uint64  `json:"line"`
+	Side DiffSide `json:"side"`
+	// the first line of a multi-line comment, null for a single line or if the comment is outdated
+	StartLine *uint64 `json:"start_line"`
+	// null for a single line
+	StartSide *DiffSide `json:"start_side"`
+	// the last line the comment was written on
+	OriginalLine uint64 `json:"original_line"`
+	// the first line a multi-line comment was written on, null for a single line
+	OriginalStartLine *uint64 `json:"original_start_line"`
+	// the comment that started the conversation, only set on replies
+	InReplyToID int64 `json:"in_reply_to_id,omitzero"`
 
 	HTMLURL     string `json:"html_url"`
 	HTMLPullURL string `json:"pull_request_url"`
@@ -86,11 +115,20 @@ type CreatePullReviewOptions struct {
 // CreatePullReviewComment represent a review comment for creation api
 type CreatePullReviewComment struct {
 	// the tree path
+	// required: true
 	Path string `json:"path"`
 	Body string `json:"body"`
-	// if comment to old file line or 0
+	// the line to comment on, or the last one of a multi-line comment
+	Line uint32 `json:"line"`
+	// defaults to RIGHT
+	Side DiffSide `json:"side" binding:"In(LEFT,RIGHT)"`
+	// the first line of a multi-line comment
+	StartLine uint32 `json:"start_line"`
+	// defaults to side
+	StartSide DiffSide `json:"start_side" binding:"In(LEFT,RIGHT)"`
+	// alternative to line on the left side
 	OldLineNum int64 `json:"old_position"`
-	// if comment to new file line or 0
+	// alternative to line on the right side
 	NewLineNum int64 `json:"new_position"`
 }
 
@@ -103,6 +141,12 @@ type CreatePullReviewCommentReplyOptions struct {
 type SubmitPullReviewOptions struct {
 	Event ReviewStateType `json:"event"`
 	Body  string          `json:"body"`
+}
+
+// UpdatePullReviewOptions are options to update the body of a submitted pull request review
+type UpdatePullReviewOptions struct {
+	// required: true
+	Body string `json:"body" binding:"Required"`
 }
 
 // DismissPullReviewOptions are options to dismiss a pull request review

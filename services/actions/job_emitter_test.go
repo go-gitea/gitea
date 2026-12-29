@@ -92,6 +92,15 @@ func Test_jobStatusResolver_Resolve(t *testing.T) {
 			want: map[int64]actions_model.Status{3: actions_model.StatusWaiting},
 		},
 		{
+			name: "`if` reads the result of a need finished in an earlier round",
+			jobs: actions_model.ActionJobList{
+				{ID: 1, JobID: "a", Status: actions_model.StatusFailure},
+				{ID: 2, JobID: "b", Status: actions_model.StatusBlocked, Needs: []string{"a"}},
+				{ID: 3, JobID: "c", Status: actions_model.StatusBlocked, Needs: []string{"b"}, WorkflowPayload: []byte(`jobs: {c: {if: "${{ always() && needs.b.result == 'skipped' }}"}}`)},
+			},
+			want: map[int64]actions_model.Status{2: actions_model.StatusSkipped, 3: actions_model.StatusWaiting},
+		},
+		{
 			name: "loop need",
 			jobs: actions_model.ActionJobList{
 				{ID: 1, JobID: "1", Status: actions_model.StatusPending, Needs: []string{"3"}},
@@ -182,6 +191,23 @@ jobs:
 			},
 			want: map[int64]actions_model.Status{2: actions_model.StatusFailure},
 			note: "Error when evaluating `runs-on` for job `job2`.",
+		},
+		{
+			name: "invalid outputs of a reusable workflow fail the job with an annotation",
+			jobs: actions_model.ActionJobList{
+				{ID: 1, RepoID: 1, JobID: "job1", Status: actions_model.StatusSuccess, IsReusableCaller: true, IsExpanded: true, ReusableWorkflowContent: []byte(`on: {workflow_call: {outputs: {bad: {value: "${{ fromJSON('x') }}"}}}}`)},
+				{ID: 2, RepoID: 1, JobID: "job2", Status: actions_model.StatusBlocked, Needs: []string{"job1"}, WorkflowPayload: []byte("jobs: {job2: {if: always()}}")},
+			},
+			want: map[int64]actions_model.Status{2: actions_model.StatusFailure},
+			note: "Error when evaluating `needs` for job `job2`.",
+		},
+		{
+			name: "missing outputs of a failed reusable workflow are empty",
+			jobs: actions_model.ActionJobList{
+				{ID: 1, RepoID: 1, JobID: "job1", Status: actions_model.StatusFailure, IsReusableCaller: true, IsExpanded: true, ReusableWorkflowContent: []byte("on: {workflow_call: {outputs: {bad: {value: '${{ fromJSON(jobs.x.outputs.y) }}'}}}}")},
+				{ID: 2, RepoID: 1, JobID: "job2", Status: actions_model.StatusBlocked, Needs: []string{"job1"}, WorkflowPayload: []byte("jobs: {job2: {if: failure(), runs-on: ubuntu-latest}}")},
+			},
+			want: map[int64]actions_model.Status{2: actions_model.StatusWaiting},
 		},
 		{
 			name: "max-parallel: a freed slot promotes the lowest blocked job id",
@@ -332,6 +358,11 @@ jobs:
 			got, err := r.Resolve(ctx)
 			require.NoError(t, err)
 			assert.Equal(t, want, got)
+			for id, status := range want {
+				if status.IsFailure() {
+					assert.NotZero(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: id}).Stopped)
+				}
+			}
 			if tt.note != "" {
 				summaries, err := actions_model.ListActionRunJobSummaries(ctx, 1, runID, attemptID, 0)
 				require.NoError(t, err)
@@ -348,11 +379,13 @@ func Test_cancelFailedMatrixSiblings(t *testing.T) {
 		name            string
 		failFast        bool
 		continueOnError bool
+		sourceTaskID    int64
 		wantCancelled   bool
 	}{
 		{name: "fail fast cancels a queued combination", failFast: true, wantCancelled: true},
 		{name: "disabled fail fast keeps a queued combination", failFast: false},
 		{name: "continued failure keeps a queued combination", failFast: true, continueOnError: true},
+		{name: "failure carried over by a rerun keeps a queued combination", failFast: true, sourceTaskID: 7},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -363,7 +396,7 @@ func Test_cancelFailedMatrixSiblings(t *testing.T) {
 			_, err := db.Exec(ctx, "UPDATE `action_run` SET latest_attempt_id = ? WHERE id = ?", attempt.ID, run.ID)
 			require.NoError(t, err)
 			jobs := actions_model.ActionJobList{
-				{RunID: run.ID, RunAttemptID: attempt.ID, RepoID: 1, OwnerID: 1, JobID: "matrix", Status: actions_model.StatusFailure, ContinueOnError: test.continueOnError, WorkflowPayload: fmt.Appendf(nil, "jobs: {matrix: {strategy: {fail-fast: %t}}}", test.failFast)},
+				{RunID: run.ID, RunAttemptID: attempt.ID, RepoID: 1, OwnerID: 1, JobID: "matrix", Status: actions_model.StatusFailure, ContinueOnError: test.continueOnError, SourceTaskID: test.sourceTaskID, WorkflowPayload: fmt.Appendf(nil, "jobs: {matrix: {strategy: {fail-fast: %t}}}", test.failFast)},
 				{RunID: run.ID, RunAttemptID: attempt.ID, RepoID: 1, OwnerID: 1, JobID: "matrix", Status: actions_model.StatusWaiting},
 			}
 			for _, job := range jobs {

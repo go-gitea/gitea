@@ -14,29 +14,65 @@ import (
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
+	"gitea.dev/services/mailer"
 
 	"xorm.io/builder"
 )
 
+func GetUserForCollaboration(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, name string) (*user_model.User, bool, error) {
+	user, err := user_model.GetUserByName(ctx, name)
+	if err != nil {
+		return nil, false, err
+	}
+	isCollaborator, err := repo_model.IsCollaborator(ctx, repo.ID, user.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	if !isCollaborator && user.ID != repo.OwnerID && !user_model.IsUserVisibleToViewer(ctx, user, doer) {
+		return nil, false, user_model.ErrUserNotExist{Name: name}
+	}
+	return user, isCollaborator, nil
+}
+
 func AddOrUpdateCollaborator(ctx context.Context, repo *repo_model.Repository, u *user_model.User, mode perm.AccessMode) error {
+	_, err := addOrUpdateCollaborator(ctx, repo, u, mode)
+	return err
+}
+
+// AddOrUpdateCollaboratorWithNotify also emails the user if they were not a collaborator before
+func AddOrUpdateCollaboratorWithNotify(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, u *user_model.User, mode perm.AccessMode) error {
+	added, err := addOrUpdateCollaborator(ctx, repo, u, mode)
+	if err != nil {
+		return err
+	}
+	if added && setting.Service.EnableNotifyMail {
+		mailer.SendCollaboratorMail(u, doer, repo)
+	}
+	return nil
+}
+
+func addOrUpdateCollaborator(ctx context.Context, repo *repo_model.Repository, u *user_model.User, mode perm.AccessMode) (added bool, err error) {
 	// Only allow valid access modes, read, write and admin
 	// Keep in mind: do not allow "owner" here: because "admin" user can update collaborators but not make dangerous operations.
 	// If the "admin" user updates a user to "owner", then it means that the admin user can use owner permission, which is not expected.
 	if mode < perm.AccessModeRead || mode > perm.AccessModeAdmin {
-		return perm.ErrInvalidAccessMode
+		return false, perm.ErrInvalidAccessMode
 	}
 
 	if err := repo.LoadOwner(ctx); err != nil {
-		return err
+		return false, err
 	}
 
 	if user_model.IsUserBlockedBy(ctx, u, repo.OwnerID) || user_model.IsUserBlockedBy(ctx, repo.Owner, u.ID) {
-		return user_model.ErrBlockedUser
+		return false, user_model.ErrBlockedUser
 	}
 
-	added, updated := false, false
+	updated := false
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		collaboration, has, err := db.Get[repo_model.Collaboration](ctx, builder.Eq{
 			"repo_id": repo.ID,
@@ -46,7 +82,7 @@ func AddOrUpdateCollaborator(ctx context.Context, repo *repo_model.Repository, u
 			return err
 		} else if has {
 			if collaboration.Mode == mode {
-				return nil
+				return access_model.RecalculateUserAccess(ctx, repo, u)
 			}
 			if _, err = db.GetEngine(ctx).
 				Where("repo_id=?", repo.ID).
@@ -69,9 +105,9 @@ func AddOrUpdateCollaborator(ctx context.Context, repo *repo_model.Repository, u
 			added = true
 		}
 
-		return access_model.RecalculateUserAccess(ctx, repo, u.ID)
+		return access_model.RecalculateUserAccess(ctx, repo, u)
 	}); err != nil {
-		return err
+		return false, err
 	}
 
 	switch {
@@ -81,7 +117,7 @@ func AddOrUpdateCollaborator(ctx context.Context, repo *repo_model.Repository, u
 		audit.Record(ctx, audit_model.RepositoryCollaboratorAccess, repo, "collaborator", u.Name, "access_mode", mode.ToString())
 	}
 
-	return nil
+	return added, nil
 }
 
 // DeleteCollaboration removes collaboration relation between the user and repository.
@@ -112,7 +148,7 @@ func deleteCollaboration(ctx context.Context, repo *repo_model.Repository, colla
 			return err
 		}
 
-		if err = ReconsiderWatches(ctx, repo, collaborator); err != nil {
+		if err = ReconsiderWatches(ctx, repo, collaborator); err != nil || collaborator.IsOrganization() { // organizations can't be assignees
 			return err
 		}
 
@@ -130,14 +166,16 @@ func deleteCollaboration(ctx context.Context, repo *repo_model.Repository, colla
 }
 
 func ReconsiderRepoIssuesAssignee(ctx context.Context, repo *repo_model.Repository, user *user_model.User) error {
-	if canAssigned, err := access_model.CanBeAssigned(ctx, user, repo); err != nil || canAssigned {
-		return err
-	}
+	for _, isPull := range []bool{true, false} { // whoever can be assigned to pull requests can be assigned to issues too
+		if canAssigned, err := access_model.CanBeAssigned(ctx, user, repo, util.Iif(isPull, unit.TypePullRequests, unit.TypeIssues)); err != nil || canAssigned {
+			return err
+		}
 
-	if _, err := db.GetEngine(ctx).Where(builder.Eq{"assignee_id": user.ID}).
-		In("issue_id", builder.Select("id").From("issue").Where(builder.Eq{"repo_id": repo.ID})).
-		Delete(&issues_model.IssueAssignees{}); err != nil {
-		return fmt.Errorf("Could not delete assignee[%d] %w", user.ID, err)
+		if _, err := db.GetEngine(ctx).Where(builder.Eq{"assignee_id": user.ID}).
+			In("issue_id", builder.Select("id").From("issue").Where(builder.Eq{"repo_id": repo.ID, "is_pull": isPull})).
+			Delete(&issues_model.IssueAssignees{}); err != nil {
+			return fmt.Errorf("Could not delete assignee[%d] %w", user.ID, err)
+		}
 	}
 	return nil
 }

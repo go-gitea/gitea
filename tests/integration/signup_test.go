@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -17,14 +18,18 @@ import (
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
 	"gitea.dev/routers"
+	"gitea.dev/services/mailer"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSignup(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	defer test.MockVariableValue(&setting.Service.EnableCaptcha, false)()
+	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 
 	req := NewRequestWithValues(t, "POST", "/user/sign_up", map[string]string{
 		"user_name": "exampleUser",
@@ -33,6 +38,7 @@ func TestSignup(t *testing.T) {
 		"retype":    "examplePassword!1",
 	})
 	MakeRequest(t, req, http.StatusSeeOther)
+	unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserCreate, ActorName: "exampleUser", ScopeName: "exampleUser"})
 
 	// should be able to view new user's page
 	req = NewRequest(t, "GET", "/exampleUser")
@@ -125,6 +131,7 @@ func TestSignupEmailValidation(t *testing.T) {
 func TestSignupEmailActive(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
+	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 
 	// try to sign up and send the activation email
 	req := NewRequestWithValues(t, "POST", "/user/sign_up", map[string]string{
@@ -152,6 +159,7 @@ func TestSignupEmailActive(t *testing.T) {
 	email := unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{Email: "email-changed@example.com"})
 	assert.False(t, email.IsActivated)
 	assert.True(t, email.IsPrimary)
+	unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserEmailPrimaryChange, ScopeID: user.ID})
 
 	// generate an activation code from lower-cased email
 	activationCode := user_model.GenerateUserTimeLimitCode(&user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeActivateAccount}, user)
@@ -184,4 +192,48 @@ func TestSignupEmailActive(t *testing.T) {
 	assert.Equal(t, "/", test.RedirectURL(resp))
 	user = unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "Test-User-1"})
 	assert.True(t, user.IsActive)
+	unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserActive, ScopeID: user.ID, ActorID: user.ID})
+	assert.False(t, mailer.IsVerificationMailCooldownActive(user))
+
+	t.Run("Deactivated", func(t *testing.T) {
+		code := user_model.GenerateUserTimeLimitCode(&user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeActivateAccount}, user)
+		assertProhibited := func(t *testing.T) {
+			for _, req := range []*RequestWrapper{
+				NewRequest(t, "GET", "/user/activate"),
+				NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"change_email": "email-unconfirmed@example.com"}),
+				NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"code": code, "password": "password1"}),
+			} {
+				assert.Contains(t, session.MakeRequest(t, req, http.StatusOK).Body.String(), "Sign-In Prohibited")
+			}
+		}
+		for _, confirmed := range []bool{true, false} {
+			require.NoError(t, user_service.UpdateUser(t.Context(), user, &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromValue(true)}))
+			_, err := db.Exec(t.Context(), "UPDATE email_address SET is_activated=? WHERE uid=?", confirmed, user.ID)
+			require.NoError(t, err)
+			require.NoError(t, user_service.UpdateUser(t.Context(), user, &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromValue(false)}))
+			assertProhibited(t)
+			assert.Equal(t, confirmed, unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{UID: user.ID}).IsActivated)
+		}
+
+		require.NoError(t, user_model.DeleteUserSetting(t.Context(), user.ID, user_model.SettingsKeyAccountDeactivated))
+		_, err := db.Exec(t.Context(), "UPDATE email_address SET is_activated=? WHERE uid=?", true, user.ID)
+		require.NoError(t, err)
+		assertProhibited(t)
+	})
+
+	t.Run("EmailDeactivated", func(t *testing.T) {
+		setEmail := func(activate bool) {
+			require.NoError(t, user_model.ActivateUserEmail(t.Context(), user.ID, user.Email, activate))
+		}
+		require.NoError(t, user_service.UpdateUser(t.Context(), user, &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromValue(true)}))
+		require.NoError(t, user_service.UpdateUser(t.Context(), user, &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromValue(false)}))
+		setEmail(false)
+		assert.Contains(t, session.MakeRequest(t, NewRequest(t, "GET", "/user/activate"), http.StatusOK).Body.String(), "Sign-In Prohibited")
+		setEmail(true)
+		setEmail(false)
+		user = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: user.ID})
+		code := user_model.GenerateUserTimeLimitCode(&user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeActivateAccount}, user)
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"code": code, "password": "password1"}), http.StatusSeeOther)
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: user.ID}).IsActive)
+	})
 }

@@ -4,18 +4,98 @@
 package repo
 
 import (
+	"net/http"
+	"slices"
+
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
-	access_model "gitea.dev/models/perm/access"
+	issue_indexer "gitea.dev/modules/indexer/issues"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	"gitea.dev/routers/common"
 	"gitea.dev/services/context"
+	"gitea.dev/services/convert"
 )
+
+// getReadableDependency returns the same error for an issue the doer can't read as for a missing one
+func getReadableDependency(ctx *context.Context, issueID int64) (*issues_model.Issue, error) {
+	dep, err := issues_model.GetIssueByID(ctx, issueID)
+	if err != nil {
+		return nil, err
+	}
+	if err := dep.LoadRepo(ctx); err != nil {
+		return nil, err
+	}
+	perm, err := ctx.DoerRepoPermission(dep.Repo)
+	if err != nil {
+		return nil, err
+	}
+	if !perm.CanReadIssuesOrPulls(dep.IsPull) {
+		return nil, issues_model.ErrIssueNotExist{ID: issueID}
+	}
+	return dep, nil
+}
+
+// IssueDependencyCandidates searches the open issues and pull requests that can be added as a dependency of the issue
+func IssueDependencyCandidates(ctx *context.Context) {
+	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if !ctx.Repo.CanCreateIssueDependencies(ctx, ctx.Doer, issue.IsPull) {
+		ctx.NotFound()
+		return
+	}
+
+	excludedIDs, err := issues_model.GetLinkedDependencyIssueIDs(ctx, issue.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	excludedIDs = append(excludedIDs, issue.ID)
+
+	repoIDs := []int64{ctx.Repo.Repository.ID}
+	isPull, _ := common.ParseIssueFilterTypeIsPullWithPermission(ctx.Repo.Permission, "")
+	if setting.Service.AllowCrossRepositoryDependencies {
+		repoIDs, _, err = common.SearchIssuesRepoIDs(ctx, common.SearchIssuesRepoIDsOptions{
+			Doer:      ctx.Doer,
+			OwnerName: ctx.Repo.Repository.OwnerName,
+			IsPull:    isPull,
+		})
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
+
+	ids, _, err := issue_indexer.SearchIssues(ctx, &issue_indexer.SearchOptions{
+		Paginator: &db.ListOptions{PageSize: setting.UI.IssuePagingNum + len(excludedIDs)}, // the indexers can't exclude issues
+		Keyword:   ctx.FormTrim("q"),
+		RepoIDs:   repoIDs,
+		IsPull:    isPull,
+		IsClosed:  optional.Some(false),
+		SortBy:    issue_indexer.SortByCreatedDesc,
+	})
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ids = slices.DeleteFunc(ids, func(id int64) bool { return slices.Contains(excludedIDs, id) })
+	issues, err := common.GetSearchedIssues(ctx, ctx.Doer, ids[:min(len(ids), setting.UI.IssuePagingNum)])
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.JSON(http.StatusOK, convert.ToIssueList(ctx, ctx.Doer, issues))
+}
 
 // AddDependency adds new dependencies
 func AddDependency(ctx *context.Context) {
 	issueIndex := ctx.PathParamInt64("index")
 	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, issueIndex)
 	if err != nil {
-		ctx.ServerError("GetIssueByIndex", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -28,14 +108,17 @@ func AddDependency(ctx *context.Context) {
 	depID := ctx.FormInt64("newDependency")
 
 	if err = issue.LoadRepo(ctx); err != nil {
-		ctx.ServerError("LoadRepo", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	// Dependency
-	dep, err := issues_model.GetIssueByID(ctx, depID)
-	if err != nil {
+	dep, err := getReadableDependency(ctx, depID)
+	if issues_model.IsErrIssueNotExist(err) {
 		ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_dep_issue_not_exist"))
+		return
+	} else if err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -45,18 +128,8 @@ func AddDependency(ctx *context.Context) {
 			ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_dep_not_same_repo"))
 			return
 		}
-		if err := dep.LoadRepo(ctx); err != nil {
-			ctx.ServerError("loadRepo", err)
-			return
-		}
-		// Can ctx.Doer read issues in the dep repo?
-		depRepoPerm, err := access_model.GetDoerRepoPermission(ctx, dep.Repo, ctx.Doer)
-		if err != nil {
-			ctx.ServerError("GetDoerRepoPermission", err)
-			return
-		}
-		if !depRepoPerm.CanReadIssuesOrPulls(dep.IsPull) {
-			ctx.JSONError(ctx.Locale.TrString("error.permission_denied"))
+		if issue.Repo.OwnerID != dep.Repo.OwnerID {
+			ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_dep_not_same_owner"))
 			return
 		}
 	}
@@ -75,7 +148,7 @@ func AddDependency(ctx *context.Context) {
 		ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_cannot_create_circular"))
 		return
 	} else if err != nil {
-		ctx.ServerError("CreateOrUpdateIssueDependency", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.JSONOK()
@@ -86,7 +159,7 @@ func RemoveDependency(ctx *context.Context) {
 	issueIndex := ctx.PathParamInt64("index")
 	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, issueIndex)
 	if err != nil {
-		ctx.ServerError("GetIssueByIndex", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -99,7 +172,7 @@ func RemoveDependency(ctx *context.Context) {
 	depID := ctx.FormInt64("removeDependencyID")
 
 	if err = issue.LoadRepo(ctx); err != nil {
-		ctx.ServerError("LoadRepo", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -118,30 +191,13 @@ func RemoveDependency(ctx *context.Context) {
 		return
 	}
 
-	// Dependency
-	dep, err := issues_model.GetIssueByID(ctx, depID)
-	if err != nil {
-		ctx.ServerError("GetIssueByID", err)
-		return
-	}
-
 	// Existing cross-repo dependencies must remain removable even when
 	// AllowCrossRepositoryDependencies is disabled, so only enforce that the
-	// doer can read the dependency's repository.
-	if issue.RepoID != dep.RepoID {
-		if err := dep.LoadRepo(ctx); err != nil {
-			ctx.ServerError("loadRepo", err)
-			return
-		}
-		depRepoPerm, err := access_model.GetDoerRepoPermission(ctx, dep.Repo, ctx.Doer)
-		if err != nil {
-			ctx.ServerError("GetDoerRepoPermission", err)
-			return
-		}
-		if !depRepoPerm.CanReadIssuesOrPulls(dep.IsPull) {
-			ctx.JSONError(ctx.Locale.TrString("error.permission_denied"))
-			return
-		}
+	// doer can read the dependency.
+	dep, err := getReadableDependency(ctx, depID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
 
 	err = issues_model.RemoveIssueDependency(ctx, ctx.Doer, issue, dep, depType)
@@ -149,7 +205,7 @@ func RemoveDependency(ctx *context.Context) {
 		ctx.JSONError(ctx.Tr("repo.issues.dependency.add_error_dep_not_exist"))
 		return
 	} else if err != nil {
-		ctx.ServerError("RemoveIssueDependency", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.JSONOK()

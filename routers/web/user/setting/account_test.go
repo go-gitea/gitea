@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/contexttest"
@@ -81,9 +82,9 @@ func TestChangePassword(t *testing.T) {
 		},
 	} {
 		t.Run(req.OldPassword+"__"+req.NewPassword, func(t *testing.T) {
-			unittest.PrepareTestEnv(t)
+			assert.NoError(t, unittest.PrepareTestDatabase())
 			setting.PasswordComplexity = req.PasswordComplexity
-			ctx, _ := contexttest.MockContext(t, "user/settings/security")
+			ctx, _ := contexttest.MockContext(t, "user/settings/security", contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid")})
 			contexttest.LoadUser(t, ctx, 2)
 			contexttest.LoadRepo(t, ctx, 1)
 

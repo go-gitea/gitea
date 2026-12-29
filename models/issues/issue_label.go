@@ -82,36 +82,6 @@ func RemoveDuplicateExclusiveIssueLabels(ctx context.Context, issue *Issue, labe
 	return nil
 }
 
-// NewIssueLabel creates a new issue-label relation.
-func NewIssueLabel(ctx context.Context, issue *Issue, label *Label, doer *user_model.User) (err error) {
-	if HasIssueLabel(ctx, issue.ID, label.ID) {
-		return nil
-	}
-
-	return db.WithTx(ctx, func(ctx context.Context) error {
-		if err = issue.LoadRepo(ctx); err != nil {
-			return err
-		}
-
-		// Do NOT add invalid labels
-		if issue.RepoID != label.RepoID && issue.Repo.OwnerID != label.OrgID {
-			return nil
-		}
-
-		if err = RemoveDuplicateExclusiveIssueLabels(ctx, issue, label, doer); err != nil {
-			return nil
-		}
-
-		if err = newIssueLabel(ctx, issue, label, doer); err != nil {
-			return err
-		}
-
-		issue.isLabelsLoaded = false
-		issue.Labels = nil
-		return issue.LoadLabels(ctx)
-	})
-}
-
 // newIssueLabels add labels to an issue. It will check if the labels are valid for the issue
 func newIssueLabels(ctx context.Context, issue *Issue, labels []*Label, doer *user_model.User) (err error) {
 	if err = issue.LoadRepo(ctx); err != nil {
@@ -313,6 +283,7 @@ func clearIssueLabels(ctx context.Context, issue *Issue, doer *user_model.User) 
 			return fmt.Errorf("removeLabel: %w", err)
 		}
 	}
+	issue.Labels = nil
 
 	return nil
 }
@@ -435,6 +406,7 @@ func ReplaceIssueLabels(ctx context.Context, issue *Issue, labels []*Label, doer
 			}
 		}
 
+		issue.isLabelsLoaded = false
 		issue.Labels = nil
 		return issue.LoadLabels(ctx)
 	})

@@ -25,39 +25,37 @@ import (
 
 var _ Method = &OAuth2{}
 
-// GetOAuthAccessTokenScopeAndUserID returns access token scope, user id and the
-// grant the token was issued for.
-func GetOAuthAccessTokenScopeAndUserID(ctx context.Context, accessToken string) (_ auth_model.AccessTokenScope, userID, grantID int64) {
-	var accessTokenScope auth_model.AccessTokenScope
+// parseOAuthAccessToken returns the user id (0 if the token is not valid) and the doer data of an OAuth2 access token
+func parseOAuthAccessToken(ctx context.Context, accessToken string) (userID int64, _ user_model.ExtDoerData) {
 	if !setting.OAuth2.Enabled {
-		return accessTokenScope, 0, 0
+		return 0, nil
 	}
 
 	// JWT tokens require a ".", if the token isn't like that, return early
 	if !strings.Contains(accessToken, ".") {
-		return accessTokenScope, 0, 0
+		return 0, nil
 	}
 
 	token, err := oauth2_provider.ParseToken(accessToken, oauth2_provider.DefaultSigningKey)
 	if err != nil {
 		log.Trace("oauth2.ParseToken: %v", err)
-		return accessTokenScope, 0, 0
+		return 0, nil
 	}
 	var grant *auth_model.OAuth2Grant
 	if grant, err = auth_model.GetOAuth2GrantByID(ctx, token.GrantID); err != nil || grant == nil {
-		return accessTokenScope, 0, 0
+		return 0, nil
 	}
 	if token.Kind != oauth2_provider.KindAccessToken {
-		return accessTokenScope, 0, 0
+		return 0, nil
 	}
 	if token.ExpiresAt.Before(time.Now()) || token.IssuedAt.After(time.Now()) {
-		return accessTokenScope, 0, 0
+		return 0, nil
 	}
-	accessTokenScope = oauth2_provider.GrantAdditionalScopes(grant.Scope)
-	return accessTokenScope, grant.UserID, grant.ID
+	accessTokenScope := oauth2_provider.GrantAdditionalScopes(grant.Scope)
+	return grant.UserID, user_model.NewTokenExtDoerData(user_model.CredentialOAuth2Grant, grant.ID, accessTokenScope, timeutil.TimeStamp(token.ExpiresAt.Unix()))
 }
 
-// CheckTaskIsRunning verifies that the TaskID corresponds to a running task
+// CheckTaskIsRunning also accepts cancelling tasks, their cleanup steps still need access
 func CheckTaskIsRunning(ctx context.Context, taskID int64) bool {
 	// Verify the task exists
 	task, err := actions_model.GetTaskByID(ctx, taskID)
@@ -65,8 +63,7 @@ func CheckTaskIsRunning(ctx context.Context, taskID int64) bool {
 		return false
 	}
 
-	// Verify that it's running
-	return task.Status == actions_model.StatusRunning
+	return task.Status.In(actions_model.StatusRunning, actions_model.StatusCancelling)
 }
 
 // OAuth2 implements the Auth interface and authenticates requests
@@ -82,18 +79,19 @@ func (o *OAuth2) Name() string {
 // parseToken returns the token from request, and a boolean value
 // representing whether the token exists or not
 func parseToken(req *http.Request) (string, bool) {
-	_ = req.ParseForm()
-	if !setting.DisableQueryAuthToken {
-		// Check token.
-		if token := req.Form.Get("token"); token != "" {
-			return token, true
+	if strings.Contains(req.URL.RawQuery, "token=") {
+		// only parse the legacy query parameters if the query parameters contain "token=" (also includes "access_token=")
+		queryParams := req.URL.Query()
+		if !setting.DisableQueryAuthToken {
+			if token := queryParams.Get("token"); token != "" {
+				return token, true
+			}
+			if token := queryParams.Get("access_token"); token != "" {
+				return token, true
+			}
+		} else if queryParams.Get("token") != "" || queryParams.Get("access_token") != "" {
+			log.Warn("API token sent in query string but DISABLE_QUERY_AUTH_TOKEN=true")
 		}
-		// Check access token.
-		if token := req.Form.Get("access_token"); token != "" {
-			return token, true
-		}
-	} else if req.Form.Get("token") != "" || req.Form.Get("access_token") != "" {
-		log.Warn("API token sent in query string but DISABLE_QUERY_AUTH_TOKEN=true")
 	}
 
 	// check header token
@@ -118,12 +116,12 @@ func (o *OAuth2) userFromToken(ctx context.Context, tokenSHA string) (*user_mode
 		}
 
 		// Otherwise, check if this is an OAuth access token
-		accessTokenScope, uid, grantID := GetOAuthAccessTokenScopeAndUserID(ctx, tokenSHA)
+		uid, extDoerData := parseOAuthAccessToken(ctx, tokenSHA)
 		user, err := user_model.GetUserByID(ctx, uid)
 		if err != nil || !user.IsIndividual() {
 			return nil, err
 		}
-		user.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialOAuth2Grant, grantID, accessTokenScope)
+		user.ExtDoerData = extDoerData
 		return user, nil
 	}
 	t, err := auth_model.GetAccessTokenBySHA(ctx, tokenSHA)
@@ -138,15 +136,14 @@ func (o *OAuth2) userFromToken(ctx context.Context, tokenSHA string) (*user_mode
 		return nil, err
 	}
 
-	t.UpdatedUnix = timeutil.TimeStampNow()
-	if err = auth_model.UpdateAccessToken(ctx, t); err != nil {
-		log.Error("UpdateAccessToken: %v", err)
+	if err = auth_model.TouchAccessToken(ctx, t); err != nil {
+		log.Error("userFromToken: %v", err)
 	}
 	user, err := user_model.GetUserByID(ctx, t.UID)
 	if err != nil {
 		return nil, err
 	}
-	user.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, t.ID, t.Scope)
+	user.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, t.ID, t.Scope, t.ExpiresUnix)
 	return user, nil
 }
 

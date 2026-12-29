@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -113,7 +114,7 @@ func TestAgitPullPush(t *testing.T) {
 				assert.NoError(t, err)
 
 				// create PR via agit
-				err = gitcmd.NewCommand(testCase.pushArgs...).WithDir(dstPath).Run(t.Context())
+				err = gitcmd.NewCommand(testCase.pushArgs...).WithDir(dstPath).RunWithStderr(t.Context())
 				assert.NoError(t, err)
 
 				// check pull request exist
@@ -132,14 +133,14 @@ func TestAgitPullPush(t *testing.T) {
 					// push 2
 					err = gitcmd.NewCommand("push", "origin", "HEAD:refs/for/master/test-agit-push").
 						WithDir(dstPath).
-						Run(t.Context())
+						RunWithStderr(t.Context())
 					assert.NoError(t, err)
 					pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, Flow: issues_model.PullRequestFlowAGit, HeadBranch: "user2/test-agit-push"})
 					assert.Equal(t, 0, pr.CommitsBehind)
 					assert.Equal(t, 2, pr.CommitsAhead)
 
 					// reset to first commit
-					err = gitcmd.NewCommand("reset", "--hard", "HEAD~1").WithDir(dstPath).Run(t.Context())
+					err = gitcmd.NewCommand("reset", "--hard", "HEAD~1").WithDir(dstPath).RunWithStderr(t.Context())
 					assert.NoError(t, err)
 
 					// test force push without confirm
@@ -153,8 +154,13 @@ func TestAgitPullPush(t *testing.T) {
 					// test force push with confirm
 					err = gitcmd.NewCommand("push", "origin", "HEAD:refs/for/master/test-agit-push", "-o", "force-push").
 						WithDir(dstPath).
-						Run(t.Context())
+						RunWithStderr(t.Context())
 					assert.NoError(t, err)
+
+					_, stderr, _ = gitcmd.NewCommand("push", "origin", "HEAD:refs/for/no-such-branch/test-agit-push").
+						WithDir(dstPath).
+						RunStdString(t.Context())
+					assert.Contains(t, stderr, "Unexpected ref: refs/for/no-such-branch/test-agit-push")
 				} else {
 					// Get initial commit ID for the review
 					initialCommitID := pr.HeadCommitID
@@ -172,6 +178,11 @@ func TestAgitPullPush(t *testing.T) {
 					})
 					assert.NoError(t, err)
 					assert.False(t, review.Stale, "New review should not be stale")
+					codeComment := &issues_model.Comment{
+						Type: issues_model.CommentTypeCode, PosterID: reviewer.ID, IssueID: pr.IssueID, ReviewID: review.ID, TreePath: "README.md", Line: 1,
+						CommentMetaData: &issues_model.CommentMetaData{CodeCommitID: "65f1bf27bc3bf70f64657658635e66094edbcb4d"},
+					}
+					assert.NoError(t, db.Insert(t.Context(), codeComment))
 
 					// Verify review exists and is not stale
 					reviews, err := issues_model.FindReviews(t.Context(), issues_model.FindReviewOptions{
@@ -188,7 +199,7 @@ func TestAgitPullPush(t *testing.T) {
 
 					err = gitcmd.NewCommand("push", "origin", "HEAD:refs/for/master/test-agit-review").
 						WithDir(dstPath).
-						Run(t.Context())
+						RunWithStderr(t.Context())
 					assert.NoError(t, err)
 
 					// Reload PR to get updated commit ID
@@ -220,6 +231,7 @@ func TestAgitPullPush(t *testing.T) {
 					assert.Len(t, reviews, 1)
 
 					assert.True(t, reviews[0].Stale, "Review should be marked as stale after AGit PR update")
+					assert.Equal(t, updatedCommitID, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: codeComment.ID}).CodeCommitID())
 
 					// The review commit ID should remain the same (pointing to the original commit)
 					assert.Equal(t, initialCommitID, reviews[0].CommitID, "Review commit ID should remain unchanged and point to original commit")

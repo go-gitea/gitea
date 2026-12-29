@@ -4,13 +4,17 @@
 package attachment
 
 import (
+	"context"
+	"io"
 	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/base"
+	"gitea.dev/modules/storage"
 
 	_ "gitea.dev/models/actions"
 
@@ -21,25 +25,46 @@ func TestMain(m *testing.M) {
 	unittest.MainTest(m)
 }
 
+type readerFunc func(p []byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
 func TestUploadAttachment(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 
-	fPath := "./attachment_test.go"
-	f, err := os.Open(fPath)
-	assert.NoError(t, err)
-	defer f.Close()
-
+	content := "attachment content"
 	attach, err := NewAttachment(t.Context(), &repo_model.Attachment{
 		RepoID:     1,
 		UploaderID: user.ID,
-		Name:       filepath.Base(fPath),
-	}, f, -1)
+		Name:       "attachment.txt",
+	}, strings.NewReader(content), -1)
 	assert.NoError(t, err)
 
 	attachment, err := repo_model.GetAttachmentByUUID(t.Context(), attach.UUID)
 	assert.NoError(t, err)
 	assert.Equal(t, user.ID, attachment.UploaderID)
 	assert.Equal(t, int64(0), attachment.DownloadCount)
+	assert.Equal(t, base.EncodeSha256(content), attachment.HashSHA256)
+
+	t.Run("DatabaseWritableWhileFileIsRead", func(t *testing.T) {
+		file := readerFunc(func([]byte) (int, error) {
+			assert.NoError(t, attachment.IncreaseDownloadCount(t.Context()))
+			return 0, io.EOF
+		})
+		_, err := NewAttachment(t.Context(), &repo_model.Attachment{RepoID: 1, Name: "attachment.txt"}, file, -1)
+		assert.NoError(t, err)
+	})
+
+	t.Run("FileRemovedWhenInsertFails", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		attach := &repo_model.Attachment{RepoID: 1, Name: "attachment.txt"}
+		_, err := NewAttachment(ctx, attach, strings.NewReader(content), -1)
+		assert.ErrorIs(t, err, context.Canceled)
+		_, err = storage.Attachments.Stat(attach.RelativePath())
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
 }

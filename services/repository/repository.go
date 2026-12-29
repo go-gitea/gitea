@@ -7,18 +7,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	activities_model "gitea.dev/models/activities"
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/graceful"
@@ -28,17 +29,22 @@ import (
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
-	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/audit"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
 )
 
+// WebSearchCommitStatus is the latest commit status of a repository returned by web search
+type WebSearchCommitStatus struct {
+	State     commitstatus.CommitStatusState `json:"state"`
+	TargetURL string                         `json:"target_url"`
+}
+
 // WebSearchRepository represents a repository returned by web search
 type WebSearchRepository struct {
-	Repository               *structs.Repository     `json:"repository"`
-	LatestCommitStatus       *git_model.CommitStatus `json:"latest_commit_status"`
-	LocaleLatestCommitStatus string                  `json:"locale_latest_commit_status"`
+	Repository               *structs.Repository    `json:"repository"`
+	LatestCommitStatus       *WebSearchCommitStatus `json:"latest_commit_status"`
+	LocaleLatestCommitStatus string                 `json:"locale_latest_commit_status"`
 }
 
 // WebSearchResults results of a successful web search
@@ -162,22 +168,13 @@ func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private
 			}
 		}
 
-		// Create/Remove git-daemon-export-ok for git-daemon...
-		if err := CheckDaemonExportOK(ctx, repo); err != nil {
+		if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
 			return err
 		}
 
 		// If repo has become private, we need to set its actions to private, and clear stars and watches.
 		if private {
-			_, err = db.GetEngine(ctx).
-				Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true})
-			if err != nil {
-				return err
-			}
-			if err = repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
-				return err
-			}
-			if err = repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
+			if err = MakeRepoActivityPrivate(ctx, repo.ID); err != nil {
 				return err
 			}
 		}
@@ -229,34 +226,29 @@ func GetAttachmentLinkedTypeAndRepoID(ctx context.Context, a *repo_model.Attachm
 	return unit.TypeInvalid, 0, nil
 }
 
-// CheckDaemonExportOK creates/removes git-daemon-export-ok for git-daemon...
-func CheckDaemonExportOK(ctx context.Context, repo *repo_model.Repository) error {
+// RemoveLegacyDaemonExport revokes the anonymous access older Gitea versions granted to git-daemon, unless the repository is still public.
+func RemoveLegacyDaemonExport(ctx context.Context, repo *repo_model.Repository) error {
 	if err := repo.LoadOwner(ctx); err != nil {
 		return err
 	}
+	if !repo.IsPrivate && repo.Owner.Visibility.IsPublic() {
+		return nil
+	}
+	if err := git.RemoveRepoFileOrDir(ctx, repo, "git-daemon-export-ok"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("RemoveLegacyDaemonExport: %w", err)
+	}
+	return nil
+}
 
-	// Create/Remove git-daemon-export-ok for git-daemon...
-	daemonExportFile := `git-daemon-export-ok`
-	isExist, err := git.IsRepoFileExist(ctx, repo, daemonExportFile)
-	if err != nil {
-		log.Error("Unable to check if %s exists. Error: %v", daemonExportFile, err)
+// MakeRepoActivityPrivate hides the actions of a repository and removes its stars and watches, watchers could have lost access
+func MakeRepoActivityPrivate(ctx context.Context, repoID int64) error {
+	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true}); err != nil {
 		return err
 	}
-
-	isPublic := !repo.IsPrivate && repo.Owner.Visibility == structs.VisibleTypePublic
-	if !isPublic && isExist {
-		if err = git.RemoveRepoFileOrDir(ctx, repo, daemonExportFile); err != nil {
-			log.Error("Failed to remove %s: %v", daemonExportFile, err)
-		}
-	} else if isPublic && !isExist {
-		if f, err := git.CreateRepoFile(ctx, repo, daemonExportFile); err != nil {
-			log.Error("Failed to create %s: %v", daemonExportFile, err)
-		} else {
-			f.Close()
-		}
+	if err := repo_model.ClearRepoStars(ctx, repoID); err != nil {
+		return err
 	}
-
-	return nil
+	return repo_model.ClearRepoWatches(ctx, repoID)
 }
 
 // updateRepository updates a repository with db context
@@ -286,25 +278,12 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 
 		// If repo has become private, we need to set its actions to private.
 		if repo.IsPrivate {
-			_, err = e.Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{
-				IsPrivate: true,
-			})
-			if err != nil {
-				return err
-			}
-
-			if err = repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
-				return err
-			}
-
-			// watchers who lost access must not keep watching the now-private repo
-			if err = repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
+			if err = MakeRepoActivityPrivate(ctx, repo.ID); err != nil {
 				return err
 			}
 		}
 
-		// Create/Remove git-daemon-export-ok for git-daemon...
-		if err := CheckDaemonExportOK(ctx, repo); err != nil {
+		if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
 			return err
 		}
 
@@ -361,12 +340,4 @@ func CheckCreateRepository(ctx context.Context, doer, owner *user_model.User, na
 		return repo_model.ErrRepoFilesAlreadyExist{Uname: owner.Name, Name: name}
 	}
 	return nil
-}
-
-func AfterRepoArchived(ctx context.Context, repo *repo_model.Repository) {
-	if err := actions_service.CleanRepoScheduleTasks(ctx, repo); err != nil {
-		log.Error("CleanRepoScheduleTasks for archived repo %s: %v", repo.FullName(), err)
-	}
-	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-	audit.Record(ctx, audit_model.RepositoryArchive, repo)
 }

@@ -18,12 +18,10 @@ func OIDCWellKnown(ctx *context.Context) {
 		http.NotFound(ctx.Resp, ctx.Req)
 		return
 	}
-	jwtRegisteredClaims := oauth2_provider.NewJwtRegisteredClaimsFromUser("well-known", 0, nil)
-	oidcIssuer := jwtRegisteredClaims.Issuer // use the consistent issuer from the JWT registered claims
 	oidcBaseUrl := strings.TrimSuffix(setting.AppURL, "/")
 
 	m := map[string]any{
-		"issuer":                 oidcIssuer,
+		"issuer":                 oauth2_provider.OIDCIssuer(),
 		"authorization_endpoint": oidcBaseUrl + "/login/oauth/authorize",
 		"token_endpoint":         oidcBaseUrl + "/login/oauth/access_token",
 		"jwks_uri":               oidcBaseUrl + "/login/oauth/keys",
@@ -60,10 +58,34 @@ func OIDCWellKnown(ctx *context.Context) {
 			"plain",
 			"S256",
 		},
-		"grant_types_supported": []string{
-			"authorization_code",
-			"refresh_token",
-		},
 	}
+	grantTypes := []string{"authorization_code", "refresh_token"}
+	if setting.OAuth2.EnableDeviceFlow {
+		m["device_authorization_endpoint"] = oidcBaseUrl + "/login/oauth/device_authorization"
+		grantTypes = append(grantTypes, "urn:ietf:params:oauth:grant-type:device_code")
+	}
+	m["grant_types_supported"] = grantTypes
 	ctx.JSON(http.StatusOK, m)
+}
+
+// OIDCWebfinger lets OIDC clients (e.g. Tailscale) discover the issuer, it never looks up the resource so it can't disclose users
+// https://openid.net/specs/openid-connect-discovery-1_0.html#IssuerDiscovery
+func OIDCWebfinger(ctx *context.Context) {
+	if !setting.OAuth2.Enabled {
+		http.NotFound(ctx.Resp, ctx.Req)
+		return
+	}
+	resource := ctx.FormTrim("resource")
+	if resource == "" {
+		ctx.HTTPError(http.StatusBadRequest)
+		return
+	}
+	ctx.Resp.Header().Set("Access-Control-Allow-Origin", "*")
+	ctx.JSON(http.StatusOK, map[string]any{
+		"subject": resource,
+		"links": []map[string]string{{
+			"rel":  "http://openid.net/specs/connect/1.0/issuer",
+			"href": oauth2_provider.OIDCIssuer(),
+		}},
+	})
 }

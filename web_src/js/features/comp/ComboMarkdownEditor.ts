@@ -12,7 +12,7 @@ import {renderPreviewPanelContent} from '../repo-editor.ts';
 import {toggleTasklistCheckbox} from '../../markup/tasklist.ts';
 import {easyMDEToolbarActions, type EasyMdeToolbarAction} from './EasyMDEToolbarActions.ts';
 import {showErrorToast} from '../../modules/toast.ts';
-import {POST} from '../../modules/fetch.ts';
+import {ExclusiveFetch} from '../../modules/fetch.ts';
 import {
   EventEditorContentChanged,
   initTextareaMarkdown,
@@ -26,11 +26,7 @@ import type EasyMDE from 'easymde';
 import type Dropzone from '@deltablot/dropzone';
 import {localUserSettings} from '../../modules/user-settings.ts';
 
-/**
- * validate if the given textarea is non-empty.
- * @param {HTMLTextAreaElement} textarea - The textarea element to be validated.
- * @returns {boolean} returns true if validation succeeded.
- */
+/** validate if the given textarea is non-empty. */
 export function validateTextareaNonEmpty(textarea: HTMLTextAreaElement) {
   // When using EasyMDE, the original edit area HTML element is hidden, breaking HTML5 input validation.
   // The workaround (https://github.com/sparksuite/simplemde-markdown-editor/issues/324) doesn't work with contenteditable, so we just show an alert.
@@ -78,7 +74,7 @@ export class ComboMarkdownEditor {
   easyMDEToolbarActions?: Record<string, EasyMdeToolbarAction>;
   easyMDEToolbarDefault!: string[];
 
-  textarea!: ComboMarkdownEditorTextarea;
+  textarea: ComboMarkdownEditorTextarea;
   textareaMarkdownToolbar!: HTMLElement;
   textareaAutosize?: ReturnType<typeof autosize>;
 
@@ -92,11 +88,14 @@ export class ComboMarkdownEditor {
   previewUrl!: string;
   previewContext!: string;
 
+  previewFetch: ExclusiveFetch = new ExclusiveFetch();
+
   constructor(container: ComboMarkdownEditorContainer, options:ComboMarkdownEditorOptions = {}) {
     if (container._giteaComboMarkdownEditor) throw new Error('ComboMarkdownEditor already initialized');
     container._giteaComboMarkdownEditor = this;
     this.options = options;
     this.container = container;
+    this.textarea = container.querySelector('.markdown-text-editor')!;
   }
 
   async init() {
@@ -138,7 +137,6 @@ export class ComboMarkdownEditor {
   }
 
   setupTextarea() {
-    this.textarea = this.container.querySelector('.markdown-text-editor')!;
     this.textarea._giteaComboMarkdownEditor = this;
     this.textarea.id = generateElemId(`_combo_markdown_editor_`);
     this.textarea.addEventListener('input', () => triggerEditorContentChanged(this.container));
@@ -241,19 +239,10 @@ export class ComboMarkdownEditor {
       });
     });
 
-    this.tabPreviewer.addEventListener('click', async () => {
-      // use capture to get the event before Fomantic Tab switches the tab, so that we can set the minHeight of the previewer panel to avoid flickering.
-      panelPreviewer.style.minHeight = `${panelEditor?.clientHeight}px`;
-      this.updateEditorContainerTabPage('previewer');
-      const formData = new FormData();
-      formData.append('mode', this.previewMode);
-      formData.append('context', this.previewContext);
-      formData.append('text', this.value());
-      const response = await POST(this.previewUrl, {data: formData});
-      const data = await response.text();
+    const renderPreview = (data: string) => {
       renderPreviewPanelContent(panelPreviewer, data);
       // enable task list checkboxes in preview and sync state back to the editor
-      for (const checkbox of panelPreviewer.querySelectorAll<HTMLInputElement>('.task-list-item input[type=checkbox]')) {
+      for (const checkbox of panelPreviewer.querySelectorAll<HTMLInputElement>('input[type=checkbox][data-source-position]')) {
         checkbox.disabled = false;
         checkbox.addEventListener('input', () => {
           const position = parseInt(checkbox.getAttribute('data-source-position')!) + 1;
@@ -263,9 +252,21 @@ export class ComboMarkdownEditor {
             return;
           }
           this.value(newContent);
-          triggerEditorContentChanged(this.container);
         });
       }
+    };
+
+    this.tabPreviewer.addEventListener('click', async () => {
+      // use capture to get the event before Fomantic Tab switches the tab, so that we can set the minHeight of the previewer panel to avoid flickering.
+      panelPreviewer.style.minHeight = `${panelEditor?.clientHeight}px`;
+      this.updateEditorContainerTabPage('previewer');
+      const formData = new FormData();
+      formData.append('mode', this.previewMode);
+      formData.append('context', this.previewContext);
+      formData.append('text', this.value());
+      const resp = this.previewFetch.request(this.previewUrl, {method: 'POST', data: formData});
+      resp.onResponseError((details) => showErrorToast(`Failed to render preview: ${details.message}`, {duration: 2500}));
+      await resp.fetchText(renderPreview);
     }, {capture: true});
   }
 
@@ -309,6 +310,20 @@ export class ComboMarkdownEditor {
     this.tabEditor!.click(); // when this function is called, the tab must exist
   }
 
+  replaceSelection(transform: (value: string, start: number, end: number) => {text: string, cursor: number}) {
+    if (this.easyMDE) {
+      const editor = this.easyMDE.codemirror;
+      const {text, cursor} = transform(this.value(), editor.indexFromPos(editor.getCursor('from')), editor.indexFromPos(editor.getCursor('to')));
+      editor.replaceSelection(text);
+      editor.setCursor(editor.posFromIndex(cursor));
+      editor.focus();
+    } else {
+      const {text, cursor} = transform(this.textarea.value, this.textarea.selectionStart, this.textarea.selectionEnd);
+      replaceTextareaSelection(this.textarea, text);
+      this.textarea.setSelectionRange(cursor, cursor);
+    }
+  }
+
   prepareEasyMDEToolbarActions() {
     this.easyMDEToolbarDefault = [
       'bold', 'italic', 'strikethrough', '|', 'heading-1', 'heading-2', 'heading-3',
@@ -321,6 +336,15 @@ export class ComboMarkdownEditor {
   parseEasyMDEToolbar(easyMde: typeof EasyMDE, actions: ReadonlyArray<string>) {
     this.easyMDEToolbarActions = this.easyMDEToolbarActions || easyMDEToolbarActions(easyMde, this);
     const processed: EasyMdeToolbarAction[] = [];
+    const suggestionButton = this.container.querySelector<HTMLElement>('.markdown-button-code-suggestion');
+    if (suggestionButton) {
+      processed.push({
+        name: 'gitea-code-suggestion',
+        action: () => suggestionButton.click(),
+        icon: suggestionButton.innerHTML,
+        title: suggestionButton.getAttribute('aria-label')!,
+      }, '|');
+    }
     for (const action of actions) {
       const actionButton = this.easyMDEToolbarActions[action];
       if (!actionButton) throw new Error(`Unknown EasyMDE toolbar action ${action}`);
@@ -405,6 +429,7 @@ export class ComboMarkdownEditor {
         this.easyMDE.value(v);
       } else {
         this.textarea.value = v;
+        triggerEditorContentChanged(this.container);
       }
       this.textareaAutosize?.resizeToFit();
     }

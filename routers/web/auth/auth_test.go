@@ -9,19 +9,21 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
-	"gitea.dev/modules/web"
 	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/auth/source/oauth2"
+	"gitea.dev/services/context"
 	"gitea.dev/services/contexttest"
-	"gitea.dev/services/forms"
 
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/gothic"
@@ -29,15 +31,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func addOAuth2Source(t *testing.T, authName string, cfg oauth2.Source) {
+func addOAuth2Source(t *testing.T, authName string, cfg oauth2.Source) *auth_model.Source {
 	cfg.Provider = util.IfZero(cfg.Provider, "gitea")
-	err := auth_model.CreateSource(t.Context(), &auth_model.Source{
+	source := &auth_model.Source{
 		Type:     auth_model.OAuth2,
 		Name:     authName,
 		IsActive: true,
 		Cfg:      &cfg,
-	})
-	require.NoError(t, err)
+	}
+	require.NoError(t, auth_model.CreateSource(t.Context(), source))
+	return source
 }
 
 func TestWebAuthUserLogin(t *testing.T) {
@@ -69,10 +72,11 @@ func TestWebAuthUserLogin(t *testing.T) {
 }
 
 func TestWebAuthOAuth2(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
 	defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
 
 	_ = oauth2.Init(t.Context())
-	addOAuth2Source(t, "dummy+auth's source", oauth2.Source{})
+	authSource := addOAuth2Source(t, "dummy+auth's source", oauth2.Source{})
 
 	t.Run("OAuth2MissingField", func(t *testing.T) {
 		defer test.MockVariableValue(&gothic.CompleteUserAuth, func(res http.ResponseWriter, req *http.Request) (goth.User, error) {
@@ -91,22 +95,37 @@ func TestWebAuthOAuth2(t *testing.T) {
 		assert.Equal(t, template.HTML("auth.oauth_callback_unable_auto_reg:dummy+auth&#39;s source,email"), ctx.Data["AutoRegistrationFailedPrompt"])
 	})
 
-	t.Run("OAuth2CallbackError", func(t *testing.T) {
+	testCallbackError := func(t *testing.T, isSigned bool, expectedRedirect string) {
 		mockOpt := contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid")}
 		ctx, resp := contexttest.MockContext(t, "/user/oauth2/...../callback", mockOpt)
 		ctx.SetPathParamRaw("provider", "dummy+auth%27s%20source")
+		ctx.IsSigned = isSigned
 		SignInOAuthCallback(ctx)
 		assert.Equal(t, http.StatusSeeOther, resp.Code)
-		assert.Equal(t, "/user/login", test.RedirectURL(resp))
+		assert.Equal(t, expectedRedirect, test.RedirectURL(resp))
 		assert.Contains(t, ctx.Flash.ErrorMsg, "auth.oauth.signin.error.general")
+	}
+
+	t.Run("OAuth2CallbackError", func(t *testing.T) {
+		testCallbackError(t, true, "/user/login")
+	})
+
+	t.Run("OAuth2MissingUserIDIgnoresExistingLink", func(t *testing.T) {
+		var userID string
+		defer test.MockVariableValue(&gothic.CompleteUserAuth, func(res http.ResponseWriter, req *http.Request) (goth.User, error) {
+			return goth.User{UserID: userID}, nil
+		})()
+		for _, userID = range []string{"", "0"} {
+			require.NoError(t, db.Insert(t.Context(), &user_model.ExternalLoginUser{ExternalID: userID, UserID: 2, LoginSourceID: authSource.ID}))
+			testCallbackError(t, false, "/user/login")
+			testCallbackError(t, true, "/user/settings/security")
+		}
 	})
 
 	t.Run("RedirectSingleProvider", func(t *testing.T) {
 		enablePassword := &setting.Service.EnablePasswordSignInForm
-		enableOpenID := &setting.Service.EnableOpenIDSignIn
 		enablePasskey := &setting.Service.EnablePasskeyAuth
 		defer test.MockVariableValue(enablePassword, false)()
-		defer test.MockVariableValue(enableOpenID, false)()
 		defer test.MockVariableValue(enablePasskey, false)()
 
 		testSignIn := func(t *testing.T, link string, expectedCode int, expectedRedirect string) {
@@ -120,14 +139,17 @@ func TestWebAuthOAuth2(t *testing.T) {
 		testSignIn(t, "/user/login", http.StatusSeeOther, "/user/oauth2/dummy+auth%27s%20source")
 		testSignIn(t, "/user/login?redirect_to=/", http.StatusSeeOther, "/user/oauth2/dummy+auth%27s%20source?redirect_to=%2F")
 
-		*enablePassword, *enableOpenID, *enablePasskey = true, false, false
+		ctx, resp := contexttest.MockContext(t, "/user/login")
+		ctx.Flash.Error("dummy-error", true)
+		SignIn(ctx)
+		assert.Equal(t, http.StatusOK, resp.Code)
+
+		*enablePassword, *enablePasskey = true, false
 		testSignIn(t, "/user/login", http.StatusOK, "")
-		*enablePassword, *enableOpenID, *enablePasskey = false, true, false
-		testSignIn(t, "/user/login", http.StatusOK, "")
-		*enablePassword, *enableOpenID, *enablePasskey = false, false, true
+		*enablePassword, *enablePasskey = false, true
 		testSignIn(t, "/user/login", http.StatusOK, "")
 
-		*enablePassword, *enableOpenID, *enablePasskey = false, false, false
+		*enablePassword, *enablePasskey = false, false
 		addOAuth2Source(t, "dummy-auth-source-2", oauth2.Source{})
 		testSignIn(t, "/user/login", http.StatusOK, "")
 	})
@@ -160,79 +182,88 @@ func TestWebAuthOAuth2(t *testing.T) {
 
 		oauthUser := &user_model.User{ID: 1, LoginType: auth_model.OAuth2, LoginSource: authSource.ID}
 
-		t.Run("OAuth2SignInRedirectsToOIDC", func(t *testing.T) {
-			mockOpt := contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid-oauth")}
-			ctx, resp := contexttest.MockContext(t, "/user/logout", mockOpt)
-			ctx.Doer = oauthUser
-			require.NoError(t, ctx.Session.Set(session.KeySignInMethod, session.SignInMethodOAuth2))
-			SignOut(ctx)
-			assert.Equal(t, http.StatusSeeOther, resp.Code)
-			u, err := url.Parse(test.RedirectURL(resp))
-			require.NoError(t, err)
-			expectedValues := url.Values{"oidc-key": []string{"oidc-val"}, "post_logout_redirect_uri": []string{setting.AppURL}, "client_id": []string{"mock-client-id"}}
-			assert.Equal(t, expectedValues, u.Query())
-			u.RawQuery = ""
-			assert.Equal(t, "https://example.com/oidc-logout", u.String())
-		})
-
-		t.Run("PasswordSignInSkipsOIDC", func(t *testing.T) {
-			// OAuth2-linked account signed in via password form must not hit end_session_endpoint.
-			mockOpt := contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid-password")}
-			ctx, resp := contexttest.MockContext(t, "/user/logout", mockOpt)
-			ctx.Doer = oauthUser
-			SignOut(ctx)
-			assert.Equal(t, http.StatusSeeOther, resp.Code)
-			assert.Equal(t, "/", test.RedirectURL(resp))
-		})
+		for _, tc := range []struct {
+			name, signInMethod string
+			oidcLogout         bool
+			redirect           string
+		}{
+			{"OAuth2SignInRedirectsToOIDC", session.SignInMethodOAuth2, true, "https://example.com/oidc-logout?client_id=mock-client-id&oidc-key=oidc-val&post_logout_redirect_uri=" + url.QueryEscape(setting.AppURL)},
+			{"PasswordSignInSkipsOIDC", "", true, "/"},
+			{"DisabledSkipsOIDC", session.SignInMethodOAuth2, false, "/"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				defer test.MockVariableValue(&setting.OAuth2Client.OpenIDConnectLogout, tc.oidcLogout)()
+				ctx, resp := contexttest.MockContext(t, "/user/logout", contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid")})
+				ctx.Doer = oauthUser
+				require.NoError(t, ctx.Session.Set(session.KeySignInMethod, tc.signInMethod))
+				SignOut(ctx)
+				assert.Equal(t, http.StatusSeeOther, resp.Code)
+				assert.Equal(t, tc.redirect, test.RedirectURL(resp))
+			})
+		}
 	})
 }
 
-func TestOpenIDRequireTwoFactor(t *testing.T) {
+func TestAutoSignIn(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	mockOpt := contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid-openid")}
-
-	user32 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 32}) // has a webauthn credential
-	ctx, resp := contexttest.MockContext(t, "/user/openid/connect", mockOpt)
-	openIDRequireTwoFactor(ctx, user32, false, "https://example.com/id")
-	assert.Equal(t, "/user/webauthn", test.RedirectURL(resp))
-	unittest.AssertNotExistsBean(t, &user_model.UserOpenID{UID: user32.ID}) // not attached before the key answered
-
-	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	ctx, _ = contexttest.MockContext(t, "/user/openid/connect", mockOpt)
-	openIDRequireTwoFactor(ctx, user2, false, "https://example.com/id")
-	assert.False(t, ctx.Written())
-}
-
-func TestRegisterOpenIDPostRejectsWrongCaptcha(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	defer test.MockVariableValue(&setting.Service.EnableCaptcha, true)()
-	defer test.MockVariableValue(&setting.Service.CaptchaType, setting.ImageCaptcha)()
-	sess := session.NewMockMemStore("dummy-sid-openid-register")
-	require.NoError(t, sess.Set("openid_verified_uri", "https://example.com/openid"))
-
-	ctx, _ := contexttest.MockContext(t, "POST /user/openid/register", contexttest.MockContextOption{SessionStore: sess})
-	contexttest.MockRequestPostForm(ctx.Req, url.Values{"captcha_id": {"unknown"}, "captcha": {"000000"}})
-	web.SetForm(ctx, &forms.SignUpOpenIDForm{UserName: "openid-captcha-user", Email: "openid-captcha-user@example.com"})
-	RegisterOpenIDPost(ctx)
-	assert.Equal(t, true, ctx.Data["Err_Captcha"])
-	unittest.AssertNotExistsBean(t, &user_model.User{LowerName: "openid-captcha-user"})
-}
-
-func TestAutoSignInStaleCookie(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	at, token, err := auth_service.CreateAuthTokenForUserID(t.Context(), 2)
-	require.NoError(t, err)
-	current, currentToken, err := auth_service.RegenerateAuthToken(t.Context(), at)
-	require.NoError(t, err)
-
-	ctx, resp := contexttest.MockContext(t, "/user/login")
-	ctx.Req.AddCookie(&http.Cookie{Name: setting.CookieRememberName, Value: at.ID + ":" + token})
-	succeeded, err := autoSignIn(ctx)
-	require.NoError(t, err)
-	require.False(t, succeeded)
-	for _, cookie := range resp.Result().Cookies() {
-		assert.NotEqual(t, setting.CookieRememberName, cookie.Name)
+	autoSignInWithCookie := func(t *testing.T, cookie string) (*context.Context, *httptest.ResponseRecorder, bool) {
+		ctx, resp := contexttest.MockContext(t, "/user/login", contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid")})
+		ctx.Req.AddCookie(&http.Cookie{Name: setting.CookieRememberName, Value: cookie})
+		succeeded, err := autoSignIn(ctx)
+		require.NoError(t, err)
+		return ctx, resp, succeeded
 	}
-	_, err = auth_service.CheckAuthToken(t.Context(), current.ID+":"+currentToken)
-	require.NoError(t, err)
+
+	t.Run("StaleCookie", func(t *testing.T) {
+		at, token, err := auth_service.CreateAuthTokenForUserID(t.Context(), 2, "")
+		require.NoError(t, err)
+		current, currentToken, err := auth_service.RegenerateAuthToken(t.Context(), at)
+		require.NoError(t, err)
+
+		_, resp, succeeded := autoSignInWithCookie(t, at.ID+":"+token)
+		require.False(t, succeeded)
+		for _, cookie := range resp.Result().Cookies() {
+			assert.NotEqual(t, setting.CookieRememberName, cookie.Name)
+		}
+		_, err = auth_service.CheckAuthToken(t.Context(), current.ID+":"+currentToken)
+		require.NoError(t, err)
+	})
+
+	t.Run("RestoresSignInMethod", func(t *testing.T) {
+		at, token, err := auth_service.CreateAuthTokenForUserID(t.Context(), 2, session.SignInMethodOAuth2)
+		require.NoError(t, err)
+		ctx, _, succeeded := autoSignInWithCookie(t, at.ID+":"+token)
+		require.True(t, succeeded)
+		assert.Equal(t, session.SignInMethodOAuth2, ctx.Session.Get(session.KeySignInMethod))
+	})
+
+	t.Run("RememberMeNeverRejectsCookie", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.LogInRememberMe, "never")()
+		at, token, err := auth_service.CreateAuthTokenForUserID(t.Context(), 2, "")
+		require.NoError(t, err)
+		_, resp, succeeded := autoSignInWithCookie(t, at.ID+":"+token)
+		require.False(t, succeeded)
+		assert.Contains(t, resp.Header().Get("Set-Cookie"), setting.CookieRememberName+"=;")
+	})
+
+	t.Run("RemembersSSPI", func(t *testing.T) {
+		ctx, _ := contexttest.MockContext(t, "/user/login?remember=true", contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid")})
+		contexttest.LoadUser(t, ctx, 2)
+		ctx.Data["AuthedMethod"] = "sspi"
+		SignIn(ctx)
+		unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{UserID: 2, SignInMethod: "sspi"})
+	})
+}
+
+func TestLogFailedSignIn(t *testing.T) {
+	lc, cleanup := test.NewLogChecker(log.DEFAULT)
+	defer cleanup()
+	lc.StopMark(`Failed authentication attempt for user2\nforged from 1.2.3.4:5555: user does not exist [name: "user2\nforged\n"]`)
+
+	ctx, _ := contexttest.MockContext(t, "/user/login")
+	ctx.Req.RemoteAddr = "1.2.3.4:5555"
+	name := "user2\nforged\n"
+	logFailedSignIn(ctx, name, user_model.ErrUserNotExist{Name: name})
+	_, logged := lc.Check(time.Second)
+	assert.True(t, logged)
 }

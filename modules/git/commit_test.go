@@ -4,10 +4,11 @@
 package git
 
 import (
-	"os"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -240,8 +241,34 @@ func Test_GetCommitBranchStart(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "2839944139e0de9737a044f78b0e4b40d989a9e3", commit.ID.String())
 
-	startCommitID, err := repo.GetCommitBranchStart(t.Context(), os.Environ(), "branch1", commit.ID.String())
+	startCommitID, err := getCommitBranchStart(t.Context(), repo, "branch1", commit.ID.String(), nil)
 	assert.NoError(t, err)
 	assert.NotEmpty(t, startCommitID)
 	assert.Equal(t, "95bb4d39648ee7e325106df01a621c530863a653", startCommitID)
+
+	t.Run("SkewedCommitDates", func(t *testing.T) {
+		commitAt := func(ref, parent string, unix int64) FastImportCommand {
+			return FastImportCommand{Ref: ref, From: parent, Committer: &Signature{Name: "a", Email: "a@example.com", When: time.Unix(unix, 0)}}
+		}
+		commits := []FastImportCommand{
+			commitAt("refs/heads/main", "", 1500000000),
+			commitAt("refs/heads/main", ":1", 1500000001),
+			commitAt("refs/heads/new", ":2", 1500000002),
+			commitAt("refs/heads/main", ":2", 1400000000),
+		}
+		// git only stops walking too early after several commits with older dates
+		for i := range int64(7) {
+			commits = append(commits, commitAt("refs/heads/main", fmt.Sprintf(":%d", len(commits)), 1400000001+i))
+		}
+		repo, err := ForceFastImportWithInit(t.Context(), t.TempDir(), commits)
+		require.NoError(t, err)
+
+		newCommitID, err := GetFullCommitID(t.Context(), repo, "new")
+		require.NoError(t, err)
+		expected, err := GetFullCommitID(t.Context(), repo, "new~1")
+		require.NoError(t, err)
+		startCommitID, err := getCommitBranchStart(t.Context(), repo, "new", newCommitID, nil)
+		require.NoError(t, err)
+		assert.Equal(t, expected, startCommitID)
+	})
 }

@@ -6,18 +6,22 @@ package integration
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	api "gitea.dev/modules/structs"
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
 	files_service "gitea.dev/services/repository/files"
@@ -25,41 +29,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestAPIPullUpdate(t *testing.T) {
-	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
-		// Create PR to test
-		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-		org26 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 26})
-		pr := createOutdatedPR(t, user, org26)
-		require.NoError(t, pr.LoadBaseRepo(t.Context()))
-		require.NoError(t, pr.LoadIssue(t.Context()))
-
-		// Test GetDiverging
-		diffCount, err := git.GetDivergingCommits(t.Context(), pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
-		require.NoError(t, err)
-		assert.Equal(t, 1, diffCount.Behind)
-		assert.Equal(t, 1, diffCount.Ahead)
-		assert.Equal(t, diffCount.Behind, pr.CommitsBehind)
-		assert.Equal(t, diffCount.Ahead, pr.CommitsAhead)
-
-		session := loginUser(t, "user2")
-		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
-		req := NewRequestf(t, "POST", "/api/v1/repos/%s/%s/pulls/%d/update", pr.BaseRepo.OwnerName, pr.BaseRepo.Name, pr.Issue.Index).
-			AddTokenAuth(token)
-		session.MakeRequest(t, req, http.StatusOK)
-
-		// Test GetDiverging after update
-		diffCount, err = git.GetDivergingCommits(t.Context(), pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
-		require.NoError(t, err)
-		assert.Equal(t, 0, diffCount.Behind)
-		assert.Equal(t, 2, diffCount.Ahead)
-		assert.Eventually(t, func() bool {
-			pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
-			return diffCount.Behind == pr.CommitsBehind && diffCount.Ahead == pr.CommitsAhead
-		}, 5*time.Second, 20*time.Millisecond)
-	})
-}
 
 func updateRepoPullRequestConfig(t *testing.T, repoID int64, update func(*repo_model.PullRequestsConfig)) {
 	t.Helper()
@@ -87,6 +56,53 @@ func setupOutdatedPRWithConfig(t *testing.T, mutate func(*repo_model.PullRequest
 		updateRepoPullRequestConfig(t, pr.BaseRepo.ID, mutate)
 	}
 	return pr
+}
+
+func TestAPIPullUpdate(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		pr := setupOutdatedPRWithConfig(t, nil)
+		assertDivergence := func(pr *issues_model.PullRequest, behind, ahead int) {
+			diffCount, err := git.GetDivergingCommits(t.Context(), pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
+			require.NoError(t, err)
+			assert.Equal(t, []int{behind, ahead}, []int{diffCount.Behind, diffCount.Ahead})
+			assert.Equal(t, []int{behind, ahead}, []int{pr.CommitsBehind, pr.CommitsAhead})
+		}
+		assertDivergence(pr, 1, 1)
+
+		ownerSession, reviewerSession := loginUser(t, "user2"), loginUser(t, "user1")
+		ownerToken := getTokenForLoggedInUser(t, ownerSession, auth_model.AccessTokenScopeWriteRepository)
+		index := strconv.FormatInt(pr.Index, 10)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/"+pr.BaseRepo.FullName()+"/branch_protections", &api.CreateBranchProtectionOption{
+			RuleName: "master", RequiredApprovals: 1, DismissStaleApprovals: true,
+		}).AddTokenAuth(ownerToken), http.StatusCreated)
+
+		review := func(reviewType string) *issues_model.Review {
+			commitID, err := git.GetFullCommitID(t.Context(), pr.BaseRepo, pr.GetGitHeadRefName())
+			require.NoError(t, err)
+			testSubmitReview(t, reviewerSession, pr.BaseRepo.OwnerName, pr.BaseRepo.Name, index, commitID, reviewType, http.StatusOK)
+			return unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, CommitID: commitID})
+		}
+		comment := review("comment")
+		testCreateFile(t, ownerSession, pr.HeadRepo.OwnerName, pr.HeadRepo.Name, pr.HeadBranch, "", "File_C", "File C")
+		approval := review("approve")
+		assert.NotEqual(t, comment.CommitID, approval.CommitID)
+
+		MakeRequest(t, NewRequest(t, "POST", "/api/v1/repos/"+pr.BaseRepo.FullName()+"/pulls/"+index+"/update").AddTokenAuth(ownerToken), http.StatusOK)
+		headCommitID, err := git.GetFullCommitID(t.Context(), pr.BaseRepo, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+		assert.NotEqual(t, approval.CommitID, headCommitID)
+		updatedPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
+		require.NoError(t, updatedPR.LoadBaseRepo(t.Context()))
+		assertDivergence(updatedPR, 0, 3)
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: comment.ID}).Stale)
+		approval = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: approval.ID})
+		assert.False(t, approval.Stale || approval.Dismissed)
+
+		rule := unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: pr.BaseRepoID})
+		assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+		testSubmitReview(t, reviewerSession, pr.BaseRepo.OwnerName, pr.BaseRepo.Name, index, comment.CommitID, "approve", http.StatusOK)
+		assert.Zero(t, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+	})
 }
 
 func TestAPIPullUpdateByRebase(t *testing.T) {
@@ -273,7 +289,9 @@ func createOutdatedPR(t *testing.T, actor, forkOrg *user_model.User) *issues_mod
 		Type:       issues_model.PullRequestGitea,
 	}
 	prOpts := &pull_service.NewPullRequestOptions{Repo: baseRepo, Issue: pullIssue, PullRequest: pullRequest}
-	err = pull_service.NewPullRequest(t.Context(), prOpts)
+	basePerm, err := access_model.GetDoerRepoPermission(t.Context(), prOpts.Repo, prOpts.Issue.Poster)
+	require.NoError(t, err)
+	err = pull_service.NewPullRequest(t.Context(), basePerm, prOpts)
 	assert.NoError(t, err)
 
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{Title: "Test Pull -to-update-"})

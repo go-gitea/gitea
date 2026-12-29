@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -45,6 +46,9 @@ func TestGetFormatPatch(t *testing.T) {
 	patch := string(patchb)
 	assert.Regexp(t, "^From 8d92fc95", patch)
 	assert.Contains(t, patch, "Subject: [PATCH] Add file2.txt")
+
+	err = repo.GetPatch(t.Context(), "gitea-missing-revision", io.Discard)
+	assert.ErrorContains(t, err, "fatal: ambiguous argument 'gitea-missing-revision'")
 }
 
 func TestReadPatch(t *testing.T) {
@@ -168,4 +172,9 @@ func TestGetCommitFilesChanged(t *testing.T) {
 		assert.NoError(t, err)
 		assert.ElementsMatch(t, tc.files, changedFiles)
 	}
+
+	defer test.MockVariableValue(&MaxChangedFilesSize, len("file1.txt")+16)()
+	changedFiles, err := repo.GetFilesChangedBetween(t.Context(), objectFormat.EmptyTree().String(), "8d92fc957a4d7cfd98bc375f0b7bb189a0d6c9f2")
+	assert.ErrorIs(t, err, ErrTooManyChangedFiles)
+	assert.Empty(t, changedFiles)
 }

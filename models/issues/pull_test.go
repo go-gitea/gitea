@@ -9,12 +9,16 @@ import (
 	"time"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,6 +47,8 @@ func TestPullRequest(t *testing.T) {
 	t.Run("ParseCodeOwnersLine", testParseCodeOwnersLine)
 	t.Run("CodeOwnerAbsolutePathPatterns", testCodeOwnerAbsolutePathPatterns)
 	t.Run("CodeOwnerPatternMatchTimeout", testCodeOwnerPatternMatchTimeout)
+	t.Run("CodeOwnerSectionsAndAnnotations", testCodeOwnerSectionsAndAnnotations)
+	t.Run("CodeOwnerLimits", testCodeOwnerLimits)
 	t.Run("GetApprovers", testGetApprovers)
 	t.Run("GetPullRequestByMergedCommit", testGetPullRequestByMergedCommit)
 	t.Run("Migrate_InsertPullRequests", testMigrateInsertPullRequests)
@@ -169,6 +175,15 @@ func testLoadRequestedReviewers(t *testing.T) {
 	pull.RequestedReviewers = nil
 	assert.NoError(t, pull.LoadRequestedReviewers(t.Context()))
 	assert.Empty(t, pull.RequestedReviewers)
+
+	pull = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: 20})
+	require.NoError(t, pull.LoadIssue(t.Context()))
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Review{Type: issues_model.ReviewTypeRequest, IssueID: pull.IssueID, ReviewerTeamID: unittest.NonexistentID}))
+	for range 2 {
+		require.NoError(t, pull.LoadRequestedReviewersTeams(t.Context()))
+		require.Len(t, pull.RequestedReviewersTeams, 1)
+		assert.EqualValues(t, 5, pull.RequestedReviewersTeams[0].ID)
+	}
 }
 
 func testPullRequestsOldest(t *testing.T) {
@@ -206,6 +221,14 @@ func testHasUnmergedPullRequestsByHeadInfo(t *testing.T) {
 	exist, err = issues_model.HasUnmergedPullRequestsByHeadInfo(t.Context(), 1, "not_exist_branch")
 	assert.NoError(t, err)
 	assert.False(t, exist)
+
+	sameRepoPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	crossRepoPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 3})
+	for _, pr := range []*issues_model.PullRequest{sameRepoPR, crossRepoPR} {
+		require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{PullID: pr.ID, RepoID: pr.BaseRepoID}))
+	}
+	assert.ErrorIs(t, issues_model.CheckBranchNotQueuedForMerge(t.Context(), sameRepoPR.HeadRepoID, sameRepoPR.HeadBranch), issues_model.ErrQueuedPullHead)
+	assert.NoError(t, issues_model.CheckBranchNotQueuedForMerge(t.Context(), crossRepoPR.HeadRepoID, crossRepoPR.HeadBranch))
 }
 
 func testGetUnmergedPullRequestsByHeadInfo(t *testing.T) {
@@ -334,7 +357,7 @@ func testParseCodeOwnersLine(t *testing.T) {
 
 	given := []CodeOwnerTest{
 		{Line: "", Tokens: nil},
-		{Line: "# comment", Tokens: []string{}},
+		{Line: "# comment", Tokens: nil},
 		{Line: "!.* @user1 @org1/team1", Tokens: []string{"!.*", "@user1", "@org1/team1"}},
 		{Line: `.*\\.js @user2 #comment`, Tokens: []string{`.*\.js`, "@user2"}},
 		{Line: `docs/(aws|google|azure)/[^/]*\\.(md|txt) @org3 @org2/team2`, Tokens: []string{`docs/(aws|google|azure)/[^/]*\.(md|txt)`, "@org3", "@org2/team2"}},
@@ -346,7 +369,7 @@ func testParseCodeOwnersLine(t *testing.T) {
 
 	for _, g := range given {
 		tokens := issues_model.TokenizeCodeOwnersLine(g.Line)
-		assert.Equal(t, g.Tokens, tokens, "Codeowners tokenizer failed")
+		assert.Equal(t, g.Tokens, tokens, "Codeowners tokenizer failed: input=%s", g.Line)
 	}
 }
 
@@ -371,7 +394,8 @@ func testCodeOwnerAbsolutePathPatterns(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		rules, _ := issues_model.GetCodeOwnersFromContent(t.Context(), c.content)
+		rules, _, err := issues_model.GetCodeOwnersFromContent(t.Context(), c.content)
+		require.NoError(t, err)
 		require.NotEmpty(t, rules)
 		rule := rules[0]
 		regexpMatched, _ := rule.Rule.MatchString(c.file)
@@ -384,12 +408,13 @@ func testCodeOwnerAbsolutePathPatterns(t *testing.T) {
 // cannot stall pull request processing through catastrophic regex backtracking:
 // each compiled rule must enforce a bounded match time.
 func testCodeOwnerPatternMatchTimeout(t *testing.T) {
-	rules, _ := issues_model.GetCodeOwnersFromContent(t.Context(), "(a+)+ @user5\n")
+	rules, _, err := issues_model.GetCodeOwnersFromContent(t.Context(), "(a+)+ @user5\n")
+	require.NoError(t, err)
 	require.Len(t, rules, 1)
 
 	maliciousInput := strings.Repeat("a", 30) + "X"
 	start := time.Now()
-	_, err := rules[0].Rule.MatchString(maliciousInput)
+	_, err = rules[0].Rule.MatchString(maliciousInput)
 	elapsed := time.Since(start)
 
 	require.Error(t, err, "expected MatchTimeout error on pathological input")
@@ -404,6 +429,38 @@ func testGetApprovers(t *testing.T) {
 	approvers := pr.GetApprovers(t.Context())
 	expected := "Reviewed-by: User Five <user5@example.com>\nReviewed-by: Org Six <org6@example.com>\n"
 	assert.Equal(t, expected, approvers)
+
+	defer test.MockVariableValue(&setting.Repository.PullRequest.DefaultMergeMessageMaxApprovers, 1)()
+	approvers = pr.GetApprovers(t.Context())
+	assert.Equal(t, "Reviewed-by: User Five <user5@example.com>\n", approvers)
+}
+
+func TestGetGrantedApprovalsCount(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: 12})
+	rule := &git_model.ProtectedBranch{
+		RepoID:                    pr.BaseRepoID,
+		EnableApprovalsWhitelist:  true,
+		ApprovalsWhitelistTeamIDs: []int64{2},
+	}
+	require.NoError(t, db.Insert(t.Context(), []*issues_model.Review{
+		{IssueID: pr.IssueID, Type: issues_model.ReviewTypeApprove, Official: true, ReviewerID: 4},
+		{IssueID: pr.IssueID, Type: issues_model.ReviewTypeApprove, Official: true, OriginalAuthorID: 52},
+	}))
+	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+
+	rule.ApprovalsWhitelistTeamIDs = nil
+	assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+
+	rule.EnableApprovalsWhitelist = false
+	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+
+	require.NoError(t, issues_model.MarkReviewsAsStale(t.Context(), pr.IssueID))
+	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+	rule.DismissStaleApprovals = true
+	assert.Zero(t, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+	rule.DismissStaleApprovals, rule.IgnoreStaleApprovals = false, true
+	assert.Zero(t, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
 }
 
 func testGetPullRequestByMergedCommit(t *testing.T) {
@@ -442,4 +499,69 @@ func testMigrateInsertPullRequests(t *testing.T) {
 	_ = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: i.ID})
 
 	unittest.CheckConsistencyFor(t, &issues_model.Issue{}, &issues_model.PullRequest{})
+}
+
+func testCodeOwnerSectionsAndAnnotations(t *testing.T) {
+	rules, warnings, err := issues_model.GetCodeOwnersFromContent(t.Context(), "*.js @user5\n[Docs] @user1\n*.md\n")
+	require.NoError(t, err)
+	require.Empty(t, warnings)
+	require.Len(t, rules, 2)
+	for _, rule := range rules {
+		assert.False(t, rule.ReviewRequest.Has())
+	}
+
+	rules, warnings, err = issues_model.GetCodeOwnersFromContent(t.Context(), `## review-request=false # global
+*.js @user5 ## review-request=true # line
+[Documentation] @user1 ## review-request=true # section
+*.md
+/docs/* @user5 ## review-request=false
+[Other Section] @user5
+*.txt
+`)
+	require.NoError(t, err)
+	match := func(rule *issues_model.CodeOwnerRule, path string) bool {
+		v, _ := rule.Rule.MatchString(path)
+		return v
+	}
+	require.Empty(t, warnings)
+	require.Len(t, rules, 4)
+	assert.True(t, rules[0].ReviewRequest.Value())
+	assert.True(t, match(rules[0], "src/app.js"))
+	assert.False(t, match(rules[0], "appXjs"))
+	assert.Equal(t, "Documentation", rules[1].Section)
+	assert.Equal(t, "user1", rules[1].Users[0].Name)
+	assert.True(t, rules[1].ReviewRequest.Value())
+	assert.Equal(t, "user5", rules[2].Users[0].Name)
+	assert.False(t, rules[2].ReviewRequest.Value())
+	assert.True(t, match(rules[2], "docs/guide.md"))
+	assert.False(t, match(rules[2], "other/docs/guide.md"))
+	assert.False(t, rules[3].ReviewRequest.Value())
+
+	rules, warnings, err = issues_model.GetCodeOwnersFromContent(t.Context(), "*.js @user5 ## review-request=invalid\n*[ @user5\n")
+	require.NoError(t, err)
+	require.Len(t, rules, 1)
+	assert.False(t, rules[0].ReviewRequest.Has())
+	require.Len(t, warnings, 2)
+
+	rules, warnings, err = issues_model.GetCodeOwnersFromContent(t.Context(), `file\#name @user5 ## review-request=false`)
+	require.NoError(t, err)
+	require.Empty(t, warnings)
+	require.Len(t, rules, 1)
+	assert.True(t, match(rules[0], "file#name"))
+	assert.False(t, rules[0].ReviewRequest.Value())
+}
+
+func testCodeOwnerLimits(t *testing.T) {
+	rules, _, err := issues_model.GetCodeOwnersFromContent(t.Context(), "*.go @user5\n[section]"+strings.Repeat(" @user1", 1001)+"\n"+strings.Repeat("*.md\n", 100))
+	require.ErrorIs(t, err, util.ErrUnprocessableContent)
+	assert.Empty(t, rules)
+	_, _, err = issues_model.GetCodeOwnersFromContent(t.Context(), strings.Repeat("("+strings.Repeat("a|", 4095)+"a) @user5\n", 16))
+	require.ErrorContains(t, err, "too many long patterns up to line 16")
+
+	rules, warnings, err := issues_model.GetCodeOwnersFromContent(t.Context(), "*.go"+strings.Repeat(" @missing", 101)+" @User5 @org3 @ORG3/team1 @org3/Team1 @user2/team1")
+	require.NoError(t, err)
+	assert.Len(t, warnings, 100)
+	require.Len(t, rules, 1)
+	assert.Len(t, rules[0].Users, 2)
+	assert.Len(t, rules[0].Teams, 1)
 }

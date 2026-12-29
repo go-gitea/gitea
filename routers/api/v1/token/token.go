@@ -7,12 +7,15 @@ import (
 	"errors"
 	"net/http"
 
+	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/auth/httpauth"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
+	"gitea.dev/services/convert"
 )
 
 // GetCurrentToken returns metadata about the currently authenticated token.
@@ -44,6 +47,7 @@ func GetCurrentToken(ctx *context.APIContext) {
 		Scopes:     accessToken.Scope.StringSlice(),
 		CreatedAt:  accessToken.CreatedUnix.AsTime(),
 		LastUsedAt: accessToken.UpdatedUnix.AsTime(),
+		ExpiresAt:  convert.ToAccessToken(accessToken).ExpiresAt,
 		User: &api.UserMeta{
 			ID:    user.ID,
 			Login: user.Name,
@@ -72,6 +76,9 @@ func DeleteCurrentToken(ctx *context.APIContext) {
 	if err != nil && !errors.Is(err, util.ErrNotExist) {
 		ctx.APIErrorAuto(err)
 		return
+	}
+	if err == nil {
+		audit.Record(ctx, audit_model.UserAccessTokenRemove, audit.ScopeFromUserID(ctx, accessToken.UID), "token", accessToken.Name)
 	}
 	ctx.Status(http.StatusNoContent)
 }

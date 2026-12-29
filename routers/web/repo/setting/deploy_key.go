@@ -12,9 +12,9 @@ import (
 	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
 	"gitea.dev/models/perm"
-	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
+	"gitea.dev/routers/common"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
@@ -28,7 +28,7 @@ func DeployKeys(ctx *context.Context) {
 
 	keys, err := db.Find[deploykey_model.DeployKey](ctx, deploykey_model.ListDeployKeysOptions{RepoID: ctx.Repo.Repository.ID})
 	if err != nil {
-		ctx.ServerError("ListDeployKeys", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["RepoDeployKeys"] = keys
@@ -54,8 +54,22 @@ func DeployKeysPost(ctx *context.Context) {
 		return
 	}
 
-	accessMode := util.Iif(form.IsWritable, perm.AccessModeWrite, perm.AccessModeRead)
-	key, err := deploykey_model.AddDeployKeySSH(ctx, ctx.Repo.Repository.ID, form.Title, content, accessMode)
+	addDeployKey(ctx, deploykey_model.KeyTypeSSH, form.Title, content, form.IsWritable)
+}
+
+func addDeployKey(ctx *context.Context, keyType deploykey_model.KeyType, title, content string, isWritable bool) {
+	expiresUnix, ok := common.ParseExpiresField(ctx)
+	if !ok {
+		return
+	}
+
+	key, err := deploykey_model.AddDeployKey(ctx, &deploykey_model.DeployKey{
+		RepoID:      ctx.Repo.Repository.ID,
+		KeyType:     keyType,
+		Name:        title,
+		Mode:        util.Iif(isWritable, perm.AccessModeWrite, perm.AccessModeRead),
+		ExpiresUnix: expiresUnix,
+	}, content)
 	if err != nil {
 		switch {
 		case deploykey_model.IsErrDeployKeyAlreadyExist(err):
@@ -65,20 +79,24 @@ func DeployKeysPost(ctx *context.Context) {
 		case asymkey_model.IsErrKeyNameAlreadyUsed(err), deploykey_model.IsErrDeployKeyNameAlreadyUsed(err):
 			ctx.JSONErrorWithField(ctx.Tr("repo.settings.key_name_used"), "title")
 		default:
-			ctx.ServerError("AddDeployKey", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}
 
 	audit.Record(ctx, audit_model.RepositoryDeployKeyAdd, ctx.Repo.Repository, "deploy_key", key.Name)
-	ctx.Flash.Success(ctx.Tr("repo.settings.add_key_success", key.Name))
+	if key.IsKeyTypeToken() {
+		common.FlashNewToken(ctx, key.Token)
+	} else {
+		ctx.Flash.Success(ctx.Tr("repo.settings.add_key_success", key.Name))
+	}
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings/keys")
 }
 
 func DeleteDeployKey(ctx *context.Context) {
 	key, err := asymkey_service.DeleteDeployKey(ctx, ctx.Repo.Repository, ctx.FormInt64("id"))
 	if err != nil && !deploykey_model.IsErrDeployKeyNotExist(err) { // a key that is already gone leaves the caller with the state it asked for
-		ctx.ServerError("DeleteDeployKey", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if key != nil {
@@ -92,33 +110,25 @@ func DeployKeyGenerateToken(ctx *context.Context) {
 	if form == nil {
 		return
 	}
-
-	accessMode := util.Iif(form.IsWritable, perm.AccessModeWrite, perm.AccessModeRead)
-	key, err := deploykey_model.AddDeployKeyToken(ctx, ctx.Repo.Repository.ID, form.Title, accessMode)
-	if err != nil {
-		if deploykey_model.IsErrDeployKeyNameAlreadyUsed(err) {
-			ctx.JSONErrorWithField(ctx.Tr("repo.settings.key_name_used"), "title")
-		} else {
-			ctx.ServerError("AddDeployToken", err)
-		}
-		return
-	}
-
-	ctx.Flash.Success(ctx.Tr("repo.settings.generate_deploy_token_success", htmlutil.HTMLFormat("<code>%s</code>", key.Token)))
-	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings/keys")
+	addDeployKey(ctx, deploykey_model.KeyTypeToken, form.Title, "", form.IsWritable)
 }
 
 func DeployKeyRegenerateToken(ctx *context.Context) {
-	key, err := deploykey_model.RegenerateDeployKeyToken(ctx, ctx.Repo.Repository.ID, ctx.FormInt64("id"))
+	expiresUnix, ok := common.ParseExpiresField(ctx)
+	if !ok {
+		return
+	}
+	key, err := deploykey_model.RegenerateDeployKeyToken(ctx, ctx.Repo.Repository.ID, ctx.FormInt64("id"), expiresUnix)
 	if err != nil {
 		if deploykey_model.IsErrDeployKeyNotExist(err) {
 			ctx.JSONErrorNotFound()
 		} else {
-			ctx.ServerError("RegenerateDeployToken", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}
+	audit.Record(ctx, audit_model.RepositoryDeployKeyRegenerate, ctx.Repo.Repository, "deploy_key", key.Name)
 
-	ctx.Flash.Success(ctx.Tr("repo.settings.regenerate_deploy_token_success", htmlutil.HTMLFormat("<code>%s</code>", key.Token)))
+	common.FlashNewToken(ctx, key.Token)
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings/keys")
 }

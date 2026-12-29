@@ -85,7 +85,7 @@ func NewCodebaseDownloader(_ context.Context, projectURL *url.URL, project, repo
 		project:    project,
 		repoName:   repoName,
 
-		client:    newMigrationHTTPClient(baseURL.String(), basicAuthorization(username, password)),
+		client:    &http.Client{Transport: authTransport(getMigrationHTTPClient().Transport, baseURL.String(), basicAuthorization(username, password))},
 		userMap:   make(map[int64]*codebaseUser),
 		commitMap: make(map[string]string),
 	}
@@ -137,7 +137,7 @@ func (d *CodebaseDownloader) callAPI(ctx context.Context, endpoint string, param
 	}
 	defer resp.Body.Close()
 
-	return xml.NewDecoder(resp.Body).Decode(&result)
+	return xml.NewDecoder(http.MaxBytesReader(nil, resp.Body, 100*1024*1024)).Decode(&result)
 }
 
 // GetRepoInfo returns repository information

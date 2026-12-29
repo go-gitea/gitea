@@ -229,7 +229,7 @@ function commitClickedShift(commit: Commit) {
   <div class="ui scrolling dropdown custom diff-commit-selector" ref="elRoot">
     <button
       ref="elExpandBtn"
-      class="ui tiny basic button"
+      class="ui tiny basic icon button"
       @click.stop="toggleMenu()"
       :data-tooltip-content="locale.filter_changes_by_commit"
       aria-haspopup="true"
@@ -239,7 +239,7 @@ function commitClickedShift(commit: Commit) {
     >
       <svg-icon name="octicon-git-commit"/>
     </button>
-    <!-- this dropdown is not managed by Fomantic UI, so it needs some classes like "transition" explicitly -->
+    <!-- this dropdown is not managed by "modules/dropdown.ts", so it needs some classes like "transition" explicitly -->
     <div class="left menu transition" ref="elMenu" :id="uniqueIdMenu" :class="{visible: menuVisible}" v-show="menuVisible" v-cloak :aria-expanded="menuVisible ? 'true': 'false'">
       <div class="loading-indicator is-loading" v-if="isLoading"/>
       <div v-if="!isLoading" class="item" :id="uniqueIdShowAll" ref="elShowAllChanges" role="menuitem" @keydown.enter="showAllChanges()" @click="showAllChanges()">
@@ -303,9 +303,7 @@ function commitClickedShift(commit: Commit) {
 </template>
 <style scoped>
   .ui.dropdown.diff-commit-selector .menu {
-    margin-top: 0.25em;
     padding: 0;
-    overflow-x: hidden;
     max-height: 450px;
   }
 
@@ -317,18 +315,15 @@ function commitClickedShift(commit: Commit) {
   .ui.dropdown.diff-commit-selector .menu > .item,
   .ui.dropdown.diff-commit-selector .menu > .info {
     display: flex;
-    flex-direction: row;
     line-height: 1.4;
     gap: 0.25em;
-    width: auto;
-    margin: 0;
-    padding: 7px 14px !important;
+    padding: 7px 12px;
     border-radius: 0;
   }
 
   .ui.dropdown.diff-commit-selector .menu > .item:not(:first-child),
   .ui.dropdown.diff-commit-selector .menu > .info:not(:first-child) {
-    border-top: 1px solid var(--color-secondary) !important;
+    border-top: 1px solid var(--color-secondary);
   }
 
   .ui.dropdown.diff-commit-selector .menu > .item:focus {

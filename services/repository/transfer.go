@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
+	activities_model "gitea.dev/models/activities"
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -56,7 +57,10 @@ func AcceptTransferOwnership(ctx context.Context, repo *repo_model.Repository, d
 		return err
 	}
 
-	oldOwnerName := repo.OwnerName
+	if err := repo.LoadOwner(ctx); err != nil {
+		return err
+	}
+	oldOwner := repo.Owner
 	wasArchived := repo.IsArchived
 
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
@@ -72,9 +76,6 @@ func AcceptTransferOwnership(ctx context.Context, repo *repo_model.Repository, d
 			return util.ErrPermissionDenied
 		}
 
-		if err := repo.LoadOwner(ctx); err != nil {
-			return err
-		}
 		for _, team := range repoTransfer.Teams {
 			if repoTransfer.Recipient.ID != team.OrgID {
 				return fmt.Errorf("team %d does not belong to organization", team.ID)
@@ -90,7 +91,7 @@ func AcceptTransferOwnership(ctx context.Context, repo *repo_model.Repository, d
 	if !wasArchived && repo.IsArchived {
 		AfterRepoArchived(ctx, repo)
 	}
-	notify_service.TransferRepository(ctx, doer, repo, oldOwnerName)
+	notify_service.TransferRepository(ctx, doer, repo, oldOwner)
 
 	return nil
 }
@@ -183,6 +184,15 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		return fmt.Errorf("update owner: %w", err)
 	}
 
+	// mirror addresses were chosen under the old owner, the new owner's key must not follow them unasked
+	if err := repo_model.UnbindOwnerSSHKey(ctx, repo.ID); err != nil {
+		return fmt.Errorf("unbind owner SSH key: %w", err)
+	}
+
+	if err := actions_model.PruneRunnerAccessOutsideOwner(ctx, repo.ID); err != nil {
+		return fmt.Errorf("prune runner access: %w", err)
+	}
+
 	// Remove redundant collaborators.
 	collaborators, _, err := repo_model.GetCollaborators(ctx, &repo_model.FindCollaborationOptions{RepoID: repo.ID})
 	if err != nil {
@@ -266,6 +276,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		return fmt.Errorf("GetOwnerActionsConfig: %w", err)
 	}
 
+	if err := actions_model.RemoveOwnerScopedWorkflowSources(ctx, repo.ID); err != nil {
+		return fmt.Errorf("transferOwnership: %w", err)
+	}
+
 	// Update repository count.
 	if _, err := sess.Exec("UPDATE `user` SET num_repos=num_repos+1 WHERE id=?", newOwner.ID); err != nil {
 		return fmt.Errorf("increase new owner repository count: %w", err)
@@ -330,6 +344,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	}
 	repoRenamed = true
 
+	if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
+		return err
+	}
+
 	// Rename remote wiki repository to new path and delete local copy.
 	oldWikiRepo := gitrepo.WikiRepoByName(oldOwner.Name, repo.Name)
 	if isExist, err := git.IsRepositoryExist(ctx, oldWikiRepo); err != nil {
@@ -343,7 +361,7 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		wikiRenamed = true
 	}
 
-	if err := repo_model.DeleteRepositoryTransfer(ctx, repo.ID); err != nil {
+	if err := deletePendingTransfer(ctx, repo.ID); err != nil {
 		return fmt.Errorf("deleteRepositoryTransfer: %w", err)
 	}
 	repo.Status = repo_model.RepositoryReady
@@ -472,7 +490,7 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 	}
 
 	var isDirectTransfer bool
-	oldOwnerName := repo.OwnerName
+	oldOwner := repo.Owner
 	wasArchived := repo.IsArchived
 
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
@@ -509,7 +527,7 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 			if err := db.Insert(ctx, &repo_model.Collaboration{RepoID: repo.ID, UserID: newOwner.ID, Mode: perm.AccessModeRead}); err != nil {
 				return err
 			}
-			if err := access_model.RecalculateUserAccess(ctx, repo, newOwner.ID); err != nil {
+			if err := access_model.RecalculateUserAccess(ctx, repo, newOwner); err != nil {
 				return err
 			}
 		}
@@ -525,7 +543,7 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 		if !wasArchived && repo.IsArchived {
 			AfterRepoArchived(ctx, repo)
 		}
-		notify_service.TransferRepository(ctx, doer, repo, oldOwnerName)
+		notify_service.TransferRepository(ctx, doer, repo, oldOwner)
 	} else {
 		// notify users who are able to accept / reject transfer
 		notify_service.RepoPendingTransfer(ctx, doer, newOwner, repo)
@@ -560,7 +578,7 @@ func RejectRepositoryTransfer(ctx context.Context, repo *repo_model.Repository, 
 			return err
 		}
 
-		return repo_model.DeleteRepositoryTransfer(ctx, repo.ID)
+		return deletePendingTransfer(ctx, repo.ID)
 	}); err != nil {
 		return err
 	}
@@ -568,6 +586,13 @@ func RejectRepositoryTransfer(ctx context.Context, repo *repo_model.Repository, 
 	audit.Record(ctx, audit_model.RepositoryTransferCancel, repo)
 
 	return nil
+}
+
+func deletePendingTransfer(ctx context.Context, repoID int64) error {
+	if err := repo_model.DeleteRepositoryTransfer(ctx, repoID); err != nil {
+		return err
+	}
+	return db.DeleteBeans(ctx, &activities_model.Notification{RepoID: repoID, Source: activities_model.NotificationSourceRepository})
 }
 
 func removeTransferRecipientCollaboration(ctx context.Context, repoTransfer *repo_model.RepoTransfer) error {
@@ -624,7 +649,7 @@ func CancelRepositoryTransfer(ctx context.Context, repoTransfer *repo_model.Repo
 			return err
 		}
 
-		return repo_model.DeleteRepositoryTransfer(ctx, repoTransfer.RepoID)
+		return deletePendingTransfer(ctx, repoTransfer.RepoID)
 	}); err != nil {
 		return err
 	}

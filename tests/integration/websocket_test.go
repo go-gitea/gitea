@@ -11,11 +11,14 @@ import (
 	"testing"
 
 	activities_model "gitea.dev/models/activities"
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/pubsub"
+	pull_service "gitea.dev/services/pull"
+	websocket_service "gitea.dev/services/websocket"
 	"gitea.dev/tests"
 
 	"github.com/coder/websocket"
@@ -76,4 +79,13 @@ func TestWebSocketSnapshotFollowsBacklog(t *testing.T) {
 		lastCount = data.Count
 	}
 	assert.Equal(t, unittest.GetCount(t, &activities_model.Notification{UserID: 2, Status: activities_model.NotificationStatusUnread}), lastCount)
+}
+
+func TestWebSocketPullHeadAccess(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	require.NoError(t, pull_service.PushToBaseRepo(t.Context(), unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 6})))
+	_, readableEvent := websocket_service.Subscription("pull-head", 2, []byte(`{"pullID":6}`))
+	_, deniedEvent := websocket_service.Subscription("pull-head", 5, []byte(`{"pullID":6}`))
+	assert.NotNil(t, readableEvent(t.Context()))
+	assert.Nil(t, deniedEvent(t.Context()))
 }

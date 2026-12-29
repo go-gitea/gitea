@@ -5,16 +5,70 @@ package auth
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 	"gitea.dev/services/actions"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestParseTokenQueryParametersRequireCompatibilitySetting(t *testing.T) {
+	tests := []struct {
+		name             string
+		disableQueryAuth bool
+		query            string
+		header           string
+		wantToken        string
+	}{
+		{
+			name:             "query token rejected when disabled",
+			disableQueryAuth: true,
+			query:            "token=query-token",
+		},
+		{
+			name:             "legacy token accepted when explicitly enabled",
+			disableQueryAuth: false,
+			query:            "token=query-token",
+			wantToken:        "query-token",
+		},
+		{
+			name:             "legacy access token accepted when explicitly enabled",
+			disableQueryAuth: false,
+			query:            "access_token=query-access-token",
+			wantToken:        "query-access-token",
+		},
+		{
+			name:             "authorization header remains valid when query auth is disabled",
+			disableQueryAuth: true,
+			query:            "token=query-token",
+			header:           "token header-token",
+			wantToken:        "header-token",
+		},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			defer test.MockVariableValue(&setting.DisableQueryAuthToken, testCase.disableQueryAuth)()
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/user?"+testCase.query, nil)
+			if testCase.header != "" {
+				req.Header.Set("Authorization", testCase.header)
+			}
+
+			token, ok := parseToken(req)
+			assert.Equal(t, testCase.wantToken != "", ok)
+			assert.Equal(t, testCase.wantToken, token)
+		})
+	}
+}
 
 func TestUserIDFromToken(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
@@ -48,13 +102,16 @@ func TestUserIDFromToken(t *testing.T) {
 func TestCheckTaskIsRunning(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
+	require.NoError(t, actions_model.UpdateTask(t.Context(), &actions_model.ActionTask{ID: 48, Status: actions_model.StatusCancelling}, "status"))
+
 	cases := map[string]struct {
 		TaskID   int64
 		Expected bool
 	}{
-		"Running":   {TaskID: 47, Expected: true},
-		"Missing":   {TaskID: 1, Expected: false},
-		"Cancelled": {TaskID: 46, Expected: false},
+		"Running":    {TaskID: 47, Expected: true},
+		"Cancelling": {TaskID: 48, Expected: true},
+		"Missing":    {TaskID: 1, Expected: false},
+		"Cancelled":  {TaskID: 46, Expected: false},
 	}
 
 	for name := range cases {

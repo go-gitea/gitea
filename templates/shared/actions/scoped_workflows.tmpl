@@ -26,7 +26,7 @@
 			{{if not $.IsOrgArchived}}
 			<form class="ui form form-fetch-action" method="post" action="{{$.Link}}/remove">
 				<input type="hidden" name="repo_id" value="{{$src.Repo.ID}}">
-				<button type="submit" class="ui red tiny button">{{ctx.Locale.Tr "remove"}}</button>
+				<button type="submit" class="ui red button">{{ctx.Locale.Tr "remove"}}</button>
 			</form>
 			{{end}}
 		</div>
@@ -83,7 +83,7 @@
 					</tbody>
 				</table>
 				<div class="text grey tw-mb-2">{{ctx.Locale.Tr "actions.scoped_workflows.required.patterns_help"}}</div>
-				<button type="submit" class="ui tiny primary button">{{ctx.Locale.Tr "save"}}</button>
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "save"}}</button>
 				</fieldset>
 			</form>
 		{{else}}

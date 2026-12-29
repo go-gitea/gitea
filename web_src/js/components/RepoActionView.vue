@@ -37,6 +37,7 @@ type RepoActionViewLocale = ActionRunSummaryViewLocale & ActionRunJobViewLocale 
   artifactExpiredAt: string,
   confirmDeleteArtifact: string,
   downloadFile: string,
+  deleteFile: string,
   workflowFile: string,
   workflowFileNoPermission: string,
   runDetails: string,
@@ -173,18 +174,18 @@ onBeforeUnmount(() => {
           <span class="action-info-summary-title-index">#{{ run.index }}</span>
         </div>
         <div class="flex-text-block tw-shrink-0 tw-flex-wrap">
-          <button class="ui basic small compact button primary" @click="approveRun()" v-if="run.canApprove">
+          <button class="ui basic tiny button primary" @click="approveRun()" v-if="run.canApprove">
             {{ locale.approve }}
           </button>
-          <button class="ui small compact button tw-text-red" @click="cancelRun()" v-else-if="run.canCancel">
+          <button class="ui tiny button tw-text-red" @click="cancelRun()" v-else-if="run.canCancel">
             {{ locale.cancel }}
           </button>
           <template v-if="run.canRerun">
-            <div v-if="run.canRerunFailed" class="ui small compact buttons">
-              <button class="ui basic small compact button link-action" :data-url="`${run.link}/rerun-failed`">
+            <div v-if="run.canRerunFailed" class="ui buttons">
+              <button class="ui basic tiny button link-action" :data-url="`${run.link}/rerun-failed`">
                 {{ locale.rerun_failed }}
               </button>
-              <div class="ui basic small compact dropdown icon button">
+              <div class="ui basic tiny dropdown icon button">
                 <SvgIcon name="octicon-triangle-down" :size="14"/>
                 <div class="menu">
                   <div class="item link-action" :data-url="`${run.link}/rerun`">
@@ -193,11 +194,11 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
-            <button v-else class="ui basic small compact button link-action" :data-url="`${run.link}/rerun`">
+            <button v-else class="ui basic tiny button link-action" :data-url="`${run.link}/rerun`">
               {{ locale.rerun_all }}
             </button>
           </template>
-          <div v-if="run.attempts.length > 1" class="ui dropdown basic small compact button">
+          <div v-if="run.attempts.length > 1" class="ui dropdown basic tiny button">
             <div class="flex-text-inline">
               <SvgIcon name="octicon-history" :size="14"/>
               <span>{{ formatCurrentAttemptTitle(run.attempts.find((attempt) => attempt.current)!) }}</span>
@@ -299,12 +300,12 @@ onBeforeUnmount(() => {
                   <SvgIcon name="octicon-file" class="tw-text-text-light"/>
                   <span class="tw-flex-1 gt-ellipsis">{{ artifact.name }}</span>
                 </a>
-                <a download class="silenced" :href="buildArtifactLink(artifact.name)" :data-tooltip-content="locale.downloadFile">
+                <a download class="btn interact-fg" :href="buildArtifactLink(artifact.name)" :data-tooltip-content="locale.downloadFile">
                   <SvgIcon name="octicon-download"/>
                 </a>
-                <a v-if="run.canDeleteArtifact" class="silenced" @click="deleteArtifact(artifact.name)">
+                <button type="button" v-if="run.canDeleteArtifact" class="btn interact-fg" @click="deleteArtifact(artifact.name)" :data-tooltip-content="locale.deleteFile">
                   <SvgIcon name="octicon-trash"/>
-                </a>
+                </button>
               </template>
               <span
                 v-else class="flex-text-block tw-flex-1 tw-min-w-0 tw-text-text-light-2"
@@ -499,26 +500,6 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 0;
 }
-
-/* begin fomantic button overrides */
-
-.action-view-right-panel .ui.button,
-.action-view-right-panel .ui.button:focus {
-  background: transparent;
-  color: var(--color-console-fg-subtle);
-}
-
-.action-view-right-panel .ui.button:hover {
-  background: var(--color-console-hover-bg);
-  color: var(--color-console-fg);
-}
-
-.action-view-right-panel .ui.button:active {
-  background: var(--color-console-active-bg);
-  color: var(--color-console-fg);
-}
-
-/* end fomantic button overrides */
 
 @media (max-width: 767.98px) {
   .action-view-body {

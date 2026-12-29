@@ -19,14 +19,14 @@
 			<p>{{ctx.Locale.Tr "auth.authorize_redirect_notice" .ApplicationRedirectDomainHTML}}</p>
 		</div>
 		<div class="ui attached segment tw-text-center">
-			<form method="post" action="{{AppSubUrl}}/login/oauth/grant">
+			<form class="flex-text-block tw-flex-wrap tw-justify-center" method="post" action="{{AppSubUrl}}/login/oauth/grant">
 				<input type="hidden" name="client_id" value="{{.Application.ClientID}}">
 				<input type="hidden" name="state" value="{{.State}}">
 				<input type="hidden" name="scope" value="{{.Scope}}">
 				<input type="hidden" name="nonce" value="{{.Nonce}}">
 				<input type="hidden" name="redirect_uri" value="{{.RedirectURI}}">
-				<button type="submit" id="authorize-app" name="granted" value="true" class="ui red inline button">{{ctx.Locale.Tr "auth.authorize_application"}}</button>
-				<button type="submit" name="granted" value="false" class="ui basic primary inline button">{{ctx.Locale.Tr "cancel"}}</button>
+				<button type="submit" id="authorize-app" name="granted" value="true" class="ui red button">{{ctx.Locale.Tr "auth.authorize_application"}}</button>
+				<button type="submit" name="granted" value="false" class="ui basic primary button">{{ctx.Locale.Tr "cancel"}}</button>
 			</form>
 		</div>
 	</div>

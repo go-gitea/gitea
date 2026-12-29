@@ -194,6 +194,16 @@ func TestPackageContainer(t *testing.T) {
 			testCase(auth_model.AccessTokenScopeReadNotification, http.StatusUnauthorized, http.StatusUnauthorized)
 			testCase(auth_model.AccessTokenScopeWritePackage, http.StatusOK, http.StatusOK)
 		})
+
+		t.Run("ActionsTaskToken", func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
+
+			for taskID, expectedStatus := range map[int64]int{47: http.StatusOK, 49: http.StatusUnauthorized} {
+				token, err := package_service.CreateAuthorizationToken(user_model.NewActionsUserWithTaskID(taskID), auth_model.AccessTokenScopeAll)
+				require.NoError(t, err)
+				MakeRequest(t, NewRequest(t, "GET", setting.AppURL+"v2").AddTokenAuth(token), expectedStatus)
+			}
+		})
 	})
 
 	t.Run("DetermineSupport", func(t *testing.T) {
@@ -263,12 +273,30 @@ func TestPackageContainer(t *testing.T) {
 				uuid := resp.Header().Get("Docker-Upload-Uuid")
 				assert.NotEmpty(t, uuid)
 
-				pbu, err := packages_model.GetBlobUploadByID(t.Context(), uuid)
+				pbu, err := packages_model.GetBlobUploadByID(t.Context(), uuid, user.ID)
 				assert.NoError(t, err)
 				assert.EqualValues(t, 0, pbu.BytesReceived)
 
 				uploadURL := resp.Header().Get("Location")
 				assert.NotEmpty(t, uploadURL)
+
+				attackerUploadURL := fmt.Sprintf("%sv2/%s/%s/blobs/uploads/%s", setting.AppURL, privateUser.Name, image, uuid)
+
+				req = NewRequest(t, "GET", attackerUploadURL).
+					AddBasicAuth(privateUser.Name)
+				MakeRequest(t, req, http.StatusNotFound)
+
+				req = NewRequestWithBody(t, "PATCH", attackerUploadURL, bytes.NewReader([]byte("x"))).
+					AddBasicAuth(privateUser.Name)
+				MakeRequest(t, req, http.StatusNotFound)
+
+				req = NewRequest(t, "PUT", fmt.Sprintf("%s?digest=%s", attackerUploadURL, blobDigest)).
+					AddBasicAuth(privateUser.Name)
+				MakeRequest(t, req, http.StatusNotFound)
+
+				req = NewRequest(t, "DELETE", attackerUploadURL).
+					AddBasicAuth(privateUser.Name)
+				MakeRequest(t, req, http.StatusNotFound)
 
 				req = NewRequestWithBody(t, "PATCH", setting.AppURL+uploadURL[1:]+"000", bytes.NewReader(blobContent)).
 					AddTokenAuth(userToken)
@@ -307,7 +335,7 @@ func TestPackageContainer(t *testing.T) {
 				assert.Equal(t, uploadURL, resp.Header().Get("Location"))
 				assert.Equal(t, contentRange, resp.Header().Get("Range"))
 
-				pbu, err = packages_model.GetBlobUploadByID(t.Context(), uuid)
+				pbu, err = packages_model.GetBlobUploadByID(t.Context(), uuid, user.ID)
 				assert.NoError(t, err)
 				assert.EqualValues(t, len(blobContent), pbu.BytesReceived)
 
@@ -584,6 +612,8 @@ func TestPackageContainer(t *testing.T) {
 				assert.Equal(t, oci.MediaTypeImageIndex, pd.Files[0].Properties.GetByName(container_module.PropertyMediaType))
 				assert.Equal(t, indexManifestDigest, pd.Files[0].Properties.GetByName(container_module.PropertyDigest))
 
+				MakeRequest(t, NewRequest(t, "GET", pd.VersionWebLink()+"/"+indexManifestDigest), http.StatusNotFound)
+
 				lastPackageVersionID := pv.ID
 				t.Run("UploadAgain", func(t *testing.T) {
 					req := NewRequestWithBody(t, "PUT", fmt.Sprintf("%s/manifests/%s", url, multiTag), strings.NewReader(indexManifestContent)).
@@ -716,6 +746,7 @@ func TestPackageContainer(t *testing.T) {
 						req := NewRequest(t, "DELETE", c.url).
 							AddTokenAuth(userToken)
 						MakeRequest(t, req, http.StatusAccepted)
+						MakeRequest(t, req, http.StatusNotFound)
 
 						req = NewRequest(t, "HEAD", c.url).
 							AddTokenAuth(userToken)
@@ -776,6 +807,17 @@ func TestPackageContainer(t *testing.T) {
 
 		t.Run(fmt.Sprintf("Catalog[%s]", user.LowerName), checkCatalog(user.LowerName))
 
+		t.Run("CatalogTokenScope", func(t *testing.T) {
+			for scope, status := range map[auth_model.AccessTokenScope]int{
+				auth_model.AccessTokenScopeReadIssue:   http.StatusUnauthorized,
+				auth_model.AccessTokenScopeReadPackage: http.StatusOK,
+			} {
+				req := NewRequest(t, "GET", setting.AppURL+"v2/_catalog")
+				req.SetBasicAuth(user.Name, getUserToken(t, user.Name, scope))
+				MakeRequest(t, req, status)
+			}
+		})
+
 		session := loginUser(t, user.Name)
 
 		newOwnerName := "newUsername"
@@ -785,7 +827,7 @@ func TestPackageContainer(t *testing.T) {
 			"email":    "user2@example.com",
 			"language": "en-US",
 		})
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 
 		t.Run(fmt.Sprintf("Catalog[%s]", newOwnerName), checkCatalog(newOwnerName))
 
@@ -794,6 +836,6 @@ func TestPackageContainer(t *testing.T) {
 			"email":    "user2@example.com",
 			"language": "en-US",
 		})
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 	})
 }

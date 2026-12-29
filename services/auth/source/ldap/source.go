@@ -13,15 +13,8 @@ import (
 	"gitea.dev/modules/setting"
 )
 
-// .____     ________      _____ __________
-// |    |    \______ \    /  _  \\______   \
-// |    |     |    |  \  /  /_\  \|     ___/
-// |    |___  |    `   \/    |    \    |
-// |_______ \/_______  /\____|__  /____|
-//         \/        \/         \/
-
-// Package ldap provide functions & structure to query a LDAP ldap directory
-// For now, it's mainly tested again an MS Active Directory service, see README.md for more information
+// Package ldap provide functions & structure to query an LDAP directory
+// For now, it's mainly tested again an MS Active Directory service
 
 // Source Basic LDAP authentication service
 type Source struct {
@@ -42,6 +35,7 @@ type Source struct {
 	AttributeSurname      string // Surname attribute
 	AttributeMail         string // E-mail attribute
 	AttributesInBind      bool   // fetch attributes in bind context (not user)
+	AttributeGPGPublicKey string
 	AttributeSSHPublicKey string // LDAP SSH Public Key attribute
 	AttributeAvatar       string
 	SSHKeysAreVerified    bool   // true if SSH keys in LDAP are verified
@@ -60,12 +54,8 @@ type Source struct {
 	UserUID               string // User Attribute listed in Group
 }
 
-// FromDB fills up a LDAPConfig from serialized format.
-func (source *Source) FromDB(bs []byte) error {
-	err := json.UnmarshalHandleDoubleEncode(bs, &source)
-	if err != nil {
-		return err
-	}
+func (source *Source) FromDB(bs []byte) (err error) {
+	auth.UnmarshalAuthSourceConfig(bs, source)
 	if source.BindPasswordEncrypt != "" {
 		source.BindPassword, err = secret.DecryptSecret(setting.SecretKey, source.BindPasswordEncrypt)
 		if err != nil {
@@ -76,7 +66,6 @@ func (source *Source) FromDB(bs []byte) error {
 	return nil
 }
 
-// ToDB exports a LDAPConfig to a serialized format.
 func (source *Source) ToDB() ([]byte, error) {
 	var err error
 	source.BindPasswordEncrypt, err = secret.EncryptSecret(setting.SecretKey, source.BindPassword)
@@ -111,6 +100,10 @@ func (source *Source) UseTLS() bool {
 // ProvidesSSHKeys returns if this source provides SSH Keys
 func (source *Source) ProvidesSSHKeys() bool {
 	return strings.TrimSpace(source.AttributeSSHPublicKey) != ""
+}
+
+func (source *Source) ProvidesGPGKeys() bool {
+	return source.AttributeGPGPublicKey != ""
 }
 
 func init() {

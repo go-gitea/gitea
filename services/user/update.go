@@ -9,13 +9,19 @@ import (
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	password_module "gitea.dev/modules/auth/password"
+	issue_indexer "gitea.dev/modules/indexer/issues"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
+	"gitea.dev/modules/system"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
+	repo_service "gitea.dev/services/repository"
 )
 
 type UpdateOptionField[T any] struct {
@@ -45,7 +51,6 @@ type UpdateOptions struct {
 	Location                     optional.Option[string]
 	Description                  optional.Option[string]
 	AllowGitHook                 optional.Option[bool]
-	AllowImportLocal             optional.Option[bool]
 	MaxRepoCreation              optional.Option[int]
 	IsRestricted                 optional.Option[bool]
 	Visibility                   optional.Option[structs.VisibleType]
@@ -54,7 +59,7 @@ type UpdateOptions struct {
 	Theme                        optional.Option[string]
 	DiffViewStyle                optional.Option[string]
 	AllowCreateOrganization      optional.Option[bool]
-	IsActive                     optional.Option[bool]
+	IsActive                     optional.Option[UpdateOptionField[bool]]
 	IsAdmin                      optional.Option[UpdateOptionField[bool]]
 	UserType                     optional.Option[user_model.UserType]
 	EmailNotificationsPreference optional.Option[string]
@@ -66,6 +71,7 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 	cols := make([]string, 0, 20)
 
 	oldIsActive, oldIsRestricted, oldIsAdmin, oldVisibility, oldType := u.IsActive, u.IsRestricted, u.IsAdmin, u.Visibility, u.Type
+	oldRepoAdminChangeTeamAccess := u.RepoAdminChangeTeamAccess
 
 	if opts.KeepEmailPrivate.Has() {
 		u.KeepEmailPrivate = opts.KeepEmailPrivate.Value()
@@ -114,11 +120,6 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 
 		cols = append(cols, "allow_git_hook")
 	}
-	if opts.AllowImportLocal.Has() {
-		u.AllowImportLocal = opts.AllowImportLocal.Value()
-
-		cols = append(cols, "allow_import_local")
-	}
 
 	if opts.MaxRepoCreation.Has() {
 		u.MaxRepoCreation = opts.MaxRepoCreation.Value()
@@ -127,7 +128,15 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 	}
 
 	if opts.IsActive.Has() {
-		u.IsActive = opts.IsActive.Value()
+		isActive := opts.IsActive.Value()
+		if isActive.FromSync && isActive.FieldValue && !u.IsActive { // a sync must not activate an account that an admin deactivated
+			deactivated, err := user_model.GetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated)
+			if err != nil {
+				return err
+			}
+			isActive.FieldValue = deactivated != user_model.SettingAccountDeactivated
+		}
+		u.IsActive = isActive.FieldValue
 
 		cols = append(cols, "is_active")
 	}
@@ -161,6 +170,9 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		cols = append(cols, "visibility")
 	}
 	if opts.KeepActivityPrivate.Has() {
+		if forced := setting.Service.ForceUserActivityVisibility; forced != "" && opts.KeepActivityPrivate.Value() != (forced == "private") {
+			return util.ErrorWrap(util.ErrUnprocessableContent, "activity visibility is forced to %s", forced)
+		}
 		u.KeepActivityPrivate = opts.KeepActivityPrivate.Value()
 
 		cols = append(cols, "keep_activity_private")
@@ -197,8 +209,31 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		cols = append(cols, "last_login_unix")
 	}
 
-	if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
+	var repos repo_model.RepositoryList
+	if err := db.WithTx(ctx, func(ctx context.Context) (err error) {
+		if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
+			return err
+		}
+		if u.Visibility != oldVisibility {
+			if repos, err = updateReposForOwnerVisibility(ctx, u); err != nil {
+				return err
+			}
+		}
+		if u.IsActive == oldIsActive {
+			return nil
+		}
+		if u.IsActive {
+			return user_model.DeleteUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated)
+		}
+		// without it, an inactive account with an unconfirmed email is a pending registration that its user can activate
+		deactivated := util.Iif(opts.IsActive.Value().FromSync, user_model.SettingAccountDeactivatedSync, user_model.SettingAccountDeactivated)
+		return user_model.SetUserSetting(ctx, u.ID, user_model.SettingsKeyAccountDeactivated, deactivated)
+	}); err != nil {
 		return err
+	}
+
+	for _, repo := range repos { // the issue indexer stores whether a repository is public
+		issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
 	}
 
 	if u.IsActive != oldIsActive {
@@ -211,13 +246,38 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		audit.Record(ctx, audit_model.UserRestricted, u, "restricted", u.IsRestricted)
 	}
 	if u.Visibility != oldVisibility {
-		audit.Record(ctx, audit_model.UserVisibility, u, "old_visibility", oldVisibility.String(), "new_visibility", u.Visibility.String())
+		action := util.Iif(u.IsOrganization(), audit_model.OrganizationVisibility, audit_model.UserVisibility)
+		audit.Record(ctx, action, u, "old_visibility", oldVisibility.String(), "new_visibility", u.Visibility.String())
 	}
 	if u.Type != oldType {
 		audit.Record(ctx, audit_model.UserType, u, "user_type", u.Type.DisplayName())
 	}
+	if u.RepoAdminChangeTeamAccess != oldRepoAdminChangeTeamAccess {
+		audit.Record(ctx, audit_model.OrganizationTeamAccess, u, "repo_admin_change_team_access", u.RepoAdminChangeTeamAccess)
+	}
 
 	return nil
+}
+
+// updateReposForOwnerVisibility returns the updated repositories without their forks, these depend on their own owners
+func updateReposForOwnerVisibility(ctx context.Context, owner *user_model.User) (repo_model.RepositoryList, error) {
+	repos, _, err := repo_model.GetUserRepositories(ctx, repo_model.SearchRepoOptions{OwnerID: owner.ID, Private: true, ListOptions: db.ListOptionsAll})
+	if err != nil {
+		return nil, err
+	}
+	for _, repo := range repos {
+		repo.Owner = owner
+		if err := repo_service.RemoveLegacyDaemonExport(ctx, repo); err != nil {
+			return nil, err
+		}
+		// an organization clears stars and watches like a repository that becomes private, users never did and it can't be undone
+		if owner.IsOrganization() && owner.Visibility.IsPrivate() {
+			if err := repo_service.MakeRepoActivityPrivate(ctx, repo.ID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return repos, nil
 }
 
 type UpdateAuthOptions struct {
@@ -274,6 +334,7 @@ func UpdateAuth(ctx context.Context, u *user_model.User, opts *UpdateAuthOptions
 	if opts.MustChangePassword.Has() {
 		u.MustChangePassword = opts.MustChangePassword.Value()
 	}
+	oldProhibitLogin := u.ProhibitLogin
 	if opts.ProhibitLogin.Has() {
 		u.ProhibitLogin = opts.ProhibitLogin.Value()
 	}
@@ -292,6 +353,9 @@ func UpdateAuth(ctx context.Context, u *user_model.User, opts *UpdateAuthOptions
 	if loginSourceChanged {
 		audit.Record(ctx, audit_model.UserAuthenticationSource, u, "auth_source", authSourceName)
 	}
+	if u.ProhibitLogin != oldProhibitLogin {
+		audit.Record(ctx, audit_model.UserProhibitLogin, u, "prohibit_login", u.ProhibitLogin)
+	}
 
 	return nil
 }
@@ -306,4 +370,24 @@ func CheckConvertUserType(u *user_model.User) error {
 		return user_model.ErrBotMustBeLocal
 	}
 	return nil
+}
+
+// SyncForcedActivityVisibility applies FORCE_USER_ACTIVITY_VISIBILITY to all users when it changed since the last start
+func SyncForcedActivityVisibility(ctx context.Context) error {
+	lastConfig := new(system.LastConfig)
+	if err := system.AppState.Get(ctx, lastConfig); err != nil {
+		return err
+	}
+	forced := setting.Service.ForceUserActivityVisibility
+	if lastConfig.ForceUserActivityVisibility == forced {
+		return nil
+	}
+	if forced != "" {
+		log.Info("FORCE_USER_ACTIVITY_VISIBILITY changed to %q, updating all users", forced)
+		if err := user_model.UpdateAllUsersKeepActivityPrivate(ctx, forced == "private"); err != nil {
+			return err
+		}
+	}
+	lastConfig.ForceUserActivityVisibility = forced
+	return system.AppState.Set(ctx, lastConfig)
 }

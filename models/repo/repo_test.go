@@ -222,3 +222,14 @@ func TestIsValidSSHAccessRepoName(t *testing.T) {
 		assert.False(t, IsValidSSHAccessRepoName(name))
 	}
 }
+
+func TestMirrorSanitizedLFSEndpoint(t *testing.T) {
+	for endpoint, expected := range map[string]string{
+		"https://user:password@example.com/lfs": "https://example.com/lfs",
+		"https://example.com/lfs":               "https://example.com/lfs",
+		"git@example.com:owner/repo.git":        "git@example.com:owner/repo.git",
+		"/srv/lfs/my repo":                      "/srv/lfs/my repo",
+	} {
+		assert.Equal(t, expected, (&Mirror{LFSEndpoint: endpoint}).SanitizedLFSEndpoint())
+	}
+}

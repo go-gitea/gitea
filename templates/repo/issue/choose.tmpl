@@ -9,7 +9,7 @@
 		<div class="divider"></div>
 		{{range .IssueTemplates}}
 			<div class="ui attached segment">
-				<div class="ui two column grid">
+				<div class="ui two column grid tw-items-center">
 					<div class="column">
 						<strong>{{.Name}}</strong>
 						<br>{{.About}}
@@ -22,7 +22,7 @@
 		{{end}}
 		{{range .IssueConfig.ContactLinks}}
 			<div class="ui attached segment">
-				<div class="ui two column grid">
+				<div class="ui two column grid tw-items-center">
 					<div class="column">
 						<strong>{{.Name}}</strong>
 						<br>{{.About}}
@@ -35,10 +35,10 @@
 		{{end}}
 		{{if .IssueConfig.BlankIssuesEnabled}}
 			<div class="ui attached segment">
-				<div class="ui two column grid">
+				<div class="ui two column grid tw-items-center">
 					<div class="column">
 						<strong>{{ctx.Locale.Tr "repo.issues.choose.blank"}}</strong>
-						<br/>{{ctx.Locale.Tr "repo.issues.choose.blank_about"}}
+						<br>{{ctx.Locale.Tr "repo.issues.choose.blank_about"}}
 					</div>
 					<div class="column tw-text-right">
 						<a href="{{.RepoLink}}/issues/new?{{$.PrefillQuery}}" class="ui primary button">{{ctx.Locale.Tr "repo.issues.choose.get_started"}}</a>

@@ -82,14 +82,14 @@ func GetContentHistoryList(ctx *context.Context) {
 }
 
 // canSoftDeleteContentHistory checks whether current user can soft-delete a history revision
-// Admins or owners can always delete history revisions. Normal users can only delete own history revisions.
+// Admins or owners can always delete history revisions. Normal users can only delete own history revisions, and not while the issue is locked.
 func canSoftDeleteContentHistory(ctx *context.Context, issue *issues_model.Issue, comment *issues_model.Comment,
 	history *issues_model.ContentHistory,
 ) (canSoftDelete bool) {
 	// CanWrite means the doer can manage the issue/PR list
 	if ctx.Repo.Permission.IsOwner() || ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull) {
 		canSoftDelete = true
-	} else if ctx.Doer != nil {
+	} else if ctx.Doer != nil && !issue.IsLocked {
 		// for read-only users, they could still post issues or comments,
 		// they should be able to delete the history related to their own issue/comment, a case is:
 		// 1. the user posts some sensitive data
@@ -186,7 +186,7 @@ func SoftDeleteContentHistory(ctx *context.Context) {
 		return
 	}
 	if ctx.Doer == nil {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 
@@ -202,11 +202,11 @@ func SoftDeleteContentHistory(ctx *context.Context) {
 		return
 	}
 	if history.IssueID != issue.ID {
-		ctx.NotFound(issues_model.ErrCommentNotExist{})
+		ctx.NotFound()
 		return
 	}
 	if history.CommentID != commentID {
-		ctx.NotFound(issues_model.ErrCommentNotExist{})
+		ctx.NotFound()
 		return
 	}
 	if commentID != 0 {
@@ -215,7 +215,7 @@ func SoftDeleteContentHistory(ctx *context.Context) {
 			return
 		}
 		if comment.IssueID != issue.ID {
-			ctx.NotFound(issues_model.ErrCommentNotExist{})
+			ctx.NotFound()
 			return
 		}
 	}

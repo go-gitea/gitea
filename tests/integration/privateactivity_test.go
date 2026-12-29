@@ -13,10 +13,14 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -53,7 +57,7 @@ func testPrivateActivityHelperEnablePrivateActivity(t *testing.T) {
 		"language":              "en-US",
 		"keep_activity_private": "1",
 	})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, req, http.StatusOK)
 }
 
 func testPrivateActivityHelperHasVisibleActivitiesInHTMLDoc(htmlDoc *HTMLDoc) bool {
@@ -94,6 +98,7 @@ func testPrivateActivityHelperHasVisibleProfileHeatmapFromSession(t *testing.T, 
 }
 
 func testPrivateActivityHelperHasVisibleDashboardHeatmapFromSession(t *testing.T, session *TestSession) bool {
+	session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/dashboard_tab", map[string]string{"tab": "activity"}), http.StatusSeeOther)
 	req := NewRequest(t, "GET", "/")
 	resp := session.MakeRequest(t, req, http.StatusOK)
 
@@ -135,6 +140,8 @@ func testPrivateActivityHelperHasHeatmapContentFromSession(t *testing.T, session
 }
 
 func TestPrivateActivityVisibility(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	testPrivateActivityDoSomethingForActionEntries(t)
 	for _, test := range []struct {
 		name    string
 		private bool
@@ -153,8 +160,6 @@ func TestPrivateActivityVisibility(t *testing.T) {
 		{"YesVisibleForAdmin", true, privateActivityTestAdmin, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			defer tests.PrepareTestEnv(t)()
-			testPrivateActivityDoSomethingForActionEntries(t)
 			if test.private {
 				testPrivateActivityHelperEnablePrivateActivity(t)
 			}
@@ -175,6 +180,8 @@ func TestPrivateActivityVisibility(t *testing.T) {
 }
 
 func TestPrivateActivityHeatmapVisibility(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	testPrivateActivityDoSomethingForActionEntries(t)
 	for _, test := range []struct {
 		name      string
 		private   bool
@@ -196,8 +203,6 @@ func TestPrivateActivityHeatmapVisibility(t *testing.T) {
 		{"YesHeatmapVisibleForAdmin", true, privateActivityTestAdmin, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			defer tests.PrepareTestEnv(t)()
-			testPrivateActivityDoSomethingForActionEntries(t)
 			if test.private {
 				testPrivateActivityHelperEnablePrivateActivity(t)
 			}
@@ -220,6 +225,8 @@ func TestPrivateActivityHeatmapVisibility(t *testing.T) {
 }
 
 func TestPrivateActivityHeatmapContent(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	testPrivateActivityDoSomethingForActionEntries(t)
 	for _, test := range []struct {
 		name       string
 		private    bool
@@ -240,8 +247,6 @@ func TestPrivateActivityHeatmapContent(t *testing.T) {
 		{"YesHeatmapHasNoContentForAdmin", true, privateActivityTestAdmin, true, "heatmap should show content for admin"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			defer tests.PrepareTestEnv(t)()
-			testPrivateActivityDoSomethingForActionEntries(t)
 			if test.private {
 				testPrivateActivityHelperEnablePrivateActivity(t)
 			}
@@ -259,4 +264,33 @@ func TestPrivateActivityHeatmapContent(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPrivateActivityForcedVisibility(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	testPrivateActivityHelperEnablePrivateActivity(t)
+	keepActivityPrivate := func() bool {
+		return unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: privateActivityTestUser}).KeepActivityPrivate
+	}
+
+	defer test.MockVariableValue(&setting.Service.ForceUserActivityVisibility, "public")()
+	require.NoError(t, user_service.SyncForcedActivityVisibility(t.Context()))
+	assert.False(t, keepActivityPrivate())
+
+	session := loginUser(t, privateActivityTestUser)
+	resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `#keep-activity-private input[disabled]`, true)
+	testPrivateActivityHelperEnablePrivateActivity(t)
+	assert.False(t, keepActivityPrivate())
+
+	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteUser)
+	req := NewRequestWithJSON(t, "PATCH", "/api/v1/user/settings", &api.UserSettingsOptions{HideActivity: new(true)}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
+	req = NewRequestWithJSON(t, "PATCH", "/api/v1/user/settings", &api.UserSettingsOptions{HideActivity: new(false)}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusOK)
+
+	setting.Service.ForceUserActivityVisibility = "private"
+	require.NoError(t, user_service.SyncForcedActivityVisibility(t.Context()))
+	assert.True(t, keepActivityPrivate())
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "org3"}).KeepActivityPrivate)
 }

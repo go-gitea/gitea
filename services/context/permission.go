@@ -8,9 +8,23 @@ import (
 	"slices"
 
 	auth_model "gitea.dev/models/auth"
+	access_model "gitea.dev/models/perm/access"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 )
+
+// CanAccessReleaseDraft checks whether the doer can see draft releases, which requires release write access and, for tokens, the repository write scope
+func CanAccessReleaseDraft(doer *user_model.User, perm access_model.Permission) bool {
+	if doer == nil || !perm.CanWrite(unit.TypeReleases) {
+		return false
+	}
+	scope, hasAPITokenScope := user_model.GetDoerTokenScope(doer)
+	if !hasAPITokenScope {
+		return true
+	}
+	allow, _ := scope.HasScope(auth_model.AccessTokenScopeWriteRepository) // err (invalid token) can be safely ignored
+	return allow
+}
 
 // CheckTokenScopes checks whether the authenticated API token contains any of the given scopes.
 func CheckTokenScopes(ctx *Context, scopes ...auth_model.AccessTokenScope) {
@@ -21,7 +35,7 @@ func CheckTokenScopes(ctx *Context, scopes ...auth_model.AccessTokenScope) {
 
 	scopeMatched, err := scope.HasAnyScope(scopes...)
 	if err != nil {
-		ctx.ServerError("HasAnyScope", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -34,7 +48,7 @@ func CheckTokenScopes(ctx *Context, scopes ...auth_model.AccessTokenScope) {
 func RequireRepoAdmin() func(ctx *Context) {
 	return func(ctx *Context) {
 		if !ctx.IsSigned || !ctx.Repo.Permission.IsAdmin() {
-			ctx.NotFound(nil)
+			ctx.NotFound()
 			return
 		}
 	}
@@ -44,7 +58,7 @@ func RequireRepoAdmin() func(ctx *Context) {
 func CanWriteToBranch() func(ctx *Context) {
 	return func(ctx *Context) {
 		if !ctx.Repo.CanWriteToBranch(ctx, ctx.Doer, ctx.Repo.BranchName) {
-			ctx.NotFound(nil)
+			ctx.NotFound()
 			return
 		}
 	}
@@ -56,7 +70,7 @@ func RequireUnitWriter(unitTypes ...unit.Type) func(ctx *Context) {
 		if slices.ContainsFunc(unitTypes, ctx.Repo.Permission.CanWrite) {
 			return
 		}
-		ctx.NotFound(nil)
+		ctx.NotFound()
 	}
 }
 
@@ -71,7 +85,7 @@ func RequireUnitReader(unitTypes ...unit.Type) func(ctx *Context) {
 				return
 			}
 		}
-		ctx.NotFound(nil)
+		ctx.NotFound()
 	}
 }
 

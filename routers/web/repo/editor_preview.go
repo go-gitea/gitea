@@ -12,7 +12,6 @@ import (
 )
 
 func DiffPreviewPost(ctx *context.Context) {
-	newContent := ctx.FormString("content")
 	treePath := files_service.CleanGitTreePath(ctx.Repo.TreePath)
 	if treePath == "" {
 		ctx.HTTPError(http.StatusBadRequest, "file name to diff is invalid")
@@ -21,7 +20,7 @@ func DiffPreviewPost(ctx *context.Context) {
 
 	entry, err := ctx.Repo.Commit.GetTreeEntryByPath(ctx, ctx.Repo.GitRepo, treePath)
 	if err != nil {
-		ctx.ServerError("GetTreeEntryByPath", err)
+		ctx.ServerErrorAuto(err)
 		return
 	} else if entry.IsDir() {
 		ctx.HTTPError(http.StatusUnprocessableEntity)
@@ -30,12 +29,13 @@ func DiffPreviewPost(ctx *context.Context) {
 
 	oldContent, err := entry.Blob(ctx.Repo.GitRepo).GetBlobContent(ctx, setting.UI.MaxDisplayFileSize)
 	if err != nil {
-		ctx.ServerError("GetBlobContent", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
+	newContent := editorContentWithDominantLineEnding(ctx.FormString("content"), oldContent)
 	diff, err := files_service.GetDiffPreview(ctx, ctx.Repo.Repository, ctx.Repo.BranchName, treePath, oldContent, newContent)
 	if err != nil {
-		ctx.ServerError("GetDiffPreview", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 

@@ -151,15 +151,11 @@ func GetImageTags(ctx context.Context, ownerID int64, image string, n int, last 
 		Where(cond).
 		Asc("package_version.lower_version")
 
-	var tags []string
 	if n > 0 {
 		sess = sess.Limit(n)
-
-		tags = make([]string, 0, n)
-	} else {
-		tags = make([]string, 0, 10)
 	}
 
+	tags := []string{}
 	return tags, sess.Find(&tags)
 }
 

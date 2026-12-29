@@ -8,6 +8,7 @@ import (
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
+	issue_service "gitea.dev/services/issue"
 	pull_service "gitea.dev/services/pull"
 
 	"github.com/stretchr/testify/assert"
@@ -56,12 +57,12 @@ func TestRepoGetReviewers(t *testing.T) {
 	assert.Len(t, reviewers, 1)
 
 	repo2 = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
-	teams, err := pull_service.GetReviewerTeams(t.Context(), repo2)
+	teams, err := issue_service.GetReviewerTeams(t.Context(), repo2)
 	assert.NoError(t, err)
 	assert.Empty(t, teams)
 
 	repo3 = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
-	teams, err = pull_service.GetReviewerTeams(t.Context(), repo3)
+	teams, err = issue_service.GetReviewerTeams(t.Context(), repo3)
 	assert.NoError(t, err)
 	assert.Len(t, teams, 2)
 }

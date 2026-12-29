@@ -1,6 +1,7 @@
 -
   id: 1 # instance scope
   token: xeiWBL5kuTYxGPynHCqQdoeYmJAeG3IzGXCYTrDX
+  token_hash: e1bf2a526edbf4cc7a13e683b00d6df6bb12cc47f52056ceaf9e7623cd8dc598
   owner_id: 0
   repo_id: 0
   is_active: 1
@@ -10,6 +11,7 @@
 -
   id: 2 # user scope and can't be used
   token: vohJB9QcZuSv1gAXESTk2uqpSjHhsKT9j4zYF84x
+  token_hash: fc084708b0ff9b1bda1f3d643377be0bab409ccb701b4d36787f1b792a414b7e
   owner_id: 1
   repo_id: 0
   is_active: 0
@@ -19,6 +21,7 @@
 -
   id: 3 # user scope and can be used
   token: gjItAeJ3CA74hNPmPPo0Zco8I1eMaNcP1jVifjOE
+  token_hash: 96df5fd91a8856e048f3c4184146af981aea636bce22ccffdf1712fe13917103
   owner_id: 1
   repo_id: 0
   is_active: 1
@@ -28,6 +31,7 @@
 -
   id: 4 # repo scope
   token: NOjLubxzFxPGhPXflZknys0gjVvQNhomFbAYuhbH
+  token_hash: 03ca8ada5cee9cfbce0b29ccc41e5409eb1f84c269318bb5a639804a18b3bc79
   owner_id: 0
   repo_id: 1
   is_active: 1

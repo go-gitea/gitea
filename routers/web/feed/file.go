@@ -29,13 +29,13 @@ func showFileFeed(ctx *context.Context, repo *repo.Repository, formatType string
 			Page:     1,
 		})
 	if err != nil {
-		ctx.ServerError("ShowBranchFeed", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	title := "Latest commits for file " + ctx.Repo.TreePath
 
-	link := &feeds.Link{Href: repo.HTMLURL() + "/" + ctx.Repo.RefTypeNameSubURL() + "/" + util.PathEscapeSegments(ctx.Repo.TreePath)}
+	link := &feeds.Link{Href: repo.HTMLURL() + "/src/" + ctx.Repo.RefTypeNameSubURL() + "/" + util.PathEscapeSegments(ctx.Repo.TreePath)}
 
 	feed := &feeds.Feed{
 		Title:       title,

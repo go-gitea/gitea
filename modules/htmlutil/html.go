@@ -67,24 +67,6 @@ func HTMLPrint(w io.Writer, s template.HTML) (int, error) {
 	return io.WriteString(w, string(s))
 }
 
-func HTMLPrintTag(w io.Writer, tag template.HTML, attrs map[string]string) (written int, err error) {
-	n, err := io.WriteString(w, "<"+string(tag))
-	written += n
-	if err != nil {
-		return written, err
-	}
-	for k, v := range attrs {
-		n, err = fmt.Fprintf(w, ` %s="%s"`, template.HTMLEscapeString(k), template.HTMLEscapeString(v))
-		written += n
-		if err != nil {
-			return written, err
-		}
-	}
-	n, err = io.WriteString(w, ">")
-	written += n
-	return written, err
-}
-
 func EscapeString(s string) template.HTML {
 	return template.HTML(template.HTMLEscapeString(s))
 }
@@ -140,11 +122,6 @@ func NewHTMLWriter(w io.Writer) HTMLWriter {
 	return &htmlWriter{w: w}
 }
 
-func NewHTMLStringWriter() (*strings.Builder, HTMLWriter) {
-	sb := &strings.Builder{}
-	return sb, &htmlWriter{w: sb}
-}
-
 type HTMLBuilder struct {
 	sb strings.Builder
 }
@@ -155,10 +132,6 @@ func (b *HTMLBuilder) Err() error {
 
 func (b *HTMLBuilder) OriginWriter() io.Writer {
 	return &b.sb
-}
-
-func (b *HTMLBuilder) Reset() {
-	b.sb.Reset()
 }
 
 func (b *HTMLBuilder) WriteString(s string) HTMLWriter {

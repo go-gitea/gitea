@@ -4,30 +4,50 @@
 package user
 
 import (
+	gocontext "context"
 	"net/http"
 
+	actions_model "gitea.dev/models/actions"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
+
+	"xorm.io/builder"
 )
 
-// listUserRepos - List the repositories owned by the given user.
-func listUserRepos(ctx *context.APIContext, u *user_model.User, private bool) {
-	opts := utils.GetListOptions(ctx)
-
-	repos, count, err := repo_model.GetUserRepositories(ctx, repo_model.SearchRepoOptions{
-		OwnerID:     u.ID,
+// listUserRepos lists the repositories of the owner, a hidden owner without accessible repositories gets the response of a missing one
+func listUserRepos(ctx *context.APIContext, owner *user_model.User, missingOwnerMsg string) {
+	opts := repo_model.SearchRepoOptions{
+		OwnerID:     owner.ID,
+		Collaborate: optional.Some(false),
 		Actor:       ctx.Doer,
-		Private:     private,
-		ListOptions: opts,
+		Private:     ctx.IsSigned,
+		ListOptions: utils.GetListOptions(ctx),
 		OrderBy:     "id ASC",
-	})
+	}
+	cond := repo_model.SearchRepositoryCondition(opts)
+	if taskID, isJob := user_model.GetActionsUserTaskID(ctx.Doer); isJob {
+		var err error
+		if cond, err = jobTokenRepoCond(ctx, taskID, owner); err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	} else if ctx.IsSigned {
+		// read collaborators of a public repository have no access record, which matters if its owner is private
+		cond = cond.Or(repo_model.UserCollaborationRepoCond("id", ctx.Doer.ID).And(repo_model.DoerTokenRepoCond(ctx.Doer)))
+	}
+	repos, count, err := repo_model.SearchRepositoryByCondition(ctx, opts, builder.Eq{"owner_id": owner.ID}.And(cond), false)
 	if err != nil {
 		ctx.APIErrorInternal(err)
+		return
+	}
+	if count == 0 && !context.IsProfileVisibleToDoer(ctx, owner, ctx.Doer) {
+		ctx.APIErrorNotFound(missingOwnerMsg)
 		return
 	}
 
@@ -51,6 +71,30 @@ func listUserRepos(ctx *context.APIContext, u *user_model.User, private bool) {
 	ctx.SetLinkHeader(count, opts.PageSize)
 	ctx.SetTotalCountHeader(count)
 	ctx.JSON(http.StatusOK, &apiRepos)
+}
+
+// jobTokenRepoCond selects the repositories of the owner a job token can read, except private ones shared with a collaborative owner
+func jobTokenRepoCond(ctx gocontext.Context, taskID int64, owner *user_model.User) (builder.Cond, error) {
+	task, err := actions_model.GetTaskByID(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	taskRepo, err := repo_model.GetRepositoryByID(ctx, task.RepoID)
+	if err != nil {
+		return nil, err
+	}
+	var cond builder.Cond = builder.Eq{"id": taskRepo.ID}
+	if !owner.Visibility.IsPrivate() {
+		cond = cond.Or(builder.Eq{"is_private": false})
+	}
+	if taskRepo.OwnerID == owner.ID && !task.IsForkPullRequest {
+		ownerCfg, err := actions_model.GetOwnerActionsConfig(ctx, owner.ID)
+		if err != nil {
+			return nil, err
+		}
+		cond = cond.Or(builder.In("id", ownerCfg.AllowedCrossRepoIDs))
+	}
+	return cond, nil
 }
 
 // ListUserRepos - list the repos owned by the given user.
@@ -80,7 +124,7 @@ func ListUserRepos(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	listUserRepos(ctx, ctx.ContextUser, ctx.IsSigned)
+	listUserRepos(ctx, ctx.ContextUser, "user not found")
 }
 
 // ListMyRepos - list the repositories you own or have access to.
@@ -126,6 +170,7 @@ func ListMyRepos(ctx *context.APIContext) {
 		permission, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
 		if err != nil {
 			ctx.APIErrorInternal(err)
+			return
 		}
 		results[i] = convert.ToRepo(ctx, repo, permission)
 	}
@@ -162,5 +207,5 @@ func ListOrgRepos(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	listUserRepos(ctx, ctx.Org.Organization.AsUser(), ctx.IsSigned)
+	listUserRepos(ctx, ctx.Org.Organization.AsUser(), "not found")
 }

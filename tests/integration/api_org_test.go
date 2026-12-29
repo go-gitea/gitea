@@ -255,6 +255,11 @@ func testAPIOrgGeneral(t *testing.T) {
 		assert.Equal(t, "Limited Org 36", apiOrgList[1].FullName)
 		assert.Equal(t, api.VisibilityStringLimited, apiOrgList[1].Visibility)
 
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs?q=limited").AddTokenAuth(user1Token), http.StatusOK)
+		assert.Len(t, DecodeJSON(t, resp, []*api.Organization{}), 2)
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs?q=%00"), http.StatusOK)
+		assert.Empty(t, DecodeJSON(t, resp, []*api.Organization{}))
+
 		publicOnlyToken := getTokenForLoggedInUser(t, user1Session, auth_model.AccessTokenScopeReadOrganization, auth_model.AccessTokenScopePublicOnly)
 		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs").AddTokenAuth(publicOnlyToken), http.StatusOK)
 		apiOrgList = DecodeJSON(t, resp, []*api.Organization{})
@@ -262,8 +267,9 @@ func testAPIOrgGeneral(t *testing.T) {
 		for _, org := range apiOrgList {
 			assert.Equal(t, api.VisibilityStringPublic, org.Visibility)
 		}
+		assert.Equal(t, "org17@example.com", apiOrgList[0].Email)
 
-		// accessing without a token will return only public orgs
+		// accessing without a token will return only public orgs, without their email addresses
 		req = NewRequest(t, "GET", "/api/v1/orgs")
 		resp = MakeRequest(t, req, http.StatusOK)
 
@@ -271,6 +277,11 @@ func testAPIOrgGeneral(t *testing.T) {
 		assert.Len(t, apiOrgList, 9)
 		assert.Equal(t, "org 17", apiOrgList[0].FullName)
 		assert.Equal(t, api.VisibilityStringPublic, apiOrgList[0].Visibility)
+		for _, org := range apiOrgList {
+			assert.Empty(t, org.Email)
+		}
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/org17"), http.StatusOK)
+		assert.Empty(t, DecodeJSON(t, resp, &api.Organization{}).Email)
 	})
 
 	t.Run("OrgEdit", func(t *testing.T) {

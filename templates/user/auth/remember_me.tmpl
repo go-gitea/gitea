@@ -1,0 +1,9 @@
+{{if .ShowRememberMe}}
+<div class="inline field">
+	<div class="ui checkbox">
+		<label>{{ctx.Locale.Tr "auth.remember_me"}}</label>
+		<input name="remember" type="checkbox" {{if .RememberMeChecked}}checked{{end}}>
+	</div>
+	<input name="remember" type="hidden" value="false">{{/* sent alone when unchecked, a missing value means the site default */}}
+</div>
+{{end}}

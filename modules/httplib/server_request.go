@@ -55,10 +55,15 @@ func RemoteHost(req *http.Request) string {
 	return host
 }
 
+// IsSchemeRelativeURL reports whether s starts with "//", "\\", "/\" or "\/", browsers read all of them as "{current-scheme}://"
+func IsSchemeRelativeURL(s string) bool {
+	return len(s) > 1 && (s[0] == '/' || s[0] == '\\') && (s[1] == '/' || s[1] == '\\')
+}
+
 func urlIsRelative(s string, u *url.URL) bool {
 	// Unfortunately, browsers consider a redirect Location with preceding "//", "\\", "/\" and "\/" as meaning redirect to "http(s)://REST_OF_PATH"
 	// Therefore we should ignore these redirect locations to prevent open redirects
-	if len(s) > 1 && (s[0] == '/' || s[0] == '\\') && (s[1] == '/' || s[1] == '\\') {
+	if IsSchemeRelativeURL(s) {
 		return false
 	}
 	if u == nil {
@@ -264,6 +269,15 @@ func IsClientOrNetworkError(ctx context.Context, err error) bool {
 	// network error
 	if _, ok := errors.AsType[net.Error](err); ok {
 		return true
+	}
+	return false
+}
+
+func ClientAcceptHTML(req *http.Request) bool {
+	for _, part := range req.Header["Accept"] {
+		if strings.Contains(part, "text/html") {
+			return true
+		}
 	}
 	return false
 }

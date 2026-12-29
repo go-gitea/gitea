@@ -166,19 +166,10 @@ func cliOnUsageError(_ context.Context, cmd *cli.Command, err error, _ bool) err
 	return usageErr{err}
 }
 
-func setCLIOnUsageError(cmd *cli.Command) {
-	_ = cmd.Walk(func(c *cli.Command) error {
-		c.OnUsageError = cliOnUsageError
-		return nil
-	})
-}
-
 func RunMainApp(app *cli.Command, args ...string) error {
 	ctx, cancel := installSignals()
 	defer cancel()
-	setCLIOnUsageError(app)
-	// the completion subcommands are built during app.Run, after the Walk above, so cover them via this hook
-	app.ConfigureShellCompletionCommand = setCLIOnUsageError
+	app.OnUsageError = cliOnUsageError
 	err := app.Run(ctx, args)
 	if err == nil {
 		return nil

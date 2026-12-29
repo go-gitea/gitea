@@ -12,11 +12,13 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/models/webhook"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
 	webhook_module "gitea.dev/modules/webhook"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	webhook_service "gitea.dev/services/webhook"
 )
@@ -77,6 +79,48 @@ func GetRepoHook(ctx *context.APIContext, repoID, hookID int64) (*webhook.Webhoo
 	return w, nil
 }
 
+// ListHookDeliveries lists the deliveries of a hook whose access was already checked
+func ListHookDeliveries(ctx *context.APIContext, hookID int64) {
+	listOptions := GetListOptions(ctx)
+	tasks, count, err := db.FindAndCount[webhook.HookTask](ctx, webhook.ListHookTaskOptions{
+		ListOptions: listOptions,
+		HookID:      hookID,
+	})
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
+	deliveries := make([]*api.HookDelivery, len(tasks))
+	for i, task := range tasks {
+		delivery := webhook_service.ToHookDelivery(task)
+		if delivery.Request != nil { // the list omits payloads, they are only returned per delivery
+			delivery.Request.Headers = nil
+			delivery.Request.Body = ""
+		}
+		if delivery.Response != nil {
+			delivery.Response.Headers = nil
+			delivery.Response.Body = ""
+		}
+		deliveries[i] = delivery
+	}
+
+	ctx.SetLinkHeader(count, listOptions.PageSize)
+	ctx.SetTotalCountHeader(count)
+	ctx.JSON(http.StatusOK, deliveries)
+}
+
+// GetHookDelivery gets a delivery of a hook whose access was already checked
+func GetHookDelivery(ctx *context.APIContext, hookID int64) {
+	task, err := webhook.GetHookTaskByUUID(ctx, hookID, ctx.PathParam("uuid"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, webhook_service.ToHookDelivery(task))
+}
+
 // checkCreateHookOption check if a CreateHookOption form is valid. If invalid,
 // write the appropriate error to `ctx`. Return whether the form is valid
 func checkCreateHookOption(ctx *context.APIContext, form *api.CreateHookOption) bool {
@@ -105,6 +149,7 @@ func checkCreateHookOption(ctx *context.APIContext, form *api.CreateHookOption) 
 func AddSystemHook(ctx *context.APIContext, form *api.CreateHookOption) {
 	hook, ok := addHook(ctx, form, 0, 0)
 	if ok {
+		audit.RecordScoped(ctx, nil, nil, audit.WebhookAdd, "webhook", hook.URL)
 		h, err := webhook_service.ToHook(setting.AppSubURL+"/-/admin", hook)
 		if err != nil {
 			ctx.APIErrorInternal(err)
@@ -120,6 +165,7 @@ func AddOwnerHook(ctx *context.APIContext, owner *user_model.User, form *api.Cre
 	if !ok {
 		return
 	}
+	audit.RecordScoped(ctx, owner, nil, audit.WebhookAdd, "webhook", hook.URL)
 	apiHook, ok := toAPIHook(ctx, owner.HomeLink(), hook)
 	if !ok {
 		return
@@ -134,6 +180,7 @@ func AddRepoHook(ctx *context.APIContext, form *api.CreateHookOption) {
 	if !ok {
 		return
 	}
+	audit.RecordScoped(ctx, nil, repo.Repository, audit.WebhookAdd, "webhook", hook.URL)
 	apiHook, ok := toAPIHook(ctx, repo.RepoLink, hook)
 	if !ok {
 		return
@@ -176,6 +223,7 @@ func updateHookEvents(events []string) webhook_module.HookEvents {
 	hookEvents[webhook_module.HookEventStatus] = util.SliceContainsString(events, string(webhook_module.HookEventStatus), true)
 	hookEvents[webhook_module.HookEventWorkflowRun] = util.SliceContainsString(events, string(webhook_module.HookEventWorkflowRun), true)
 	hookEvents[webhook_module.HookEventWorkflowJob] = util.SliceContainsString(events, string(webhook_module.HookEventWorkflowJob), true)
+	hookEvents[webhook_module.HookEventMergeGroup] = util.SliceContainsString(events, string(webhook_module.HookEventMergeGroup), true)
 
 	// Issues
 	hookEvents[webhook_module.HookEventIssues] = issuesHook(events, "issues_only")
@@ -235,29 +283,13 @@ func addHook(ctx *context.APIContext, form *api.CreateHookOption, ownerID, repoI
 		return nil, false
 	}
 	if w.Type == webhook_module.SLACK {
-		channel, ok := form.Config["channel"]
-		if !ok {
+		if _, ok := form.Config["channel"]; !ok {
 			ctx.APIError(http.StatusUnprocessableEntity, "Missing config option: channel")
 			return nil, false
 		}
-		channel = strings.TrimSpace(channel)
-
-		if !webhook_service.IsValidSlackChannel(channel) {
-			ctx.APIError(http.StatusBadRequest, "Invalid slack channel name")
+		if !applySlackConfig(ctx, w, &webhook_service.SlackMeta{}, form.Config) {
 			return nil, false
 		}
-
-		meta, err := json.Marshal(&webhook_service.SlackMeta{
-			Channel:  channel,
-			Username: form.Config["username"],
-			IconURL:  form.Config["icon_url"],
-			Color:    form.Config["color"],
-		})
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return nil, false
-		}
-		w.Meta = string(meta)
 	}
 
 	if err := w.UpdateEvent(); err != nil {
@@ -270,6 +302,26 @@ func addHook(ctx *context.APIContext, form *api.CreateHookOption, ownerID, repoI
 	return w, true
 }
 
+func applySlackConfig(ctx *context.APIContext, w *webhook.Webhook, slackMeta *webhook_service.SlackMeta, config map[string]string) bool {
+	if channel, ok := config["channel"]; ok {
+		slackMeta.Channel = strings.TrimSpace(channel)
+		if !webhook_service.IsValidSlackChannel(slackMeta.Channel) {
+			ctx.APIError(http.StatusBadRequest, "Invalid slack channel name")
+			return false
+		}
+	}
+	slackMeta.Username = optional.FromMapLookup(config, "username").ValueOrDefault(slackMeta.Username)
+	slackMeta.IconURL = optional.FromMapLookup(config, "icon_url").ValueOrDefault(slackMeta.IconURL)
+	slackMeta.Color = optional.FromMapLookup(config, "color").ValueOrDefault(slackMeta.Color)
+	meta, err := json.Marshal(slackMeta)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return false
+	}
+	w.Meta = string(meta)
+	return true
+}
+
 // EditSystemHook edit system webhook `w` according to `form`. Writes to `ctx` accordingly
 func EditSystemHook(ctx *context.APIContext, form *api.EditHookOption, hookID int64) {
 	hook, err := webhook.GetSystemOrDefaultWebhook(ctx, hookID)
@@ -278,9 +330,9 @@ func EditSystemHook(ctx *context.APIContext, form *api.EditHookOption, hookID in
 		return
 	}
 	if !editHook(ctx, form, hook) {
-		ctx.APIErrorInternal(err)
 		return
 	}
+	audit.RecordScoped(ctx, nil, nil, audit.WebhookUpdate, "webhook", hook.URL)
 	updated, err := webhook.GetSystemOrDefaultWebhook(ctx, hookID)
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -303,6 +355,7 @@ func EditOwnerHook(ctx *context.APIContext, owner *user_model.User, form *api.Ed
 	if !editHook(ctx, form, hook) {
 		return
 	}
+	audit.RecordScoped(ctx, owner, nil, audit.WebhookUpdate, "webhook", hook.URL)
 	updated, err := GetOwnerHook(ctx, owner.ID, hookID)
 	if err != nil {
 		return
@@ -324,6 +377,7 @@ func EditRepoHook(ctx *context.APIContext, form *api.EditHookOption, hookID int6
 	if !editHook(ctx, form, hook) {
 		return
 	}
+	audit.RecordScoped(ctx, nil, repo.Repository, audit.WebhookUpdate, "webhook", hook.URL)
 	updated, err := GetRepoHook(ctx, repo.Repository.ID, hookID)
 	if err != nil {
 		return
@@ -344,6 +398,9 @@ func editHook(ctx *context.APIContext, form *api.EditHookOption, w *webhook.Webh
 				ctx.APIError(http.StatusUnprocessableEntity, "Invalid url")
 				return false
 			}
+			if url != w.URL {
+				w.HeaderAuthorizationEncrypted = "" // the API never reveals the header, so it must not follow the hook to a new url
+			}
 			w.URL = url
 		}
 		if ct, ok := form.Config["content_type"]; ok {
@@ -353,35 +410,29 @@ func editHook(ctx *context.APIContext, form *api.EditHookOption, w *webhook.Webh
 			}
 			w.ContentType = webhook.ToHookContentType(ct)
 		}
+		if secret, ok := form.Config["secret"]; ok {
+			w.Secret = secret
+		}
 
-		if w.Type == webhook_module.SLACK {
-			if channel, ok := form.Config["channel"]; ok {
-				meta, err := json.Marshal(&webhook_service.SlackMeta{
-					Channel:  channel,
-					Username: form.Config["username"],
-					IconURL:  form.Config["icon_url"],
-					Color:    form.Config["color"],
-				})
-				if err != nil {
-					ctx.APIErrorInternal(err)
-					return false
-				}
-				w.Meta = string(meta)
-			}
+		if w.Type == webhook_module.SLACK && !applySlackConfig(ctx, w, webhook_service.GetSlackHook(w), form.Config) {
+			return false
 		}
 	}
 
-	// Update events
-	w.HookEvents = updateHookEvents(form.Events)
-	w.PushOnly = false
-	w.SendEverything = false
-	w.ChooseEvents = true
-	w.BranchFilter = form.BranchFilter
-
-	err := w.SetHeaderAuthorization(form.AuthorizationHeader)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return false
+	if len(form.Events) > 0 {
+		w.HookEvents = updateHookEvents(form.Events)
+		w.PushOnly = false
+		w.SendEverything = false
+		w.ChooseEvents = true
+	}
+	if form.BranchFilter != nil {
+		w.BranchFilter = *form.BranchFilter
+	}
+	if form.AuthorizationHeader != nil {
+		if err := w.SetHeaderAuthorization(*form.AuthorizationHeader); err != nil {
+			ctx.APIErrorInternal(err)
+			return false
+		}
 	}
 
 	if err := w.UpdateEvent(); err != nil {
@@ -406,6 +457,10 @@ func editHook(ctx *context.APIContext, form *api.EditHookOption, w *webhook.Webh
 
 // DeleteOwnerHook deletes the hook owned by the owner.
 func DeleteOwnerHook(ctx *context.APIContext, owner *user_model.User, hookID int64) {
+	hook, err := GetOwnerHook(ctx, owner.ID, hookID)
+	if err != nil {
+		return
+	}
 	if err := webhook.DeleteWebhookByOwnerID(ctx, owner.ID, hookID); err != nil {
 		if webhook.IsErrWebhookNotExist(err) {
 			ctx.APIErrorNotFound()
@@ -414,5 +469,6 @@ func DeleteOwnerHook(ctx *context.APIContext, owner *user_model.User, hookID int
 		}
 		return
 	}
+	audit.RecordScoped(ctx, owner, nil, audit.WebhookRemove, "webhook", hook.URL)
 	ctx.Status(http.StatusNoContent)
 }

@@ -17,7 +17,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/auth/source/sspi"
@@ -47,9 +46,7 @@ var (
 // The SSPI plugin is expected to be executed last, as it returns 401 status code if negotiation
 // fails (or if negotiation should continue), which would prevent other authentication methods
 // to execute at all.
-type SSPI struct {
-	CreateSession bool
-}
+type SSPI struct{}
 
 // Name represents the name of auth method
 func (s *SSPI) Name() string {
@@ -87,7 +84,6 @@ func (s *SSPI) Verify(req *http.Request, w http.ResponseWriter, store DataStore,
 		store.GetData()["Flash"] = map[string]string{
 			"ErrorMsg": err.Error(),
 		}
-		store.GetData()["EnableOpenIDSignIn"] = setting.Service.EnableOpenIDSignIn
 		store.GetData()["EnableSSPI"] = true
 		// in this case, the Verify function is called in Gitea's web context
 		// FIXME: it doesn't look good to render the page here, why not redirect?
@@ -122,10 +118,6 @@ func (s *SSPI) Verify(req *http.Request, w http.ResponseWriter, store DataStore,
 	} else if !user.IsIndividual() {
 		log.Trace("SSPI Authorization: user %q is not an individual, ignoring", username)
 		return nil, nil //nolint:nilnil // the auth method is not applicable
-	}
-
-	if s.CreateSession {
-		handleSignInNonInteractive(w, req, sess, user)
 	}
 
 	log.Trace("SSPI Authorization: Logged in user %-v", user)
@@ -185,18 +177,11 @@ func (s *SSPI) newUser(ctx context.Context, username string, cfg *sspi.Source) (
 // (eg. "DOMAIN\user" becomes "user"), and removes the UPN suffix (domain name) and separator
 // from UPNs (eg. "user@domain.local" becomes "user")
 func stripDomainNames(username string) string {
-	if strings.Contains(username, "\\") {
-		parts := strings.SplitN(username, "\\", 2)
-		if len(parts) > 1 {
-			username = parts[1]
-		}
-	} else if strings.Contains(username, "@") {
-		parts := strings.Split(username, "@")
-		if len(parts) > 1 {
-			username = parts[0]
-		}
+	if _, after, ok := strings.Cut(username, "\\"); ok {
+		return after
 	}
-	return username
+	before, _, _ := strings.Cut(username, "@")
+	return before
 }
 
 func replaceSeparators(username string, cfg *sspi.Source) string {

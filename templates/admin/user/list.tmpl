@@ -14,7 +14,7 @@
 				<!-- Right Menu -->
 				<div class="ui secondary menu tw-m-0">
 					<!-- Status Filter Menu Item -->
-					<div class="ui dropdown type jump item">
+					<div class="ui dropdown type item">
 						<span class="text">{{ctx.Locale.Tr "admin.users.list_status_filter.menu_text"}}</span>
 						{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 						<div class="menu flex-items-menu">
@@ -37,7 +37,7 @@
 						</div>
 					</div>
 
-					<div class="ui dropdown type jump item">
+					<div class="ui dropdown type item">
 						<span class="text">{{ctx.Locale.Tr "admin.users.user_type"}}</span>
 						{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 						<div class="menu flex-items-menu">
@@ -49,7 +49,7 @@
 
 					<!-- Authentication Source Filter Menu Item -->
 					{{if .HasAuthSources}}
-						<div class="ui dropdown type jump item">
+						<div class="ui dropdown type item">
 							<span class="text">{{ctx.Locale.Tr "admin.users.auth_source"}}</span>
 							{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 							<div class="menu flex-items-menu">
@@ -62,7 +62,7 @@
 					{{end}}
 
 					<!-- Sort Menu Item -->
-					<div class="ui dropdown type jump item">
+					<div class="ui dropdown type item">
 						<span class="text">
 							{{ctx.Locale.Tr "repo.issues.filter_sort"}}
 						</span>
@@ -106,7 +106,10 @@
 						<tr>
 							<td>{{.ID}}</td>
 							<td>
-								<a href="{{.HomeLink}}">{{.Name}}</a>
+								<span class="username-display">
+									<a href="{{.HomeLink}}">{{.Name}}</a>
+									{{if .FullName}}<span class="username-fullname">({{.FullName}})</span>{{end}}
+								</span>
 								{{if .IsAdmin}}
 									<span class="ui basic label tw-py-0 tw-align-baseline">{{ctx.Locale.Tr "admin.users.admin"}}</span>
 								{{else if eq 2 .Type}}{{/* Reserved user */}}

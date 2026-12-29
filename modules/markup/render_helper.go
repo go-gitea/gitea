@@ -25,6 +25,7 @@ type RenderHelper interface {
 	// but not make processors to guess "is it rendering a comment or a wiki?" or "does it need to check commit ID?"
 
 	IsCommitIDExisting(commitID string) bool
+	IsIssueIndexExisting(index int64) bool
 	ResolveLink(link, preferLinkType string) string
 }
 
@@ -35,8 +36,10 @@ type RenderHelper interface {
 // services/markup: some real helper functions could only be provided here because it needs to access various services & templates
 type RenderHelperFuncs struct {
 	IsUsernameMentionable     func(ctx context.Context, username string) bool
+	IsCurrentUsername         func(ctx context.Context, username string) bool
 	RenderRepoFileCodePreview func(ctx context.Context, options RenderCodePreviewOptions) (template.HTML, error)
 	RenderRepoIssueIconTitle  func(ctx context.Context, options RenderIssueIconTitleOptions) (template.HTML, error)
+	RenderCodeSuggestion      func(ctx context.Context, anchor CodeSuggestionAnchor, index int, replacement string) (template.HTML, error)
 }
 
 var DefaultRenderHelperFuncs *RenderHelperFuncs
@@ -47,6 +50,10 @@ func (r *SimpleRenderHelper) CleanUp() {}
 
 func (r *SimpleRenderHelper) IsCommitIDExisting(commitID string) bool {
 	return false
+}
+
+func (r *SimpleRenderHelper) IsIssueIndexExisting(index int64) bool {
+	return true
 }
 
 func (r *SimpleRenderHelper) ResolveLink(link, preferLinkType string) string {

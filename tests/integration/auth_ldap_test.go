@@ -23,6 +23,7 @@ import (
 	"gitea.dev/services/auth"
 	"gitea.dev/services/auth/source/ldap"
 	org_service "gitea.dev/services/org"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -176,10 +177,10 @@ func (te *ldapTestEnv) setupAuthSource(t *testing.T, params map[string]string) {
 	existing := &auth_model.Source{Name: params["name"]}
 	if ok, _ := db.GetEngine(t.Context()).Get(existing); ok {
 		req := NewRequestWithValues(t, "POST", fmt.Sprintf("/-/admin/auths/%d", existing.ID), params)
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 	} else {
 		req := NewRequestWithValues(t, "POST", "/-/admin/auths/new", params)
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 	}
 }
 
@@ -229,7 +230,7 @@ func testLDAPAuthChange(t *testing.T) {
 	assert.Equal(t, "uid=gitea,ou=service,dc=planetexpress,dc=com", bindDN)
 
 	req = NewRequestWithValues(t, "POST", hrefAuthSource, te.buildAuthSourcePayload(map[string]string{"group_team_map_removal": ""}))
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, req, http.StatusOK)
 
 	req = NewRequest(t, "GET", hrefAuthSource)
 	resp = session.MakeRequest(t, req, http.StatusOK)
@@ -354,6 +355,7 @@ func testLDAPUserSyncWithGroupFilter(t *testing.T) {
 	})
 	ldapConfig, ok := ldapSource.Cfg.(*ldap.Source)
 	require.True(t, ok)
+	oldGroupFilter := ldapConfig.GroupFilter
 	ldapConfig.GroupFilter = "(cn=ship_crew)"
 	require.NoError(t, auth_model.UpdateSource(t.Context(), ldapSource))
 
@@ -374,6 +376,14 @@ func testLDAPUserSyncWithGroupFilter(t *testing.T) {
 			assert.False(t, user.IsActive, "User %s should be inactive", gitLDAPUser.UserName)
 		}
 	}
+
+	fry := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "fry"})
+	require.NoError(t, user_service.UpdateUser(t.Context(), fry, &user_service.UpdateOptions{IsActive: user_service.UpdateOptionFieldFromValue(false)}))
+	ldapConfig.GroupFilter = oldGroupFilter
+	require.NoError(t, auth_model.UpdateSource(t.Context(), ldapSource))
+	require.NoError(t, auth.SyncExternalUsers(t.Context(), true))
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "fry"}).IsActive)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "professor"}).IsActive)
 }
 
 func testLDAPUserSyncSSHKeys(t *testing.T) {
@@ -402,6 +412,7 @@ func testLDAPUserSyncSSHKeys(t *testing.T) {
 			syncedKeys[i] = strings.TrimSpace(divs.Eq(i).Text())
 		}
 		assert.ElementsMatch(t, u.SSHKeys, syncedKeys, "Unequal number of keys synchronized for user: %s", u.UserName)
+		assert.Equal(t, len(u.SSHKeys), htmlDoc.Find("#keys-ssh .link-action.disabled").Length())
 	}
 	assert.NotZero(t, count)
 }
@@ -494,7 +505,7 @@ func testLDAPPreventInvalidGroupTeamMap(t *testing.T) {
 	session := loginUser(t, "user1")
 	payload := te.buildAuthSourcePayload(map[string]string{"group_team_map": `{"NOT_A_VALID_JSON"["MISSING_DOUBLE_POINT"]}`, "group_team_map_removal": ""})
 	req := NewRequestWithValues(t, "POST", "/-/admin/auths/new", payload)
-	session.MakeRequest(t, req, http.StatusOK) // StatusOK = failed, StatusSeeOther = ok
+	session.MakeRequest(t, req, http.StatusBadRequest)
 }
 
 func testLDAPEmailSignin(t *testing.T) {

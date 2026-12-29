@@ -29,6 +29,7 @@ func TestWebAuthnUserVerification(t *testing.T) {
 	req := NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key"})
 	creation := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
 	assert.Equal(t, protocol.VerificationRequired, creation.Response.AuthenticatorSelection.UserVerification)
+	assert.Equal(t, webauthn.CredentialParametersPQCRecommendedL3(), creation.Response.Parameters)
 
 	session = loginUserWithPassword(t, "user32", "notpassword") // user32 has a webauthn credential
 	req = NewRequest(t, "GET", "/user/webauthn/assertion")
@@ -69,7 +70,7 @@ func TestWebAuthnRename(t *testing.T) {
 	rename(cred.ID, "RENAMED credential", http.StatusOK)
 	unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{ID: cred.ID, Name: "RENAMED credential"})
 
-	resp := rename(cred.ID, "other CREDENTIAL", http.StatusBadRequest)
+	resp := rename(cred.ID, "other CREDENTIAL", http.StatusConflict)
 	assert.Equal(t, "A security key with the same nickname already exists.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
 	unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{ID: cred.ID, Name: "RENAMED credential"})
 

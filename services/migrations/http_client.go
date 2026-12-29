@@ -13,34 +13,37 @@ import (
 	"time"
 
 	"gitea.dev/modules/egress"
+	"gitea.dev/modules/egress/policy"
+	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 )
 
 // getMigrationHTTPClient returns the shared migration client, so downloads from one host reuse its connections
 var getMigrationHTTPClient = sync.OnceValue(func() *http.Client {
-	return &http.Client{Transport: retryAfterTransport{getMigrationTransport()}}
+	return &http.Client{Transport: retryAfterTransport{RoundTripper: getMigrationTransport()}}
 })
 
 var getMigrationTransport = sync.OnceValue(newMigrationTransport)
 
 func newMigrationHTTPClient(baseURL, authorization string) *http.Client {
-	return &http.Client{Transport: authTransport(getMigrationHTTPClient().Transport, baseURL, authorization)}
+	return &http.Client{Transport: limitJSON(authTransport(getMigrationHTTPClient().Transport, baseURL, authorization))}
 }
 
-// NewMigrationHTTPTransport returns a HTTP transport for migration, enforcing the migration policy on its direct dials.
+// NewMigrationHTTPTransport returns a HTTP transport for migration, enforcing the migration policy on its direct dials and prechecking proxied targets.
 func NewMigrationHTTPTransport() http.RoundTripper {
-	return retryAfterTransport{newMigrationTransport()}
+	return retryAfterTransport{RoundTripper: newMigrationTransport()}
 }
 
-func newMigrationTransport() *http.Transport {
-	t := egress.NewMigrationPolicy().NewHTTPTransport()
+func newMigrationTransport() http.RoundTripper {
+	t := policy.DefaultHTTPTransport()
 	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: setting.Migrations.SkipTLSVerify}
-	return t
+	return egress.NewMigrationPolicy().WrapTransport(t)
 }
 
 type retryAfterTransport struct {
 	http.RoundTripper
+	backoff time.Duration // first wait for a 429 without Retry-After, doubled per retry, zero gives up
 }
 
 func (t retryAfterTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -54,6 +57,9 @@ func (t retryAfterTransport) RoundTrip(req *http.Request) (*http.Response, error
 			return resp, nil
 		}
 		delay, ok := parseRetryAfter(resp.Header.Get("Retry-After"))
+		if !ok && t.backoff > 0 && resp.StatusCode == http.StatusTooManyRequests {
+			delay, ok = t.backoff<<retries, true
+		}
 		if !ok || delay > time.Hour-waited {
 			return resp, nil
 		}
@@ -103,6 +109,21 @@ func authTransport(transport http.RoundTripper, baseURL, authorization string) h
 			req.Header.Set("Authorization", authorization)
 		}
 		return transport.RoundTrip(req)
+	})
+}
+
+const mediaTypeDownload = "application/octet-stream" // the GitHub SDK also asks for it to download an asset
+
+// limitJSON limits the API responses of a migration source, but not the requested downloads.
+func limitJSON(transport http.RoundTripper) http.RoundTripper {
+	const maxSize = 100 * 1024 * 1024
+	const maxElements = 1000 * 1000 // OneDev returns all comments and changes of an issue at once
+	return roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		resp, err := transport.RoundTrip(req)
+		if err == nil && req.Header.Get("Accept") != mediaTypeDownload {
+			resp.Body = jsonlimit.NewReader(resp.Body, maxSize, maxElements)
+		}
+		return resp, err
 	})
 }
 

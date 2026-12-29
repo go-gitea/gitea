@@ -19,6 +19,8 @@ import (
 
 	"github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/client"
+	"github.com/emersion/go-imap/commands"
+	"github.com/emersion/go-imap/responses"
 	"github.com/jhillyerd/enmime/v2"
 )
 
@@ -142,12 +144,22 @@ func waitForUpdates(ctx context.Context, c *client.Client) error {
 	}
 }
 
+// searchMessages omits CHARSET, which Aliyun Mail rejects without the BADCHARSET code client.Search needs to fall back
+func searchMessages(c *client.Client, criteria *imap.SearchCriteria) ([]uint32, error) {
+	res := new(responses.Search)
+	status, err := c.Execute(&commands.Search{Criteria: criteria}, res)
+	if err != nil {
+		return nil, err
+	}
+	return res.Ids, status.Err()
+}
+
 // processMessages searches unread mails and processes them.
 func processMessages(ctx context.Context, c *client.Client) error {
 	criteria := imap.NewSearchCriteria()
 	criteria.WithoutFlags = []string{imap.SeenFlag}
 	criteria.Smaller = setting.IncomingEmail.MaximumMessageSize
-	ids, err := c.Search(criteria)
+	ids, err := searchMessages(c, criteria)
 	if err != nil {
 		return fmt.Errorf("imap search failed: %w", err)
 	}

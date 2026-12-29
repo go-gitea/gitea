@@ -2,6 +2,7 @@ name: compliance
 
 on:
   pull_request:
+  merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
@@ -9,6 +10,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read # paths-filter lists PR files via the API
 
 jobs:
   files-changed:
@@ -92,12 +94,6 @@ jobs:
         env:
           GOOS: linux
           GOARCH: arm64
-          TAGS: bindata
-      - name: build-backend-windows
-        run: go build -ldflags '-s -w' -o gitea-windows
-        env:
-          GOOS: windows
-          GOARCH: amd64
           TAGS: bindata
       - name: build-backend-386
         run: go build -ldflags '-s -w' -o gitea-linux-386
