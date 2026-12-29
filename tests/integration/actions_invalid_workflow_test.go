@@ -47,7 +47,7 @@ func TestActionsInvalidWorkflowPush(t *testing.T) {
 				run := runs[0]
 				assert.Equal(t, actions_model.StatusFailure, run.Status)
 
-				statuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, run.CommitSHA, db.ListOptionsAll)
+				statuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, run.CommitSHA)
 				require.NoError(t, err)
 				require.Len(t, statuses, 1)
 				assert.Equal(t, commitstatus.CommitStatusFailure, statuses[0].State)

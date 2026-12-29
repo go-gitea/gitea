@@ -14,7 +14,6 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
-	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
@@ -1275,7 +1274,7 @@ jobs:
 }
 
 func checkCommitStatusAndInsertFakeStatus(t *testing.T, repo *repo_model.Repository, sha string) {
-	latestCommitStatuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, sha, db.ListOptionsAll)
+	latestCommitStatuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, sha)
 	assert.NoError(t, err)
 	assert.Len(t, latestCommitStatuses, 1)
 	assert.Equal(t, commitstatus.CommitStatusPending, latestCommitStatuses[0].State)
@@ -1289,7 +1288,7 @@ func checkCommitStatusAndInsertFakeStatus(t *testing.T, repo *repo_model.Reposit
 func waitCommitStatusAndInsertFakeStatus(t *testing.T, repo *repo_model.Repository, sha string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		latestCommitStatuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, sha, db.ListOptionsAll)
+		latestCommitStatuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, sha)
 		return err == nil && len(latestCommitStatuses) == 1 && latestCommitStatuses[0].State == commitstatus.CommitStatusPending
 	}, 10*time.Second, 50*time.Millisecond, "no pending commit status for commit %s", sha)
 	checkCommitStatusAndInsertFakeStatus(t, repo, sha)
@@ -1905,7 +1904,7 @@ func assertNoSkippedCommitStatusExists(t *testing.T, repoID int64, sha, eventSuf
 // hasSkippedCommitStatus reports whether a skipped commit status for the given event was posted on sha.
 func hasSkippedCommitStatus(t *testing.T, repoID int64, sha, eventSuffix string) bool {
 	t.Helper()
-	statuses, err := git_model.GetLatestCommitStatus(t.Context(), repoID, sha, db.ListOptionsAll)
+	statuses, err := git_model.GetLatestCommitStatus(t.Context(), repoID, sha)
 	require.NoError(t, err)
 	for _, s := range statuses {
 		if s.State == commitstatus.CommitStatusSkipped && strings.Contains(s.Context, "("+eventSuffix+")") {

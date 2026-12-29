@@ -158,7 +158,7 @@ func TestGetCommitActionsStatusMap(t *testing.T) {
 		require.NoError(t, createCommitStatus(t.Context(), repo, "push", branch.CommitID, "", run, job, nil))
 	}
 
-	statuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, branch.CommitID, db.ListOptionsAll)
+	statuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, branch.CommitID)
 	require.NoError(t, err)
 
 	info := actions_module.GetCommitActionsStatusMap(t.Context(), statuses)
@@ -217,7 +217,7 @@ jobs:
 		require.NoError(t, createCommitStatus(t.Context(), repo, "pull_request", branch.CommitID, "", run, job, nil))
 	}
 
-	statuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, branch.CommitID, db.ListOptionsAll)
+	statuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, branch.CommitID)
 	require.NoError(t, err)
 
 	// Both workflow files should produce a row even though the display
@@ -274,7 +274,7 @@ func TestCreateCommitStatus_LegacyHashRecovery(t *testing.T) {
 	require.NoError(t, db.Insert(t.Context(), job))
 	require.NoError(t, createCommitStatus(t.Context(), repo, "push", branch.CommitID, "", run, job, nil))
 
-	latest, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, branch.CommitID, db.ListOptionsAll)
+	latest, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, branch.CommitID)
 	require.NoError(t, err)
 	// The new row must reuse the legacy hash so GetLatestCommitStatus returns
 	// only one entry for this Context — the success, not the orphaned pending.
@@ -331,7 +331,7 @@ func TestCreateCommitStatus_LegacyHashExternalNotAdopted(t *testing.T) {
 	require.NoError(t, db.Insert(t.Context(), job))
 	require.NoError(t, createCommitStatus(t.Context(), repo, "push", branch.CommitID, "", run, job, nil))
 
-	latest, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, branch.CommitID, db.ListOptionsAll)
+	latest, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, branch.CommitID)
 	require.NoError(t, err)
 	// The external status and the workflow status must coexist under distinct hashes.
 	var external, workflow *git_model.CommitStatus

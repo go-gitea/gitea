@@ -192,4 +192,9 @@ func TestMergeableState(t *testing.T) {
 
 	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, RequiredApprovals: 1}))
 	assert.Equal(t, "blocked", MergeableState(t.Context(), pr))
+
+	pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 3})
+	pr.HeadRepoID = unittest.NonexistentID
+	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, EnableStatusCheck: true}))
+	assert.Equal(t, "unknown", MergeableState(t.Context(), pr))
 }

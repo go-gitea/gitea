@@ -11,7 +11,6 @@ import (
 	"time"
 
 	asymkey_model "gitea.dev/models/asymkey"
-	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/gituser"
 	repo_model "gitea.dev/models/repo"
@@ -125,7 +124,7 @@ func (graph *Graph) LoadAndProcessCommits(ctx context.Context, repository *repo_
 			return repo_model.HasAccessToRepoCodeUnit(ctx, repository, user.ID)
 		}, memberCache)
 
-		statuses, err := git_model.GetLatestCommitStatus(ctx, repository.ID, c.Commit.ID.String(), db.ListOptionsAll)
+		statuses, err := git_model.GetLatestCommitStatus(ctx, repository.ID, c.Commit.ID.String())
 		if err != nil {
 			log.Error("GetLatestCommitStatus: %v", err)
 		} else {

@@ -351,30 +351,18 @@ func makeRepoCommitQuery(ctx context.Context, repoID int64, sha string) db.Sessi
 		Where("repo_id = ?", repoID).And("sha = ?", sha)
 }
 
-// GetLatestCommitStatus returns all statuses with a unique context for a given commit.
-func GetLatestCommitStatus(ctx context.Context, repoID int64, sha string, listOptions db.ListOptions) ([]*CommitStatus, error) {
+// GetLatestCommitStatus returns all statuses with a unique context for a given commit, oldest first.
+func GetLatestCommitStatus(ctx context.Context, repoID int64, sha string) ([]*CommitStatus, error) {
 	indices := make([]int64, 0, 10)
-	sess := makeRepoCommitQuery(ctx, repoID, sha)
-	sess.Select("max( `index` ) as `index`").GroupBy("context_hash").OrderBy("max( `index` ) desc")
-	if !listOptions.IsListAll() {
-		db.SetSessionPagination(sess, &listOptions)
-	}
-	if err := sess.Find(&indices); err != nil {
+	if err := makeRepoCommitQuery(ctx, repoID, sha).Select("max( `index` ) as `index`").GroupBy("context_hash").Find(&indices); err != nil {
 		return nil, err
 	}
 	statuses := make([]*CommitStatus, 0, len(indices))
 	if len(indices) == 0 {
 		return statuses, nil
 	}
-	err := makeRepoCommitQuery(ctx, repoID, sha).And(builder.In("`index`", indices)).Find(&statuses)
+	err := makeRepoCommitQuery(ctx, repoID, sha).And(builder.In("`index`", indices)).OrderBy("`index`").Find(&statuses)
 	return statuses, err
-}
-
-func CountLatestCommitStatus(ctx context.Context, repoID int64, sha string) (int64, error) {
-	return makeRepoCommitQuery(ctx, repoID, sha).
-		Select("count(context_hash)").
-		GroupBy("context_hash").
-		Count()
 }
 
 // GetLatestCommitStatusForPairs returns all statuses with a unique context for a given list of repo-sha pairs

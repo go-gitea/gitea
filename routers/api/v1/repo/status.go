@@ -254,22 +254,16 @@ func GetCombinedCommitStatusByRef(ctx *context.APIContext) {
 	}
 
 	repo := ctx.Repo.Repository
-	listOptions := utils.GetListOptions(ctx)
-	statuses, err := git_model.GetLatestCommitStatus(ctx, repo.ID, refCommit.Commit.ID.String(), listOptions)
+	statuses, err := git_model.GetLatestCommitStatus(ctx, repo.ID, refCommit.Commit.ID.String())
 	if err != nil {
 		ctx.APIErrorInternal(fmt.Errorf("GetLatestCommitStatus[%s, %s]: %w", repo.FullName(), refCommit.CommitID, err))
 		return
 	}
 
-	count, err := git_model.CountLatestCommitStatus(ctx, repo.ID, refCommit.Commit.ID.String())
-	if err != nil {
-		ctx.APIErrorInternal(fmt.Errorf("CountLatestCommitStatus[%s, %s]: %w", repo.FullName(), refCommit.CommitID, err))
-		return
-	}
-	ctx.SetLinkHeader(count, listOptions.PageSize)
-	ctx.SetTotalCountHeader(count)
-
-	combiStatus := convert.ToCombinedStatus(ctx, refCommit.Commit.ID.String(), statuses,
+	listOptions := utils.GetListOptions(ctx)
+	combiStatus := convert.ToCombinedStatus(ctx, refCommit.Commit.ID.String(), statuses, listOptions,
 		convert.ToRepo(ctx, repo, ctx.Repo.Permission))
+	ctx.SetLinkHeader(int64(combiStatus.TotalCount), listOptions.PageSize)
+	ctx.SetTotalCountHeader(int64(combiStatus.TotalCount))
 	ctx.JSON(http.StatusOK, combiStatus)
 }
