@@ -5,6 +5,8 @@ package integration
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
 	"fmt"
 	"net"
 	"net/http"
@@ -19,6 +21,8 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
+	asymkey_service "gitea.dev/services/asymkey"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,6 +50,51 @@ func doAddChangesToCheckout(dstPath, filename string) func(*testing.T) {
 			Message:   "Initial Commit",
 		}))
 	}
+}
+
+func TestSSHCertificateCriticalOptions(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		newSigner := func() gossh.Signer {
+			_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+			require.NoError(t, err)
+			signer, err := gossh.NewSignerFromKey(privateKey)
+			require.NoError(t, err)
+			return signer
+		}
+		caSigner, userSigner := newSigner(), newSigner()
+		defer test.MockVariableValue(&setting.SSH.TrustedUserCAKeysParsed, []gossh.PublicKey{caSigner.PublicKey()})()
+
+		_, err := asymkey_service.AddPrincipalKey(t.Context(), 2, "user2", 0)
+		require.NoError(t, err)
+
+		login := func(criticalOptions map[string]string) error {
+			cert := &gossh.Certificate{
+				Key:             userSigner.PublicKey(),
+				CertType:        gossh.UserCert,
+				ValidPrincipals: []string{"user2"},
+				ValidBefore:     gossh.CertTimeInfinity,
+				Permissions:     gossh.Permissions{CriticalOptions: criticalOptions},
+			}
+			require.NoError(t, cert.SignCert(rand.Reader, caSigner))
+			signer, err := gossh.NewCertSigner(cert, userSigner)
+			require.NoError(t, err)
+
+			client, err := gossh.Dial("tcp", net.JoinHostPort(setting.SSH.ListenHost, strconv.Itoa(setting.SSH.ListenPort)), &gossh.ClientConfig{
+				User:            setting.SSH.BuiltinServerUser,
+				Auth:            []gossh.AuthMethod{gossh.PublicKeys(signer)},
+				HostKeyCallback: gossh.InsecureIgnoreHostKey(),
+			})
+			if err != nil {
+				return err
+			}
+			return client.Close()
+		}
+
+		assert.NoError(t, login(nil))
+		assert.NoError(t, login(map[string]string{"source-address": "127.0.0.0/8,::1/128"}))
+		assert.ErrorContains(t, login(map[string]string{"source-address": "192.0.2.0/24"}), "unable to authenticate")
+		assert.ErrorContains(t, login(map[string]string{"force-command": "true"}), "unable to authenticate")
+	})
 }
 
 // TestSSHShellWelcome covers the "shell" request, which carries no command payload unlike "exec"
