@@ -106,6 +106,8 @@ func GetPullRequestCommitStatusState(ctx context.Context, pr *issues_model.PullR
 	// Ensure HeadRepo is loaded
 	if err := pr.LoadHeadRepo(ctx); err != nil {
 		return "", fmt.Errorf("LoadHeadRepo: %w", err)
+	} else if pr.HeadRepo == nil {
+		return "", repo_model.ErrRepoNotExist{ID: pr.HeadRepoID}
 	}
 
 	// check if all required status checks are successful
