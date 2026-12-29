@@ -365,10 +365,10 @@ func FindAndCountRunners(ctx context.Context, opts FindRunnerOptions) ([]*Action
 	return util.PaginateSlice(runners, opts.Page, opts.PageSize), int64(len(runners)), nil
 }
 
-// GetRunnerByUUID returns a runner via uuid
-func GetRunnerByUUID(ctx context.Context, uuid string) (*ActionRunner, error) {
+// GetRunnerByUUIDWithDeleted returns a runner via uuid, deleted ones included
+func GetRunnerByUUIDWithDeleted(ctx context.Context, uuid string) (*ActionRunner, error) {
 	var runner ActionRunner
-	has, err := db.GetEngine(ctx).Where("uuid=?", uuid).Get(&runner)
+	has, err := db.GetEngine(ctx).Where("uuid=?", uuid).Unscoped().Get(&runner)
 	if err != nil {
 		return nil, err
 	} else if !has {

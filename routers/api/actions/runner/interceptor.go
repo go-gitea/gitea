@@ -41,6 +41,7 @@ func withRunner(next connect.ServerFunc) connect.ServerFunc {
 	// A plain gRPC status.Error is treated as unknown by Connect and becomes HTTP 500
 	// To respond an HTTP status code, use connect.Error instead
 	errUnregisteredRunner := connect.NewError(connect.CodeUnauthenticated, "unregistered runner")
+	errDeletedRunner := connect.NewError(connect.CodeUnauthenticated, "runner was deleted: unregistered runner") // runners match the suffix
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 		methodName := getMethodName(spec)
 		if methodName == "Register" {
@@ -50,7 +51,7 @@ func withRunner(next connect.ServerFunc) connect.ServerFunc {
 		uuid := info.RequestHeader().Get(uuidHeaderKey)
 		token := info.RequestHeader().Get(tokenHeaderKey)
 
-		runner, err := actions_model.GetRunnerByUUID(ctx, uuid)
+		runner, err := actions_model.GetRunnerByUUIDWithDeleted(ctx, uuid)
 		if err != nil {
 			if errors.Is(err, util.ErrNotExist) {
 				return errUnregisteredRunner
@@ -59,6 +60,9 @@ func withRunner(next connect.ServerFunc) connect.ServerFunc {
 		}
 		if !auth_model.VerifyToken(ctx, runner, token, runner.TokenSalt, runner.TokenHash) {
 			return errUnregisteredRunner
+		}
+		if runner.Deleted > 0 {
+			return errDeletedRunner
 		}
 
 		now := time.Now()
