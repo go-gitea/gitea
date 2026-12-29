@@ -6,7 +6,6 @@ package user
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"gitea.dev/models/auth"
 	"gitea.dev/models/db"
@@ -83,20 +82,19 @@ func GetUsersByIDs(ctx context.Context, ids []int64) (UserList, error) {
 	return ous, err
 }
 
-// GetUsersByUsernames returns all resolved users from a list of user names.
-func GetUsersByUsernames(ctx context.Context, userNames []string) (UserList, error) {
-	ous := make([]*User, 0, len(userNames))
-	if len(userNames) == 0 {
-		return ous, nil
-	}
-	lowerNames := make([]string, len(userNames))
-	for i, name := range userNames {
-		lowerNames[i] = strings.ToLower(name)
-	}
-
-	err := db.GetEngine(ctx).
-		Where("`type` = ?", UserTypeIndividual).
-		In("lower_name", lowerNames).
-		Find(&ous)
-	return ous, err
+// GetMentionableUsersByNames returns the active users and bots with the given lower case names
+func GetMentionableUsersByNames(ctx context.Context, lowerNames []string) (UserList, error) {
+	var users UserList
+	err := db.QueryAndProcessByChunk(lowerNames, func(names []string) (chunk []*User, err error) {
+		err = db.GetEngine(ctx).
+			In("lower_name", names).
+			In("type", UserTypeIndividual, UserTypeBot).
+			And("is_active = ? AND prohibit_login = ?", true, false).
+			Find(&chunk)
+		return chunk, err
+	}, func(user *User) error {
+		users = append(users, user)
+		return nil
+	})
+	return users, err
 }

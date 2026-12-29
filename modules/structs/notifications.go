@@ -76,6 +76,6 @@ const (
 	NotifySubjectCommit NotifySubjectType = "Commit"
 	// NotifySubjectRepository a repository is subject of an notification
 	NotifySubjectRepository NotifySubjectType = "Repository"
-	// NotifySubjectRelease an release is subject of an notification
+	// NotifySubjectRelease a release is subject of a notification
 	NotifySubjectRelease NotifySubjectType = "Release"
 )

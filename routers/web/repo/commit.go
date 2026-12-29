@@ -312,7 +312,7 @@ func Diff(ctx *context.Context) {
 	}
 
 	if ctx.IsSigned {
-		if err := notifications.SetCommitReadBy(ctx, ctx.Repo.Repository.ID, ctx.Doer.ID, commitID); err != nil {
+		if err := notifications.SetCommitReadBy(ctx, ctx.Doer.ID, ctx.Repo.Repository.ID, commitID); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}

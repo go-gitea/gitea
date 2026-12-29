@@ -441,10 +441,7 @@ func Home(ctx *context.Context) {
 		return
 	}
 
-	// Clear any repository notification before checkHomeCodeViewable runs: it may redirect to
-	// another unit when the code unit is not readable, and visiting the repo home should mark
-	// the notification read either way.
-	if ctx.IsSigned {
+	if ctx.IsSigned { // must be before checkHomeCodeViewable, it redirects users who can not read the code
 		if err := notifications.SetRepoReadBy(ctx, ctx.Doer.ID, ctx.Repo.Repository.ID); err != nil {
 			ctx.ServerErrorAuto(err)
 			return

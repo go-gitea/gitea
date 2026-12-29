@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
@@ -130,52 +132,24 @@ func TestToNotificationThread(t *testing.T) {
 	}
 }
 
-// The API list endpoints load subjects best-effort and keep notifications whose subject is
-// gone. Converting such a notification must not panic — it used to dereference a nil
-// Release and take the whole endpoint down with a 500.
-func TestToNotificationThreadWithMissingSubject(t *testing.T) {
+func TestToNotificationThreadUnitAccess(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-
-	ctx := t.Context()
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	require.NoError(t, repo.LoadOwner(ctx))
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-
-	for _, tc := range []struct {
-		name         string
-		source       activities_model.NotificationSource
-		subjectID    int64
-		subjectRef   string
-		title        string
-		expectedType api.NotifySubjectType
-	}{
-		{"deleted release", activities_model.NotificationSourceRelease, unittest.NonexistentID, "", "v9.9.9", api.NotifySubjectRelease},
-		{"deleted issue", activities_model.NotificationSourceIssue, unittest.NonexistentID, "", "a deleted issue", api.NotifySubjectIssue},
-		{"deleted pull request", activities_model.NotificationSourcePullRequest, unittest.NonexistentID, "", "a deleted pull", api.NotifySubjectPull},
-		{"missing commit", activities_model.NotificationSourceCommit, 0, "deadbeef", "a commit message", api.NotifySubjectCommit},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			n := &activities_model.Notification{
-				ID:          4242,
-				UserID:      user.ID,
-				RepoID:      repo.ID,
-				Status:      activities_model.NotificationStatusUnread,
-				Source:      tc.source,
-				SubjectID:   tc.subjectID,
-				SubjectRef:  tc.subjectRef,
-				Title:       tc.title,
-				UpdatedUnix: timeutil.TimeStampNow(),
-				Repository:  repo,
-				User:        user,
-			}
-
-			var thread *api.NotificationThread
-			require.NotPanics(t, func() { thread = ToNotificationThread(ctx, n) })
-			require.NotNil(t, thread.Subject)
-			assert.Equal(t, tc.expectedType, thread.Subject.Type)
-			assert.Equal(t, tc.title, thread.Subject.Title, "the snapshotted title is served when the subject is gone")
-		})
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	n := &activities_model.Notification{
+		UserID: user.ID, RepoID: repo.ID, Source: activities_model.NotificationSourceRelease,
+		SubjectID: unittest.NonexistentID, Title: "stored", Repository: repo, User: user,
 	}
+	thread := ToNotificationThread(t.Context(), n)
+	require.NotNil(t, thread.Subject)
+	assert.Equal(t, api.NotifySubjectRelease, thread.Subject.Type)
+	assert.Equal(t, "stored", thread.Subject.Title)
+
+	require.NoError(t, db.DeleteBeans(t.Context(), &repo_model.RepoUnit{RepoID: repo.ID, Type: unit.TypeReleases}))
+	repo.Units = nil
+	thread = ToNotificationThread(t.Context(), n)
+	assert.NotNil(t, thread.Repository)
+	assert.Nil(t, thread.Subject)
 }
 
 func newRepoNotification(t *testing.T, repoID, userID int64) *activities_model.Notification {

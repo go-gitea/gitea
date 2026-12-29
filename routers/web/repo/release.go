@@ -356,8 +356,8 @@ func SingleRelease(ctx *context.Context) {
 		release.Title = release.TagName
 	}
 
-	if ctx.IsSigned && !release.IsTag {
-		if err := notifications.SetReleaseReadBy(ctx, release.ID, ctx.Doer.ID); err != nil {
+	if ctx.IsSigned {
+		if err := notifications.SetReleaseReadBy(ctx, ctx.Doer.ID, release.RepoID, release.ID); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}

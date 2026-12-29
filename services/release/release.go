@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	activities_model "gitea.dev/models/activities"
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -499,7 +500,10 @@ func DeleteReleaseByID(ctx context.Context, repo *repo_model.Repository, rel *re
 		return fmt.Errorf("DeleteAttachments: %w", err)
 	}
 
-	if _, err := db.DeleteByBean(ctx, &issues_model.Reaction{ReleaseID: rel.ID}); err != nil {
+	if err := db.DeleteBeans(ctx,
+		&issues_model.Reaction{ReleaseID: rel.ID},
+		&activities_model.Notification{Source: activities_model.NotificationSourceRelease, SubjectID: rel.ID},
+	); err != nil {
 		return fmt.Errorf("DeleteReleaseByID: %w", err)
 	}
 

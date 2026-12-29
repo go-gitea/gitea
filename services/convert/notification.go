@@ -43,8 +43,11 @@ func ToNotificationThread(ctx context.Context, n *activities_model.Notification)
 		repository.Permissions = nil
 	}
 
-	// Handle Subject. The subject may be gone (deleted issue, GC'd commit, removed release),
-	// so every branch falls back to the title snapshotted on the notification row.
+	if !n.CanBeReadWith(perm) {
+		return result
+	}
+
+	// handle Subject
 	switch n.Source {
 	case activities_model.NotificationSourceIssue, activities_model.NotificationSourcePullRequest:
 		isPull := n.Source == activities_model.NotificationSourcePullRequest

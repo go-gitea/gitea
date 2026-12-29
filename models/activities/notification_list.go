@@ -28,11 +28,6 @@ type FindNotificationOptions struct {
 	Source            []NotificationSource
 	UpdatedAfterUnix  int64
 	UpdatedBeforeUnix int64
-
-	// SubjectID and SubjectRef narrow the search to one subject. Combine them with Source
-	// to hit the index on (source, subject_id).
-	SubjectID  int64
-	SubjectRef string
 }
 
 // ToCond will convert each condition into a xorm-Cond
@@ -43,12 +38,6 @@ func (opts FindNotificationOptions) ToConds() builder.Cond {
 	}
 	if opts.RepoID != 0 {
 		cond = cond.And(builder.Eq{"notification.repo_id": opts.RepoID})
-	}
-	if opts.SubjectID != 0 {
-		cond = cond.And(builder.Eq{"notification.subject_id": opts.SubjectID})
-	}
-	if opts.SubjectRef != "" {
-		cond = cond.And(builder.Eq{"notification.subject_ref": opts.SubjectRef})
 	}
 	if len(opts.Status) > 0 {
 		if len(opts.Status) == 1 {
@@ -73,22 +62,6 @@ func (opts FindNotificationOptions) ToOrders() string {
 	return "notification.updated_unix DESC"
 }
 
-func (opts *FindNotificationOptions) FilterByIssue(issueID int64, isPull bool) {
-	opts.Source = []NotificationSource{util.Iif(isPull, NotificationSourcePullRequest, NotificationSourceIssue)}
-	opts.SubjectID = issueID
-}
-
-func (opts *FindNotificationOptions) FilterByCommit(repoID int64, commitID string) {
-	opts.Source = []NotificationSource{NotificationSourceCommit}
-	opts.RepoID = repoID
-	opts.SubjectRef = commitID
-}
-
-func (opts *FindNotificationOptions) FilterByRelease(releaseID int64) {
-	opts.Source = []NotificationSource{NotificationSourceRelease}
-	opts.SubjectID = releaseID
-}
-
 // CreateOrUpdateIssueNotifications creates an issue notification
 // for each watcher, or updates it if already exists
 // receiverID > 0 just send to receiver, else send to all watcher
@@ -96,6 +69,15 @@ func (opts *FindNotificationOptions) FilterByRelease(releaseID int64) {
 func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, notificationAuthorID, receiverID int64) ([]int64, error) {
 	// init
 	var toNotify container.Set[int64]
+	var notifications []*Notification
+	if err := db.GetEngine(ctx).Where(issueNotificationCond(issueID)).Find(&notifications); err != nil {
+		return nil, err
+	}
+	existing := make(map[int64]*Notification, len(notifications))
+	for _, notification := range notifications {
+		existing[notification.UserID] = notification
+	}
+
 	issue, err := issues_model.GetIssueByID(ctx, issueID)
 	if err != nil {
 		return nil, err
@@ -162,8 +144,6 @@ func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, n
 		return nil, err
 	}
 
-	requiredUnit := util.Iif(issue.IsPull, unit.TypePullRequests, unit.TypeIssues)
-
 	// notify
 	notifiedIDs := make([]int64, 0, len(toNotify))
 	for userID := range toNotify {
@@ -176,22 +156,16 @@ func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, n
 
 			return nil, err
 		}
-		if !access_model.CheckRepoUnitUser(ctx, issue.Repo, user, requiredUnit) {
+		if !access_model.CheckRepoUnitUser(ctx, issue.Repo, user, util.Iif(issue.IsPull, unit.TypePullRequests, unit.TypeIssues)) {
 			continue
 		}
 
-		existing, err := GetIssueNotification(ctx, userID, issue.ID)
-		if err != nil && !db.IsErrNotExist(err) {
-			return nil, err
+		if notification := existing[userID]; notification != nil {
+			err = updateIssueNotification(ctx, notification, issue, commentID, notificationAuthorID)
+		} else {
+			err = createIssueNotification(ctx, userID, issue, commentID, notificationAuthorID)
 		}
-		if existing != nil {
-			if err = updateIssueNotification(ctx, existing, commentID, notificationAuthorID); err != nil {
-				return nil, err
-			}
-			notifiedIDs = append(notifiedIDs, userID)
-			continue
-		}
-		if err = createIssueNotification(ctx, userID, issue, commentID, notificationAuthorID); err != nil {
+		if err != nil {
 			return nil, err
 		}
 		notifiedIDs = append(notifiedIDs, userID)
@@ -202,10 +176,8 @@ func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, n
 // NotificationList contains a list of notifications
 type NotificationList []*Notification
 
-// LoadAttributes loads the repo, user and comment of every notification, then makes a
-// best-effort attempt at the subjects. It returns the indices of notifications whose
-// repository could not be loaded — those are the only ones that cannot be rendered.
-// A missing issue or release is not a failure: the notification still has its Title.
+// LoadAttributes loads the repo, subject, user and comment of every notification. It returns the indices of
+// the notifications without a repository, others can be rendered even if their subject is gone.
 func (nl NotificationList) LoadAttributes(ctx context.Context) ([]int, error) {
 	repos, failures, err := nl.LoadRepos(ctx)
 	if err != nil {
@@ -217,27 +189,22 @@ func (nl NotificationList) LoadAttributes(ctx context.Context) ([]int, error) {
 	if _, err := nl.LoadUsers(ctx); err != nil {
 		return nil, err
 	}
-	nl.LoadSubjects(ctx) // before LoadComments, so it can reuse the loaded issues
-	if _, err := nl.LoadComments(ctx); err != nil {
-		return nil, err
-	}
-	return failures, nil
+	return failures, nl.LoadSubjects(ctx)
 }
 
-// LoadSubjects enriches the list with the live issues and releases that still exist, so a
-// renamed issue shows its current title. Every error is swallowed — notifications render
-// from their stored Title when the subject is gone.
-func (nl NotificationList) LoadSubjects(ctx context.Context) {
+// LoadSubjects loads the issues, releases and comments that still exist. The repositories must be loaded already.
+func (nl NotificationList) LoadSubjects(ctx context.Context) error {
 	if _, err := nl.LoadIssues(ctx); err != nil {
-		log.Debug("LoadIssues: %v", err)
-		return
+		return err
 	}
 	if err := nl.LoadIssuePullRequests(ctx); err != nil {
-		log.Debug("LoadIssuePullRequests: %v", err)
+		return err
 	}
-	if _, err := nl.LoadReleases(ctx); err != nil {
-		log.Debug("LoadReleases: %v", err)
+	if err := nl.loadReleases(ctx); err != nil {
+		return err
 	}
+	_, err := nl.LoadComments(ctx)
+	return err
 }
 
 func (nl NotificationList) getPendingRepoIDs() []int64 {
@@ -332,7 +299,6 @@ func (nl NotificationList) LoadIssues(ctx context.Context) ([]int, error) {
 		}
 		notification.Issue = issues[notification.IssueID()]
 		if notification.Issue == nil {
-			// the issue is gone; the notification still renders from its stored Title
 			log.Debug("Notification[%d]: issue %d not found", notification.ID, notification.IssueID())
 			failures = append(failures, i)
 			continue
@@ -449,54 +415,22 @@ func (nl NotificationList) LoadComments(ctx context.Context) ([]int, error) {
 	return failures, nil
 }
 
-func (nl NotificationList) getPendingReleaseIDs() []int64 {
-	ids := make(container.Set[int64], len(nl))
+func (nl NotificationList) loadReleases(ctx context.Context) error {
+	pending := make(map[int64][]*Notification)
 	for _, notification := range nl {
-		if notification.Release != nil || notification.ReleaseID() == 0 {
-			continue
+		if notification.Release == nil && notification.ReleaseID() != 0 {
+			pending[notification.ReleaseID()] = append(pending[notification.ReleaseID()], notification)
 		}
-		ids.Add(notification.ReleaseID())
 	}
-	return ids.Values()
-}
-
-func (nl NotificationList) LoadReleases(ctx context.Context) ([]int, error) {
-	if len(nl) == 0 {
-		return []int{}, nil
-	}
-
-	releaseIDs := nl.getPendingReleaseIDs()
-	if len(releaseIDs) == 0 {
-		return []int{}, nil
-	}
-
-	releases := make(map[int64]*repo_model.Release, len(releaseIDs))
-	left := len(releaseIDs)
-	for left > 0 {
-		limit := min(left, db.DefaultMaxInSize)
-		if err := db.GetEngine(ctx).In("id", releaseIDs[:limit]).Find(&releases); err != nil {
-			return nil, err
+	return db.QueryAndProcessByChunk(util.KeysOfMap(pending), func(ids []int64) (releases []*repo_model.Release, err error) {
+		err = db.GetEngine(ctx).In("id", ids).Find(&releases)
+		return releases, err
+	}, func(release *repo_model.Release) error {
+		for _, notification := range pending[release.ID] {
+			notification.setRelease(release)
 		}
-		left -= limit
-		releaseIDs = releaseIDs[limit:]
-	}
-
-	failures := []int{}
-	for i, notification := range nl {
-		if notification.Release != nil || notification.ReleaseID() == 0 {
-			continue
-		}
-		release := releases[notification.ReleaseID()]
-		if release == nil {
-			// the release is gone; the notification still renders from its stored Title
-			log.Debug("Notification[%d]: release %d not found", notification.ID, notification.ReleaseID())
-			failures = append(failures, i)
-			continue
-		}
-		notification.Release = release
-		notification.Release.Repo = notification.Repository
-	}
-	return failures, nil
+		return nil
+	})
 }
 
 // LoadIssuePullRequests loads all issues' pull requests if possible

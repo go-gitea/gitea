@@ -15,49 +15,29 @@ import (
 
 func SetIssueReadBy(ctx context.Context, issueID, userID int64) error {
 	changed, err := activities_model.SetIssueReadBy(ctx, issueID, userID)
-	if err != nil {
-		return err
-	}
-	if changed {
-		notify_service.NotificationCountChange(ctx, userID)
-	}
-	return nil
+	return pushCountIfChanged(ctx, userID, changed, err)
 }
 
-// SetRepoReadBy marks a repository notification read when the user visits the repository.
 func SetRepoReadBy(ctx context.Context, userID, repoID int64) error {
 	changed, err := activities_model.SetRepoReadBy(ctx, userID, repoID)
-	if err != nil {
-		return err
-	}
-	if changed {
-		notify_service.NotificationCountChange(ctx, userID)
-	}
-	return nil
+	return pushCountIfChanged(ctx, userID, changed, err)
 }
 
-// SetCommitReadBy marks a commit notification read when the user visits the commit.
-func SetCommitReadBy(ctx context.Context, repoID, userID int64, commitID string) error {
-	changed, err := activities_model.SetCommitReadBy(ctx, repoID, userID, commitID)
-	if err != nil {
-		return err
-	}
-	if changed {
-		notify_service.NotificationCountChange(ctx, userID)
-	}
-	return nil
+func SetCommitReadBy(ctx context.Context, userID, repoID int64, commitID string) error {
+	changed, err := activities_model.SetCommitReadBy(ctx, userID, repoID, commitID)
+	return pushCountIfChanged(ctx, userID, changed, err)
 }
 
-// SetReleaseReadBy marks a release notification read when the user visits the release.
-func SetReleaseReadBy(ctx context.Context, releaseID, userID int64) error {
-	changed, err := activities_model.SetReleaseReadBy(ctx, releaseID, userID)
-	if err != nil {
-		return err
-	}
+func SetReleaseReadBy(ctx context.Context, userID, repoID, releaseID int64) error {
+	changed, err := activities_model.SetReleaseReadBy(ctx, userID, repoID, releaseID)
+	return pushCountIfChanged(ctx, userID, changed, err)
+}
+
+func pushCountIfChanged(ctx context.Context, userID int64, changed bool, err error) error {
 	if changed {
 		notify_service.NotificationCountChange(ctx, userID)
 	}
-	return nil
+	return err
 }
 
 func SetNotificationStatus(ctx context.Context, notificationID int64, user *user_model.User, status activities_model.NotificationStatus) (*activities_model.Notification, error) {

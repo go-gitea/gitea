@@ -259,9 +259,9 @@ func dropNotificationLegacyColumnsV396(ctx context.Context, x base.EngineMigrati
 		return nil
 	}
 
-	sess := x.NewSession()
-	defer sess.Close()
-	if err := base.DropTableColumns(sess, "notification", columns...); err != nil {
+	if err := base.EngineTransaction(x, func(sess base.Session) error {
+		return base.DropTableColumns(sess, "notification", columns...)
+	}); err != nil {
 		return err
 	}
 	// DropTableColumns rebuilds the table on SQLite, which drops all existing indexes.

@@ -50,8 +50,6 @@
 					<div class="notifications-updated flex-text-inline">
 						{{if $one.Issue}}
 							{{DateUtils.TimeSince $one.Issue.UpdatedUnix}}
-						{{else if $one.Release}}
-							{{DateUtils.TimeSince $one.Release.CreatedUnix}}
 						{{else}}
 							{{DateUtils.TimeSince $one.UpdatedUnix}}
 						{{end}}

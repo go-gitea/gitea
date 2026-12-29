@@ -6,9 +6,12 @@ package uinotification
 import (
 	"testing"
 
+	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,41 +21,55 @@ func TestMain(m *testing.M) {
 	unittest.MainTest(m)
 }
 
-// Watching a repository does not imply still being able to read it. A user who lost access
-// must be dropped before any notification is written, for every source — this is what
-// stops a private repo's commit or release titles leaking to them.
-func TestFilterRecipientsByRepoAccess(t *testing.T) {
+func TestNotifyCommitMention(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
+	// user8 muted repo1, user5 blocked the pusher
+	require.NoError(t, db.Insert(t.Context(), &user_model.Blocking{BlockerID: 5, BlockeeID: 10}))
 
-	// repo 2 is private and owned by user 2; user 4 is unrelated to it
-	privateRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
-	require.True(t, privateRepo.IsPrivate)
-
-	allowed, err := filterRecipientsByRepoAccess(t.Context(), privateRepo, []int64{2, 4}, unit.TypeCode)
+	opts := notificationOpts{RepoID: 1, CommitID: "abc", CommitTitle: "title", NotificationAuthorID: 10, Mentions: []string{"User4", "user4", "user5", "user8", "user10", "org3", "nobody"}}
+	notified, err := notifyCommitMention(t.Context(), opts)
 	require.NoError(t, err)
-	assert.Equal(t, []int64{2}, allowed, "the owner keeps access, the outsider is dropped")
+	assert.Equal(t, []int64{4}, notified)
+	n := unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: 4, Source: activities_model.NotificationSourceCommit})
+	assert.Equal(t, "abc", n.SubjectRef)
+	assert.Equal(t, "title", n.Title)
 
-	allowed, err = filterRecipientsByRepoAccess(t.Context(), privateRepo, []int64{2, 4}, unit.TypeReleases)
+	opts.RepoID = 2 // private, user4 has no access
+	notified, err = notifyCommitMention(t.Context(), opts)
 	require.NoError(t, err)
-	assert.Equal(t, []int64{2}, allowed, "the same rule applies to releases")
+	assert.Empty(t, notified)
 }
 
-func TestFilterRecipientsByRepoAccessAllowsPublicRepo(t *testing.T) {
+func TestNotifyRelease(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
-	publicRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	require.False(t, publicRepo.IsPrivate)
-
-	allowed, err := filterRecipientsByRepoAccess(t.Context(), publicRepo, []int64{2, 4}, unit.TypeCode)
+	// watched by user1, user4, user9 and user11, muted by user8
+	opts := notificationOpts{ReleaseID: 1, NotificationAuthorID: 1}
+	notified, err := notifyRelease(t.Context(), opts)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []int64{2, 4}, allowed)
+	assert.ElementsMatch(t, []int64{4, 9, 11}, notified)
+
+	_, err = db.GetEngine(t.Context()).ID(1).Cols("is_private").Update(&repo_model.Repository{IsPrivate: true})
+	require.NoError(t, err)
+	require.NoError(t, db.DeleteBeans(t.Context(), &activities_model.Notification{UserID: 4, Source: activities_model.NotificationSourceRelease}))
+	notified, err = notifyRelease(t.Context(), opts)
+	require.NoError(t, err)
+	assert.Empty(t, notified)
+	unittest.AssertNotExistsBean(t, &activities_model.Notification{UserID: 4, Source: activities_model.NotificationSourceRelease})
 }
 
-func TestFilterRecipientsByRepoAccessWithNoRecipients(t *testing.T) {
+func TestNotifyRepoTransfer(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
+	require.NoError(t, db.TruncateBeans(t.Context(), &repo_model.RepoTransfer{}))
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	recipient := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	opts := notificationOpts{RepoID: 1, NotificationAuthorID: doer.ID}
 
-	publicRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	allowed, err := filterRecipientsByRepoAccess(t.Context(), publicRepo, nil, unit.TypeCode)
+	_, err := notifyRepoTransfer(t.Context(), opts)
+	require.ErrorIs(t, err, util.ErrNotExist, "the transfer was canceled before the queue was processed")
+
+	require.NoError(t, repo_model.CreatePendingRepositoryTransfer(t.Context(), doer, recipient, 1, nil, false))
+	notified, err := notifyRepoTransfer(t.Context(), opts)
 	require.NoError(t, err)
-	assert.Empty(t, allowed)
+	assert.Equal(t, []int64{4}, notified)
 }
