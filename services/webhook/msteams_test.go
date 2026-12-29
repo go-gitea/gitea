@@ -95,6 +95,23 @@ func TestMSTeamsPayload(t *testing.T) {
 		checkAction(t, pl, "http://localhost:3000/test/repo/src/test")
 	})
 
+	t.Run("PushSingleCommitMissingCommits", func(t *testing.T) {
+		for _, commits := range [][]*api.PayloadCommit{nil, {nil}} {
+			p := pushTestPayload()
+			p.TotalCommits = 1
+			p.Commits = commits
+
+			pl, err := mc.Push(p)
+			require.NoError(t, err)
+
+			checkPayload(t, pl, "[test/repo:test] 1 new commit", "", map[string]string{
+				"Repository:":   fmt.Sprintf("[%s](%s)", p.Repo.FullName, p.Repo.HTMLURL),
+				"Commit count:": "1",
+			})
+			checkAction(t, pl, "http://localhost:3000/test/repo/src/test")
+		}
+	})
+
 	t.Run("Issue", func(t *testing.T) {
 		p := issueTestPayload()
 		p.Issue.ID = 20 // must not be shown as the issue number

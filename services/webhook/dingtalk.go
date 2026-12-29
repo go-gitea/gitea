@@ -59,7 +59,9 @@ func (dc dingtalkConvertor) Push(p *api.PushPayload) (DingtalkPayload, error) {
 	var titleLink, linkText string
 	if p.TotalCommits == 1 {
 		commitDesc = "1 new commit"
-		titleLink = p.Commits[0].URL
+		if len(p.Commits) > 0 && p.Commits[0] != nil {
+			titleLink = p.Commits[0].URL
+		}
 		linkText = "view commit"
 	} else {
 		commitDesc = fmt.Sprintf("%d new commits", p.TotalCommits)
@@ -75,6 +77,9 @@ func (dc dingtalkConvertor) Push(p *api.PushPayload) (DingtalkPayload, error) {
 	var text strings.Builder
 	// for each commit, generate attachment text
 	for i, commit := range p.Commits {
+		if commit == nil {
+			continue
+		}
 		var authorName string
 		if commit.Author != nil {
 			authorName = " - " + commit.Author.Name

@@ -55,6 +55,24 @@ func TestTelegramPayload(t *testing.T) {
 			`[<a href="http://localhost:3000/test/repo" rel="nofollow">test/repo</a>:<a href="http://localhost:3000/test/repo/src/test" rel="nofollow">test</a>] 2 new commits<br>[<a href="http://localhost:3000/test/repo/commit/2020558fe2e34debb818a514715839cabd25e778" rel="nofollow">2020558</a>] commit message - user1<br>[<a href="http://localhost:3000/test/repo/commit/2020558fe2e34debb818a514715839cabd25e778" rel="nofollow">2020558</a>] commit message - user1`,
 		},
 		{
+			"PushSingleCommitEmptyCommits", func() (TelegramPayload, error) {
+				p := pushTestPayload()
+				p.TotalCommits = 1
+				p.Commits = nil
+				return tc.Push(p)
+			},
+			`[<a href="http://localhost:3000/test/repo" rel="nofollow">test/repo</a>:<a href="http://localhost:3000/test/repo/src/test" rel="nofollow">test</a>] 1 new commit`,
+		},
+		{
+			"PushSingleCommitNilCommit", func() (TelegramPayload, error) {
+				p := pushTestPayload()
+				p.TotalCommits = 1
+				p.Commits = []*api.PayloadCommit{nil}
+				return tc.Push(p)
+			},
+			`[<a href="http://localhost:3000/test/repo" rel="nofollow">test/repo</a>:<a href="http://localhost:3000/test/repo/src/test" rel="nofollow">test</a>] 1 new commit`,
+		},
+		{
 			"IssueComment", func() (TelegramPayload, error) { return tc.IssueComment(issueCommentTestPayload()) },
 			`[<a href="http://localhost:3000/test/repo" rel="nofollow">test/repo</a>] New comment on issue <a href="http://localhost:3000/test/repo/issues/2" rel="nofollow">#2 crash</a> by <a href="https://try.gitea.io/user1" rel="nofollow">user1</a><br>more info needed`,
 		},

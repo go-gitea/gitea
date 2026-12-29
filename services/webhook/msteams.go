@@ -119,7 +119,9 @@ func (m msteamsConvertor) Push(p *api.PushPayload) (MSTeamsPayload, error) {
 	var titleLink string
 	if p.TotalCommits == 1 {
 		commitDesc = "1 new commit"
-		titleLink = p.Commits[0].URL
+		if len(p.Commits) > 0 && p.Commits[0] != nil {
+			titleLink = p.Commits[0].URL
+		}
 	} else {
 		commitDesc = fmt.Sprintf("%d new commits", p.TotalCommits)
 		titleLink = p.CompareURL
@@ -133,6 +135,9 @@ func (m msteamsConvertor) Push(p *api.PushPayload) (MSTeamsPayload, error) {
 	var text strings.Builder
 	// for each commit, generate attachment text
 	for i, commit := range p.Commits {
+		if commit == nil {
+			continue
+		}
 		fmt.Fprintf(&text, "[%s](%s) %s - %s", commit.ID[:7], commit.URL,
 			strings.TrimRight(commit.Message, "\r\n"), commit.Author.Name)
 		// add linebreak to each commit but the last

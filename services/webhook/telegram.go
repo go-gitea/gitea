@@ -88,7 +88,9 @@ func (t telegramConvertor) Push(p *api.PushPayload) (TelegramPayload, error) {
 	var titleLink, commitDesc string
 	if p.TotalCommits == 1 {
 		commitDesc = "1 new commit"
-		titleLink = p.Commits[0].URL
+		if len(p.Commits) > 0 && p.Commits[0] != nil {
+			titleLink = p.Commits[0].URL
+		}
 	} else {
 		commitDesc = fmt.Sprintf("%d new commits", p.TotalCommits)
 		titleLink = p.CompareURL
@@ -100,6 +102,9 @@ func (t telegramConvertor) Push(p *api.PushPayload) (TelegramPayload, error) {
 
 	var htmlCommits strings.Builder
 	for _, commit := range p.Commits {
+		if commit == nil {
+			continue
+		}
 		fmt.Fprintf(&htmlCommits, "\n[%s] %s", htmlLinkFormatter(commit.URL, commit.ID[:7]), html.EscapeString(strings.TrimRight(commit.Message, "\r\n")))
 		if commit.Author != nil {
 			htmlCommits.WriteString(" - " + html.EscapeString(commit.Author.Name))

@@ -71,6 +71,19 @@ func TestDiscordPayload(t *testing.T) {
 		assertPayload(t, pl, p.Sender, "[test/repo:test] 2 new commits", "[2020558](http://localhost:3000/test/repo/commit/2020558fe2e34debb818a514715839cabd25e778) commit message - user1\n[2020558](http://localhost:3000/test/repo/commit/2020558fe2e34debb818a514715839cabd25e778) commit message - user1", "http://localhost:3000/test/repo/src/test")
 	})
 
+	t.Run("PushSingleCommitMissingCommits", func(t *testing.T) {
+		for _, commits := range [][]*api.PayloadCommit{nil, {nil}} {
+			p := pushTestPayload()
+			p.TotalCommits = 1
+			p.Commits = commits
+
+			pl, err := dc.Push(p)
+			require.NoError(t, err)
+
+			assertPayload(t, pl, p.Sender, "[test/repo:test] 1 new commit", "", "http://localhost:3000/test/repo/src/test")
+		}
+	})
+
 	t.Run("PushWithMultilineCommitMessage", func(t *testing.T) {
 		p := pushTestMultilineCommitMessagePayload()
 

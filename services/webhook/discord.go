@@ -149,7 +149,9 @@ func (d discordConvertor) Push(p *api.PushPayload) (DiscordPayload, error) {
 	var titleLink string
 	if p.TotalCommits == 1 {
 		commitDesc = "1 new commit"
-		titleLink = p.Commits[0].URL
+		if len(p.Commits) > 0 && p.Commits[0] != nil {
+			titleLink = p.Commits[0].URL
+		}
 	} else {
 		commitDesc = fmt.Sprintf("%d new commits", p.TotalCommits)
 		titleLink = p.CompareURL
@@ -163,6 +165,9 @@ func (d discordConvertor) Push(p *api.PushPayload) (DiscordPayload, error) {
 	var text strings.Builder
 	// for each commit, generate attachment text
 	for i, commit := range p.Commits {
+		if commit == nil {
+			continue
+		}
 		// limit the commit message display to just the summary, otherwise it would be hard to read
 		message := strings.TrimRight(strings.SplitN(commit.Message, "\n", 2)[0], "\r")
 
