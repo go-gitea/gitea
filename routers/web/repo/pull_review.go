@@ -32,7 +32,6 @@ import (
 	markup_service "gitea.dev/services/markup"
 	pull_service "gitea.dev/services/pull"
 	files_service "gitea.dev/services/repository/files"
-	user_service "gitea.dev/services/user"
 )
 
 const (
@@ -268,9 +267,7 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 		return
 	}
 	ctx.Data["Issue"] = comment.Issue
-	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
-		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
-	}
+	prepareConvContentPermissions(ctx, comment.Issue)
 
 	switch origin {
 	case "diff":

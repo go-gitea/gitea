@@ -34,7 +34,11 @@ func ListBlocks(ctx *context.APIContext, blocker *user_model.User) {
 
 	users := make([]*api.User, 0, len(blocks))
 	for _, b := range blocks {
-		users = append(users, convert.ToUser(ctx, b.Blockee, blocker))
+		if user_model.IsUserVisibleToViewer(ctx, b.Blockee, ctx.Doer) {
+			users = append(users, convert.ToUser(ctx, b.Blockee, blocker))
+		} else {
+			users = append(users, &api.User{ID: b.Blockee.ID, UserName: b.Blockee.Name})
+		}
 	}
 
 	ctx.SetLinkHeader(total, listOptions.PageSize)
