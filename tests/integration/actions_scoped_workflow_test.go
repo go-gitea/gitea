@@ -474,6 +474,15 @@ jobs:
 			assert.Equal(t, 2, unittest.GetCount(t, &actions_model.ActionRun{RepoID: consumer.ID, IsScopedRun: true}), "same-named ci.yaml from two sources run independently")
 			unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: consumer.ID, IsScopedRun: true, WorkflowRepoID: s1.ID})
 			unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: consumer.ID, IsScopedRun: true, WorkflowRepoID: s2.ID})
+
+			query := fmt.Sprintf("?workflow=ci.yaml&scoped_workflow_source_repo_id=%d", s2.ID)
+			user2Session.MakeRequest(t, NewRequest(t, "POST", consumer.Link()+"/actions/pin"+query), http.StatusOK)
+			doc := NewHTMLParser(t, user2Session.MakeRequest(t, NewRequest(t, "GET", consumer.Link()+"/actions"+query), http.StatusOK).Body)
+			pinned := doc.Find(".flex-container-nav > .menu > a.item.active:has(.octicon-pin-slash)")
+			assert.Equal(t, s2.FullName()+": ci.yaml", pinned.Find(".gt-ellipsis").AttrOr("data-tooltip-content", ""))
+			assert.Equal(t, "Owner", pinned.Find(".ui.label").Text())
+			assert.Equal(t, s1.Name, doc.Find(".scoped-workflow-group:not([open]) > summary > .gt-ellipsis").Text())
+			assert.Equal(t, 2, doc.Find(`.link-action[data-url="`+consumer.Link()+`/actions/unpin`+query+`"]`).Length())
 		})
 
 		t.Run("Detection cache invalidates on source push", func(t *testing.T) {

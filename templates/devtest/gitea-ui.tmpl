@@ -12,12 +12,9 @@
 		".ui.button" styles:
 		<div class="flex-text-block tw-gap-4">
 			<label class="gt-checkbox"><input type="radio" name="button-style-size" value="">(normal)</label>
-			<label class="gt-checkbox"><input type="radio" name="button-style-size" value="small">small</label>
 			<label class="gt-checkbox"><input type="radio" name="button-style-size" value="tiny">tiny</label>
-			<label class="gt-checkbox"><input type="radio" name="button-style-size" value="mini">mini</label>
 		</div>
 		<div class="flex-text-block tw-gap-4">
-			<label class="gt-checkbox"><input type="checkbox" name="button-style-compact" value="compact">compact</label>
 			<label class="gt-checkbox"><input type="checkbox" name="button-state-disabled" value="disabled">disabled</label>
 		</div>
 		<div id="devtest-button-samples">
@@ -83,7 +80,7 @@
 
 	<div>
 		<h1>&lt;overflow-menu&gt;</h1>
-		<overflow-menu class="ui secondary pointing tabular borderless menu">
+		<overflow-menu class="ui secondary pointing tabular menu">
 			<div class="overflow-menu-items">
 				<a class="active item">item</a>
 				<a class="item">item 1</a>
@@ -135,12 +132,9 @@
 		</div>
 
 		<h2>Button with SVG</h2>
-		<div>
+		<div class="flex-text-block tw-flex-wrap">
 			<button type="button" class="ui red button">{{svg "octicon-alert" 24}} {{svg "octicon-x" 24}} text</button>
-			<div class="ui labeled button">
-				<button type="button" class="ui basic button">labeled button</button>
-				<a class="ui basic label">123</a>
-			</div>
+			<button type="button" class="ui icon button">{{svg "octicon-x"}}</button>
 			<button type="button" class="ui button">{{svg "octicon-x" 16}} button with very very very very very very very very long text</button>
 		</div>
 

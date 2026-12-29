@@ -186,11 +186,14 @@ func ExampleCutDiffAroundLine() {
 }
 
 func TestParseDiffHunkString(t *testing.T) {
-	leftLine, leftHunk, rightLine, rightHunk := ParseDiffHunkString("@@ -19,3 +19,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER")
-	assert.Equal(t, 19, leftLine)
-	assert.Equal(t, 3, leftHunk)
-	assert.Equal(t, 19, rightLine)
-	assert.Equal(t, 5, rightHunk)
+	for diffHunk, expected := range map[string][4]int{
+		"@@ -19,3 +19,5 @@ section": {19, 3, 19, 5},
+		"@@ -1 +1 @@":               {1, 1, 1, 1},
+		"invalid":                   {0, 0, 1, 0},
+	} {
+		leftLine, leftHunk, rightLine, rightHunk := ParseDiffHunkString(diffHunk)
+		assert.Equal(t, expected, [4]int{leftLine, leftHunk, rightLine, rightHunk}, diffHunk)
+	}
 }
 
 func TestGetAffectedFilesNewBranchWithoutSharedHistory(t *testing.T) {

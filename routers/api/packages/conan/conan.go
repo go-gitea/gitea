@@ -80,7 +80,7 @@ func ExtractPathParameters(ctx *context.Context) {
 		ctx.PathParam("recipe_revision"),
 	)
 	if err != nil {
-		apiError(ctx, http.StatusBadRequest, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -96,7 +96,7 @@ func ExtractPathParameters(ctx *context.Context) {
 			ctx.PathParam("package_revision"),
 		)
 		if err != nil {
-			apiError(ctx, http.StatusBadRequest, err)
+			apiError(ctx, helper.PackageErrorStatus(err), err)
 			return
 		}
 	}
@@ -190,11 +190,7 @@ func serveSnapshot(ctx *context.Context, fileKey string) {
 
 	pv, err := packages_model.GetVersionByNameAndVersion(ctx, ctx.Package.Owner.ID, packages_model.TypeConan, rref.Name, rref.Version)
 	if err != nil {
-		if errors.Is(err, packages_model.ErrPackageNotExist) {
-			apiError(ctx, http.StatusNotFound, err)
-		} else {
-			apiError(ctx, http.StatusInternalServerError, err)
-		}
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -203,7 +199,7 @@ func serveSnapshot(ctx *context.Context, fileKey string) {
 		CompositeKey: fileKey,
 	})
 	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 	if len(pfs) == 0 {
@@ -215,7 +211,7 @@ func serveSnapshot(ctx *context.Context, fileKey string) {
 	for _, pf := range pfs {
 		pb, err := packages_model.GetBlobByID(ctx, pf.BlobID)
 		if err != nil {
-			apiError(ctx, http.StatusInternalServerError, err)
+			apiError(ctx, helper.PackageErrorStatus(err), err)
 			return
 		}
 		files[pf.Name] = pb.HashMD5
@@ -251,11 +247,7 @@ func serveDownloadURLs(ctx *context.Context, fileKey, downloadURL string) {
 
 	pv, err := packages_model.GetVersionByNameAndVersion(ctx, ctx.Package.Owner.ID, packages_model.TypeConan, rref.Name, rref.Version)
 	if err != nil {
-		if errors.Is(err, packages_model.ErrPackageNotExist) {
-			apiError(ctx, http.StatusNotFound, err)
-		} else {
-			apiError(ctx, http.StatusInternalServerError, err)
-		}
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -264,7 +256,7 @@ func serveDownloadURLs(ctx *context.Context, fileKey, downloadURL string) {
 		CompositeKey: fileKey,
 	})
 	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -363,7 +355,7 @@ func uploadFile(ctx *context.Context, fileFilter container.Set[string], fileKey 
 
 	buf, err := packages_module.CreateHashedBufferFromReader(upload)
 	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 	defer buf.Close()
@@ -405,23 +397,23 @@ func uploadFile(ctx *context.Context, fileFilter container.Set[string], fileKey 
 		if isConanfileFile {
 			metadata, err := conan_module.ParseConanfile(buf)
 			if err != nil {
-				apiError(ctx, http.StatusInternalServerError, err)
+				apiError(ctx, helper.PackageErrorStatus(err), err)
 				return
 			}
 			pv, err := packages_model.GetVersionByNameAndVersion(ctx, pci.Owner.ID, pci.PackageType, pci.Name, pci.Version)
-			if err != nil && err != packages_model.ErrPackageNotExist {
-				apiError(ctx, http.StatusInternalServerError, err)
+			if err != nil && !errors.Is(err, packages_model.ErrPackageNotExist) {
+				apiError(ctx, helper.PackageErrorStatus(err), err)
 				return
 			}
 			if pv != nil {
 				raw, err := json.Marshal(metadata)
 				if err != nil {
-					apiError(ctx, http.StatusInternalServerError, err)
+					apiError(ctx, helper.PackageErrorStatus(err), err)
 					return
 				}
 				pv.MetadataJSON = string(raw)
 				if err := packages_model.UpdateVersion(ctx, pv); err != nil {
-					apiError(ctx, http.StatusInternalServerError, err)
+					apiError(ctx, helper.PackageErrorStatus(err), err)
 					return
 				}
 			} else {
@@ -430,19 +422,19 @@ func uploadFile(ctx *context.Context, fileFilter container.Set[string], fileKey 
 		} else {
 			info, err := conan_module.ParseConaninfo(buf)
 			if err != nil {
-				apiError(ctx, http.StatusInternalServerError, err)
+				apiError(ctx, helper.PackageErrorStatus(err), err)
 				return
 			}
 			raw, err := json.Marshal(info)
 			if err != nil {
-				apiError(ctx, http.StatusInternalServerError, err)
+				apiError(ctx, helper.PackageErrorStatus(err), err)
 				return
 			}
 			pfci.Properties[conan_module.PropertyPackageInfo] = string(raw)
 		}
 
 		if _, err := buf.Seek(0, io.SeekStart); err != nil {
-			apiError(ctx, http.StatusInternalServerError, err)
+			apiError(ctx, helper.PackageErrorStatus(err), err)
 			return
 		}
 	}
@@ -453,14 +445,7 @@ func uploadFile(ctx *context.Context, fileFilter container.Set[string], fileKey 
 		pfci,
 	)
 	if err != nil {
-		switch err {
-		case packages_model.ErrDuplicatePackageFile:
-			apiError(ctx, http.StatusConflict, err)
-		case packages_service.ErrQuotaTotalCount, packages_service.ErrQuotaTypeSize, packages_service.ErrQuotaTotalSize:
-			apiError(ctx, http.StatusForbidden, err)
-		default:
-			apiError(ctx, http.StatusInternalServerError, err)
-		}
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -517,11 +502,7 @@ func DeleteRecipeV1(ctx *context.Context) {
 	rref := getRecipeReference(ctx)
 
 	if err := deleteRecipeOrPackage(ctx, rref, true, nil, false); err != nil {
-		if errors.Is(err, packages_model.ErrPackageNotExist) || errors.Is(err, conan_model.ErrPackageReferenceNotExist) {
-			apiError(ctx, http.StatusNotFound, err)
-		} else {
-			apiError(ctx, http.StatusInternalServerError, err)
-		}
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 	ctx.Status(http.StatusOK)
@@ -532,11 +513,7 @@ func DeleteRecipeV2(ctx *context.Context) {
 	rref := getRecipeReference(ctx)
 
 	if err := deleteRecipeOrPackage(ctx, rref, rref.Revision == "", nil, false); err != nil {
-		if errors.Is(err, packages_model.ErrPackageNotExist) || errors.Is(err, conan_model.ErrPackageReferenceNotExist) {
-			apiError(ctx, http.StatusNotFound, err)
-		} else {
-			apiError(ctx, http.StatusInternalServerError, err)
-		}
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 	ctx.Status(http.StatusOK)
@@ -555,10 +532,21 @@ func DeletePackageV1(ctx *context.Context) {
 		apiError(ctx, http.StatusBadRequest, err)
 		return
 	}
+	if ids == nil {
+		apiError(ctx, http.StatusBadRequest, "invalid package deletion request")
+		return
+	}
+
+	for _, reference := range ids.References {
+		if _, err := conan_module.NewPackageReference(rref, reference, conan_module.DefaultRevision); err != nil {
+			apiError(ctx, helper.PackageErrorStatus(err), err)
+			return
+		}
+	}
 
 	revisions, err := conan_model.GetRecipeRevisions(ctx, ctx.Package.Owner.ID, rref)
 	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 	for _, revision := range revisions {
@@ -567,7 +555,7 @@ func DeletePackageV1(ctx *context.Context) {
 		var references []*conan_model.PropertyValue
 		if len(ids.References) == 0 {
 			if references, err = conan_model.GetPackageReferences(ctx, ctx.Package.Owner.ID, currentRref); err != nil {
-				apiError(ctx, http.StatusInternalServerError, err)
+				apiError(ctx, helper.PackageErrorStatus(err), err)
 				return
 			}
 		} else {
@@ -577,13 +565,13 @@ func DeletePackageV1(ctx *context.Context) {
 		}
 
 		for _, reference := range references {
-			pref, _ := conan_module.NewPackageReference(currentRref, reference.Value, conan_module.DefaultRevision)
+			pref, err := conan_module.NewPackageReference(currentRref, reference.Value, conan_module.DefaultRevision)
+			if err != nil {
+				apiError(ctx, helper.PackageErrorStatus(err), err)
+				return
+			}
 			if err := deleteRecipeOrPackage(ctx, currentRref, true, pref, true); err != nil {
-				if errors.Is(err, packages_model.ErrPackageNotExist) || errors.Is(err, conan_model.ErrPackageReferenceNotExist) {
-					apiError(ctx, http.StatusNotFound, err)
-				} else {
-					apiError(ctx, http.StatusInternalServerError, err)
-				}
+				apiError(ctx, helper.PackageErrorStatus(err), err)
 				return
 			}
 		}
@@ -598,11 +586,7 @@ func DeletePackageV2(ctx *context.Context) {
 
 	if pref != nil { // has package reference
 		if err := deleteRecipeOrPackage(ctx, rref, false, pref, pref.Revision == ""); err != nil {
-			if errors.Is(err, packages_model.ErrPackageNotExist) || errors.Is(err, conan_model.ErrPackageReferenceNotExist) {
-				apiError(ctx, http.StatusNotFound, err)
-			} else {
-				apiError(ctx, http.StatusInternalServerError, err)
-			}
+			apiError(ctx, helper.PackageErrorStatus(err), err)
 		} else {
 			ctx.Status(http.StatusOK)
 		}
@@ -611,7 +595,7 @@ func DeletePackageV2(ctx *context.Context) {
 
 	references, err := conan_model.GetPackageReferences(ctx, ctx.Package.Owner.ID, rref)
 	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 	if len(references) == 0 {
@@ -623,11 +607,7 @@ func DeletePackageV2(ctx *context.Context) {
 		pref, _ := conan_module.NewPackageReference(rref, reference.Value, conan_module.DefaultRevision)
 
 		if err := deleteRecipeOrPackage(ctx, rref, false, pref, true); err != nil {
-			if errors.Is(err, packages_model.ErrPackageNotExist) || errors.Is(err, conan_model.ErrPackageReferenceNotExist) {
-				apiError(ctx, http.StatusNotFound, err)
-			} else {
-				apiError(ctx, http.StatusInternalServerError, err)
-			}
+			apiError(ctx, helper.PackageErrorStatus(err), err)
 			return
 		}
 	}
@@ -708,7 +688,7 @@ func ListRecipeRevisions(ctx *context.Context) {
 
 	revisions, err := conan_model.GetRecipeRevisions(ctx, ctx.Package.Owner.ID, rref)
 	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -721,7 +701,7 @@ func ListPackageRevisions(ctx *context.Context) {
 
 	revisions, err := conan_model.GetPackageRevisions(ctx, ctx.Package.Owner.ID, pref)
 	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -757,11 +737,7 @@ func LatestRecipeRevision(ctx *context.Context) {
 
 	revision, err := conan_model.GetLastRecipeRevision(ctx, ctx.Package.Owner.ID, rref)
 	if err != nil {
-		if errors.Is(err, conan_model.ErrRecipeReferenceNotExist) || errors.Is(err, conan_model.ErrPackageReferenceNotExist) {
-			apiError(ctx, http.StatusNotFound, err)
-		} else {
-			apiError(ctx, http.StatusInternalServerError, err)
-		}
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -774,11 +750,7 @@ func LatestPackageRevision(ctx *context.Context) {
 
 	revision, err := conan_model.GetLastPackageRevision(ctx, ctx.Package.Owner.ID, pref)
 	if err != nil {
-		if errors.Is(err, conan_model.ErrRecipeReferenceNotExist) || errors.Is(err, conan_model.ErrPackageReferenceNotExist) {
-			apiError(ctx, http.StatusNotFound, err)
-		} else {
-			apiError(ctx, http.StatusInternalServerError, err)
-		}
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -804,11 +776,7 @@ func listRevisionFiles(ctx *context.Context, fileKey string) {
 
 	pv, err := packages_model.GetVersionByNameAndVersion(ctx, ctx.Package.Owner.ID, packages_model.TypeConan, rref.Name, rref.Version)
 	if err != nil {
-		if errors.Is(err, packages_model.ErrPackageNotExist) {
-			apiError(ctx, http.StatusNotFound, err)
-		} else {
-			apiError(ctx, http.StatusInternalServerError, err)
-		}
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -817,7 +785,7 @@ func listRevisionFiles(ctx *context.Context, fileKey string) {
 		CompositeKey: fileKey,
 	})
 	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 	if len(pfs) == 0 {

@@ -165,8 +165,8 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 				testURL.User = url.UserPassword("gitea-actions", task.Token)
 
 				t.Run("ReadGitContent", func(t *testing.T) {
-					testURL.Path = "/user5/repo4.git/HEAD"
-					resp := MakeRequest(t, NewRequest(t, "GET", testURL.String()), NoExpectedStatus)
+					testURL.Path = "/user5/repo4.git/info/refs"
+					resp := MakeRequest(t, NewRequest(t, "GET", testURL.String()+"?service=git-upload-pack"), NoExpectedStatus)
 					assertRespCodeForSuccess(t, resp, tt.expectGitAccess != perm.AccessModeNone)
 
 					testURL.Path = "/user5/repo4.git/info/lfs/locks"
@@ -189,6 +189,21 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 					assertRespCodeForSuccess(t, resp, tt.expectGitAccess == perm.AccessModeWrite)
 				})
 
+				t.Run("ListOwnRepo", func(t *testing.T) {
+					for _, visibility := range []structs.VisibleType{structs.VisibleTypePublic, structs.VisibleTypePrivate} {
+						require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: repo.OwnerID, Visibility: visibility}, "visibility"))
+						resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user5/repos?limit=1").AddTokenAuth(task.Token), NoExpectedStatus)
+						if tt.expectGitAccess == perm.AccessModeNone {
+							assert.NotContains(t, resp.Body.String(), repo.FullName())
+							continue
+						}
+						assert.Equal(t, http.StatusOK, resp.Code)
+						assert.Contains(t, resp.Body.String(), repo.FullName())
+						assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
+					}
+					require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: repo.OwnerID, Visibility: structs.VisibleTypePublic}, "visibility"))
+				})
+
 				t.Run("NoOtherPermissions", func(t *testing.T) {
 					req := NewRequest(t, "DELETE", "/api/v1/repos/"+repo.FullName()).AddTokenAuth(task.Token)
 					resp := MakeRequest(t, req, NoExpectedStatus)
@@ -199,7 +214,7 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 					t.Run("ReadOnlyAGit", func(t *testing.T) {
 						doer := user_model.NewActionsUserWithTaskID(task.ID)
 						req := NewRequestWithJSON(t, "POST", "/api/internal/hook/proc-receive/"+repo.FullName(), private.HookOptions{
-							UserID: doer.ID, UserExtDoerData: doer.ExtDoerData.EncodeToString(),
+							RepoID: repo.ID, UserID: doer.ID, UserExtDoerData: doer.ExtDoerData.EncodeToString(),
 							RefFullNames: []git.RefName{git.RefName(git.ForPrefix + repo.DefaultBranch + "/topic")},
 							OldCommitIDs: []string{git.ObjectFormatFromName(repo.ObjectFormatName).EmptyObjectID().String()}, NewCommitIDs: []string{task.CommitSHA},
 						}).SetHeader("X-Gitea-Internal-Auth", "Bearer "+setting.InternalToken)
@@ -228,7 +243,8 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 			// 1. Create Organization
 			orgName := "org-cross-test"
 			req := NewRequestWithJSON(t, "POST", "/api/v1/orgs", &structs.CreateOrgOption{
-				UserName: orgName,
+				UserName:   orgName,
+				Visibility: "limited",
 			}).AddTokenAuth(token)
 			MakeRequest(t, req, http.StatusCreated)
 
@@ -273,10 +289,15 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 				Reponame: "repo-B",
 			}
 
+			listRepos := func(t *testing.T) string {
+				return MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/"+orgName+"/repos").AddTokenAuth(taskA.Token), http.StatusOK).Header().Get("X-Total-Count")
+			}
+
 			testCtxA.ExpectedCode = http.StatusOK
 			t.Run("PublicCrossRepoAccess", doAPIGetRepository(testCtxA, func(t *testing.T, r structs.Repository) {
 				assert.Equal(t, "repo-B", r.Name)
 			}))
+			assert.Equal(t, "2", listRepos(t))
 
 			// make repo-B be private
 			req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/org-cross-test/repo-B", &structs.EditRepoOption{Private: new(true)}).AddTokenAuth(token)
@@ -284,6 +305,7 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 
 			testCtxA.ExpectedCode = http.StatusNotFound
 			t.Run("NoPrivateCrossRepoAccess", doAPIGetRepository(testCtxA, nil))
+			assert.Equal(t, "1", listRepos(t))
 
 			ownerActionsCfg := actions_model.OwnerActionsConfig{AllowedCrossRepoIDs: []int64{repoBID}}
 			require.NoError(t, actions_model.SetOwnerActionsConfig(t.Context(), owner.ID, ownerActionsCfg))
@@ -292,6 +314,7 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 			t.Run("AccessToSelectedPrivateRepo", doAPIGetRepository(testCtxA, func(t *testing.T, r structs.Repository) {
 				assert.Equal(t, "repo-B", r.Name)
 			}))
+			assert.Equal(t, "2", listRepos(t))
 
 			t.Run("RepoTransfer", func(t *testing.T) {
 				ownerActionsCfg, err := actions_model.GetOwnerActionsConfig(t.Context(), owner.ID)
@@ -430,10 +453,10 @@ jobs:
 
 func TestActionsJobTokenPermissions(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
-	t.Run("WriteIssue", TestActionsJobTokenPermissionsWriteIssue)
+	t.Run("WriteIssue", testActionsJobTokenPermissionsWriteIssue)
 }
 
-func TestActionsJobTokenPermissionsWriteIssue(t *testing.T) {
+func testActionsJobTokenPermissionsWriteIssue(t *testing.T) {
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 	task := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: 53})

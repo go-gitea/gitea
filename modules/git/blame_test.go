@@ -21,18 +21,18 @@ import (
 )
 
 func TestLineBlameCommitID(t *testing.T) {
-	storage := mockRepository("repo5_pulls")
-	const revision = "f32b0a9dfd09a60f616f29158f772cedd89942d2"
-	commitID, err := LineBlameCommitID(t.Context(), storage, revision, "README.md", 1)
+	storage := mockRepository("repo6_blame")
+	const revision = "544d8f7a3b15927cddf2299b4b562d6ebd71b6a7"
+	commitID, err := LineBlameCommitID(t.Context(), storage, revision, "blame.txt", 3)
 	assert.NoError(t, err)
-	assert.Equal(t, "72866af952e98d02a73003501836074b286a78f6", commitID)
+	assert.Equal(t, "45fb6cbc12f970b04eacd5cd4165edd11c8d7376", commitID)
 
 	commitID, err = LineBlameCommitID(t.Context(), storage, revision, "missing.txt", 1)
 	assert.Error(t, err)
 	assert.Empty(t, commitID)
 
 	defer test.MockVariableValue(&BlameTimeout, time.Nanosecond)()
-	_, err = LineBlameCommitID(t.Context(), storage, revision, "README.md", 1)
+	_, err = LineBlameCommitID(t.Context(), storage, revision, "blame.txt", 3)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 

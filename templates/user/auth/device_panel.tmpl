@@ -27,7 +27,7 @@
 			<p>{{ctx.Locale.Tr "auth.device_authorize_code_notice" (HTMLFormat "<b>%s</b>" .DeviceAuthorization.FormattedUserCode)}}</p>
 		</div>
 		<div class="ui attached segment tw-text-center">
-			<form class="form-fetch-action" method="post" action="{{AppSubUrl}}/login/oauth/device/confirm" data-fetch-sync="$body #oauth2-device-panel">
+			<form class="form-fetch-action flex-text-block tw-flex-wrap tw-justify-center" method="post" action="{{AppSubUrl}}/login/oauth/device/confirm" data-fetch-sync="$body #oauth2-device-panel">
 				<input type="hidden" name="user_code" value="{{.DeviceAuthorization.FormattedUserCode}}">
 				<button type="submit" id="authorize-device-app" name="granted" value="true" class="ui red button">{{ctx.Locale.Tr "auth.authorize_application"}}</button>
 				<button type="submit" name="granted" value="false" class="ui basic primary button">{{ctx.Locale.Tr "cancel"}}</button>

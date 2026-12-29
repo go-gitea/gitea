@@ -136,8 +136,7 @@ func TestCommandString(t *testing.T) {
 }
 
 func TestRunStdError(t *testing.T) {
-	e := &runStdError{stderr: "some error"}
-	var err RunStdError = e
+	err := NewRunStdError(assert.AnError, "some error")
 
 	var asErr RunStdError
 	require.ErrorAs(t, err, &asErr)

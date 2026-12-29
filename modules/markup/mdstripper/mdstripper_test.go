@@ -17,6 +17,7 @@ func TestMarkdownStripper(t *testing.T) {
 		expectedLinks []string
 	}
 
+	deepLink := "[a](" + strings.Repeat("(", 33) + strings.Repeat(")", 34)
 	list := []testItem{
 		{
 			`
@@ -71,6 +72,11 @@ A HIDDEN ` + "`" + `GHOST` + "`" + ` IN THIS LINE.
 			"http: see https://example.com",
 			[]string{"http: see"},
 			[]string{"https://example.com"},
+		},
+		{
+			deepLink,
+			[]string{deepLink},
+			[]string{},
 		},
 	}
 

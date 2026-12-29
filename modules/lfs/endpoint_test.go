@@ -5,11 +5,9 @@ package lfs
 
 import (
 	"net/url"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func str2url(raw string) *url.URL {
@@ -98,9 +96,9 @@ func TestDetermineEndpoint(t *testing.T) {
 	}
 }
 
-func TestLocalEndpointFilesystemClient(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "user@example.com")
-	endpoint := DetermineEndpoint(filepath.ToSlash(dir), "")
-	require.NotNil(t, endpoint)
-	assert.Equal(t, filepath.Join(dir, "lfs", "objects"), newFilesystemClient(endpoint).lfsDir)
+func TestDetermineEndpointRejectsLocalPath(t *testing.T) {
+	for _, raw := range []string{"/tmp", "file:///tmp"} {
+		assert.Nil(t, DetermineEndpoint("", raw), raw)
+		assert.Nil(t, DetermineEndpoint(raw, ""), raw)
+	}
 }

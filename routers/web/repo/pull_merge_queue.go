@@ -8,11 +8,14 @@ import (
 	"html/template"
 	"net/http"
 	"slices"
+	"time"
 
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
 	"gitea.dev/modules/htmlutil"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	"gitea.dev/services/mergequeue"
 	pull_service "gitea.dev/services/pull"
@@ -135,6 +138,19 @@ func MergeQueue(ctx *context.Context) {
 			}
 		}
 	}
+	merges, err := issues_model.FindMergeQueueMerges(ctx, repo.ID, branch, timeutil.TimeStampNow().AddDuration(-30*24*time.Hour))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if recent := merges[:min(len(merges), 10)]; len(recent) > 0 {
+		var queued int64
+		for _, merge := range recent {
+			queued += int64(merge.MergedUnix - merge.QueuedUnix)
+		}
+		ctx.Data["MergeQueueETA"] = util.TimeEstimateString(queued / int64(len(recent)))
+	}
+	ctx.Data["MergeQueueMergeCount"] = len(merges)
 	ctx.Data["Title"] = ctx.Tr("repo.pulls.merge_queue.title")
 	ctx.Data["PageIsPullList"] = true
 	ctx.Data["MergeQueueBranch"] = branch

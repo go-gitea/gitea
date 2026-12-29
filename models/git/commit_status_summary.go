@@ -26,6 +26,10 @@ func init() {
 	db.RegisterModel(new(CommitStatusSummary))
 }
 
+func (summary *CommitStatusSummary) AfterLoad() {
+	sanitizeTargetURL(&summary.TargetURL)
+}
+
 type RepoSHA struct {
 	RepoID int64
 	SHA    string

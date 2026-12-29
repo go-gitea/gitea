@@ -16,7 +16,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
-	"gitea.dev/modules/git"
 	"gitea.dev/modules/globallock"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -26,23 +25,19 @@ import (
 
 var ErrNotQueued = util.NewNotExistErrorf("pull request is not in the merge queue")
 
-func Enqueue(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, jump bool, expectedHeadSHA string) (*pull_model.MergeQueueEntry, bool, error) {
+func Enqueue(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, jump bool, expectedHeadSHA string, deleteBranchAfterMerge bool) (*pull_model.MergeQueueEntry, bool, error) {
 	if doer.ID == user_model.ActionsUserID { // a task token's permission can't be re-checked when the queue builds
 		return nil, false, util.NewInvalidArgumentErrorf("Gitea Actions tokens cannot add pull requests to the merge queue")
 	}
-	if err := pr.LoadBaseRepo(ctx); err != nil {
-		return nil, false, err
-	}
-	headSHA, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName())
+	headSHA, err := pull_service.ResolveHeadCommitID(ctx, pr, expectedHeadSHA)
 	if err != nil {
 		return nil, false, err
-	} else if expectedHeadSHA != "" && expectedHeadSHA != headSHA {
-		return nil, false, pull_service.ErrSHADoesNotMatch{GivenSHA: expectedHeadSHA, CurrentSHA: headSHA}
 	}
 
 	entry := &pull_model.MergeQueueEntry{
 		RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID,
 		EnqueuerID: doer.ID, HeadSHA: headSHA, State: pull_model.MergeQueueStateQueued,
+		DeleteBranchAfterMerge: deleteBranchAfterMerge,
 	}
 	added := true
 	err = globallock.LockAndDo(ctx, pull_model.MergeQueueLockKey(pr.BaseRepoID, pr.BaseBranch), func(ctx context.Context) error {
@@ -94,7 +89,7 @@ func Clear(ctx context.Context, doer *user_model.User, repo *repo_model.Reposito
 			return err
 		}
 		for _, entry := range entries {
-			if err := removeEntry(ctx, repo, entry.MergeQueueEntry, entry.PullRequest, doer, issues_model.MergeQueueRemovedCleared); err != nil {
+			if err := removeEntry(ctx, repo, entry.MergeQueueEntry, entry.PullRequest, doer, issues_model.MergeQueueRemovedCleared, ""); err != nil {
 				return err
 			}
 		}
@@ -113,7 +108,7 @@ func GetEnabledRule(ctx context.Context, repo *repo_model.Repository, branch str
 	return pb, err
 }
 
-func EnqueueIfRequired(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, expectedHeadSHA string, force bool) (bool, error) {
+func EnqueueIfRequired(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, expectedHeadSHA string, force, deleteBranchAfterMerge bool) (bool, error) {
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return false, err
 	}
@@ -121,7 +116,7 @@ func EnqueueIfRequired(ctx context.Context, doer *user_model.User, pr *issues_mo
 	if err != nil || !pull_service.MergesThroughQueue(ctx, pb, pr.BaseRepo, doer, force) {
 		return false, err
 	}
-	if _, _, err = Enqueue(ctx, doer, pr, false, expectedHeadSHA); err != nil && !errors.Is(err, pull_model.ErrAlreadyInMergeQueue) {
+	if _, _, err = Enqueue(ctx, doer, pr, false, expectedHeadSHA, deleteBranchAfterMerge); err != nil && !errors.Is(err, pull_model.ErrAlreadyInMergeQueue) {
 		return false, err
 	}
 	return true, nil
@@ -142,7 +137,7 @@ func Dequeue(ctx context.Context, doer *user_model.User, perm access_model.Permi
 				return util.NewPermissionDeniedErrorf("user is not allowed to remove the pull request from the merge queue")
 			}
 		}
-		return removeEntry(ctx, pr.BaseRepo, entry, pr, doer, issues_model.MergeQueueRemovedByUser)
+		return removeEntry(ctx, pr.BaseRepo, entry, pr, doer, issues_model.MergeQueueRemovedByUser, "")
 	})
 }
 

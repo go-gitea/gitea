@@ -57,7 +57,7 @@ func TestGetTreeWithoutReadingContent(t *testing.T) {
 	require.NoError(t, err)
 	defer repo.Close()
 
-	batch, err := NewBatch(t.Context(), repo)
+	batch, err := NewBatch(t.Context(), repo, nil)
 	require.NoError(t, err)
 	repo.catFileBatchCloser = infoOnlyBatch{batch}
 	for ref, want := range map[string]string{
@@ -74,7 +74,7 @@ func TestGetTreeWithoutReadingContent(t *testing.T) {
 
 func TestGetTreeHashLengthBranch(t *testing.T) {
 	branch := strings.Repeat("x", Sha1ObjectFormat.FullLength())
-	fixture, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommit{{Ref: BranchPrefix + branch}})
+	fixture, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommand{{Ref: BranchPrefix + branch}})
 	require.NoError(t, err)
 	repo, err := OpenRepository(t.Context(), fixture)
 	require.NoError(t, err)

@@ -108,6 +108,10 @@
 						<input id="attribute_ssh_public_key" name="attribute_ssh_public_key" value="{{$cfg.AttributeSSHPublicKey}}" placeholder="SshPublicKey">
 					</div>
 					<div class="field">
+						<label>{{ctx.Locale.Tr "admin.auths.attribute_gpg_public_key"}}</label>
+						<input name="attribute_gpg_public_key" value="{{$cfg.AttributeGPGPublicKey}}" placeholder="pgpKey">
+					</div>
+					<div class="field">
 						<label for="attribute_avatar">{{ctx.Locale.Tr "admin.auths.attribute_avatar"}}</label>
 						<input id="attribute_avatar" name="attribute_avatar" value="{{$cfg.AttributeAvatar}}" placeholder="jpegPhoto">
 					</div>
@@ -427,7 +431,7 @@
 					</div>
 				</div>
 
-				<div class="field">
+				<div class="field flex-text-block tw-flex-wrap">
 					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "admin.auths.update"}}</button>
 					<button type="button" class="ui red button link-action" data-url="{{$.Link}}/delete?id={{.Source.ID}}"
 						data-modal-confirm-header="{{ctx.Locale.Tr "admin.auths.delete_auth_title"}}"

@@ -51,7 +51,7 @@ func TestNotificationSubscriptionsRepoAccess(t *testing.T) {
 	privateIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 2, Index: 1})
 	require.NoError(t, db.Insert(t.Context(), &issues_model.Comment{PosterID: 4, IssueID: privateIssue.ID}))
 
-	ctx, _ := contexttest.MockContext(t, "notifications/subscriptions")
+	ctx, _ := contexttest.MockContext(t, "notifications/subscriptions?page=99")
 	contexttest.LoadUser(t, ctx, 4)
 	NotificationSubscriptions(ctx)
 	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())

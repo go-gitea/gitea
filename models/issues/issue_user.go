@@ -9,6 +9,8 @@ import (
 
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
+	"gitea.dev/modules/util"
 )
 
 // IssueUser represents an issue-user relation.
@@ -26,7 +28,7 @@ func init() {
 
 // NewIssueUsers inserts an issue related users
 func NewIssueUsers(ctx context.Context, repo *repo_model.Repository, issue *Issue) error {
-	assignees, err := repo_model.GetRepoAssignees(ctx, repo)
+	assignees, err := repo_model.GetRepoAssignees(ctx, repo, util.Iif(issue.IsPull, unit.TypePullRequests, unit.TypeIssues))
 	if err != nil {
 		return fmt.Errorf("getAssignees: %w", err)
 	}

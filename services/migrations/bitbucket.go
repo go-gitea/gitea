@@ -16,7 +16,7 @@ import (
 	"time"
 
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/jsonlimit"
+	"gitea.dev/modules/json"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -149,7 +149,7 @@ type BitbucketDownloader struct {
 func NewBitbucketDownloader(apiBaseURL, workspace, repoSlug, token string) *BitbucketDownloader {
 	return &BitbucketDownloader{
 		// Bitbucket Cloud answers 429 without Retry-After and refills its limits over a rolling hour
-		client:     &http.Client{Transport: authTransport(retryAfterTransport{RoundTripper: getMigrationTransport(), backoff: time.Minute}, apiBaseURL, util.Iif(token != "", "Bearer "+token, ""))},
+		client:     &http.Client{Transport: limitJSON(authTransport(retryAfterTransport{RoundTripper: getMigrationTransport(), backoff: time.Minute}, apiBaseURL, util.Iif(token != "", "Bearer "+token, "")))},
 		apiRepoURL: apiBaseURL + "/repositories/" + url.PathEscape(workspace) + "/" + url.PathEscape(repoSlug),
 		workspace:  workspace,
 		repoSlug:   repoSlug,
@@ -190,7 +190,7 @@ func (b *BitbucketDownloader) doAPI(ctx context.Context, path string, query url.
 	if resp.StatusCode != http.StatusOK {
 		return &bbsStatusError{Status: resp.StatusCode, URL: req.URL.String()}
 	}
-	return jsonlimit.DecodeWithLimit(resp.Body, 100*1024*1024, out)
+	return json.NewDecoder(resp.Body).Decode(out)
 }
 
 func bitbucketUserID(user bitbucketUser) int64 {

@@ -141,15 +141,13 @@ func RestoreBranchPost(ctx *context.Context) {
 	objectFormat := git.ObjectFormatFromName(ctx.Repo.Repository.ObjectFormatName)
 
 	// Don't return error below this
-	if err := repo_service.PushUpdates(
+	if err := repo_service.PushUpdates(ctx.Repo.Repository,
 		&repo_module.PushUpdateOptions{
-			RefFullName:  git.RefNameFromBranch(deletedBranch.Name),
-			OldCommitID:  objectFormat.EmptyObjectID().String(),
-			NewCommitID:  deletedBranch.CommitID,
-			PusherID:     ctx.Doer.ID,
-			PusherName:   ctx.Doer.Name,
-			RepoUserName: ctx.Repo.Owner.Name,
-			RepoName:     ctx.Repo.Repository.Name,
+			RefFullName: git.RefNameFromBranch(deletedBranch.Name),
+			OldCommitID: objectFormat.EmptyObjectID().String(),
+			NewCommitID: deletedBranch.CommitID,
+			PusherID:    ctx.Doer.ID,
+			PusherName:  ctx.Doer.Name,
 		}); err != nil {
 		log.Error("RestoreBranch: Update: %v", err)
 	}
@@ -186,6 +184,11 @@ func CreateBranch(ctx *context.Context) {
 		err = repo_service.CreateNewBranchFromCommit(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.GitRepo, ctx.Repo.CommitID, form.NewBranchName)
 	}
 	if err != nil {
+		if errors.Is(err, repo_model.ErrImmutableTag) {
+			ctx.FlashErrorAuto(err)
+			ctx.Redirect(ctx.Repo.RepoLink + "/src/" + ctx.Repo.RefTypeNameSubURL())
+			return
+		}
 		if release_service.IsErrProtectedTagName(err) {
 			ctx.Flash.Error(ctx.Tr("repo.release.tag_name_protected"))
 			ctx.Redirect(ctx.Repo.RepoLink + "/src/" + ctx.Repo.RefTypeNameSubURL())

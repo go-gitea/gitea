@@ -6,9 +6,17 @@ package session
 const (
 	KeyUID = "uid"
 
+	KeyPasswordSalt = "passwordSalt" // changes with the password, so a password change ends the session
+
 	KeyImpersonatorData = "impersonatorData"
 
 	KeyUserHasTwoFactorAuth = "userHasTwoFactorAuth"
+
+	KeyDashboardTab = "dashboardTab"
+
+	KeyOAuth2PendingSignIn = "oauth2PendingSignIn"
+
+	KeyOAuth2Remember = "oauth2Remember"
 
 	// KeySignInMethod records how the current session was authenticated so logout
 	// can decide whether RP-initiated OIDC logout is appropriate.

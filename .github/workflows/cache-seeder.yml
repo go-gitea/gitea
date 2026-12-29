@@ -56,7 +56,7 @@ jobs:
         run: make test-backend
         shell: bash
         env:
-          GOTEST_FLAGS: -list=^$$ -count=1
+          GOTEST_FLAGS: -list='^$$' -count=1
       - name: warm integration compile cache
         run: make gitea.exe test-integration-compile
         shell: bash

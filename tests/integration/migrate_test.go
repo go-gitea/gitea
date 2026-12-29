@@ -24,38 +24,19 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
-	"gitea.dev/services/migrations"
+	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func localMigrationURL(dir string) string {
-	if filepath.VolumeName(dir) != "" {
-		return "file://" + filepath.ToSlash(dir)
-	}
-	return dir
-}
-
-func TestMigrateLocalPath(t *testing.T) {
+func TestMigrateUpdateCommentsMigrationsByType(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
-	t.Run("LocalPath", func(t *testing.T) {
-		defer test.MockVariableValue(&setting.ImportLocalPaths, true)()
-
-		adminUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user1"})
-
-		basePath := t.TempDir()
-
-		for _, name := range []string{"lowercase", "mIxeDCaSe"} {
-			localPath := filepath.Join(basePath, name)
-			assert.NoError(t, os.Mkdir(localPath, 0o700))
-			assert.NoError(t, migrations.IsMigrateURLAllowed(localMigrationURL(localPath), adminUser), "case "+strings.ToLower(name)+" path")
-		}
-	})
 	t.Run("UpdateCommentsMigrationsByType", func(t *testing.T) {
 		err := issues_model.UpdateCommentsMigrationsByType(t.Context(), structs.GithubService, "1", 1)
 		assert.NoError(t, err)
@@ -246,6 +227,7 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	assert.Equal(t, owner.ID, migratedRepo.OwnerID)
 	assert.Equal(t, structs.GiteaService, migratedRepo.OriginalServiceType)
 	assert.Equal(t, cloneAddr, migratedRepo.OriginalURL)
+	assert.False(t, migratedRepo.IsEmpty)
 
 	migratedRepo.OriginalURL = paddedCredentialAddr
 	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))
@@ -388,4 +370,28 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	assert.Equal(t, "First Release", v1Release.Title)
 	assert.False(t, v1Release.IsPrerelease)
 	assert.Equal(t, "as title", strings.TrimSpace(v1Release.Note))
+
+	req = NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &structs.MigrateRepoOptions{
+		CloneAddr:   cloneAddr,
+		RepoOwnerID: owner.ID,
+		RepoName:    "mirrored-from-mock-gitea",
+		Service:     structs.GiteaService.Name(),
+		Mirror:      true,
+	}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusCreated)
+	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{Name: "mirrored-from-mock-gitea", IsMirror: true})
+	assert.Equal(t, "test repo for migration", mirrorRepo.Description)
+	assert.Equal(t, "https://example.com", mirrorRepo.Website)
+
+	t.Run("MadePrivateWhileMigrating", func(t *testing.T) {
+		ctx := t.Context()
+		migratingRepo, err := repo_service.CreateRepositoryDirectly(ctx, owner, owner, repo_service.CreateRepoOptions{Name: "made-private-while-migrating"}, false)
+		require.NoError(t, err)
+		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{ID: migratingRepo.ID, IsPrivate: true}, "is_private"))
+		migratedRepo, err := repo_service.MigrateRepositoryGitData(ctx, owner, migratingRepo, migration.MigrateOptions{CloneAddr: cloneAddr}, nil)
+		require.NoError(t, err)
+
+		assert.True(t, migratedRepo.IsPrivate)
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: migratingRepo.ID}).IsPrivate)
+	})
 }

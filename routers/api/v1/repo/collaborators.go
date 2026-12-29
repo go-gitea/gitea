@@ -7,11 +7,13 @@ package repo
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
@@ -58,6 +60,7 @@ func ListCollaborators(ctx *context.APIContext) {
 	collaborators, total, err := repo_model.GetCollaborators(ctx, &repo_model.FindCollaborationOptions{
 		ListOptions: utils.GetListOptions(ctx),
 		RepoID:      ctx.Repo.Repository.ID,
+		Doer:        ctx.Doer,
 	})
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -167,7 +170,7 @@ func AddOrUpdateCollaborator(ctx *context.APIContext) {
 		p = perm.ParseAccessMode(string(*form.Permission), perm.AccessModeRead, perm.AccessModeWrite, perm.AccessModeAdmin)
 	}
 
-	if err := repo_service.AddOrUpdateCollaborator(ctx, ctx.Repo.Repository, collaborator, p); err != nil {
+	if err := repo_service.AddOrUpdateCollaboratorWithNotify(ctx, ctx.Doer, ctx.Repo.Repository, collaborator, p); err != nil {
 		if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.APIError(http.StatusForbidden, err.Error())
 		} else {
@@ -314,14 +317,16 @@ func GetReviewers(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+
+	reviewers = slices.DeleteFunc(reviewers, func(u *user_model.User) bool { return !user_model.DoerTokenAllowsOwner(ctx.Doer, u) })
 	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, reviewers))
 }
 
-// GetAssignees return all users that have write access and can be assigned to issues
+// GetAssignees return all users that can be assigned to issues or pull requests
 func GetAssignees(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/assignees repository repoGetAssignees
 	// ---
-	// summary: Return all users that have write access and can be assigned to issues
+	// summary: Return all users that can be assigned to issues or pull requests
 	// produces:
 	// - application/json
 	// parameters:
@@ -341,12 +346,13 @@ func GetAssignees(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	assignees, err := repo_model.GetRepoAssignees(ctx, ctx.Repo.Repository)
+	assignees, err := repo_model.GetRepoAssignees(ctx, ctx.Repo.Repository, unit.TypeIssues)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
 
+	assignees = slices.DeleteFunc(assignees, func(u *user_model.User) bool { return !user_model.DoerTokenAllowsOwner(ctx.Doer, u) })
 	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, assignees))
 }
 
@@ -379,7 +385,5 @@ func CheckRepoIssueAssignee(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	if checkAssignableUser(ctx, ctx.PathParam("assignee"), ctx.Repo.Repository) {
-		ctx.Status(http.StatusNoContent)
-	}
+	checkAssignableUser(ctx, unit.TypeIssues)
 }

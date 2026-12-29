@@ -37,7 +37,7 @@ HTTP_PORT        = {{TEST_HTTP_PORT}}
 ROOT_URL         = http://localhost:{{TEST_HTTP_PORT}}/
 LOCAL_ROOT_URL   = http://127.0.0.1:{{TEST_HTTP_PORT}}/
 DISABLE_SSH      = false
-SSH_LISTEN_HOST  = localhost
+SSH_LISTEN_HOST  = 127.0.0.1
 SSH_PORT         = {{TEST_SSH_PORT}}
 START_SSH_SERVER = true
 LFS_START_SERVER = true
@@ -51,8 +51,8 @@ ENABLED     = true
 PROTOCOL = dummy
 FROM        = sqlite-integration-test@gitea.io
 
-[migrations]
-ALLOWED_HOST_LIST = private, loopback
+[egress.scopes.migrations.allow.local]
+CIDRS = private, loopback
 
 [service]
 REGISTER_EMAIL_CONFIRM            = false
@@ -111,5 +111,5 @@ RENDER_CONTENT_SANDBOX = disabled
 [actions]
 ENABLED = true
 
-[webhook]
-ALLOWED_HOST_LIST = 127.0.0.1
+[egress.scopes.webhook.allow.local]
+CIDRS = 127.0.0.1/32

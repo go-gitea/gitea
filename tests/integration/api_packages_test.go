@@ -14,19 +14,24 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/models/perm"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	container_module "gitea.dev/modules/packages/container"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
+	org_service "gitea.dev/services/org"
 	packages_service "gitea.dev/services/packages"
 	packages_cleanup_service "gitea.dev/services/packages/cleanup"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPackageCleanupRuleDuplicateType(t *testing.T) {
@@ -129,6 +134,8 @@ func TestPackageAPI(t *testing.T) {
 			}
 
 			url := fmt.Sprintf("/api/v1/packages/%s/generic/%s", user.Name, c.packageName) + c.suffix
+			MakeRequest(t, NewRequest(t, "DELETE", url), http.StatusUnauthorized)
+
 			req := NewRequest(t, "DELETE", url).
 				AddTokenAuth(tokenWritePackage)
 			MakeRequest(t, req, http.StatusNoContent)
@@ -177,7 +184,7 @@ func TestPackageAPI(t *testing.T) {
 	t.Run("RepositoryLink", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
-		_, err := packages_model.GetPackageByName(t.Context(), user.ID, packages_model.TypeGeneric, packageName)
+		pkg, err := packages_model.GetPackageByName(t.Context(), user.ID, packages_model.TypeGeneric, packageName)
 		assert.NoError(t, err)
 
 		// no repository link
@@ -187,6 +194,10 @@ func TestPackageAPI(t *testing.T) {
 
 		ap1 := DecodeJSON(t, resp, &api.Package{})
 		assert.Nil(t, ap1.Repository)
+
+		settingsRepoName := func() string {
+			return NewHTMLParser(t, session.MakeRequest(t, NewRequestf(t, "GET", "/%s/-/packages/settings/generic/%s", user.Name, packageName), http.StatusOK).Body).Find(`input[name="repo_name"]`).AttrOr("value", "missing")
+		}
 
 		// create a repository
 		newRepo, err := repo_service.CreateRepository(t.Context(), user, user, repo_service.CreateRepoOptions{
@@ -205,6 +216,7 @@ func TestPackageAPI(t *testing.T) {
 		ap2 := DecodeJSON(t, resp, &api.Package{})
 		assert.NotNil(t, ap2.Repository)
 		assert.Equal(t, newRepo.ID, ap2.Repository.ID)
+		assert.Equal(t, newRepo.Name, settingsRepoName())
 
 		// link to repository without write access, should fail
 		req = NewRequest(t, "POST", fmt.Sprintf("/api/v1/packages/%s/generic/%s/-/link/%s", user.Name, packageName, "repo3")).AddTokenAuth(tokenWritePackage)
@@ -223,13 +235,19 @@ func TestPackageAPI(t *testing.T) {
 
 		// force link to a repository the currently logged-in user doesn't have access to
 		privateRepoID := int64(6)
-		assert.NoError(t, packages_model.SetRepositoryLink(t.Context(), ap1.ID, privateRepoID))
+		assert.NoError(t, packages_model.SetRepositoryLink(t.Context(), pkg.ID, privateRepoID))
 
 		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s/%s", user.Name, packageName, packageVersion)).AddTokenAuth(tokenReadPackage)
 		resp = MakeRequest(t, req, http.StatusOK)
 
 		ap4 := DecodeJSON(t, resp, &api.Package{})
 		assert.Nil(t, ap4.Repository)
+
+		assert.Empty(t, settingsRepoName())
+
+		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s/%s", user.Name, packageName, packageVersion))
+		resp = MakeRequest(t, req, http.StatusOK)
+		assert.Nil(t, DecodeJSON(t, resp, &api.Package{}).Repository)
 
 		assert.NoError(t, packages_model.UnlinkRepositoryFromAllPackages(t.Context(), privateRepoID))
 	})
@@ -321,6 +339,19 @@ func TestPackageAccess(t *testing.T) {
 		{limitedOrgNoMember, http.StatusUnauthorized},
 		{publicOrgNoMember, http.StatusUnauthorized},
 	}
+	anonymousTargets := []Target{
+		{admin, http.StatusOK},
+		{inactive, http.StatusOK},
+		{user, http.StatusOK},
+		{limitedUser, http.StatusUnauthorized},
+		{privateUser, http.StatusUnauthorized},
+		{privateOrgMember, http.StatusUnauthorized},
+		{limitedOrgMember, http.StatusUnauthorized},
+		{publicOrgMember, http.StatusOK},
+		{privateOrgNoMember, http.StatusUnauthorized},
+		{limitedOrgNoMember, http.StatusUnauthorized},
+		{publicOrgNoMember, http.StatusOK},
+	}
 
 	t.Run("Upload", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
@@ -410,20 +441,8 @@ func TestPackageAccess(t *testing.T) {
 				},
 			},
 			{ // Without credentials only public owners are accessible
-				Doer: nil,
-				Targets: []Target{
-					{admin, http.StatusOK},
-					{inactive, http.StatusOK},
-					{user, http.StatusOK},
-					{limitedUser, http.StatusUnauthorized},
-					{privateUser, http.StatusUnauthorized},
-					{privateOrgMember, http.StatusUnauthorized},
-					{limitedOrgMember, http.StatusUnauthorized},
-					{publicOrgMember, http.StatusOK},
-					{privateOrgNoMember, http.StatusUnauthorized},
-					{limitedOrgNoMember, http.StatusUnauthorized},
-					{publicOrgNoMember, http.StatusOK},
-				},
+				Doer:    nil,
+				Targets: anonymousTargets,
 			},
 			{ // Inactive users have no access
 				Doer:    inactive,
@@ -465,17 +484,22 @@ func TestPackageAccess(t *testing.T) {
 			{inactive, http.StatusOK},
 			{user, http.StatusOK},
 			{limitedUser, http.StatusOK},
-			{privateUser, http.StatusForbidden},
+			{privateUser, http.StatusNotFound},
 			{privateOrgMember, http.StatusOK},
 			{limitedOrgMember, http.StatusOK},
 			{publicOrgMember, http.StatusOK},
-			{privateOrgNoMember, http.StatusForbidden},
+			{privateOrgNoMember, http.StatusNotFound},
 			{limitedOrgNoMember, http.StatusOK},
 			{publicOrgNoMember, http.StatusOK},
 		} {
 			req := NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name).
 				AddTokenAuth(tokenReadPackage)
 			MakeRequest(t, req, target.ExpectedStatus)
+		}
+
+		for _, target := range anonymousTargets {
+			expectedStatus := util.Iif(target.ExpectedStatus == http.StatusUnauthorized, http.StatusNotFound, target.ExpectedStatus)
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name), expectedStatus)
 		}
 	})
 
@@ -738,4 +762,23 @@ func TestPackageCleanup(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestPackageLinkHidesInaccessibleRepository(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
+	member := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 29})
+	team := &organization.Team{OrgID: org.ID, Name: "packages", AccessMode: perm.AccessModeNone, Visibility: api.VisibleTypePrivate}
+	team.Units = []*organization.TeamUnit{{OrgID: org.ID, Type: unit.TypePackages, AccessMode: perm.AccessModeWrite}}
+	require.NoError(t, org_service.NewTeam(t.Context(), team))
+	require.NoError(t, org_service.AddTeamMember(t.Context(), team, member))
+	MakeRequest(t, NewRequestWithBody(t, "PUT", "/api/packages/org3/generic/link-test/1.0/file.bin", bytes.NewReader([]byte{1})).AddBasicAuth(member.Name), http.StatusCreated)
+
+	token := getUserToken(t, member.Name, auth_model.AccessTokenScopeWritePackage)
+	link := func(repoName string) string {
+		resp := MakeRequest(t, NewRequest(t, "POST", "/api/v1/packages/org3/generic/link-test/-/link/"+repoName).AddTokenAuth(token), http.StatusNotFound)
+		return strings.ReplaceAll(resp.Body.String(), repoName, "")
+	}
+	assert.Equal(t, link("missing"), link("repo3"))
 }

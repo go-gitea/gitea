@@ -37,7 +37,7 @@ func (b *Blob) GetBlobBytes(ctx context.Context, limit int64) ([]byte, error) {
 // GetBlobContent Gets the limited content of the blob as raw text
 func (b *Blob) GetBlobContent(ctx context.Context, limit int64) (string, error) {
 	buf, err := b.GetBlobBytes(ctx, limit)
-	return string(buf), err
+	return util.UnsafeBytesToString(buf), err
 }
 
 // GetBlobLineCount gets line count of the blob.

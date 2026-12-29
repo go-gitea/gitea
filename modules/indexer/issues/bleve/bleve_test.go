@@ -54,8 +54,10 @@ func TestBleveIndexerSearch(t *testing.T) {
 			data: []*internal.IndexerData{
 				{ID: 1, Title: "fix(packages): SomeThing needs a rewrite (#12345)"},
 				{ID: 2, Title: "add support for mDNS discovery abc1234"},
+				{ID: 3, Title: "Flaky: example-page.spec.ts › an edited entry sheet › a saved entry's sheet, opened again"},
 			},
 			searches: []searchCase{
+				{"long phrase", &internal.SearchOptions{Keyword: "example-page.spec.ts › an edited entry sheet › a saved entry's sheet"}, []int64{3}},
 				{"exact original case", &internal.SearchOptions{Keyword: "SomeThing"}, []int64{1}},
 				{"case matching original transitions", &internal.SearchOptions{Keyword: "someThing"}, []int64{1}},
 				{"all lower case", &internal.SearchOptions{Keyword: "something"}, []int64{1}},
@@ -97,4 +99,22 @@ func searchResultIDs(result *internal.SearchResult) []int64 {
 		ids = append(ids, hit.ID)
 	}
 	return ids
+}
+
+func TestIssueAnalyzers(t *testing.T) {
+	indexMapping, err := generateIssueIndexMapping()
+	require.NoError(t, err)
+	termsByPosition := func(analyzer string) map[int][]string {
+		terms := map[int][]string{}
+		for _, token := range indexMapping.AnalyzerNamed(analyzer).Analyze([]byte("a saved SomeThing abc1234 cafe\u0301")) {
+			terms[token.Position] = append(terms[token.Position], string(token.Term))
+		}
+		return terms
+	}
+	assert.Equal(t, map[int][]string{
+		1: {"a"}, 2: {"saved"}, 3: {"some", "something"}, 4: {"thing"}, 5: {"abc", "abc1234"}, 6: {"1234"}, 7: {"caf\u00e9"},
+	}, termsByPosition(issueIndexerAnalyzer))
+	assert.Equal(t, map[int][]string{
+		1: {"a"}, 2: {"saved"}, 3: {"some"}, 4: {"thing"}, 5: {"abc"}, 6: {"1234"}, 7: {"caf\u00e9"},
+	}, termsByPosition(issuePhraseQueryAnalyzer))
 }

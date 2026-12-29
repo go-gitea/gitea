@@ -6,7 +6,6 @@ package git
 import (
 	"context"
 
-	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/reqctx"
 )
 
@@ -40,9 +39,4 @@ func RepositoryFromRequestContext(ctx reqctx.RequestContext, repo RepositoryFaca
 	ctx.AddCleanUp(gitRepo.hijackClose())
 	ctx.SetContextValue(ck, gitRepo)
 	return gitRepo, nil
-}
-
-func UpdateServerInfo(ctx context.Context, repo RepositoryFacade) error {
-	_, _, err := gitcmd.NewCommand("update-server-info").WithRepo(repo).RunStdBytes(ctx)
-	return err
 }

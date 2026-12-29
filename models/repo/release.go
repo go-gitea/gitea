@@ -15,8 +15,10 @@ import (
 	"strings"
 
 	"gitea.dev/models/db"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
@@ -74,7 +76,6 @@ type Release struct {
 	TagName          string           `xorm:"INDEX UNIQUE(n)"`
 	OriginalAuthor   string
 	OriginalAuthorID int64 `xorm:"index"`
-	LowerTagName     string
 	Target           string
 	TargetBehind     string `xorm:"-"` // to handle non-existing or empty target
 	Title            string
@@ -86,6 +87,7 @@ type Release struct {
 	IsDraft          bool               `xorm:"NOT NULL DEFAULT false"`
 	IsPrerelease     bool               `xorm:"NOT NULL DEFAULT false"`
 	IsTag            bool               `xorm:"NOT NULL DEFAULT false"` // will be true only if the record is a tag and has no related releases
+	IsImmutable      bool               `xorm:"NOT NULL DEFAULT false"` // stays set on the tag row after the release is deleted
 	Attachments      []*Attachment      `xorm:"-"`
 	CreatedUnix      timeutil.TimeStamp `xorm:"INDEX"`
 	PublishedUnix    timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
@@ -163,7 +165,19 @@ func IsReleaseExist(ctx context.Context, repoID int64, tagName string) (bool, er
 		return false, nil
 	}
 
-	return db.GetEngine(ctx).Exist(&Release{RepoID: repoID, LowerTagName: strings.ToLower(tagName)})
+	return db.GetEngine(ctx).Exist(&Release{RepoID: repoID, TagName: tagName})
+}
+
+// seen collects lowercased names, only a case variant reaches IsReleaseExist, which folds case on case-insensitive collations
+func IsTagNameTakenByCaseVariant(ctx context.Context, repo *Repository, seen container.Set[string], tagName string) (bool, error) {
+	if seen.Add(strings.ToLower(tagName)) {
+		return false, nil
+	}
+	exist, err := IsReleaseExist(ctx, repo.ID, tagName)
+	if exist {
+		log.Warn("Skipping tag %q of %s, a case variant holds its name in the case-insensitive database collation", tagName, repo.FullName())
+	}
+	return exist, err
 }
 
 // UpdateRelease updates all columns of a release
@@ -218,10 +232,10 @@ func AddReleaseAttachments(ctx context.Context, releaseID int64, attachmentUUIDs
 
 // GetRelease returns release by given ID.
 func GetRelease(ctx context.Context, repoID int64, tagName string) (*Release, error) {
-	rel, has, err := db.Get[Release](ctx, builder.Eq{"repo_id": repoID, "lower_tag_name": strings.ToLower(tagName)})
+	rel, has, err := db.Get[Release](ctx, builder.Eq{"repo_id": repoID, "tag_name": tagName})
 	if err != nil {
 		return nil, err
-	} else if !has {
+	} else if !has || rel.TagName != tagName { // case-insensitive collations also match case variants
 		return nil, ErrReleaseNotExist{0, tagName}
 	}
 	return rel, nil
@@ -293,7 +307,7 @@ func (opts FindReleasesOptions) ToConds() builder.Cond {
 	}
 
 	if opts.NamePattern.Has() && opts.NamePattern.Value() != "" {
-		cond = cond.And(builder.Like{"lower_tag_name", strings.ToLower(opts.NamePattern.Value())})
+		cond = cond.And(db.BuildCaseInsensitiveLike("tag_name", opts.NamePattern.Value()))
 	}
 	return cond
 }
@@ -323,12 +337,11 @@ func (opts ReleaseListOptions) cond() builder.Cond {
 		cond = cond.And(builder.Eq{"is_prerelease": opts.IsPreRelease.Value()})
 	}
 	if opts.TagFilter != "" {
-		pattern := strings.ToLower(opts.TagFilter)
-		pattern = strings.ReplaceAll(pattern, "\\", "\\\\")
+		pattern := strings.ReplaceAll(opts.TagFilter, "\\", "\\\\")
 		pattern = strings.ReplaceAll(pattern, "_", "\\_")
 		pattern = strings.ReplaceAll(pattern, "%", "\\%")
 		pattern = strings.ReplaceAll(pattern, "*", "%")
-		cond = cond.And(builder.Like{"lower_tag_name", pattern})
+		cond = cond.And(db.BuildCaseInsensitiveLike("tag_name", pattern))
 	}
 	return cond
 }
@@ -376,9 +389,13 @@ func latestReleaseCond(repoID int64) builder.Cond {
 	return FindReleasesOptions{RepoID: repoID, IsPreRelease: optional.Some(false)}.ToConds()
 }
 
+func GetLatestReleaseID(ctx context.Context, repo *Repository) int64 {
+	return repo.MustGetUnit(ctx, unit.TypeReleases).ReleasesConfig().LatestReleaseID
+}
+
 func GetLatestRelease(ctx context.Context, repo *Repository) (*Release, error) {
-	if repo.LatestReleaseID != 0 {
-		rel, has, err := db.Get[Release](ctx, latestReleaseCond(repo.ID).And(builder.Eq{"id": repo.LatestReleaseID}))
+	if latestReleaseID := GetLatestReleaseID(ctx, repo); latestReleaseID != 0 {
+		rel, has, err := db.Get[Release](ctx, latestReleaseCond(repo.ID).And(builder.Eq{"id": latestReleaseID}))
 		if err != nil {
 			return nil, err
 		} else if has {
@@ -405,24 +422,24 @@ func GetLatestReleaseByRepoID(ctx context.Context, repoID int64) (*Release, erro
 }
 
 func SetLatestReleaseID(ctx context.Context, repo *Repository, releaseID int64) error {
-	repo.LatestReleaseID = releaseID
-	_, err := db.GetEngine(ctx).ID(repo.ID).Where(builder.Neq{"latest_release_id": releaseID}).
-		Cols("latest_release_id").NoAutoTime().Update(repo)
-	return err
+	return setLatestReleaseID(ctx, repo, releaseID, builder.NewCond())
 }
 
 func UnsetLatestReleaseID(ctx context.Context, repo *Repository, releaseID int64) error {
 	if releaseID == 0 {
 		return nil
 	}
-	if _, err := db.GetEngine(ctx).Where(builder.Eq{"id": repo.ID, "latest_release_id": releaseID}).
-		Cols("latest_release_id").NoAutoTime().Update(&Repository{LatestReleaseID: 0}); err != nil {
-		return err
-	}
-	if repo.LatestReleaseID == releaseID {
-		repo.LatestReleaseID = 0
-	}
-	return nil
+	pin := fmt.Sprintf(`"LatestReleaseID":%d`, releaseID)
+	return setLatestReleaseID(ctx, repo, 0, builder.Or(builder.Like{"config", pin + ","}, builder.Like{"config", pin + "}"}))
+}
+
+func setLatestReleaseID(ctx context.Context, repo *Repository, releaseID int64, cond builder.Cond) error {
+	cfg := *repo.MustGetUnit(ctx, unit.TypeReleases).ReleasesConfig()
+	cfg.LatestReleaseID = releaseID
+	repo.Units = nil
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"repo_id": repo.ID, "type": unit.TypeReleases}.And(cond)).
+		Cols("config").Update(&RepoUnit{Config: &cfg})
+	return err
 }
 
 type releaseMetaSearch struct {
@@ -542,28 +559,36 @@ func PushUpdateDeleteTags(ctx context.Context, repo *Repository, tags []string) 
 }
 
 func pushUpdateDeleteTags(ctx context.Context, repo *Repository, tags []string) error {
-	lowerTags := make([]string, 0, len(tags))
-	for _, tag := range tags {
-		lowerTags = append(lowerTags, strings.ToLower(tag))
+	rels, err := db.Find[Release](ctx, FindReleasesOptions{RepoID: repo.ID, TagNames: tags, IncludeDrafts: true, IncludeTags: true})
+	if err != nil {
+		return fmt.Errorf("pushUpdateDeleteTags: %w", err)
+	}
+	var ids []int64
+	for _, rel := range rels {
+		if slices.Contains(tags, rel.TagName) { // case-insensitive collations also match case variants
+			ids = append(ids, rel.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
 	}
 
 	if _, err := db.GetEngine(ctx).
-		Where("repo_id = ? AND is_tag = ?", repo.ID, true).
-		In("lower_tag_name", lowerTags).
+		Where("is_tag = ?", true).
+		In("id", ids).
 		Delete(new(Release)); err != nil {
-		return fmt.Errorf("Delete: %w", err)
+		return fmt.Errorf("pushUpdateDeleteTags: %w", err)
 	}
 
 	if _, err := db.GetEngine(ctx).
-		Where("repo_id = ? AND is_tag = ?", repo.ID, false).
-		In("lower_tag_name", lowerTags).
+		Where("is_tag = ? AND is_immutable = ?", false, false).
+		In("id", ids).
 		Cols("is_draft", "num_commits", "sha1", "published_unix").
 		Update(&Release{
 			IsDraft: true,
 		}); err != nil {
-		return fmt.Errorf("Update: %w", err)
+		return fmt.Errorf("pushUpdateDeleteTags: %w", err)
 	}
-
 	return nil
 }
 

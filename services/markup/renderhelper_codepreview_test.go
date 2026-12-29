@@ -94,4 +94,18 @@ func TestRenderHelperCodePreview(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Empty(t, htm)
 	})
+
+	t.Run("SuggestionOutputLimit", func(t *testing.T) {
+		defer test.MockVariableValue(&maxCodePreviewOutputSize, 1)()
+		ctx, _ := contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
+		contexttest.LoadRepo(t, ctx, 1)
+		contexttest.LoadGitRepo(t, ctx)
+		anchor := markup.CodeSuggestionAnchor{CommitID: opts.CommitID, FilePath: opts.FilePath, StartLine: 1, EndLine: 1}
+		first, err := renderCodeSuggestion(ctx, anchor, 0, "changed\n")
+		assert.NoError(t, err)
+		assert.Contains(t, first, "changed")
+		second, err := renderCodeSuggestion(ctx, anchor, 0, "changed\n")
+		assert.NoError(t, err)
+		assert.Empty(t, second)
+	})
 }

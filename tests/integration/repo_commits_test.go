@@ -115,7 +115,7 @@ func TestRepoCommits(t *testing.T) {
 
 	t.Run("CommitPage", func(t *testing.T) {
 		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-		err := git.ForceFastImport(t.Context(), repo1, []git.FastImportCommit{
+		err := git.ForceFastImport(t.Context(), repo1, []git.FastImportCommand{
 			{
 				Ref:       "refs/heads/test-branch-committer",
 				Message:   "subject " + strings.Repeat("a", 500) + "\nbody",
@@ -128,7 +128,7 @@ func TestRepoCommits(t *testing.T) {
 		commitID, err := git.GetBranchCommitID(t.Context(), repo1, "test-branch-committer")
 		require.NoError(t, err)
 		noteLine := strings.Repeat("é", 16*1024)
-		require.NoError(t, git.ForceFastImport(t.Context(), repo1, []git.FastImportCommit{{
+		require.NoError(t, git.ForceFastImport(t.Context(), repo1, []git.FastImportCommand{{
 			Ref:   git.NotesRef,
 			Files: []git.FastImportFile{{Path: commitID, Content: noteLine + "\n" + noteLine}},
 		}}))
@@ -216,11 +216,16 @@ func TestRepoCommitsWithStatus(t *testing.T) {
 	t.Run("warning", func(t *testing.T) { testRefMaster(t, "warning", "gitea-exclamation", "tw-text-yellow") })
 	t.Run("running", func(t *testing.T) { testRefMaster(t, "running", "gitea-running", "tw-text-yellow", "rotate-clockwise") })
 	t.Run("unknown", func(t *testing.T) { testRefMaster(t, "stage-1", "octicon-question", "tw-text-text-light") })
-	t.Run("InvalidState", func(t *testing.T) {
+	t.Run("InvalidInput", func(t *testing.T) {
 		invalidCtx := ctx
 		invalidCtx.ExpectedCode = http.StatusUnprocessableEntity
 		doAPICreateCommitStatusTest(invalidCtx, "master", "", "testci")(t)
 		doAPICreateCommitStatusTest(invalidCtx, "master", "in_progress", "testci")(t)
+		req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/statuses/master", api.CreateStatusOption{
+			State:     commitstatus.CommitStatusSuccess,
+			TargetURL: "ftp://example.com/ci",
+		}).AddTokenAuth(ctx.Token)
+		MakeRequest(t, req, http.StatusUnprocessableEntity)
 	})
 	t.Run("BranchWithSlash", func(t *testing.T) {
 		_ = db.TruncateBeans(t.Context(), &git_model.CommitStatus{})

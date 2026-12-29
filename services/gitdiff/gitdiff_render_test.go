@@ -41,7 +41,7 @@ func TestGetDiffForRender(t *testing.T) {
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
-	require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommit{
+	require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommand{
 		{Ref: "refs/heads/b1", Files: []git.FastImportFile{{Path: "foo.txt", Content: contentLeft}}},
 		{Ref: "refs/heads/b2", Files: []git.FastImportFile{{Path: "foo.txt", Content: contentRight}}},
 	}))
@@ -130,7 +130,7 @@ func TestGetDiffForRenderRenamedFile(t *testing.T) {
 	defer gitRepo.Close()
 
 	content := "id,name\n1,Alice\n2,Bob\n"
-	require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommit{
+	require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommand{
 		{Ref: "refs/heads/b1", Files: []git.FastImportFile{{Path: "original/sample.csv", Content: content}, {Path: "guide.md", Content: "# Guide\n"}, {Path: "notes.md", Content: "# Notes\n"}}},
 		{Ref: "refs/heads/b2", Files: []git.FastImportFile{{Path: "moved/sample.csv", Content: content}, {Path: "docs/guide.md", Content: "# Guide\n"}, {Path: "notes.txt", Content: "# Notes\n"}}},
 	}))
