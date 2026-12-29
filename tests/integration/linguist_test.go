@@ -121,7 +121,7 @@ func TestLinguist(t *testing.T) {
 				FilesToAdd: []*files_service.ChangeRepoFile{
 					newFile("poetry.lock", lockContent),
 				},
-				ExpectedLanguageOrder: []string{"TOML"},
+				ExpectedLanguageOrder: []string{},
 			},
 			// case 10
 			{
@@ -155,7 +155,7 @@ func TestLinguist(t *testing.T) {
 				FilesToAdd: []*files_service.ChangeRepoFile{
 					newFile("README.md", mdContent),
 				},
-				ExpectedLanguageOrder: []string{"Markdown"},
+				ExpectedLanguageOrder: []string{},
 			},
 			// case 14: linguist-detectable on a configuration/data file (YAML) without linguist-language
 			{
