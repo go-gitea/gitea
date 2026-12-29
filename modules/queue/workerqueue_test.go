@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func runWorkerPoolQueue[T any](q *WorkerPoolQueue[T]) func() {
@@ -204,9 +205,13 @@ func TestWorkerPoolQueuePopError(t *testing.T) {
 	logChecker, flushLogs := test.NewLogChecker(log.DEFAULT)
 	logChecker.StopMark(errChannelClosed.Error())
 
-	q, _ := newWorkerPoolQueueForTest("test-workpoolqueue", setting.QueueSettings{Type: "channel"}, func(...int) []int { return nil }, false)
-	assert.NoError(t, q.baseQueue.Close())
-	q.Run()
+	synctest.Test(t, func(t *testing.T) {
+		q, err := newWorkerPoolQueueForTest(t.Name(), setting.QueueSettings{Type: "channel"}, func(...int) []int { return nil }, false)
+		require.NoError(t, err)
+		go q.Run()
+		synctest.Wait()
+		require.NoError(t, q.baseQueue.Close())
+	})
 	flushLogs()
 	_, logged := logChecker.Check(0)
 	assert.True(t, logged)

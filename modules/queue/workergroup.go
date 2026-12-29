@@ -37,7 +37,7 @@ type workerGroup[T any] struct {
 	ctxWorkerCancel context.CancelFunc
 
 	batchBuffer []T
-	popItemChan chan []byte
+	popItemChan <-chan []byte
 }
 
 func (wg *workerGroup[T]) doPrepareWorkerContext() {
@@ -270,27 +270,6 @@ loop:
 	}
 }
 
-func (q *WorkerPoolQueue[T]) popItemByChan() chan []byte {
-	chanItem := make(chan []byte)
-	go func() {
-		defer close(chanItem)
-		for {
-			it, err := q.baseQueue.PopItem(q.ctxRun)
-			if err != nil {
-				if q.ctxRun.Err() == nil {
-					log.Error("Failed to pop item from queue %q, it stops running: %v", q.GetName(), err)
-				}
-				return
-			}
-			if it == nil {
-				return
-			}
-			chanItem <- it
-		}
-	}()
-	return chanItem
-}
-
 var skipFlushChan = make(chan flushType) // an empty flush chan, used to skip reading other flush requests
 
 // doRun is the main loop of the queue. All related "doXxx" functions are executed in its context.
@@ -300,9 +279,22 @@ func (q *WorkerPoolQueue[T]) doRun() {
 	log.Debug("Queue %q starts running", q.GetName())
 	defer log.Debug("Queue %q stops running", q.GetName())
 
-	wg := &workerGroup[T]{q: q}
+	popItemChan := make(chan []byte)
+	wg := &workerGroup[T]{q: q, popItemChan: popItemChan}
 	wg.doPrepareWorkerContext()
-	wg.popItemChan = q.popItemByChan()
+	go func() {
+		defer close(popItemChan)
+		for {
+			item, err := q.baseQueue.PopItem(q.ctxRun)
+			if err != nil && q.ctxRun.Err() == nil {
+				log.Error("Failed to pop item from queue %q, it stops running: %v", q.GetName(), err)
+			}
+			if err != nil || item == nil {
+				return
+			}
+			popItemChan <- item
+		}
+	}()
 
 	defer func() {
 		q.ctxRunCancel()
