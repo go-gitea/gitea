@@ -136,6 +136,10 @@ func TestDiffWithHighlightPlaceholderExhausted(t *testing.T) {
 	del, add = hcd.diffLineWithHighlight(`<span class="k">foo</span>`, `<span class="k">bar</span>`)
 	assert.Equal(t, "foo", string(del))
 	assert.Equal(t, "bar", string(add))
+
+	del, add = hcd.diffLineWithHighlight(`<span>foo</span> <<bar> a`, `<span>foo</span> <<qux> b`)
+	assert.Equal(t, "foo  a", string(del))
+	assert.Equal(t, "foo  b", string(add))
 }
 
 func TestDiffWithHighlightTagMatch(t *testing.T) {

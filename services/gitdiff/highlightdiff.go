@@ -291,7 +291,9 @@ func (hcd *highlightCodeDiff) convertToPlaceholders(htmlContent template.HTML) s
 			if strings.HasPrefix(token, "<<") {
 				pos1 := strings.IndexByte(token, '>')
 				pos2 := strings.LastIndexByte(token, '<')
-				res.WriteString(token[pos1+1 : pos2]) // recover to `content` from "<<span>content</span>>"
+				if pos1 >= 0 && pos2 > pos1 {
+					res.WriteString(token[pos1+1 : pos2]) // recover to `content` from "<<span>content</span>>"
+				}
 			}
 			if strings.HasPrefix(token, "&") {
 				// when the token is an HTML entity, something must be outputted even if there is no placeholder.
