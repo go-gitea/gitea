@@ -30,7 +30,7 @@ func init() {
 	RegisterWebhookRequester(webhook_module.MATRIX, newMatrixRequest)
 }
 
-func newMatrixRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
+func newMatrixRequest(ctx context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
 	meta := &MatrixMeta{}
 	if err := json.Unmarshal([]byte(w.Meta), meta); err != nil {
 		return nil, nil, fmt.Errorf("GetMatrixPayload meta json: %w", err)
@@ -52,7 +52,7 @@ func newMatrixRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_mo
 	if err != nil {
 		return nil, nil, err
 	}
-	req, err := http.NewRequest(http.MethodPut, w.URL+"/"+txnID, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, w.URL+"/"+txnID, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err
 	}
