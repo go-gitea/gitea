@@ -52,7 +52,7 @@ const nuspecContent = `<?xml version="1.0" encoding="utf-8"?>
 		<licenseUrl>` + licenseURL + `</licenseUrl>
 		<owners>` + owners + `</owners>
 		<projectUrl>` + projectURL + `</projectUrl>
-		<readme>README.md</readme>
+		<readme>docs\README.md</readme>
 		<releaseNotes>` + releaseNotes + `</releaseNotes>
 		<repository url="` + repositoryURL + `" />
 		<requireLicenseAcceptance>true</requireLicenseAcceptance>
@@ -123,16 +123,6 @@ func TestParsePackageMetaData(t *testing.T) {
 		assert.Empty(t, np.Metadata.Readme)
 	})
 
-	t.Run("ReadmeInSubdirectory", func(t *testing.T) {
-		data := test.WriteZipArchive(map[string]string{
-			"package.nuspec": strings.Replace(nuspecContent, "README.md", `docs\README.md`, 1),
-			"docs/README.md": readme,
-		})
-		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
-		require.NoError(t, err)
-		assert.Equal(t, readme, np.Metadata.Readme)
-	})
-
 	t.Run("IgnoresNuspecShadowingRootNuspec", func(t *testing.T) {
 		data := test.WriteZipArchive(map[string]string{"/package.nuspec": "", "package.nuspec": nuspecContent})
 		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
@@ -141,7 +131,7 @@ func TestParsePackageMetaData(t *testing.T) {
 	})
 
 	t.Run("Dependency Package", func(t *testing.T) {
-		data := test.WriteZipArchive(map[string]string{"package.nuspec": nuspecContent, "README.md": readme})
+		data := test.WriteZipArchive(map[string]string{"package.nuspec": nuspecContent, "docs/README.md": readme})
 		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
 		assert.NoError(t, err)
 		assert.NotNil(t, np)
