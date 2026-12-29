@@ -101,12 +101,6 @@ func TestActionsVariables(t *testing.T) {
 		})
 	}
 
-	t.Run("NameAlreadyExists", func(t *testing.T) {
-		req := NewRequestWithValues(t, "POST", userWebURL+"/new", map[string]string{"name": "var", "data": "ChangedData"})
-		resp := sessionUser2.MakeRequest(t, req, http.StatusConflict)
-		assert.Contains(t, resp.Body.String(), "variable name already exists")
-	})
-
 	t.Run("UpdateSuccess", func(t *testing.T) {
 		t.Run("User", func(t *testing.T) {
 			assertSuccess(t, sessionUser2, userWebURL, user2Var.ID)

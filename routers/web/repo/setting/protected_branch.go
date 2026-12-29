@@ -161,26 +161,15 @@ func SettingsProtectedBranchPost(ctx *context.Context) {
 			ctx.ServerErrorAuto(err)
 			return
 		}
-		if protectBranch != nil && protectBranch.RuleName != f.RuleName {
-			// RuleName changed. We need to check if there is a rule with the same name.
-			// If a rule with the same name exists, an error should be returned.
-			sameNameProtectBranch, err := git_model.GetProtectedBranchRuleByName(ctx, ctx.Repo.Repository.ID, f.RuleName)
-			if err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-			if sameNameProtectBranch != nil {
-				ctx.JSONErrorWithField(ctx.Tr("repo.settings.protected_branch_duplicate_rule_name"), "rule_name")
-				return
-			}
-		}
-	} else {
-		// FIXME: If a new ProtectBranch has a duplicate RuleName, an error should be returned.
-		// Currently, if a new ProtectBranch with a duplicate RuleName is created, the existing ProtectBranch will be updated.
-		// But we cannot modify this logic now because many unit tests rely on it.
-		protectBranch, err = git_model.GetProtectedBranchRuleByName(ctx, ctx.Repo.Repository.ID, f.RuleName)
+	}
+	if protectBranch == nil || protectBranch.RuleName != f.RuleName {
+		sameNameProtectBranch, err := git_model.GetProtectedBranchRuleByName(ctx, ctx.Repo.Repository.ID, f.RuleName)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
+			return
+		}
+		if sameNameProtectBranch != nil {
+			ctx.JSONErrorWithField(ctx.Tr("repo.settings.protected_branch_duplicate_rule_name"), "rule_name")
 			return
 		}
 	}

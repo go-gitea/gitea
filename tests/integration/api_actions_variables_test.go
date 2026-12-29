@@ -44,9 +44,6 @@ func TestAPIActionsVariables(t *testing.T) {
 			createVariable("-", http.StatusBadRequest)
 			createVariable("TEST_VAR", http.StatusCreated)
 			createVariable("test_var", http.StatusConflict)
-			createVariable("OTHER_VAR", http.StatusCreated)
-			updateVariable("OTHER_VAR", "test_var", http.StatusConflict)
-			MakeRequest(t, NewRequest(t, "DELETE", scope.url+"/OTHER_VAR").AddTokenAuth(scope.token), http.StatusNoContent)
 			updateVariable("not_found_var", "", http.StatusNotFound)
 			updateVariable("TEST_VAR", "1invalid", http.StatusBadRequest)
 			updateVariable("TEST_VAR", "renamed_var", http.StatusNoContent)
@@ -57,6 +54,9 @@ func TestAPIActionsVariables(t *testing.T) {
 			assert.Equal(t, expected, DecodeJSON(t, resp, &api.ActionVariable{}))
 			resp = MakeRequest(t, NewRequest(t, "GET", scope.url).AddTokenAuth(scope.token), http.StatusOK)
 			assert.Equal(t, []*api.ActionVariable{expected}, DecodeJSON(t, resp, []*api.ActionVariable{}))
+
+			createVariable("OTHER_VAR", http.StatusCreated)
+			updateVariable("renamed_var", "other_var", http.StatusConflict)
 
 			MakeRequest(t, NewRequest(t, "DELETE", scope.url+"/renamed_var").AddTokenAuth(scope.token), http.StatusNoContent)
 			MakeRequest(t, NewRequest(t, "DELETE", scope.url+"/renamed_var").AddTokenAuth(scope.token), http.StatusNotFound)
