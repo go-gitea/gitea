@@ -223,7 +223,7 @@ func addTestPullRequestTaskAfterWebOperation(pr *issues_model.PullRequest, doer 
 	// immediately instead of waiting for the "push queue"'s task. The code is from https://github.com/go-gitea/gitea/pull/7082.
 	// But it's really questionable whether it's worth to do it ahead without waiting for the "push queue" task to run.
 	// TODO: DUPLICATE-PR-TASK: maybe can try to remove this in 1.26 to see if there is any issue.
-	go AddTestPullRequestTask(TestPullRequestOptions{
+	StartTestPullRequestTask(TestPullRequestOptions{
 		RepoID:      pr.BaseRepoID,
 		Doer:        doer,
 		Branch:      pr.BaseBranch,
