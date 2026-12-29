@@ -1134,6 +1134,29 @@ func getUserByNameWithTypes(ctx context.Context, name string, types ...UserType)
 	return u, nil
 }
 
+// GetusersByName returns a slice of user objects by given names, any user type
+func GetUsersByNames(ctx context.Context, names []string) (map[string]*User, error) {
+	if len(names) == 0 {
+		return map[string]*User{}, nil
+	}
+
+	lowerNames := make([]string, 0, len(names))
+	for _, name := range names {
+		lowerNames = append(lowerNames, strings.ToLower(name))
+	}
+
+	var users []*User
+	if err := db.GetEngine(ctx).In("lower_name", lowerNames).Find(&users); err != nil {
+		return nil, err
+	}
+
+	usersByName := make(map[string]*User, len(users))
+	for _, u := range users {
+		usersByName[u.LowerName] = u
+	}
+	return usersByName, nil
+}
+
 // GetUserByName returns the user object by given name, any user type.
 func GetUserByName(ctx context.Context, name string) (*User, error) {
 	return getUserByNameWithTypes(ctx, name)
