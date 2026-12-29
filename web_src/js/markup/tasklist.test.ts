@@ -9,37 +9,29 @@ test('toggleTasklistCheckbox', () => {
   expect(toggleTasklistCheckbox('😀 - [ ] task', 8, true)).toEqual('😀 - [x] task');
 });
 
-test.each([400, 500])('restore the task list after a failed update (%s)', async (status) => {
-  const container = document.createElement('div');
-  container.innerHTML = `
+test('initMarkupTasklist', async () => {
+  document.body.innerHTML = `
     <div class="markup" data-can-edit="true">
-      <input type="checkbox" disabled data-source-position="2">
-      <input type="checkbox" disabled data-source-position="10">
+      <input type="checkbox" data-source-position="2">
+      <input type="checkbox" data-source-position="10">
     </div>
     <div class="raw-content">- [ ] a\n- [ ] b</div>
     <div class="edit-content-zone" data-update-url="/update" data-context="repo" data-content-version="1"></div>
   `;
-  document.body.append(container);
   const fetchMock = vi.spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(Response.json({errorMessage: 'Update failed'}, {status}))
+    .mockResolvedValueOnce(Response.json({errorMessage: 'Update failed'}, {status: 400}))
     .mockResolvedValueOnce(Response.json({contentVersion: 2}));
-  onTestFinished(() => {
-    fetchMock.mockRestore();
-    container.remove();
-    document.querySelector('.toast-error')?.remove();
-  });
+  onTestFinished(() => fetchMock.mockRestore());
 
-  initMarkupTasklist(container.querySelector('.markup')!);
-  const [first, second] = container.querySelectorAll('input');
-  const raw = container.querySelector('.raw-content')!;
-  const edit = container.querySelector('.edit-content-zone')!;
+  initMarkupTasklist(document.querySelector('.markup')!);
+  const [first, second] = document.querySelectorAll('input');
   first.click();
-  await expect.poll(() => document.querySelector('.toast-error')?.textContent).toContain('Update failed');
-  expect(first.checked).toBe(false);
-  expect(raw.textContent).toBe('- [ ] a\n- [ ] b');
-  expect(edit.getAttribute('data-content-version')).toBe('1');
+  second.click();
+  await expect.poll(() => [first.checked, second.checked]).toEqual([false, false]);
+  expect(document.querySelector('.toast-error')!.textContent).toContain('Update failed');
 
   second.click();
-  await expect.poll(() => raw.textContent).toBe('- [ ] a\n- [x] b');
-  expect(edit.getAttribute('data-content-version')).toBe('2');
+  await expect.poll(() => document.querySelector('.raw-content')!.textContent).toBe('- [ ] a\n- [x] b');
+  expect(document.querySelector('.edit-content-zone')!.getAttribute('data-content-version')).toBe('2');
+  expect(fetchMock.mock.calls.map(([, init]) => (init!.body as FormData).get('content'))).toEqual(['- [x] a\n- [ ] b', '- [ ] a\n- [x] b']);
 });

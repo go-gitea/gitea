@@ -1,7 +1,4 @@
-import {POST} from '../modules/fetch.ts';
-import {showErrorToast} from '../modules/toast.ts';
-
-const preventListener = (e: Event) => e.preventDefault();
+import {performFetchActionRequest} from '../modules/fetch-action.ts';
 
 /**
  * Toggle a task list checkbox in markdown content.
@@ -43,53 +40,32 @@ export function initMarkupTasklist(elMarkup: HTMLElement): void {
       const position = parseInt(checkbox.getAttribute('data-source-position')!) + 1;
 
       const rawContent = container.querySelector('.raw-content')!;
-      const oldContent = rawContent.textContent;
-
-      const newContent = toggleTasklistCheckbox(oldContent, position, checkbox.checked);
+      const newContent = toggleTasklistCheckbox(rawContent.textContent, position, checkbox.checked);
       if (newContent === null) {
         // Position is probably wrong. Revert and don't allow change.
         checkbox.checked = !checkbox.checked;
         throw new Error(`Expected position to be space, x or X and surrounded by brackets, but it's not: position=${position}`);
       }
 
-      if (newContent === oldContent) {
+      const editContentZone = container.querySelector('.edit-content-zone')!;
+      const requestBody = new FormData();
+      requestBody.append('ignore_attachments', 'true');
+      requestBody.append('content', newContent);
+      requestBody.append('context', editContentZone.getAttribute('data-context')!);
+      requestBody.append('content_version', editContentZone.getAttribute('data-content-version')!);
+      const response = await performFetchActionRequest(elMarkup, {
+        method: 'POST',
+        url: editContentZone.getAttribute('data-update-url')!,
+        data: requestBody,
+      });
+      const data = await response?.json();
+      if (data?.contentVersion === undefined) { // not saved, or another update is in progress
+        checkbox.checked = !checkbox.checked;
         return;
       }
 
-      // Prevent further inputs until the request is done. This does not use the
-      // `disabled` attribute because it causes the border to flash on click.
-      for (const checkbox of checkboxes) {
-        checkbox.addEventListener('click', preventListener);
-      }
-
-      try {
-        const editContentZone = container.querySelector<HTMLDivElement>('.edit-content-zone')!;
-        const updateUrl = editContentZone.getAttribute('data-update-url')!;
-        const context = editContentZone.getAttribute('data-context')!;
-        const contentVersion = editContentZone.getAttribute('data-content-version')!;
-
-        const requestBody = new FormData();
-        requestBody.append('ignore_attachments', 'true');
-        requestBody.append('content', newContent);
-        requestBody.append('context', context);
-        requestBody.append('content_version', contentVersion);
-        const response = await POST(updateUrl, {data: requestBody});
-        const data = await response.json();
-        if (!response.ok) {
-          showErrorToast(data?.errorMessage ?? window.config.i18n.error_occurred);
-          checkbox.checked = !checkbox.checked;
-          return;
-        }
-        editContentZone.setAttribute('data-content-version', data.contentVersion);
-        rawContent.textContent = newContent;
-      } catch (err) {
-        checkbox.checked = !checkbox.checked;
-        console.error('exception occurred when updating markup task list', err);
-      } finally {
-        for (const checkbox of checkboxes) {
-          checkbox.removeEventListener('click', preventListener);
-        }
-      }
+      editContentZone.setAttribute('data-content-version', data.contentVersion);
+      rawContent.textContent = newContent;
     });
 
     // Enable the checkboxes as they are initially disabled by the markdown renderer
