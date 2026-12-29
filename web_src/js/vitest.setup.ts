@@ -5,7 +5,7 @@ window.config = {
   sharedWorkerUri: '',
   mermaidFrameUri: '',
   runModeIsProd: true,
-  customEmojis: {},
+  customEmojis: {Gitea_Logo: ':Gitea_Logo:'},
   pageData: {},
   notificationSettings: {MinTimeout: 0, TimeoutStep: 0, MaxTimeout: 0},
   mermaidMaxSourceCharacters: 5000,

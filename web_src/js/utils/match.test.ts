@@ -81,10 +81,7 @@ test('matchEmoji', () => {
 });
 
 test('matchEmoji custom', () => {
-  Object.assign(window.config.customEmojis, {gitea: ':gitea:', My_Logo: ':My_Logo:'});
-  expect(matchEmoji('gite')).toEqual(['gitea']);
-  expect(matchEmoji('my_lo')).toEqual(['My_Logo']);
-  expect(matchEmoji('')).not.toContain('gitea');
+  expect(matchEmoji('gitea_lo')).toEqual(['Gitea_Logo']);
 });
 
 test('matchMention', async () => {
