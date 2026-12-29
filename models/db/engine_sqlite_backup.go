@@ -48,12 +48,13 @@ func BackupSQLiteDatabase(ctx context.Context, dstPath string) error {
 		if err != nil {
 			return err
 		}
-		defer backup.Finish()
 		// Step(-1) copies every remaining page. false means SQLITE_DONE.
-		if _, err := backup.Step(-1); err != nil {
-			return err
+		_, stepErr := backup.Step(-1)
+		// Finish releases the backup and reports sqlite3_backup_finish errors.
+		if err := backup.Finish(); err != nil {
+			return errors.Join(stepErr, err)
 		}
-		return nil
+		return stepErr
 	}); err != nil {
 		return fmt.Errorf("BackupSQLiteDatabase: %w", err)
 	}
