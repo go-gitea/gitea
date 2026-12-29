@@ -413,7 +413,6 @@ func ListIssues(ctx *context.APIContext) {
 		return
 	}
 
-	// FIXME: we should be more efficient here
 	createdByID, assignedByID, mentionedByID := getUserIDsForFilter(ctx)
 	if ctx.Written() {
 		return
