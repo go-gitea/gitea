@@ -45,7 +45,7 @@ func TestPullRequest_APIFormat(t *testing.T) {
 	assert.Equal(t, &structs.PRBranchInfo{
 		Name:       "branch1",
 		Ref:        "refs/pull/2/head",
-		Sha:        "4a357436d925b5c974181ff12a994538ddc5a269",
+		Sha:        headSHA.String(),
 		RepoID:     1,
 		Repository: ToRepo(t.Context(), headRepo, access_model.Permission{AccessMode: perm.AccessModeRead}),
 	}, apiPullRequest.Head)
@@ -62,13 +62,13 @@ func TestPullRequest_APIFormat(t *testing.T) {
 	assert.Nil(t, apiPullRequest.Head.Repository)
 	assert.EqualValues(t, -1, apiPullRequest.Head.RepoID)
 
-	apiPullRequests, err := ToAPIPullRequests(t.Context(), pr.BaseRepo, access_model.PermissionNoAccess(), []*issues_model.PullRequest{pr}, nil)
+	apiPullRequests, err := ToAPIPullRequests(t.Context(), pr.BaseRepo, access_model.PermissionNoAccess(), []*issues_model.PullRequest{pr, pr}, nil)
 	assert.NoError(t, err)
-	assert.Len(t, apiPullRequests, 1)
+	assert.Len(t, apiPullRequests, 2)
 	assert.NotNil(t, apiPullRequests[0])
 	assert.Nil(t, apiPullRequests[0].Head.Repository)
 	assert.EqualValues(t, -1, apiPullRequests[0].Head.RepoID)
-	assert.Equal(t, new(commitstatus.CommitStatusSuccess), apiPullRequests[0].HeadCommitStatus)
+	assert.Equal(t, new(commitstatus.CommitStatusSuccess), apiPullRequests[1].HeadCommitStatus)
 
 	pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
 	pr.Flow, pr.Index = issues_model.PullRequestFlowAGit, 100000

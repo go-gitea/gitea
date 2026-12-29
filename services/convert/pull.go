@@ -30,7 +30,7 @@ import (
 )
 
 func toHeadCommitStatus(statuses []*git_model.CommitStatus) *commitstatus.CommitStatusState {
-	combined := git_model.CalcCommitStatus(slices.DeleteFunc(statuses, git_model.IsWorkflowDispatchStatus))
+	combined := git_model.CalcCommitStatus(slices.DeleteFunc(slices.Clone(statuses), git_model.IsWorkflowDispatchStatus))
 	if combined == nil {
 		return nil
 	}
