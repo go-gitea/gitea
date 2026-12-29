@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -430,7 +431,8 @@ func UnsetLatestReleaseID(ctx context.Context, repo *Repository, releaseID int64
 		return nil
 	}
 	pin := fmt.Sprintf(`"LatestReleaseID":%d`, releaseID)
-	return setLatestReleaseID(ctx, repo, 0, builder.Or(builder.Like{"config", pin + ","}, builder.Like{"config", pin + "}"}))
+	column := util.Iif(setting.Database.Type.IsPostgreSQL(), "config::text", "config") // the column is json in databases from Gitea 1.0
+	return setLatestReleaseID(ctx, repo, 0, builder.Or(builder.Like{column, pin + ","}, builder.Like{column, pin + "}"}))
 }
 
 func setLatestReleaseID(ctx context.Context, repo *Repository, releaseID int64, cond builder.Cond) error {

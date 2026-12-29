@@ -265,7 +265,7 @@ func UpdateLabel(ctx context.Context, l *Label) error {
 
 // DeleteRepoLabel deletes a repository label.
 func DeleteRepoLabel(ctx context.Context, repoID, labelID int64) error {
-	return deleteLabel(ctx, labelID, builder.Eq{"repo_id": repoID, "org_id": 0})
+	return deleteLabel(ctx, labelID, builder.Eq{"repo_id": repoID})
 }
 
 // DeleteOrgLabel deletes an organization label.
