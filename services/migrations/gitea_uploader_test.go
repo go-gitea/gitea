@@ -204,6 +204,11 @@ func TestGiteaUploadRemapLocalUser(t *testing.T) {
 		assert.Equal(t, tc.expectedUserID, target.GetUserID())
 	}
 
+	assignees, err := uploader.remapAssignees(ctx, []string{"username", user.Name})
+	require.NoError(t, err)
+	require.Len(t, assignees, 1)
+	assert.Equal(t, user.ID, assignees[0].ID)
+
 	t.Run("TimelineLabelAndMilestoneComments", func(t *testing.T) {
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
 		label := unittest.AssertExistsAndLoadBean(t, &issues_model.Label{ID: 1})
@@ -285,6 +290,10 @@ func TestGiteaUploadRemapExternalUser(t *testing.T) {
 	err = uploader.remapUser(ctx, &source, &target)
 	assert.NoError(t, err)
 	assert.Equal(t, linkedUser.ID, target.GetUserID())
+
+	assignees, err := uploader.remapAssignees(ctx, []string{linkedUser.Name})
+	require.NoError(t, err)
+	assert.Empty(t, assignees)
 }
 
 func TestGiteaUploadReviewCommentResolved(t *testing.T) {

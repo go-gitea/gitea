@@ -781,6 +781,19 @@ func insertIssue(ctx context.Context, issue *Issue) error {
 		}
 	}
 
+	issueAssignees := make([]IssueAssignees, 0, len(issue.Assignees))
+	for _, assignee := range issue.Assignees {
+		issueAssignees = append(issueAssignees, IssueAssignees{
+			IssueID:    issue.ID,
+			AssigneeID: assignee.ID,
+		})
+	}
+	if len(issueAssignees) > 0 {
+		if _, err := sess.Insert(issueAssignees); err != nil {
+			return err
+		}
+	}
+
 	for _, reaction := range issue.Reactions {
 		reaction.IssueID = issue.ID
 	}
