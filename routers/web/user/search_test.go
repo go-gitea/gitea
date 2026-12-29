@@ -4,12 +4,12 @@
 package user
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	test_module "gitea.dev/modules/test"
 	"gitea.dev/services/contexttest"
