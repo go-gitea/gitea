@@ -55,7 +55,7 @@ func withRunner(next connect.ServerFunc) connect.ServerFunc {
 			return status.Error(codes.Internal, err.Error())
 		}
 		if runner.Deleted > 0 {
-			return connect.NewError(connect.CodeUnauthenticated, "runner was deleted: unregistered runner") // runners match the suffix
+			return connect.NewError(connect.CodeNotFound, "unregistered runner") // released runners match this message
 		}
 
 		now := time.Now()

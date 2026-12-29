@@ -42,7 +42,7 @@ func TestActionsRunnerAuthentication(t *testing.T) {
 
 		require.NoError(t, actions_model.DeleteRunner(t.Context(), runner.ID))
 		_, err = client.Declare(t.Context(), &runnerv1.DeclareRequest{})
-		require.EqualError(t, err, "unauthenticated: runner was deleted: unregistered runner")
+		require.EqualError(t, err, "not_found: unregistered runner")
 		_, err = newMockRunnerClient(runner.UUID, "wrong").runnerServiceClient.Declare(t.Context(), &runnerv1.DeclareRequest{})
 		require.EqualError(t, err, "unauthenticated: unregistered runner")
 	})
