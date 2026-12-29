@@ -98,7 +98,7 @@ func TestCreatePackageAndAddFileRestoresMissingBlobFile(t *testing.T) {
 
 func TestUnlinkFromRepositoryRequiresTargetRepoAdmin(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
-	repo := &repo_model.Repository{OwnerID: 3, OwnerName: "org3", Name: "package-repo", LowerName: "package-repo", IsPrivate: true}
+	repo := &repo_model.Repository{OwnerID: 3, OwnerName: "org3", Name: "package-repo", LowerName: "package-repo", StoragePath: "org3/package-repo", IsPrivate: true}
 	require.NoError(t, db.Insert(t.Context(), repo))
 	require.NoError(t, db.Insert(t.Context(),
 		&repo_model.RepoUnit{RepoID: repo.ID, Type: unit_model.TypeCode},
