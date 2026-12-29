@@ -35,7 +35,6 @@
 					{{$previousExclusiveScope = $exclusiveScope}}
 					<div class="item issue-action" data-action="toggle" data-element-id="{{.ID}}" data-url="{{$.RepoLink}}/issues/labels">
 						{{if SliceUtils.Contains $.SelLabelIDs .ID}}{{svg (Iif $exclusiveScope "octicon-dot-fill" "octicon-check")}}{{end}} {{ctx.RenderUtils.RenderLabel .}}
-						{{template "repo/issue/labels/label_archived" .}}
 					</div>
 				{{end}}
 			</div>

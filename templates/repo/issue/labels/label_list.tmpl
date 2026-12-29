@@ -42,21 +42,20 @@
 					<a class="open-issues" href="{{$.RepoLink}}/issues?labels={{.ID}}">{{svg "octicon-issue-opened"}} {{ctx.Locale.Tr "repo.issues.label_open_issues" .NumOpenIssues}}</a>
 				{{end}}
 			</div>
-			<div class="label-operation">
-				{{template "repo/issue/labels/label_archived" .}}
-					{{if $canEditLabel}}
-						<a class="edit-label-button" href="#"
-							data-label-id="{{.ID}}" data-label-name="{{.Name}}" data-label-color="{{.Color}}"
-							data-label-exclusive="{{.Exclusive}}" data-label-is-archived="{{gt .ArchivedUnix 0}}"
-							data-label-num-issues="{{.NumIssues}}" data-label-description="{{.Description}}"
-							data-label-exclusive-order="{{.ExclusiveOrder}}"
-						>{{svg "octicon-pencil"}} {{ctx.Locale.Tr "repo.issues.label_edit"}}</a>
-						<a class="link-action negative" href="#" data-url="{{$.Link}}/delete?id={{.ID}}"
-							data-modal-confirm-header="{{ctx.Locale.Tr "repo.issues.label_deletion"}}"
-							data-modal-confirm-content="{{ctx.Locale.Tr "repo.issues.label_deletion_desc"}}"
-						>{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.issues.label_delete"}}</a>
-					{{end}}
-			</div>
+			{{if $canEditLabel}}
+				<div class="label-operation">
+					<a class="edit-label-button" href="#"
+						data-label-id="{{.ID}}" data-label-name="{{.Name}}" data-label-color="{{.Color}}"
+						data-label-exclusive="{{.Exclusive}}" data-label-is-archived="{{gt .ArchivedUnix 0}}"
+						data-label-num-issues="{{.NumIssues}}" data-label-description="{{.Description}}"
+						data-label-exclusive-order="{{.ExclusiveOrder}}"
+					>{{svg "octicon-pencil"}} {{ctx.Locale.Tr "repo.issues.label_edit"}}</a>
+					<a class="link-action negative" href="#" data-url="{{$.Link}}/delete?id={{.ID}}"
+						data-modal-confirm-header="{{ctx.Locale.Tr "repo.issues.label_deletion"}}"
+						data-modal-confirm-content="{{ctx.Locale.Tr "repo.issues.label_deletion_desc"}}"
+					>{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.issues.label_delete"}}</a>
+				</div>
+			{{end}}
 		</li>
 		{{end}}
 
@@ -78,9 +77,6 @@
 				</div>
 				<div class="label-issues">
 					<a class="open-issues" {{if .IsArchived}}data-is-archived{{end}} href="{{$.RepoLink}}/issues?labels={{.ID}}">{{svg "octicon-issue-opened"}} {{ctx.Locale.Tr "repo.issues.label_open_issues" .NumOpenRepoIssues}}</a>
-				</div>
-				<div class="label-operation">
-					{{template "repo/issue/labels/label_archived" .}}
 				</div>
 			</li>
 			{{end}}

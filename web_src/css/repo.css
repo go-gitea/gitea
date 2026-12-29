@@ -56,7 +56,7 @@
   overflow-x: auto;
 }
 
-.issue-content-right .ui.dropdown > .menu .item-secondary-info small {
+.issue-content-right .ui.dropdown > .menu .item-secondary-info {
   display: block;
   text-overflow: ellipsis;
   overflow: hidden;
