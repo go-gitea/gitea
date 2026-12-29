@@ -46,9 +46,6 @@ func GetLanguageStats(ctx context.Context, repo *git.Repository, commitID string
 
 	// sizes contains the current calculated size of all files by language
 	sizes := make(map[string]int64)
-	// by default we will only count the sizes of programming languages or markup languages
-	// unless they are explicitly set using linguist-language
-	includedLanguage := map[string]bool{}
 
 	for _, f := range entries {
 		select {
@@ -162,13 +159,9 @@ func GetLanguageStats(ctx context.Context, repo *git.Repository, commitID string
 			language = group
 		}
 
-		included, checked := includedLanguage[language]
-		if !checked {
-			langType := enry.GetLanguageType(language)
-			included = langType == enry.Programming || langType == enry.Markup
-			includedLanguage[language] = included
-		}
-		if included || isDetectable.ValueOrDefault(false) {
+		// like GitHub, only count programming and markup languages by default
+		langType := enry.GetLanguageType(language)
+		if langType == enry.Programming || langType == enry.Markup || isDetectable.ValueOrDefault(false) {
 			sizes[language] += f.GetSize(ctx, repo)
 		}
 	}
