@@ -98,9 +98,15 @@ func (repo *Repository) GetPatch(ctx context.Context, compareArg string, w io.Wr
 		RunWithStderr(ctx)
 }
 
+var ErrTooManyChangedFiles = util.ErrorWrap(util.ErrUnprocessableContent, "too many files have changed")
+
+// MaxChangedFilesSize is enough for about a million files, shared trees can make the list much larger than the repository.
+var MaxChangedFilesSize = 100 * 1024 * 1024
+
 // GetFilesChangedBetween returns a list of all files that have been changed between the given commits.
 // If base is undefined empty SHA (zeros), it only returns the files changed in the head commit.
 // If base is the SHA of an empty tree (EmptyTreeSHA), it returns the files changes from the initial commit to the head commit.
+// It never returns an incomplete list, too many files are ErrTooManyChangedFiles.
 func (repo *Repository) GetFilesChangedBetween(ctx context.Context, base, head string) ([]string, error) {
 	return getFilesChangedBetweenWithEnv(ctx, repo, base, head, nil)
 }
@@ -113,14 +119,24 @@ func getFilesChangedBetweenWithEnv(ctx context.Context, repo RepositoryFacade, b
 	} else {
 		cmd.AddDynamicArguments(base, head)
 	}
+	size := 0
 	err := gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
 		// Because Git will always emit filenames with a terminal NUL ignore the last entry in the split - which will always be empty.
 		if len(chunk) > 0 {
+			size += len(chunk) + 16 // with the string header
+			if size > MaxChangedFilesSize {
+				return ErrTooManyChangedFiles
+			}
 			ret = append(ret, string(chunk))
 		}
 		return nil
 	})
-	return ret, err
+	if errors.Is(err, ErrTooManyChangedFiles) {
+		return nil, ErrTooManyChangedFiles // without the git command details, users see this message
+	} else if err != nil {
+		return nil, err
+	}
+	return ret, nil
 }
 
 // ReadPatchCommit will check if a diff patch exists and return stats

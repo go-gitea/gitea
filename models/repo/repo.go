@@ -406,6 +406,8 @@ func (repo *Repository) MustGetUnit(ctx context.Context, tp unit.Type) *RepoUnit
 	}
 	ru = &RepoUnit{RepoID: repo.ID, Type: tp}
 	switch tp {
+	case unit.TypeWiki:
+		ru.Config = new(WikiConfig)
 	case unit.TypeExternalWiki:
 		ru.Config = new(ExternalWikiConfig)
 	case unit.TypeExternalTracker:

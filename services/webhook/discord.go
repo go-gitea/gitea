@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -107,6 +106,8 @@ var (
 // For example: 4096 ASCII letters are allowed, but only 2490 emoji characters are allowed.
 // To keep it simple, we currently truncate at 2000.
 const discordDescriptionCharactersLimit = 2000
+
+const discordTitleCharactersLimit = 256
 
 type discordConvertor struct {
 	Username  string
@@ -253,7 +254,7 @@ func (d discordConvertor) Repository(p *api.RepositoryPayload) (DiscordPayload, 
 // Wiki implements PayloadConvertor Wiki method
 func (d discordConvertor) Wiki(p *api.WikiPayload) (DiscordPayload, error) {
 	text, color, _ := getWikiPayloadInfo(p, noneLinkFormatter, false)
-	htmlLink := p.Repository.HTMLURL + "/wiki/" + url.PathEscape(p.Page)
+	htmlLink := p.Repository.HTMLURL + "/wiki/" + p.Page
 
 	var description string
 	if p.Action != api.HookWikiDeleted {
@@ -336,7 +337,7 @@ func (d discordConvertor) createPayload(s *api.User, title, text, url string, co
 		AvatarURL: d.AvatarURL,
 		Embeds: []DiscordEmbed{
 			{
-				Title:       title,
+				Title:       util.TruncateRunes(title, discordTitleCharactersLimit),
 				Description: util.TruncateRunes(text, discordDescriptionCharactersLimit),
 				URL:         url,
 				Color:       color,

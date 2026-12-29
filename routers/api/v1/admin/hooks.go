@@ -119,6 +119,74 @@ func GetHook(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, h)
 }
 
+func ListDeliveries(ctx *context.APIContext) {
+	// swagger:operation GET /admin/hooks/{id}/deliveries admin adminListHookDeliveries
+	// ---
+	// summary: List the deliveries of a system hook
+	// description: Default hooks are only copied to new repositories and never deliver, so their list is always empty.
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: id
+	//   in: path
+	//   description: id of the hook
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: page
+	//   in: query
+	//   description: page number of results to return (1-based)
+	//   type: integer
+	// - name: limit
+	//   in: query
+	//   description: page size of results
+	//   type: integer
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/HookDeliveryList"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	hookID := ctx.PathParamInt64("id")
+	if _, err := webhook.GetSystemOrDefaultWebhook(ctx, hookID); err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	utils.ListHookDeliveries(ctx, hookID)
+}
+
+func GetDelivery(ctx *context.APIContext) {
+	// swagger:operation GET /admin/hooks/{id}/deliveries/{uuid} admin adminGetHookDelivery
+	// ---
+	// summary: Get a delivery of a system hook
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: id
+	//   in: path
+	//   description: id of the hook
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: uuid
+	//   in: path
+	//   description: uuid of the delivery
+	//   type: string
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/HookDelivery"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	hookID := ctx.PathParamInt64("id")
+	if _, err := webhook.GetSystemOrDefaultWebhook(ctx, hookID); err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	utils.GetHookDelivery(ctx, hookID)
+}
+
 // CreateHook create a hook for an organization
 func CreateHook(ctx *context.APIContext) {
 	// swagger:operation POST /admin/hooks admin adminCreateHook

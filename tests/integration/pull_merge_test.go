@@ -239,27 +239,6 @@ func TestPullRebaseMerge(t *testing.T) {
 	})
 }
 
-func TestPullSquash(t *testing.T) {
-	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
-		preparePullMergeWebhook(t, 1)
-		session := loginUser(t, "user1") // FIXME: don't use admin user for testing
-		testRepoFork(t, session, "user2", "repo1", "user1", "repo1", "")
-		testEditFile(t, session, "user1", "repo1", "master", "README.md", "Hello, World (Edited)\n")
-		testEditFile(t, session, "user1", "repo1", "master", "README.md", "Hello, World (Edited!)\n")
-
-		resp := testPullCreate(t, session, "user1", "repo1", false, "master", "master", "This is a pull title")
-
-		elem := strings.Split(test.RedirectURL(resp), "/")
-		assert.Equal(t, "pulls", elem[3])
-		testPullMerge(t, session, elem[1], elem[2], elem[4], MergeOptions{
-			Style:        repo_model.MergeStyleSquash,
-			DeleteBranch: false,
-		})
-
-		assertPullMergeWebhookTask(t, 1)
-	})
-}
-
 func TestPullSquashWithHeadCommitID(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
 		preparePullMergeWebhook(t, 1)
@@ -1122,8 +1101,11 @@ func mockPullCheckAndAutoMergeQueues(t *testing.T) (runCheck, reset func()) {
 	autoMergeItems := make(chan automergequeue.AutoMergeItem, 10)
 	addToCheckQueue, addToAutoMergeQueue := pull_service.AddPullRequestToCheckQueue, automergequeue.AddToQueue
 	resetCheckQueue := test.MockVariableValue(&pull_service.AddPullRequestToCheckQueue, func(prID int64) {
-		checkRequests <- prID
-		<-checkDone // the requester goes on only after the check, the worst case for what it does next
+		select {
+		case checkRequests <- prID:
+			<-checkDone // the requester goes on only after the check, the worst case for what it does next
+		case <-checkDone:
+		}
 	})
 	resetAutoMergeQueue := test.MockVariableValue(&automergequeue.AddToQueue, func(item automergequeue.AutoMergeItem) { autoMergeItems <- item })
 	reset = sync.OnceFunc(func() {

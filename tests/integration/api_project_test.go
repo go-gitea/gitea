@@ -16,6 +16,7 @@ import (
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	project_model "gitea.dev/models/project"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	api "gitea.dev/modules/structs"
@@ -99,6 +100,32 @@ func TestAPIProjects(t *testing.T) {
 		require.NoError(t, err)
 		projectsWriter := getUserToken(t, "user4", auth_model.AccessTokenScopeWriteIssue, auth_model.AccessTokenScopeWriteRepository)
 		MakeRequest(t, NewRequest(t, "POST", "/api/v1/repos/org3/repo3/projects/2/columns/5/issues/6").AddTokenAuth(projectsWriter), http.StatusNotFound)
+
+		_, err = db.DeleteByBean(t.Context(), &project_model.ProjectIssue{ProjectID: 2})
+		require.NoError(t, err)
+		require.NoError(t, db.Insert(t.Context(), &project_model.ProjectIssue{ProjectID: 2, ProjectColumnID: 5, IssueID: 6}))
+		for user, count := range map[string]int{"user2": 1, "user4": 0} {
+			userToken := getUserToken(t, user, auth_model.AccessTokenScopeReadIssue, auth_model.AccessTokenScopeReadRepository)
+			resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/projects/2/columns/5/issues").AddTokenAuth(userToken), http.StatusOK)
+			assert.Len(t, *DecodeJSON(t, resp, &[]api.Issue{}), count, user)
+			assert.Equal(t, strconv.Itoa(count), resp.Header().Get("X-Total-Count"), user)
+		}
+
+		milestone := &issues_model.Milestone{RepoID: 3, Name: "milestone"}
+		require.NoError(t, db.Insert(t.Context(), milestone))
+		for user, prefix := range map[string]string{"user2": "/org3/repo3/issues", "user4": "/org3/repo3/pulls"} {
+			session := loginUser(t, user)
+			page := session.MakeRequest(t, NewRequestf(t, "GET", "/org3/repo3/milestone/%d", milestone.ID), http.StatusOK).Body.String()
+			assert.Contains(t, page, prefix+"/posters", user)
+			session.MakeRequest(t, NewRequest(t, "GET", prefix+"/posters"), http.StatusOK)
+		}
+		loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/issues/posters"), http.StatusNotFound)
+
+		for _, unitType := range []unit.Type{unit.TypeIssues, unit.TypeProjects} {
+			require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(t.Context(), &repo_model.RepoUnit{RepoID: 3, Type: unitType, AnonymousAccessMode: perm.AccessModeRead}))
+		}
+		resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/projects/2/columns/5/issues"), http.StatusOK)
+		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
 	})
 }
 

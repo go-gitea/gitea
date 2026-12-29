@@ -10,6 +10,8 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/actions/jobparser"
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -41,6 +43,7 @@ func TestTryPickTaskThrottled(t *testing.T) {
 // PostgreSQL/MySQL a DB transaction on a canceled context fails immediately; reusing it would strand the
 // claimed job in running state, so the cleanup must not use the request context.
 func TestReleaseTaskForRunnerCleanup(t *testing.T) {
+	defer test.MockVariableValue(&EmitJobsIfReadyByRun, func(int64) error { return nil })()
 	require.NoError(t, unittest.PrepareTestDatabase())
 
 	run := &actions_model.ActionRun{
@@ -57,7 +60,7 @@ func TestReleaseTaskForRunnerCleanup(t *testing.T) {
 		WorkflowPayload: []byte("on: push\njobs:\n  cleanup-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n"),
 	}
 	require.NoError(t, db.Insert(t.Context(), job))
-	runner := &actions_model.ActionRunner{Name: "cleanup-runner", AgentLabels: []string{"ubuntu-latest"}}
+	runner := &actions_model.ActionRunner{Name: "cleanup-runner", AgentLabels: []string{"ubuntu-latest"}, Ephemeral: true}
 	runner.GenerateAndFillToken()
 	require.NoError(t, db.Insert(t.Context(), runner))
 
@@ -67,11 +70,36 @@ func TestReleaseTaskForRunnerCleanup(t *testing.T) {
 	require.Equal(t, actions_model.StatusRunning, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: job.ID}).Status)
 
 	// the cleanup helper uses its own context, so the claimed job is returned to the waiting queue
-	releaseTaskForRunnerCleanup(task)
+	releaseTaskForRunnerCleanup(task, nil)
 	released := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: job.ID})
 	assert.Equal(t, actions_model.StatusWaiting, released.Status)
 	assert.Zero(t, released.TaskID)
 	unittest.AssertNotExistsBean(t, &actions_model.ActionTask{ID: task.ID})
+
+	require.NoError(t, db.Insert(t.Context(), &actions_model.ActionRunJob{
+		RunID: run.ID, RepoID: run.RepoID, OwnerID: run.OwnerID, CommitSHA: run.CommitSHA,
+		Name: "caller", Attempt: 1, JobID: "caller", Status: actions_model.StatusSuccess,
+		IsReusableCaller: true, IsExpanded: true,
+		ReusableWorkflowContent: []byte(`on: {workflow_call: {outputs: {bad: {value: "${{ fromJSON('x') }}"}}}}`),
+	}))
+	nextJob := *job
+	nextJob.ID, nextJob.JobID, nextJob.Name = 0, "next", "next"
+	nextJob.WorkflowPayload = []byte("on: push\njobs: {next: {runs-on: ubuntu-latest, steps: [{run: echo hi}]}}")
+	require.NoError(t, db.Insert(t.Context(), &nextJob))
+	job.Needs = []string{"caller"}
+	_, err = actions_model.UpdateRunJob(t.Context(), job, nil, "needs")
+	require.NoError(t, err)
+
+	_, ok, err := PickTask(t.Context(), runner)
+	require.ErrorIs(t, err, util.ErrInvalidArgument)
+	assert.False(t, ok)
+	assert.Equal(t, actions_model.StatusFailure, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: job.ID}).Status)
+	unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJobSummary{JobID: job.ID})
+
+	_, ok, err = PickTask(t.Context(), runner)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, actions_model.StatusRunning, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: nextJob.ID}).Status)
 }
 
 func TestRunnerWorkflowPayload(t *testing.T) {

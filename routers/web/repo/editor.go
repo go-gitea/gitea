@@ -353,6 +353,18 @@ func EditFilePost(ctx *context.Context) {
 		return
 	}
 
+	var oldContent string
+	if operation == "update" {
+		commit, err := ctx.Repo.GitRepo.GetBranchCommit(ctx, parsed.OldBranchName) // when editing in a fork, ctx.Repo.Commit is not the edited branch
+		if err == nil {
+			oldContent, err = commit.GetFileContent(ctx, ctx.Repo.GitRepo, ctx.Repo.TreePath, int(setting.UI.MaxDisplayFileSize))
+		}
+		if err != nil {
+			editorHandleFileOperationError(ctx, parsed.NewBranchName, err)
+			return
+		}
+	}
+
 	_, err := files_service.ChangeRepoFiles(ctx, ctx.Repo.Repository, ctx.Doer, &files_service.ChangeRepoFilesOptions{
 		LastCommitID: parsed.form.LastCommit,
 		OldBranch:    parsed.OldBranchName,
@@ -363,7 +375,7 @@ func EditFilePost(ctx *context.Context) {
 				Operation:     operation,
 				FromTreePath:  ctx.Repo.TreePath,
 				TreePath:      parsed.form.TreePath,
-				ContentReader: strings.NewReader(strings.ReplaceAll(parsed.form.Content.Value(), "\r", "")),
+				ContentReader: strings.NewReader(editorContentWithDominantLineEnding(parsed.form.Content.Value(), oldContent)),
 			},
 		},
 		Signoff:   parsed.form.Signoff,

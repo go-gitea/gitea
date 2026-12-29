@@ -42,11 +42,11 @@ import (
 
 const (
 	tplSettingsOptions templates.TplName = "repo/settings/options"
-	tplCollaboration   templates.TplName = "repo/settings/collaboration"
+	tplCollaboration   templates.TplName = "repo/settings/access/collaboration"
 	tplBranches        templates.TplName = "repo/settings/branches"
 	tplGithooks        templates.TplName = "repo/settings/githooks"
 	tplGithookEdit     templates.TplName = "repo/settings/githook_edit"
-	tplDeployKeys      templates.TplName = "repo/settings/deploy_keys"
+	tplDeployKeys      templates.TplName = "repo/settings/access/deploy_keys"
 )
 
 type selectOption struct {
@@ -521,7 +521,20 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 		}))
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeWiki)
 	} else if form.EnableWiki && !form.EnableExternalWiki && !unit_model.TypeWiki.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeWiki, new(repo_model.UnitConfig)))
+		wikiUnit := newRepoUnit(repo, unit_model.TypeWiki, nil)
+		switch form.WikiFileTitleFormat {
+		case "":
+		case repo_model.WikiFileTitleFormatV1, repo_model.WikiFileTitleFormatV2:
+			config := *repo.MustGetUnit(ctx, unit_model.TypeWiki).WikiConfig()
+			if config.FileTitleFormat != form.WikiFileTitleFormat {
+				config.FileTitleFormat = form.WikiFileTitleFormat
+				wikiUnit.Config = &config
+			}
+		default:
+			ctx.JSONErrorWithField(ctx.Tr("repo.settings.wiki_file_title_format_error"), "WikiFileTitleFormat")
+			return
+		}
+		units = append(units, wikiUnit)
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeExternalWiki)
 	} else {
 		if !unit_model.TypeExternalWiki.UnitGlobalDisabled() {
@@ -745,17 +758,11 @@ func handleSettingsPostConvert(ctx *context.Context) {
 		ctx.JSONErrorNotFound()
 		return
 	}
-	repo.IsMirror = false
 
-	if _, err := repo_service.CleanUpMigrateInfo(ctx, repo); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	} else if err = repo_model.DeleteRepoPullMirror(ctx, ctx.Repo.Repository.ID); err != nil {
+	if err := repo_service.ConvertMirrorToNormalRepository(ctx, repo); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	audit.Record(ctx, audit_model.RepositoryConvertMirror, repo)
 
 	log.Trace("Repository converted from mirror to regular: %s", repo.FullName())
 	ctx.Flash.Success(ctx.Tr("repo.settings.convert_succeed"))

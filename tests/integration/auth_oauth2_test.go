@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/tests"
 
@@ -185,7 +186,6 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		}
 	})
 
-	// TestOAuth2CallbackReactivationGating exercises the gate in handleOAuth2SignIn:
 	// an inactive user can only be reactivated when who was disabled by auto-sync
 	t.Run("OAuth2CallbackReactivationGating", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
@@ -315,13 +315,13 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				Name:         "user in both admin and restricted groups",
 				IsAdmin:      true,
 				IsRestricted: true,
-				SourceName:   "test-group-claims-manual-linking",
+				SourceName:   "test-group-claims-link",
 			},
 			{
 				Name:         "no groups",
 				IsAdmin:      false,
 				IsRestricted: false,
-				SourceName:   "test-no-groups-manual-linking",
+				SourceName:   "test-no-groups-link",
 			},
 		}
 
@@ -335,17 +335,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				})
 				addOAuth2Source(t, tc.SourceName, newOIDCSource(srv, tc.IsAdmin, tc.IsRestricted))
 				unittest.AssertNotExistsBean(t, &user_model.User{Name: tc.SourceName})
-				session := emptyTestSession(t)
-				resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+tc.SourceName), http.StatusTemporaryRedirect)
-
-				location := resp.Header().Get("Location")
-				u, err := url.Parse(location)
-				require.NoError(t, err)
-				state := u.Query().Get("state")
-				require.NotEmpty(t, state, "redirect to OIDC provider must include state")
-
-				callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", tc.SourceName, url.QueryEscape(state))
-				session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+				session := doOIDCSignIn(t, tc.SourceName)
 
 				// Submit the form to create a new account
 				linkAccountResp := session.MakeRequest(t, NewRequest(t, "GET", "/user/link_account"), http.StatusOK)
@@ -403,7 +393,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 
 				firstFactor := func() *TestSession {
 					session := emptyTestSession(t)
-					resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+					resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName+util.Iif(linked, "", "?remember=false")), http.StatusTemporaryRedirect)
 					u, err := url.Parse(resp.Header().Get("Location"))
 					require.NoError(t, err)
 					callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(u.Query().Get("state")))
@@ -433,7 +423,66 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/two_factor", map[string]string{"passcode": passcode}), http.StatusSeeOther)
 				assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: localUser.ID}).IsAdmin)
 				assert.Equal(t, localUser.ID, unittest.AssertExistsAndLoadBean(t, externalLink, unittest.OrderBy("external_id ASC")).UserID)
+				unittest.AssertCount(t, &auth_model.AuthToken{UserID: localUser.ID, SignInMethod: "oauth2"}, util.Iif(linked, 1, 0))
 				session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+			})
+		}
+	})
+
+	// "Skip local 2FA" of an OAuth2 source only applies to its OAuth2 sign-in, its users' passwords are checked by the local db
+	t.Run("SkipLocalTwoFAOnlyForOAuth2SignIn", func(t *testing.T) {
+		const sourceName, sub, otpSecret = "oauth-skip-2fa", "skip-2fa-sub", "JBSWY3DPEHPK3PXP"
+		srv := newFakeOIDCServer(t, FakeOIDCConfig{Sub: sub})
+		cfg := newOIDCSource(srv, false, false)
+		authSource := &auth_model.Source{Type: auth_model.OAuth2, Name: sourceName, IsActive: true, TwoFactorPolicy: "skip", Cfg: &cfg}
+		require.NoError(t, auth_model.CreateSource(t.Context(), authSource))
+
+		u := &user_model.User{Name: "oauth-skip-2fa", Email: sub + "@example.com", Passwd: userPassword, LoginType: auth_model.OAuth2, LoginSource: authSource.ID, LoginName: sub}
+		require.NoError(t, user_model.CreateUser(t.Context(), u, &user_model.Meta{}))
+		require.NoError(t, user_model.LinkExternalToUser(t.Context(), u, &user_model.ExternalLoginUser{
+			ExternalID: sub, UserID: u.ID, LoginSourceID: authSource.ID, Provider: "openidConnect",
+		}))
+		tfa := &auth_model.TwoFactor{UID: u.ID}
+		require.NoError(t, tfa.SetSecret(otpSecret))
+		require.NoError(t, auth_model.NewTwoFactor(t.Context(), tfa))
+
+		session := emptyTestSession(t)
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+		location, err := url.Parse(resp.Header().Get("Location"))
+		require.NoError(t, err)
+		callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(location.Query().Get("state")))
+		resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+		assert.NotContains(t, resp.Header().Get("Location"), "/user/two_factor")
+		unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{UserID: u.ID, SignInMethod: "oauth2"})
+		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+
+		passwordSession := emptyTestSession(t)
+		req := NewRequestWithValues(t, "POST", "/user/login", map[string]string{"user_name": u.Name, "password": userPassword})
+		resp = passwordSession.MakeRequest(t, req, http.StatusSeeOther)
+		assert.Contains(t, resp.Header().Get("Location"), "/user/two_factor")
+		passwordSession.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
+
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddBasicAuth(u.Name), http.StatusUnauthorized)
+		passcode, err := totp.GenerateCode(otpSecret, time.Now())
+		require.NoError(t, err)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddBasicAuth(u.Name).SetHeader("X-Gitea-OTP", passcode), http.StatusOK)
+	})
+
+	t.Run("AutoRegistrationConflictAsksForLogin", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
+		defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
+		defer test.MockVariableValue(&setting.OAuth2Client.Username, setting.OAuth2UsernameEmail)()
+
+		for sourceName, tc := range map[string]struct{ email, activeTab string }{
+			"conflict-user-name":       {"user2@other.example", "auth-link-signin-tab"},
+			"conflict-org-name":        {"org3@other.example", "auth-link-signup-tab"},
+			"conflict-secondary-email": {"user101@example.com", "auth-link-signin-tab"},
+		} {
+			t.Run(sourceName, func(t *testing.T) {
+				addOAuth2Source(t, sourceName, newOIDCSource(newFakeOIDCServer(t, FakeOIDCConfig{Sub: sourceName, Email: tc.email}), false, false))
+				resp := doOIDCSignIn(t, sourceName).MakeRequest(t, NewRequest(t, "GET", "/user/link_account"), http.StatusOK)
+				AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `.item.active[data-tab="`+tc.activeTab+`"]`, true)
+				unittest.AssertCount(t, &user_model.ExternalLoginUser{ExternalID: sourceName}, 0)
 			})
 		}
 	})
@@ -581,7 +630,7 @@ func newFakeOIDCServer(t *testing.T, cfg FakeOIDCConfig) *httptest.Server {
 }
 
 // doOIDCSignIn runs a mock OIDC sign-in flow for the given auth source.
-func doOIDCSignIn(t *testing.T, sourceName string) {
+func doOIDCSignIn(t *testing.T, sourceName string) *TestSession {
 	t.Helper()
 	session := emptyTestSession(t)
 
@@ -598,6 +647,7 @@ func doOIDCSignIn(t *testing.T, sourceName string) {
 	// Step 3: simulate the provider redirecting back.
 	callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(state))
 	session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+	return session
 }
 
 // newOIDCSource is a helper function to create a configured OAuth2 source for testing

@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -285,7 +284,7 @@ func (m msteamsConvertor) Wiki(p *api.WikiPayload) (MSTeamsPayload, error) {
 		p.Sender,
 		title,
 		"",
-		p.Repository.HTMLURL+"/wiki/"+url.PathEscape(p.Page),
+		p.Repository.HTMLURL+"/wiki/"+p.Page,
 		color,
 	), nil
 }

@@ -3,6 +3,7 @@ window.config = {
   appSubUrl: '',
   assetUrlPrefix: '/assets',
   sharedWorkerUri: '',
+  mermaidFrameUri: '',
   runModeIsProd: true,
   customEmojis: {},
   pageData: {},

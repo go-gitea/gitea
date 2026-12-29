@@ -65,6 +65,25 @@ func (cfg *UnitConfig) ToDB() ([]byte, error) {
 	return json.Marshal(cfg)
 }
 
+const (
+	WikiFileTitleFormatV1 = "v1"
+	WikiFileTitleFormatV2 = "v2"
+)
+
+type WikiConfig struct {
+	FileTitleFormat string
+}
+
+func (cfg *WikiConfig) FromDB(bs []byte) error {
+	db.UnmarshalFromDB(bs, cfg)
+	cfg.FileTitleFormat = util.IfZero(cfg.FileTitleFormat, WikiFileTitleFormatV2)
+	return nil
+}
+
+func (cfg *WikiConfig) ToDB() ([]byte, error) {
+	return json.Marshal(cfg)
+}
+
 // ExternalWikiConfig describes external wiki config
 type ExternalWikiConfig struct {
 	ExternalWikiURL string
@@ -284,6 +303,8 @@ func (r *RepoUnit) BeforeSet(colName string, val xorm.Cell) {
 			setting.PanicInDevOrTesting("Unable to convert repo unit (id=%d) type: %v", r.ID, err)
 		}
 		switch r.Type {
+		case unit.TypeWiki:
+			r.Config = new(WikiConfig)
 		case unit.TypeExternalWiki:
 			r.Config = new(ExternalWikiConfig)
 		case unit.TypeExternalTracker:
@@ -298,7 +319,7 @@ func (r *RepoUnit) BeforeSet(colName string, val xorm.Cell) {
 			r.Config = new(ProjectsConfig)
 		case unit.TypeReleases:
 			r.Config = new(ReleasesConfig)
-		case unit.TypeCode, unit.TypeWiki, unit.TypePackages:
+		case unit.TypeCode, unit.TypePackages:
 			fallthrough
 		default:
 			r.Config = new(UnitConfig)
@@ -341,6 +362,11 @@ func (r *RepoUnit) PullRequestsConfig() *PullRequestsConfig {
 // ReleasesConfig returns config for unit.TypeReleases
 func (r *RepoUnit) ReleasesConfig() *ReleasesConfig {
 	return unitConfig[*ReleasesConfig](r)
+}
+
+// WikiConfig returns config for unit.TypeWiki
+func (r *RepoUnit) WikiConfig() *WikiConfig {
+	return unitConfig[*WikiConfig](r)
 }
 
 // ExternalWikiConfig returns config for unit.TypeExternalWiki

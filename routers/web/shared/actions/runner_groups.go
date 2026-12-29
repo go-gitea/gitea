@@ -77,7 +77,7 @@ func RunnerGroupEdit(ctx *context.Context) {
 		return
 	}
 
-	repos, err := actions_model.FindRunnerGroupRepos(ctx, group)
+	repos, _, err := actions_model.FindRunnerGroupRepos(ctx, group, db.ListOptionsAll)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

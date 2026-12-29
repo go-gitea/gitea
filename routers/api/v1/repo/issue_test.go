@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	"gitea.dev/services/contexttest"
 
@@ -32,7 +33,7 @@ func TestLoadAssigneeUserIDs(t *testing.T) {
 			ctx, resp := contexttest.MockAPIContext(t, "user2/repo2")
 			contexttest.LoadRepo(t, ctx, 2)
 
-			ids := loadAssigneeUserIDs(ctx, test.oneAssignee, test.multipleAssignees)
+			ids := loadAssigneeUserIDs(ctx, unit.TypeIssues, test.oneAssignee, test.multipleAssignees)
 			assert.Equal(t, test.wantStatus, resp.Code)
 			assert.ElementsMatch(t, test.wantIDs, ids)
 		})

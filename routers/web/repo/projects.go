@@ -386,7 +386,7 @@ func ViewProject(ctx *context.Context) {
 	ctx.Data["NumLabels"] = len(labels)
 
 	// Get assignees.
-	assigneeUsers, err := repo_model.GetRepoAssignees(ctx, ctx.Repo.Repository)
+	assigneeUsers, err := repo_model.GetRepoAssignees(ctx, ctx.Repo.Repository, unit.TypeIssues)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

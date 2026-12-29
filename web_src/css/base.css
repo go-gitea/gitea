@@ -43,8 +43,17 @@
 
   --font-size-label: 12px; /* font size of individual labels */
 
-  --gap-inline: 0.25rem; /* gap for inline texts and elements, for example: the spaces for sentence with labels, button text, etc */
-  --gap-block: 0.5rem; /* gap for element blocks, for example: spaces between buttons, menu image & title, header icon & title etc */
+  /* size of buttons, inputs and menu bars */
+  --control-height: 32px;
+  --control-height-small: 28px;
+  --control-padding-inline: 12px;
+  --control-padding-inline-small: 8px;
+  /* size of popup menu items */
+  --menu-item-height: 32px;
+  --menu-item-padding: 6px 8px;
+
+  --gap-inline: 4px; /* gap for inline texts and elements, for example: the spaces for sentence with labels, button text, etc */
+  --gap-block: 8px; /* gap for element blocks, for example: spaces between buttons, menu image & title, header icon & title etc */
 
   --background-view-image: repeating-conic-gradient(var(--color-transparency-grid-dark) 0 25%, var(--color-transparency-grid-light) 0 50%) 0 0 / 18px 18px;
 }
@@ -349,7 +358,9 @@ button:focus-visible,
 }
 
 button:focus-visible,
-.ui.button:focus-visible {
+.ui.button:focus-visible,
+.interact-bg:focus-visible,
+.ui.menu .item:focus-visible {
   outline-offset: -2px;
 }
 
@@ -379,7 +390,8 @@ a.label,
 
 .native-select > select {
   appearance: none; /* hide default triangle */
-  padding: 6px 26px 6px 10px;
+  min-height: var(--control-height);
+  padding: 4px 26px 4px var(--control-padding-inline);
   border: 1px solid var(--color-light-border) !important;
   color: var(--color-text);
   border-radius: var(--border-radius);
@@ -415,18 +427,6 @@ a.label,
   padding: 2px 4px;
   border-radius: .24em;
   background-color: var(--color-label-bg);
-}
-
-.ui.menu .dropdown.item:hover,
-.ui.menu a.item:hover,
-.ui.menu details.item summary:hover {
-  color: var(--color-text);
-  background: var(--color-hover);
-}
-
-/* slightly more contrast for filters on issue list */
-.ui.ui.menu .dropdown.item.disabled {
-  color: var(--color-text-light-2);
 }
 
 .full.height {
@@ -492,10 +492,6 @@ overflow-menu {
   position: relative;
 }
 
-overflow-menu.pointing {
-  border-bottom: 1px solid var(--color-secondary) !important;
-}
-
 /* hide until JS has arranged the items, so the un-collapsed menu is never painted */
 overflow-menu:not([data-ready]) {
   visibility: hidden;
@@ -511,7 +507,7 @@ overflow-menu .overflow-menu-popup {
   border: 1px solid var(--color-secondary);
   border-radius: var(--border-radius);
   box-shadow: 0 6px 18px var(--color-shadow);
-  padding: 4px 0;
+  padding: 4px;
 }
 
 overflow-menu .overflow-menu-popup::before,
@@ -533,12 +529,12 @@ overflow-menu .overflow-menu-popup::after {
 }
 
 overflow-menu.ui.menu .overflow-menu-popup > .item.item { /* doubled class beats the host menu's item styles */
-  margin: 0 4px;
-  padding-inline: 8px !important; /* plus the margin, matches the host's tab padding */
+  min-height: var(--menu-item-height);
+  padding: var(--menu-item-padding);
   border: none;
   border-radius: var(--border-radius);
   color: var(--color-text);
-  width: calc(100% - 8px);
+  width: 100%;
 }
 
 overflow-menu.ui.menu .overflow-menu-popup > .item.item:hover,
@@ -553,10 +549,6 @@ overflow-menu.ui.menu .overflow-menu-popup > .item.item.active {
 overflow-menu .overflow-menu-items {
   display: flex;
   flex: 1;
-}
-
-overflow-menu .overflow-menu-items .item {
-  margin-bottom: 0 !important; /* reset fomantic's margin, because the active menu has special bottom border */
 }
 
 overflow-menu .overflow-menu-items .item-flex-space {
@@ -677,11 +669,6 @@ overflow-menu .ui.label:empty {
   user-select: none;
 }
 
-.blame .code-inner {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .lines-commit {
   vertical-align: top;
   color: var(--color-text-light-1);
@@ -770,24 +757,8 @@ table th[data-sortt-desc] .svg {
   vertical-align: -0.15em;
 }
 
-.ui.tabular.menu .item,
-.ui.secondary.pointing.menu .item {
-  padding: 11.55px 12px !important; /* match .dashboard-navbar in height */
-  color: var(--color-text-light-2);
-}
-
-.ui.tabular.menu .item:hover,
-.ui.secondary.pointing.menu a.item:hover {
-  color: var(--color-text);
-}
-
-.ui.tabular.menu .active.item,
-.ui.secondary.pointing.menu .active.item,
 .resize-for-semibold::before {
   font-weight: var(--font-weight-semibold);
-}
-
-.resize-for-semibold::before {
   content: attr(data-text);
   visibility: hidden;
   display: block;
@@ -810,7 +781,6 @@ table th[data-sortt-desc] .svg {
 }
 
 .btn,
-.ui.ui.dropdown,
 .flex-text-inline {
   display: inline-flex;
   align-items: center;
@@ -818,11 +788,6 @@ table th[data-sortt-desc] .svg {
   vertical-align: middle;
   max-width: 100%; /* the inner part might have "gt-ellipsis" */
   min-width: 0; /* if it is the top flex container, "max-width" works; but if it is inside another flex container, the parent needs to handle the x-axis and here also needs "min-width" */
-}
-
-.ui.ui.labeled.button {
-  gap: 0;
-  align-items: stretch;
 }
 
 /* this is useful to make a left-right (e.g.: title .... operations) layout with default gap, and it wrap for small widths */
@@ -847,12 +812,6 @@ table th[data-sortt-desc] .svg {
   gap: var(--gap-block);
   max-width: 100%;
   min-width: 0;
-}
-
-.flex-left-right > .ui.button,
-.flex-text-block > .ui.button,
-.flex-text-inline > .ui.button {
-  margin: 0; /* fomantic buttons have default margin, when we use them in a flex container with gap, we do not need these margins */
 }
 
 .svg.octicon-file-directory-fill,

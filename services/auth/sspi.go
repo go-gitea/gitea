@@ -46,9 +46,7 @@ var (
 // The SSPI plugin is expected to be executed last, as it returns 401 status code if negotiation
 // fails (or if negotiation should continue), which would prevent other authentication methods
 // to execute at all.
-type SSPI struct {
-	CreateSession bool
-}
+type SSPI struct{}
 
 // Name represents the name of auth method
 func (s *SSPI) Name() string {
@@ -120,10 +118,6 @@ func (s *SSPI) Verify(req *http.Request, w http.ResponseWriter, store DataStore,
 	} else if !user.IsIndividual() {
 		log.Trace("SSPI Authorization: user %q is not an individual, ignoring", username)
 		return nil, nil //nolint:nilnil // the auth method is not applicable
-	}
-
-	if s.CreateSession {
-		handleSignInNonInteractive(w, req, sess, user)
 	}
 
 	log.Trace("SSPI Authorization: Logged in user %-v", user)

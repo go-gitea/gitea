@@ -6,6 +6,7 @@ package tests
 import (
 	"net"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -13,18 +14,26 @@ import (
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/graceful"
+	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/testlogger"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers"
 	indexer_service "gitea.dev/services/indexer"
+	pull_service "gitea.dev/services/pull"
 
 	"github.com/stretchr/testify/assert"
 )
 
+var PullRequestTasks sync.WaitGroup
+
 func InitIntegrationTest() (workPath string, err error) {
 	testlogger.Init()
+
+	pull_service.StartTestPullRequestTask = func(opts pull_service.TestPullRequestOptions) {
+		PullRequestTasks.Go(func() { pull_service.AddTestPullRequestTask(opts) })
+	}
 
 	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -63,6 +72,7 @@ func InitIntegrationTest() (workPath string, err error) {
 		return "", err
 	}
 
+	setting.CfgProvider.Section("cron").Key("ENABLED").SetValue("false") // automatic runs would modify fixtures while tests use them
 	routers.InitWebInstalled(graceful.GetManager().HammerContext())
 	indexer_service.WaitForStartup()
 	return workPath, nil
@@ -147,5 +157,12 @@ func PrepareTestEnv(t testing.TB, skip ...int) func() {
 
 func PrintCurrentTest(t testing.TB, skip ...int) func() {
 	t.Helper()
-	return testlogger.PrintCurrentTest(t, util.OptionalArg(skip)+1)
+	deferFn := testlogger.PrintCurrentTest(t, util.OptionalArg(skip)+1)
+	return func() {
+		if !t.Failed() { // a failed test can leave the tasks blocked on its mocks
+			assert.NoError(t, queue.GetManager().FlushAll(t.Context(), -1)) // queue handlers can start tasks
+			PullRequestTasks.Wait()
+		}
+		deferFn()
+	}
 }

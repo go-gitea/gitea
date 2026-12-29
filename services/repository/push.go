@@ -42,10 +42,13 @@ func initPushQueue() error {
 	return nil
 }
 
-// PushUpdates adds a push update to push queue, each call must pass the same repo updates
-func PushUpdates(opts ...*repo_module.PushUpdateOptions) error {
+// PushUpdates adds the push updates of a repository to push queue
+func PushUpdates(repo *repo_model.Repository, opts ...*repo_module.PushUpdateOptions) error {
 	if len(opts) == 0 {
 		return nil
+	}
+	for _, opt := range opts {
+		opt.RepoID, opt.RepoUserName, opt.RepoName = repo.ID, repo.OwnerName, repo.Name
 	}
 	return pushQueue.Push(opts)
 }
@@ -70,9 +73,15 @@ func pushQueueHandleUpdates(optsList []*repo_module.PushUpdateOptions) error {
 	ctx, _, finished := process.GetManager().AddContext(graceful.GetManager().HammerContext(), fmt.Sprintf("PushUpdates: %s/%s", optsList[0].RepoUserName, optsList[0].RepoName))
 	defer finished()
 
-	repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, optsList[0].RepoUserName, optsList[0].RepoName)
+	var repo *repo_model.Repository
+	var err error
+	if optsList[0].RepoID != 0 {
+		repo, err = repo_model.GetRepositoryByID(ctx, optsList[0].RepoID)
+	} else {
+		repo, err = repo_model.GetRepositoryByOwnerAndName(ctx, optsList[0].RepoUserName, optsList[0].RepoName)
+	}
 	if err != nil {
-		return fmt.Errorf("GetRepositoryByOwnerAndName failed: %w", err)
+		return fmt.Errorf("get repository failed: %w", err)
 	}
 
 	gitRepo, err := git.OpenRepository(ctx, repo)
@@ -284,7 +293,7 @@ func pushUpdateBranch(ctx context.Context, repo *repo_model.Repository, gitRepo 
 	}
 
 	// only update branch can trigger pull request task because the pull request hasn't been created yet when creating a branch
-	go pull_service.AddTestPullRequestTask(pull_service.TestPullRequestOptions{
+	pull_service.StartTestPullRequestTask(pull_service.TestPullRequestOptions{
 		RepoID:      repo.ID,
 		Doer:        pusher,
 		Branch:      branch,

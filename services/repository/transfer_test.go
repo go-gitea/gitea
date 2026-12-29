@@ -17,6 +17,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/feed"
@@ -59,6 +60,7 @@ func TestTransferOwnership(t *testing.T) {
 	for _, ownerID := range []int64{0, sourceRepo.OwnerID, 1} {
 		require.NoError(t, actions_model.AddScopedWorkflowSource(t.Context(), ownerID, sourceRepo.ID))
 	}
+	test.NewFileHelper(gitrepo.RepoLocalPath(sourceRepo)).WriteFile(t, "git-daemon-export-ok", "")
 	assert.NoError(t, AcceptTransferOwnership(t.Context(), sourceRepo, doer))
 	unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: oldOwnerGroup.ID, RepoID: sourceRepo.ID})
 	unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerAccess{GroupID: globalGroup.ID, RepoID: sourceRepo.ID})
@@ -77,6 +79,7 @@ func TestTransferOwnership(t *testing.T) {
 	exist, err = git.IsRepositoryExist(t.Context(), transferredRepo)
 	assert.NoError(t, err)
 	assert.True(t, exist)
+	test.NewFileHelper(gitrepo.RepoLocalPath(transferredRepo)).AssertExists(t, "git-daemon-export-ok", false)
 	unittest.AssertExistsAndLoadBean(t, &activities_model.Action{
 		OpType:    activities_model.ActionTransferRepo,
 		ActUserID: 1,
@@ -100,11 +103,15 @@ func TestStartRepositoryTransferSetPermission(t *testing.T) {
 	assert.NoError(t, err)
 	assert.False(t, hasAccess)
 
-	for _, name := range []string{"RevokeAccessAfterRejection", "RevokeAccessAfterCancel"} {
+	for name, newOwner := range map[string]*user_model.User{
+		"RevokeAccessAfterRejection": recipient,
+		"RevokeAccessAfterCancel":    recipient,
+		"RevokeOrgAccessAfterCancel": unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 6}),
+	} {
 		t.Run(name, func(t *testing.T) {
 			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 			assert.NoError(t, repo.LoadOwner(t.Context()))
-			assert.NoError(t, StartRepositoryTransfer(t.Context(), doer, recipient, repo, nil))
+			assert.NoError(t, StartRepositoryTransfer(t.Context(), doer, newOwner, repo, nil))
 			hasAccess, err = access_model.HasAnyUnitAccess(t.Context(), recipient.ID, repo)
 			assert.NoError(t, err)
 			assert.True(t, hasAccess)

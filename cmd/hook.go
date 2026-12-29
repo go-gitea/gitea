@@ -166,16 +166,18 @@ func parseGitHookCommitRefLine(line string) (oldCommitID, newCommitID string, re
 	return fields[0], fields[1], git.RefName(fields[2]), true
 }
 
+func checkHookEnvironment(ctx context.Context) error {
+	if os.Getenv("SSH_ORIGINAL_COMMAND") == "" {
+		return fail(ctx, "Rejecting changes as Gitea environment not set. Push through Gitea over HTTP, or over SSH with a key managed by Gitea.", "")
+	}
+	return nil
+}
+
 func runHookPreReceive(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
 
-	if len(os.Getenv("SSH_ORIGINAL_COMMAND")) == 0 {
-		if setting.OnlyAllowPushIfGiteaEnvironmentSet {
-			return fail(ctx, `Rejecting changes as Gitea environment not set.
-If you are pushing over SSH you must push with a key managed by
-Gitea or set your environment appropriately.`, "")
-		}
-		return nil
+	if err := checkHookEnvironment(ctx); err != nil {
+		return err
 	}
 
 	// the environment is set by serv command
@@ -184,8 +186,10 @@ Gitea or set your environment appropriately.`, "")
 	repoName := os.Getenv(repo_module.EnvRepoName)
 	userID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
 	prID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPRID), 10, 64)
+	repoID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvRepoID), 10, 64)
 
 	hookOptions := private.HookOptions{
+		RepoID: repoID,
 		IsWiki: isWiki,
 
 		GitAlternativeObjectDirectories: os.Getenv(private.GitAlternativeObjectDirectories),
@@ -220,11 +224,6 @@ Gitea or set your environment appropriately.`, "")
 	}
 
 	for scanner.Scan() {
-		// TODO: support news feeds for wiki
-		if isWiki {
-			continue
-		}
-
 		oldCommitID, newCommitID, refFullName, ok := parseGitHookCommitRefLine(scanner.Text())
 		if !ok {
 			continue
@@ -289,13 +288,8 @@ func runHookUpdate(_ context.Context, c *cli.Command) error {
 func runHookPostReceive(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
 
-	if len(os.Getenv("SSH_ORIGINAL_COMMAND")) == 0 {
-		if setting.OnlyAllowPushIfGiteaEnvironmentSet {
-			return fail(ctx, `Rejecting changes as Gitea environment not set.
-If you are pushing over SSH you must push with a key managed by
-Gitea or set your environment appropriately.`, "")
-		}
-		return nil
+	if err := checkHookEnvironment(ctx); err != nil {
+		return err
 	}
 
 	out := io.Discard
@@ -315,8 +309,10 @@ Gitea or set your environment appropriately.`, "")
 	repoName := os.Getenv(repo_module.EnvRepoName)
 	pusherID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
 	prID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPRID), 10, 64)
+	repoID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvRepoID), 10, 64)
 
 	hookOptions := private.HookOptions{
+		RepoID: repoID,
 		IsWiki: isWiki,
 
 		GitAlternativeObjectDirectories: os.Getenv(private.GitAlternativeObjectDirectories),
@@ -427,13 +423,8 @@ func pushOptions() map[string]string {
 func runHookProcReceive(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
 
-	if len(os.Getenv("SSH_ORIGINAL_COMMAND")) == 0 {
-		if setting.OnlyAllowPushIfGiteaEnvironmentSet {
-			return fail(ctx, `Rejecting changes as Gitea environment not set.
-If you are pushing over SSH you must push with a key managed by
-Gitea or set your environment appropriately.`, "")
-		}
-		return nil
+	if err := checkHookEnvironment(ctx); err != nil {
+		return err
 	}
 
 	reader := bufio.NewReader(os.Stdin)
@@ -441,6 +432,7 @@ Gitea or set your environment appropriately.`, "")
 	isWiki, _ := strconv.ParseBool(os.Getenv(repo_module.EnvRepoIsWiki))
 	repoName := os.Getenv(repo_module.EnvRepoName)
 	pusherID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
+	repoID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvRepoID), 10, 64)
 
 	// 1. Version and features negotiation.
 	// S: PKT-LINE(version=1\0push-options atomic...) / PKT-LINE(version=1\n)
@@ -512,6 +504,7 @@ Gitea or set your environment appropriately.`, "")
 	// S: ... ...
 	// S: flush-pkt
 	hookOptions := private.HookOptions{
+		RepoID: repoID,
 		IsWiki: isWiki,
 
 		GitPushOptions: make(map[string]string),
