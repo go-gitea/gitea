@@ -247,7 +247,7 @@ func UpdateIssueTitle(ctx *context.Context) {
 		return
 	}
 
-	if !ctx.IsSigned || (!issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)) {
+	if !issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue) {
 		ctx.HTTPError(http.StatusForbidden)
 		return
 	}
@@ -275,7 +275,7 @@ func UpdateIssueRef(ctx *context.Context) {
 		return
 	}
 
-	if !ctx.IsSigned || (!issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)) || issue.IsPull {
+	if !issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue) || issue.IsPull {
 		ctx.HTTPError(http.StatusForbidden)
 		return
 	}
@@ -299,12 +299,20 @@ func UpdateIssueContent(ctx *context.Context) {
 		return
 	}
 
-	if !ctx.IsSigned || (ctx.Doer.ID != issue.PosterID && !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)) {
+	if !issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue) {
 		ctx.HTTPError(http.StatusForbidden)
 		return
 	}
 
-	if err := issue_service.ChangeContent(ctx, issue, ctx.Doer, ctx.Req.FormValue("content"), ctx.FormInt("content_version")); err != nil {
+	var err error
+	newContent := ctx.Req.FormValue("content")
+	contentVersion := ctx.FormInt("content_version")
+	if contentVersion != issue.ContentVersion {
+		err = issues_model.ErrIssueAlreadyChanged
+	} else if util.NormalizeStringEOL(newContent) != util.NormalizeStringEOL(issue.Content) { // the new-issue form submits CRLF, the edit box LF
+		err = issue_service.ChangeContent(ctx, issue, ctx.Doer, newContent, contentVersion)
+	}
+	if err != nil {
 		if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.JSONError(ctx.Tr("repo.issues.edit.blocked_user"))
 		} else if errors.Is(err, issues_model.ErrIssueAlreadyChanged) {
@@ -426,7 +434,7 @@ func UpdateIssueAssignee(ctx *context.Context) {
 				return
 			}
 
-			valid, err := access_model.CanBeAssigned(ctx, assignee, issue.Repo)
+			valid, err := access_model.CanBeAssigned(ctx, assignee, issue.Repo, util.Iif(issue.IsPull, unit.TypePullRequests, unit.TypeIssues))
 			if err != nil {
 				ctx.ServerErrorAuto(err)
 				return

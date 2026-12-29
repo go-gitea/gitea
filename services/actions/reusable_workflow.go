@@ -47,14 +47,17 @@ func checkRunJobLimit(ctx context.Context, runID, attemptID int64, adding int) e
 		return fmt.Errorf("count existing jobs of run %d attempt %d: %w", runID, attemptID, err)
 	}
 	if existing+int64(adding) > actions_model.MaxJobNumPerRun {
-		return runJobLimitError()
+		return workflowLimitError(jobparser.ErrTooManyJobs)
 	}
 	return nil
 }
 
-func runJobLimitError() error {
-	err := util.NewInvalidArgumentErrorf("workflow run exceeds the maximum of %d jobs", actions_model.MaxJobNumPerRun)
-	return util.ErrorWrapTranslatable(err, "actions.runs.invalid_workflow_helper", err.Error())
+// workflowLimitError shows users which limit a workflow exceeds, other errors are returned as they are.
+func workflowLimitError(err error) error {
+	if errors.Is(err, util.ErrInvalidArgument) {
+		return util.ErrorWrapTranslatable(err, "actions.runs.invalid_workflow_helper", err.Error())
+	}
+	return err
 }
 
 type reusableWorkflowSource struct {
@@ -112,9 +115,6 @@ func validateCalledWorkflows(ctx context.Context, run *actions_model.ActionRun, 
 		if err != nil {
 			return err
 		}
-		if err := checkSelfRepoStepExpressions(run, source, workflow); err != nil {
-			return err
-		}
 		for _, id := range slices.Sorted(maps.Keys(workflow.Jobs)) {
 			jobCacheMode, err := childCacheMode(callerCacheMode, workflow.CacheMode, id, workflow.Jobs[id].CacheMode)
 			if err != nil {
@@ -152,22 +152,6 @@ func validateCalledWorkflows(ctx context.Context, run *actions_model.ActionRun, 
 		return nil
 	}
 	return validate(rootContent, &actions_model.ActionRunJob{WorkflowSourceRepoID: run.WorkflowRepoID, WorkflowSourceCommitSHA: run.WorkflowCommitSHA}, 0, "")
-}
-
-// checkSelfRepoStepExpressions rejects `$/` steps with expressions that runnerWorkflowPayload can't pin to the workflow's source.
-func checkSelfRepoStepExpressions(run *actions_model.ActionRun, source *actions_model.ActionRunJob, workflow *model.Workflow) error {
-	for _, id := range slices.Sorted(maps.Keys(workflow.Jobs)) {
-		for _, step := range workflow.Jobs[id].Steps {
-			if !strings.HasPrefix(step.Uses, "$/") || !strings.Contains(step.Uses, "${{") {
-				continue
-			}
-			if _, runnerResolves := selfRepoSourceCommit(run, source); runnerResolves {
-				return nil
-			}
-			return fmt.Errorf("job %s: `uses: %s` cannot use expressions in a workflow from another repository or commit", id, step.Uses)
-		}
-	}
-	return nil
 }
 
 func errCallLevelExceeded(uses string) error {
@@ -317,14 +301,6 @@ func expandReusableWorkflowCaller(ctx context.Context, run *actions_model.Action
 	if _, err := jobparser.ValidateWorkflowStatic(source.content); err != nil {
 		return fmt.Errorf("invalid called workflow: %w", err)
 	}
-	// run creation checked it too, but a branch or tag may have moved since, and a rerun expands again
-	calledWorkflow, err := jobparser.ReadWorkflow(source.content)
-	if err == nil {
-		err = checkSelfRepoStepExpressions(run, &actions_model.ActionRunJob{WorkflowSourceRepoID: source.repoID, WorkflowSourceCommitSHA: source.commitSHA}, calledWorkflow)
-	}
-	if err != nil {
-		return fmt.Errorf("invalid called workflow: %w", err)
-	}
 
 	// 4. Parse the called workflow's spec (used by both secret validation and input evaluation).
 	wcSpec, err := jobparser.ParseWorkflowCallConfig(source.content)
@@ -449,7 +425,7 @@ func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, att
 		jobparser.WithInputs(inputs),
 	)
 	if err != nil {
-		return fmt.Errorf("parse called workflow for caller %d: %w", caller.ID, err)
+		return workflowLimitError(fmt.Errorf("parse called workflow for caller %d: %w", caller.ID, err))
 	}
 	if len(childWorkflows) == 0 {
 		return fmt.Errorf("called workflow for caller %d (uses %q) has no jobs", caller.ID, caller.CallUses)

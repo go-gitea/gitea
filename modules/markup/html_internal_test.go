@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"io"
 	"maps"
 	"strconv"
 	"strings"
@@ -18,6 +19,8 @@ import (
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/net/html"
 )
 
 const (
@@ -455,4 +458,55 @@ func TestPostProcessSizeLimit(t *testing.T) {
 	_, err := ExpandExternalTrackerLinkFormat(metas["externalTrackerLinkFormat"], "", "", "12345678901")
 	assert.ErrorIs(t, err, ErrRenderedContentTooLarge) // refused before it is expanded
 	assert.ErrorIs(t, postProcess(NewTestRenderContext(metas), []processor{issueIndexPatternProcessor}, strings.NewReader("#12345678901"), &out), ErrRenderedContentTooLarge)
+}
+
+func TestPostProcessReopenedElements(t *testing.T) {
+	var openTags, linkedBlocks strings.Builder
+	for i := range 480 {
+		fmt.Fprintf(&openTags, "<b a%d>", i)
+		fmt.Fprintf(&linkedBlocks, `<a href="%d"><div><h2>x</h2><svg><path/></svg></div></a>`, i)
+	}
+	assert.NoError(t, postProcess(NewTestRenderContext(), nil, strings.NewReader(linkedBlocks.String()), io.Discard))
+	table := "<table>" + strings.Repeat("<tr><td>1</td><td>2</td><td>3</td><td>4</td></tr>", 60_000) + "</table>"
+	assert.NoError(t, postProcess(NewTestRenderContext(), nil, strings.NewReader(`<a href="a" target="_blank" rel="noopener"><div>card</div></a>`+table), io.Discard))
+	content := "<p>" + openTags.String() + "</p>" + strings.Repeat("<p>x</p>", 2300)
+	assert.ErrorIs(t, postProcess(NewTestRenderContext(), nil, strings.NewReader(content), io.Discard), ErrRenderedContentTooLarge)
+
+	assert.Greater(t, estimateReopenedHTMLNodes("<p>"+openTags.String()+strings.Repeat("<p>x", 4400)), maxReopenedHTMLNodes)
+	assert.Greater(t, estimateReopenedHTMLNodes("<table>"+openTags.String()+strings.Repeat("<tr>x", 4400)), maxReopenedHTMLNodes)
+	assert.Greater(t, estimateReopenedHTMLNodes("<p>"+strings.Repeat("<a ", 1000)), maxReopenedHTMLNodes)
+	assert.Less(t, estimateReopenedHTMLNodes(strings.Repeat(`<p><b title="a > b">x</b></p>`, 1000)), maxReopenedHTMLNodes)
+
+	countParsedNodes := func(content string) int {
+		node, err := html.Parse(strings.NewReader(content))
+		require.NoError(t, err)
+		count := 1 + len(node.Attr)
+		for descendant := range node.Descendants() {
+			count += 1 + len(descendant.Attr)
+		}
+		return count
+	}
+	paragraphs := strings.Repeat("<p>x</p>", 100)
+	for _, setup := range []string{
+		"<b %d a b c d e f>",
+		"<a %d>" + strings.Repeat("<div>", 9) + "</a>" + strings.Repeat("</div>", 9),
+		"<b %d><table></b></table>",
+		"<b %d><svg><![CDATA[></svg></b><svg>]]></svg>",
+		`<b %d><img alt="</b>">`,
+		`<b x=">" %d>`,
+		"<textarea><!--</textarea><b %d>-->",
+	} {
+		var sb strings.Builder
+		sb.WriteString("<p>")
+		for i := range 40 {
+			fmt.Fprintf(&sb, setup, i)
+		}
+		base := countParsedNodes(sb.String())
+		sb.WriteString("</p>" + paragraphs)
+		actual := countParsedNodes(sb.String())
+		assert.Greater(t, actual, 10*100, "setup: %s", setup)
+		assert.GreaterOrEqual(t, estimateReopenedHTMLNodes(sb.String()), actual-base-2*100, "setup: %s", setup)
+	}
+
+	assert.Zero(t, estimateReopenedHTMLNodes(`<p><a href="x"><img src="a"/><br><b><time>x</time></b></a> 1 < 2</p>`+paragraphs))
 }

@@ -490,15 +490,39 @@ func TestDiff_LoadComments(t *testing.T) {
 
 	for _, test := range []struct {
 		showOutdated bool
-		comments     int
-	}{{false, 2}, {true, 3}} {
+		commentIDs   []int64
+	}{{false, []int64{5, 4}}, {true, []int64{5, 6, 4}}} {
 		t.Run(strconv.FormatBool(test.showOutdated), func(t *testing.T) {
 			issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 2})
 			user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 			diff := setupDefaultDiff()
-			assert.NoError(t, diff.LoadComments(t.Context(), issue, user, test.showOutdated))
-			assert.Len(t, diff.Files[0].Sections[0].Lines[0].Comments, test.comments)
+			_, err := diff.LoadComments(t.Context(), nil, "", "", true, issue, user, test.showOutdated)
+			assert.NoError(t, err)
+			var commentIDs []int64
+			for _, comment := range diff.Files[0].Sections[0].Lines[0].Comments {
+				commentIDs = append(commentIDs, comment.ID)
+			}
+			assert.Equal(t, test.commentIDs, commentIDs)
 		})
+	}
+}
+
+func TestFollowCodeRange(t *testing.T) {
+	hunks := []git.FileDiffHunk{{OldStart: 4, NewCount: 2}, {OldStart: 6, OldCount: 1, NewCount: 1}, {OldStart: 8, OldCount: 2}}
+	for _, c := range []struct {
+		start, end, newStart, newEnd int64
+		intact                       bool
+	}{
+		{1, 3, 1, 3, true},
+		{4, 5, 6, 7, true},
+		{3, 4, 3, 6, false},
+		{5, 7, 7, 9, false},
+		{7, 10, 9, 10, false},
+		{5, 6, 0, 0, false},
+		{8, 10, 0, 0, false},
+	} {
+		start, end, intact := followCodeRange(hunks, c.start, c.end)
+		assert.Equal(t, []any{c.newStart, c.newEnd, c.intact}, []any{start, end, intact}, "range %d to %d", c.start, c.end)
 	}
 }
 
@@ -507,19 +531,6 @@ func TestDiffFile_BinarySizeChange(t *testing.T) {
 	assert.Equal(t, "-819 B", (&DiffFile{IsBin: true, LeftBlobSize: 1219, RightBlobSize: 400}).BinarySizeChange())
 	assert.Empty(t, (&DiffFile{IsBin: true, LeftBlobSize: 400, RightBlobSize: 400}).BinarySizeChange())
 	assert.Empty(t, (&DiffFile{LeftBlobSize: 1, RightBlobSize: 2}).BinarySizeChange())
-}
-
-func TestDiffLine_CanComment(t *testing.T) {
-	assert.False(t, (&DiffLine{Type: DiffLineSection}).CanComment())
-	assert.False(t, (&DiffLine{Type: DiffLineAdd, Comments: []*issues_model.Comment{{Content: "bla"}}}).CanComment())
-	assert.True(t, (&DiffLine{Type: DiffLineAdd}).CanComment())
-	assert.True(t, (&DiffLine{Type: DiffLineDel}).CanComment())
-	assert.True(t, (&DiffLine{Type: DiffLinePlain}).CanComment())
-}
-
-func TestDiffLine_GetCommentSide(t *testing.T) {
-	assert.Equal(t, "previous", (&DiffLine{Comments: []*issues_model.Comment{{Line: -3}}}).GetCommentSide())
-	assert.Equal(t, "proposed", (&DiffLine{Comments: []*issues_model.Comment{{Line: 3}}}).GetCommentSide())
 }
 
 func TestDiffLine_GetLineTypeMarker(t *testing.T) {
@@ -684,7 +695,7 @@ func TestCalculateHiddenCommentIDsForLine(t *testing.T) {
 	tests := []struct {
 		name         string
 		sectionInfo  *DiffLineSectionInfo
-		lineComments map[int64][]*issues_model.Comment
+		lineComments map[int64]issues_model.CommentList
 		expected     []int64
 	}{
 		{
@@ -693,7 +704,7 @@ func TestCalculateHiddenCommentIDsForLine(t *testing.T) {
 				LastRightIdx: 10,
 				RightIdx:     20,
 			},
-			lineComments: map[int64][]*issues_model.Comment{
+			lineComments: map[int64]issues_model.CommentList{
 				15: {{ID: 100}, {ID: 101}},
 				12: {{ID: 102}},
 			},
@@ -705,7 +716,7 @@ func TestCalculateHiddenCommentIDsForLine(t *testing.T) {
 				LastRightIdx: 10,
 				RightIdx:     20,
 			},
-			lineComments: map[int64][]*issues_model.Comment{
+			lineComments: map[int64]issues_model.CommentList{
 				5:  {{ID: 100}},
 				25: {{ID: 101}},
 			},
@@ -717,7 +728,7 @@ func TestCalculateHiddenCommentIDsForLine(t *testing.T) {
 				LastRightIdx: 10,
 				RightIdx:     20,
 			},
-			lineComments: map[int64][]*issues_model.Comment{
+			lineComments: map[int64]issues_model.CommentList{
 				-15: {{ID: 100}}, // Left-side comment, should NOT be counted
 				15:  {{ID: 101}}, // Right-side comment, should be counted
 			},
@@ -730,7 +741,7 @@ func TestCalculateHiddenCommentIDsForLine(t *testing.T) {
 				RightIdx:      20,
 				RightHunkSize: 5, // Normal case: next section has content
 			},
-			lineComments: map[int64][]*issues_model.Comment{
+			lineComments: map[int64]issues_model.CommentList{
 				10: {{ID: 100}}, // at LastRightIdx (visible line), should NOT be included
 				20: {{ID: 101}}, // at RightIdx (visible line), should NOT be included
 				11: {{ID: 102}}, // just inside range, should be included
@@ -745,7 +756,7 @@ func TestCalculateHiddenCommentIDsForLine(t *testing.T) {
 				RightIdx:      70,
 				RightHunkSize: 0, // End of file: no more content after
 			},
-			lineComments: map[int64][]*issues_model.Comment{
+			lineComments: map[int64]issues_model.CommentList{
 				54: {{ID: 54}}, // at LastRightIdx (visible line), should NOT be included
 				70: {{ID: 70}}, // at RightIdx (last hidden line), SHOULD be included
 				60: {{ID: 60}}, // inside range, should be included
@@ -759,7 +770,7 @@ func TestCalculateHiddenCommentIDsForLine(t *testing.T) {
 				RightIdx:      26, // Line 26 is first visible line of hunk
 				RightHunkSize: 9,  // Normal hunk with content
 			},
-			lineComments: map[int64][]*issues_model.Comment{
+			lineComments: map[int64]issues_model.CommentList{
 				1:  {{ID: 1}},  // Line 1 is hidden
 				26: {{ID: 26}}, // Line 26 is visible (hunk start) - should NOT be hidden
 				10: {{ID: 10}}, // Line 10 is hidden

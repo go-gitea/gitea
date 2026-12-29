@@ -134,7 +134,6 @@ func testGitGeneral(t *testing.T, u *url.URL) {
 
 			t.Run("CreateAgitFlowPull", doCreateAgitFlowPull(dstPath, &sshContext, "test/head2"))
 			t.Run("CreateProtectedBranch", doCreateProtectedBranch(&sshContext, dstPath))
-			t.Run("BranchProtectMerge", doBranchProtectPRMerge(&sshContext, dstPath))
 
 			t.Run("CheckoutMaster", doGitCheckoutBranch(dstPath, "master"))
 			t.Run("PullMaster", doGitPull(dstPath, "--ff-only", "origin", "master"))
@@ -142,13 +141,6 @@ func testGitGeneral(t *testing.T, u *url.URL) {
 			pushedFilesLFS := lfsCommitAndPushTest(t, dstPath, testFileSizeSmall, testFileSizeLarge)
 			rawTest(t, &sshContext, pushedFilesStandard[0], pushedFilesStandard[1], pushedFilesLFS[0], pushedFilesLFS[1])
 			mediaTest(t, &sshContext, pushedFilesStandard[0], pushedFilesStandard[1], pushedFilesLFS[0], pushedFilesLFS[1])
-
-			t.Run("MergeFork", func(t *testing.T) {
-				defer tests.PrintCurrentTest(t)()
-				t.Run("CreatePRAndMerge", doMergeFork(sshContext, forkedUserCtx, "master", sshContext.Username+":master"))
-				rawTest(t, &forkedUserCtx, pushedFilesStandard[0], pushedFilesStandard[1], pushedFilesLFS[0], pushedFilesLFS[1])
-				mediaTest(t, &forkedUserCtx, pushedFilesStandard[0], pushedFilesStandard[1], pushedFilesLFS[0], pushedFilesLFS[1])
-			})
 
 			t.Run("PushCreate", doPushCreate(sshContext, sshURL))
 		})

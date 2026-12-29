@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
+	activities_model "gitea.dev/models/activities"
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -329,6 +330,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	}
 	repoRenamed = true
 
+	if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
+		return err
+	}
+
 	// Rename remote wiki repository to new path and delete local copy.
 	oldWikiRepo := gitrepo.WikiRepoByStoragePath(oldStoragePath)
 	if isExist, err := git.IsRepositoryExist(ctx, oldWikiRepo); err != nil {
@@ -342,7 +347,7 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		wikiRenamed = true
 	}
 
-	if err := repo_model.DeleteRepositoryTransfer(ctx, repo.ID); err != nil {
+	if err := deletePendingTransfer(ctx, repo.ID); err != nil {
 		return fmt.Errorf("deleteRepositoryTransfer: %w", err)
 	}
 	repo.Status = repo_model.RepositoryReady
@@ -566,7 +571,7 @@ func RejectRepositoryTransfer(ctx context.Context, repo *repo_model.Repository, 
 			return err
 		}
 
-		return repo_model.DeleteRepositoryTransfer(ctx, repo.ID)
+		return deletePendingTransfer(ctx, repo.ID)
 	}); err != nil {
 		return err
 	}
@@ -574,6 +579,13 @@ func RejectRepositoryTransfer(ctx context.Context, repo *repo_model.Repository, 
 	audit.Record(ctx, audit_model.RepositoryTransferCancel, repo)
 
 	return nil
+}
+
+func deletePendingTransfer(ctx context.Context, repoID int64) error {
+	if err := repo_model.DeleteRepositoryTransfer(ctx, repoID); err != nil {
+		return err
+	}
+	return db.DeleteBeans(ctx, &activities_model.Notification{RepoID: repoID, Source: activities_model.NotificationSourceRepository})
 }
 
 func removeTransferRecipientCollaboration(ctx context.Context, repoTransfer *repo_model.RepoTransfer) error {
@@ -630,7 +642,7 @@ func CancelRepositoryTransfer(ctx context.Context, repoTransfer *repo_model.Repo
 			return err
 		}
 
-		return repo_model.DeleteRepositoryTransfer(ctx, repoTransfer.RepoID)
+		return deletePendingTransfer(ctx, repoTransfer.RepoID)
 	}); err != nil {
 		return err
 	}

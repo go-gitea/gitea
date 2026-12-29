@@ -5,8 +5,11 @@ package actions
 
 import (
 	"context"
+	"strings"
 
+	"gitea.dev/actionslib/pkg/protocol"
 	"gitea.dev/models/db"
+	"gitea.dev/modules/log"
 )
 
 // ActionTaskOutput represents an output of ActionTask.
@@ -34,6 +37,24 @@ func FindTaskOutputByTaskID(ctx context.Context, taskID int64) ([]*ActionTaskOut
 func FindTaskOutputKeyByTaskID(ctx context.Context, taskID int64) ([]string, error) {
 	var keys []string
 	return keys, db.GetEngine(ctx).Table(ActionTaskOutput{}).Where("task_id=?", taskID).Cols("output_key").Find(&keys)
+}
+
+func insertTaskOutputs(ctx context.Context, taskID int64, outputs map[string]string) {
+	for key, value := range outputs {
+		if len(key) > protocol.MaxOutputKeyLength || len(value) > protocol.MaxOutputValueLength {
+			log.Warn("Ignore the output %q of task %d because its key or value is too long: %d", key, taskID, len(value))
+			continue
+		}
+		// There's another limitation on GitHub that the total of all outputs in a workflow run can be a maximum of 50 MB.
+		// We don't check the total size here because it's not easy to do, and it doesn't really worth it.
+		// See https://docs.github.com/en/actions/using-jobs/defining-outputs-for-jobs
+
+		key, value = strings.ReplaceAll(key, "\x00", " "), strings.ReplaceAll(value, "\x00", " ") // postgresql doesn't like "\x00"
+		if err := InsertTaskOutputIfNotExist(ctx, taskID, key, value); err != nil {
+			log.Warn("Failed to insert the output %q of task %d: %v", key, taskID, err)
+			// It's ok not to return errors, the runner will resend the outputs.
+		}
+	}
 }
 
 // InsertTaskOutputIfNotExist inserts a new task output if it does not exist.

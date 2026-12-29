@@ -6,7 +6,7 @@ and testing see [development.md](development.md) and [testing.md](testing.md).
 
 ## Background
 
-The frontend uses [Vue 3](https://vuejs.org/), hard-forked Fomantic-UI (built on jQuery)
+The frontend uses [Vue 3](https://vuejs.org/), CSS forked from Fomantic-UI
 and [Tailwind CSS](https://tailwindcss.com/). Pages are rendered with Go HTML templates.
 Source files live in:
 
@@ -29,16 +29,13 @@ Mixing frameworks arbitrarily makes code hard to maintain. Recommended combinati
 
 - Vue3
 - Vanilla JavaScript
-- Fomantic-UI (jQuery), deprecated, we vendored a specific version with a lot of changes.
 
-Avoid combinations such as Vue with Fomantic-UI.
 Vue components may reuse Fomantic-UI CSS classes for visual consistency.
 Use Go templates for simple or SEO-relevant pages and Vue for complex, interactive pages.
 Gitea uses Vue 3 **without** JSX to keep HTML and JavaScript separate.
 
 > [!NOTE]
-> Fomantic-UI is not an accessibility-friendly framework. Gitea patches some ARIA
-> behavior, but accessibility work is ongoing — prefer semantic HTML and test
+> Accessibility work is ongoing, prefer semantic HTML and test
 > keyboard/screen-reader behavior where you can.
 
 ## Gitea-specific conventions
@@ -60,6 +57,7 @@ Prefer Tailwind utility classes with the `tw-` prefix, and the `flex-*` layout
 helpers over per-child margins. Gitea also ships a small set of custom helpers:
 `gt-` for general helpers and `g-` for framework-level helpers (see
 `web_src/css/helpers.css`); use these only when a Tailwind utility does not exist.
+Never target helper classes in CSS selectors, add a component class instead.
 
 Write class attributes as a single readable unit in templates:
 

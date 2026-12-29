@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	activities_model "gitea.dev/models/activities"
@@ -167,22 +168,13 @@ func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private
 			}
 		}
 
-		// Create/Remove git-daemon-export-ok for git-daemon...
-		if err := CheckDaemonExportOK(ctx, repo); err != nil {
+		if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
 			return err
 		}
 
 		// If repo has become private, we need to set its actions to private, and clear stars and watches.
 		if private {
-			_, err = db.GetEngine(ctx).
-				Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true})
-			if err != nil {
-				return err
-			}
-			if err = repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
-				return err
-			}
-			if err = repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
+			if err = MakeRepoActivityPrivate(ctx, repo.ID); err != nil {
 				return err
 			}
 		}
@@ -234,34 +226,29 @@ func GetAttachmentLinkedTypeAndRepoID(ctx context.Context, a *repo_model.Attachm
 	return unit.TypeInvalid, 0, nil
 }
 
-// CheckDaemonExportOK creates/removes git-daemon-export-ok for git-daemon...
-func CheckDaemonExportOK(ctx context.Context, repo *repo_model.Repository) error {
+// RemoveLegacyDaemonExport revokes the anonymous access older Gitea versions granted to git-daemon, unless the repository is still public.
+func RemoveLegacyDaemonExport(ctx context.Context, repo *repo_model.Repository) error {
 	if err := repo.LoadOwner(ctx); err != nil {
 		return err
 	}
+	if !repo.IsPrivate && repo.Owner.Visibility.IsPublic() {
+		return nil
+	}
+	if err := git.RemoveRepoFileOrDir(ctx, repo, "git-daemon-export-ok"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("RemoveLegacyDaemonExport: %w", err)
+	}
+	return nil
+}
 
-	// Create/Remove git-daemon-export-ok for git-daemon...
-	daemonExportFile := `git-daemon-export-ok`
-	isExist, err := git.IsRepoFileExist(ctx, repo, daemonExportFile)
-	if err != nil {
-		log.Error("Unable to check if %s exists. Error: %v", daemonExportFile, err)
+// MakeRepoActivityPrivate hides the actions of a repository and removes its stars and watches, watchers could have lost access
+func MakeRepoActivityPrivate(ctx context.Context, repoID int64) error {
+	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true}); err != nil {
 		return err
 	}
-
-	isPublic := !repo.IsPrivate && repo.Owner.Visibility == structs.VisibleTypePublic
-	if !isPublic && isExist {
-		if err = git.RemoveRepoFileOrDir(ctx, repo, daemonExportFile); err != nil {
-			log.Error("Failed to remove %s: %v", daemonExportFile, err)
-		}
-	} else if isPublic && !isExist {
-		if f, err := git.CreateRepoFile(ctx, repo, daemonExportFile); err != nil {
-			log.Error("Failed to create %s: %v", daemonExportFile, err)
-		} else {
-			f.Close()
-		}
+	if err := repo_model.ClearRepoStars(ctx, repoID); err != nil {
+		return err
 	}
-
-	return nil
+	return repo_model.ClearRepoWatches(ctx, repoID)
 }
 
 // updateRepository updates a repository with db context
@@ -291,25 +278,12 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 
 		// If repo has become private, we need to set its actions to private.
 		if repo.IsPrivate {
-			_, err = e.Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{
-				IsPrivate: true,
-			})
-			if err != nil {
-				return err
-			}
-
-			if err = repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
-				return err
-			}
-
-			// watchers who lost access must not keep watching the now-private repo
-			if err = repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
+			if err = MakeRepoActivityPrivate(ctx, repo.ID); err != nil {
 				return err
 			}
 		}
 
-		// Create/Remove git-daemon-export-ok for git-daemon...
-		if err := CheckDaemonExportOK(ctx, repo); err != nil {
+		if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
 			return err
 		}
 

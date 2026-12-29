@@ -57,6 +57,8 @@ func TestEditHook(t *testing.T) {
 		ContentType: webhook.ContentTypeJSON,
 		Secret:      "old",
 		IsActive:    true,
+		Type:        webhook_module.SLACK,
+		Meta:        `{"channel":"#old","username":"gitea"}`,
 		HookEvent: &webhook_module.HookEvent{
 			BranchFilter: "main",
 			ChooseEvents: true,
@@ -100,20 +102,17 @@ func TestEditHook(t *testing.T) {
 			"url":          "https://example.net/webhook",
 			"content_type": "form",
 			"secret":       "new",
+			"icon_url":     "https://example.com/icon.png",
+			"color":        "#ff0000",
 		}}, hook))
+		assert.True(t, editHook(ctx, &structs.EditHookOption{Config: map[string]string{"channel": " #general ", "username": ""}}, hook))
 		updated := unittest.AssertExistsAndLoadBean(t, &webhook.Webhook{ID: hook.ID})
 		assert.Equal(t, "https://example.net/webhook", updated.URL)
 		assert.Equal(t, webhook.ContentTypeForm, updated.ContentType)
 		assert.Equal(t, "new", updated.Secret)
+		assert.JSONEq(t, `{"channel":"#general","username":"","icon_url":"https://example.com/icon.png","color":"#ff0000"}`, updated.Meta)
 
-		slack := &webhook.Webhook{RepoID: 1, Type: webhook_module.SLACK}
-		require.NoError(t, db.Insert(t.Context(), slack))
-		assert.True(t, editHook(ctx, &structs.EditHookOption{Config: map[string]string{
-			"channel":  "#general",
-			"username": "gitea",
-			"icon_url": "https://example.com/icon.png",
-			"color":    "#ff0000",
-		}}, slack))
-		assert.JSONEq(t, `{"channel":"#general","username":"gitea","icon_url":"https://example.com/icon.png","color":"#ff0000"}`, unittest.AssertExistsAndLoadBean(t, &webhook.Webhook{ID: slack.ID}).Meta)
+		assert.False(t, editHook(ctx, &structs.EditHookOption{Config: map[string]string{"channel": " "}}, hook))
+		assert.Equal(t, http.StatusBadRequest, ctx.WrittenStatus())
 	})
 }

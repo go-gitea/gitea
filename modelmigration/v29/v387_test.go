@@ -12,27 +12,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAddStoragePathToRepository(t *testing.T) {
-	type Repository struct {
-		ID        int64 `xorm:"pk autoincr"`
-		OwnerName string
-		LowerName string
+func TestAddImmutableReleases(t *testing.T) {
+	type Release struct {
+		ID           int64
+		LowerTagName string
 	}
 
-	x, deferrable := migrationtest.PrepareTestEnv(t, 0, new(Repository))
-	defer deferrable()
+	x, deferable := migrationtest.PrepareTestEnv(t, 0, new(Release))
+	defer deferable()
 	if x == nil || t.Failed() {
 		return
 	}
 
-	_, err := x.Insert(
-		&Repository{OwnerName: "User2", LowerName: "repo1"},
-		&Repository{OwnerName: "org3", LowerName: "repo3"},
-	)
-	require.NoError(t, err)
-	require.NoError(t, AddStoragePathToRepository(t.Context(), x))
+	require.NoError(t, AddImmutableReleases(t.Context(), x))
 
-	var paths []string
-	require.NoError(t, x.Table("repository").Asc("id").Cols("storage_path").Find(&paths))
-	assert.Equal(t, []string{"user2/repo1", "org3/repo3"}, paths)
+	tables := migrationtest.LoadTableSchemasMap(t, x)
+	assert.NotNil(t, tables["immutable_tag"])
+	assert.NotNil(t, tables["release"].GetColumn("is_immutable"))
+	assert.Nil(t, tables["release"].GetColumn("lower_tag_name"))
 }

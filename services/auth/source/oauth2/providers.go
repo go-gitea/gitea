@@ -5,7 +5,6 @@ package oauth2
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"html"
 	"html/template"
@@ -18,6 +17,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/providers/openidConnect"
@@ -218,7 +218,7 @@ func GetOIDCEndSessionEndpoint(providerName string) string {
 	return oidcProvider.OpenIDConfig.EndSessionEndpoint
 }
 
-var ErrAuthSourceNotActivated = errors.New("auth source is not activated")
+var ErrAuthSourceNotActivated = util.NewInvalidArgumentErrorf("auth source is not activated")
 
 // used to create different types of goth providers
 func createProvider(providerName string, source *Source) (goth.Provider, error) {

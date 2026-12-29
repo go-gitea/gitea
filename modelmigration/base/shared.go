@@ -27,3 +27,7 @@ func LocalCodeGitRepo(ownerName, repoName string) gitrepo.RepositoryFacade {
 	// frozen: the legacy "owner/repo.git" layout, repositories before the "storage_path" column existed
 	return gitrepo.RepositoryUnmanaged(util.PathJoinRelX(strings.ToLower(ownerName), strings.ToLower(repoName)+".git"))
 }
+
+func LocalWikiGitRepo(ownerName, repoName string) gitrepo.RepositoryFacade {
+	return gitrepo.RepositoryUnmanaged(util.PathJoinRelX(strings.ToLower(ownerName), strings.ToLower(repoName)+".wiki.git"))
+}

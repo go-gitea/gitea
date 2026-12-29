@@ -84,6 +84,15 @@ func (err errCallback) Error() string {
 	return err.Description
 }
 
+// errMissingUserID is not an errCallback, because any link can set the code of an errCallback with the "error" parameter
+type errMissingUserID struct {
+	SourceName string
+}
+
+func (err errMissingUserID) Error() string {
+	return fmt.Sprintf("OAuth2 provider %q didn't return a user ID", err.SourceName)
+}
+
 type userInfoResponse struct {
 	Sub               string   `json:"sub"`
 	Name              string   `json:"name"`

@@ -182,7 +182,7 @@ func TestViewSingleRelease(t *testing.T) {
 		req := NewRequest(t, "GET", "/user2/repo1/releases/tag/delete-tag") // "delete-tag" is the only one with is_tag=true (although strange name)
 		resp := session.MakeRequest(t, req, http.StatusOK)
 		// the New Release button should contain the tag name
-		assert.Contains(t, resp.Body.String(), `<a class="ui small primary button" href="/user2/repo1/releases/new?tag=delete-tag">`)
+		assert.Contains(t, resp.Body.String(), `<a class="ui primary button" href="/user2/repo1/releases/new?tag=delete-tag">`)
 	})
 }
 

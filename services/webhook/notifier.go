@@ -6,6 +6,7 @@ package webhook
 import (
 	"context"
 	"errors"
+	"time"
 
 	actions_model "gitea.dev/models/actions"
 	git_model "gitea.dev/models/git"
@@ -794,6 +795,36 @@ func (m *webhookNotifier) PullRequestReview(ctx context.Context, pr *issues_mode
 	}
 }
 
+func (m *webhookNotifier) PullReviewDismiss(ctx context.Context, doer *user_model.User, review *issues_model.Review, comment *issues_model.Comment) {
+	if err := review.LoadReviewer(ctx); err != nil {
+		log.Error("LoadReviewer: %v", err)
+		return
+	}
+	if err := review.Issue.LoadPullRequest(ctx); err != nil {
+		log.Error("LoadPullRequest: %v", err)
+		return
+	}
+	permission, err := access_model.GetIndividualUserRepoPermission(ctx, review.Issue.Repo, doer)
+	if err != nil {
+		log.Error("GetIndividualUserRepoPermission: %v", err)
+		return
+	}
+	if err := PrepareWebhooks(ctx, EventSource{Repository: review.Issue.Repo}, webhook_module.HookEventPullRequestReviewDismissed, &api.PullRequestPayload{
+		Action:            api.HookIssueReviewDismissed,
+		Index:             review.Issue.Index,
+		PullRequest:       convert.ToPayloadPullRequest(ctx, review.Issue.PullRequest, doer),
+		RequestedReviewer: convert.ToUser(ctx, review.Reviewer, nil),
+		Repository:        convert.ToRepo(ctx, review.Issue.Repo, permission),
+		Sender:            convert.ToUser(ctx, doer, nil),
+		Review: &api.ReviewPayload{
+			Type:    string(util.Iif(review.Type == issues_model.ReviewTypeApprove, webhook_module.HookEventPullRequestReviewApproved, webhook_module.HookEventPullRequestReviewRejected)),
+			Content: comment.Content,
+		},
+	}); err != nil {
+		log.Error("PrepareWebhooks: %v", err)
+	}
+}
+
 func (m *webhookNotifier) PullRequestReviewRequest(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, reviewer *user_model.User, isRequest bool, comment *issues_model.Comment) {
 	if !issue.IsPull {
 		log.Warn("PullRequestReviewRequest: issue is not a pull request: %v", issue.ID)
@@ -946,6 +977,7 @@ func (m *webhookNotifier) CreateCommitStatus(ctx context.Context, repo *repo_mod
 	payload := api.CommitStatusPayload{
 		Context:     status.Context,
 		CreatedAt:   status.CreatedUnix.AsTime().UTC(),
+		UpdatedAt:   status.UpdatedUnix.AsTimePtrInLocation(time.UTC),
 		Description: status.Description,
 		ID:          status.ID,
 		SHA:         commit.Sha1,
@@ -955,10 +987,6 @@ func (m *webhookNotifier) CreateCommitStatus(ctx context.Context, repo *repo_mod
 		Commit: apiCommit,
 		Repo:   convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
 		Sender: apiSender,
-	}
-	if !status.UpdatedUnix.IsZero() {
-		t := status.UpdatedUnix.AsTime().UTC()
-		payload.UpdatedAt = &t
 	}
 	if err := PrepareWebhooks(ctx, EventSource{Repository: repo}, webhook_module.HookEventStatus, &payload); err != nil {
 		log.Error("PrepareWebhooks: %v", err)

@@ -76,6 +76,23 @@ func TestAPIChangeFiles(t *testing.T) {
 		session = loginUser(t, user4.Name)
 		token4 := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 
+		for _, setup := range []struct {
+			owner   *user_model.User
+			repo    *repo_model.Repository
+			fileIDs []int
+		}{
+			{user2, repo1, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 15}},
+			{user2, repo16, []int{10, 11, 12}},
+			{org3, repo3, []int{13, 14}},
+		} {
+			files := map[string]string{}
+			for _, id := range setup.fileIDs {
+				files[fmt.Sprintf("update/file%d.txt", id)] = "This is a NEW file"
+				files[fmt.Sprintf("delete/file%d.txt", id)] = "This is a NEW file"
+			}
+			testCreateFileInBranch(t, setup.owner, setup.repo, createFileInBranchOptions{}, files)
+		}
+
 		// Test changing files in repo1 which user2 owns, try both with branch and empty branch
 		for _, branch := range []string{"master", ""} {
 			t.Run("Branch-"+branch, func(t *testing.T) {
@@ -83,8 +100,6 @@ func TestAPIChangeFiles(t *testing.T) {
 				createTreePath := fmt.Sprintf("new/file%d.txt", fileID)
 				updateTreePath := fmt.Sprintf("update/file%d.txt", fileID)
 				deleteTreePath := fmt.Sprintf("delete/file%d.txt", fileID)
-				_, _ = createFile(user2, repo1, updateTreePath)
-				_, _ = createFile(user2, repo1, deleteTreePath)
 				changeFilesOptions := getChangeFilesOptions()
 				changeFilesOptions.BranchName = branch
 				changeFilesOptions.Files[0].Path = createTreePath
@@ -165,8 +180,6 @@ func TestAPIChangeFiles(t *testing.T) {
 			changeFilesOptions.Files[0].Path = createTreePath
 			changeFilesOptions.Files[1].Path = updateTreePath
 			changeFilesOptions.Files[2].Path = deleteTreePath
-			createFile(user2, repo1, updateTreePath)
-			createFile(user2, repo1, deleteTreePath)
 			url := fmt.Sprintf("/api/v1/repos/%s/%s/contents", user2.Name, repo1.Name)
 			req := NewRequestWithJSON(t, "POST", url, &changeFilesOptions).
 				AddTokenAuth(token2)
@@ -197,7 +210,6 @@ func TestAPIChangeFiles(t *testing.T) {
 		changeFilesOptions.BranchName = repo1.DefaultBranch
 		fileID++
 		updateTreePath := fmt.Sprintf("update/file%d.txt", fileID)
-		createFile(user2, repo1, updateTreePath)
 		changeFilesOptions.Files = []*api.ChangeFileOperation{changeFilesOptions.Files[1]}
 		changeFilesOptions.Files[0].FromPath = updateTreePath
 		changeFilesOptions.Files[0].Path = "rename/" + updateTreePath
@@ -224,8 +236,6 @@ func TestAPIChangeFiles(t *testing.T) {
 		changeFilesOptions.Files[0].Path = createTreePath
 		changeFilesOptions.Files[1].Path = updateTreePath
 		changeFilesOptions.Files[2].Path = deleteTreePath
-		createFile(user2, repo1, updateTreePath)
-		createFile(user2, repo1, deleteTreePath)
 		req = NewRequestWithJSON(t, "POST", url, &changeFilesOptions).
 			AddTokenAuth(token2)
 		resp = MakeRequest(t, req, http.StatusCreated)
@@ -236,7 +246,6 @@ func TestAPIChangeFiles(t *testing.T) {
 		// Test updating a file with the wrong SHA
 		fileID++
 		updateTreePath = fmt.Sprintf("update/file%d.txt", fileID)
-		createFile(user2, repo1, updateTreePath)
 		changeFilesOptions = getChangeFilesOptions()
 		changeFilesOptions.Files = []*api.ChangeFileOperation{changeFilesOptions.Files[1]}
 		changeFilesOptions.Files[0].Path = updateTreePath
@@ -275,8 +284,6 @@ func TestAPIChangeFiles(t *testing.T) {
 			createTreePath = fmt.Sprintf("new/file%d.txt", fileID)
 			updateTreePath = fmt.Sprintf("update/file%d.txt", fileID)
 			deleteTreePath = fmt.Sprintf("delete/file%d.txt", fileID)
-			createFile(permission.owner, permission.repo, updateTreePath)
-			createFile(permission.owner, permission.repo, deleteTreePath)
 			changeFilesOptions = getChangeFilesOptions()
 			changeFilesOptions.Files[0].Path = createTreePath
 			changeFilesOptions.Files[1].Path = updateTreePath

@@ -720,6 +720,15 @@ jobs:
 				Event:      "workflow_dispatch",
 				WorkflowID: "push-only.yml",
 			})
+
+			t.Run("GenerateFromTemplate", func(t *testing.T) {
+				generatedRepo, err := repo_service.GenerateRepository(t.Context(), user2, user2, repo, repo_service.GenerateRepoOptions{Name: "generated-with-push-workflow", GitContent: true})
+				require.NoError(t, err)
+				branch, err := git_model.GetBranchExisting(t.Context(), generatedRepo.ID, "main")
+				require.NoError(t, err)
+				run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: generatedRepo.ID, Event: webhook_module.HookEventPush, Ref: "refs/heads/main", CommitSHA: branch.CommitID})
+				assert.Equal(t, user2.ID, run.TriggerUserID)
+			})
 		})
 
 		t.Run("WorkflowApi", func(t *testing.T) {
@@ -1174,7 +1183,7 @@ jobs:
 		}
 		err = issues_model.NewLabel(t.Context(), label)
 		assert.NoError(t, err)
-		err = issue_service.AddLabel(t.Context(), pullIssue, user2, label)
+		err = issue_service.AddRemoveLabels(t.Context(), pullIssue, user2, []*issues_model.Label{label}, nil)
 		assert.NoError(t, err)
 		checkCommitStatusAndInsertFakeStatus(t, repo, sha)
 
