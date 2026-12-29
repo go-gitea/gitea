@@ -150,7 +150,9 @@ func DetectContentType(data []byte) SniffedType {
 	if detectByHTML || detectByXML {
 		dataProcessed := vars.svgComment.ReplaceAll(data, nil)
 		dataProcessed = bytes.TrimSpace(dataProcessed)
-		if detectByHTML && vars.svgTagRegex.Match(dataProcessed) ||
+		// a UTF-8 BOM makes http.DetectContentType report text/plain, even for XML content
+		dataProcessed = bytes.TrimSpace(bytes.TrimPrefix(dataProcessed, []byte("\xef\xbb\xbf")))
+		if detectByHTML && (vars.svgTagRegex.Match(dataProcessed) || vars.svgTagInXMLRegex.Match(dataProcessed)) ||
 			detectByXML && vars.svgTagInXMLRegex.Match(dataProcessed) {
 			ct = MimeTypeImageSvg
 		}
