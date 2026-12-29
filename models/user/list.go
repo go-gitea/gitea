@@ -6,7 +6,6 @@ package user
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"gitea.dev/models/auth"
 	"gitea.dev/models/db"
@@ -81,19 +80,4 @@ func GetUsersByIDs(ctx context.Context, ids []int64) (UserList, error) {
 		Asc("name").
 		Find(&ous)
 	return ous, err
-}
-
-// GetMentionableUsersByNames returns the active users and bots with the given lower case names
-func GetMentionableUsersByNames(ctx context.Context, lowerNames []string) (UserList, error) {
-	var users UserList
-	for names := range slices.Chunk(lowerNames, db.DefaultMaxInSize) {
-		if err := db.GetEngine(ctx).
-			In("lower_name", names).
-			In("type", UserTypeIndividual, UserTypeBot).
-			And("is_active = ? AND prohibit_login = ?", true, false).
-			Find(&users); err != nil {
-			return nil, err
-		}
-	}
-	return users, nil
 }

@@ -62,14 +62,19 @@ func TestNotifyRepoTransfer(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	require.NoError(t, db.TruncateBeans(t.Context(), &repo_model.RepoTransfer{}))
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	recipient := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
 	opts := notificationOpts{RepoID: 1, NotificationAuthorID: doer.ID}
 
 	_, err := notifyRepoTransfer(t.Context(), opts)
 	require.ErrorIs(t, err, util.ErrNotExist, "the transfer was canceled before the queue was processed")
 
-	require.NoError(t, repo_model.CreatePendingRepositoryTransfer(t.Context(), doer, recipient, 1, nil, false))
-	notified, err := notifyRepoTransfer(t.Context(), opts)
-	require.NoError(t, err)
-	assert.Equal(t, []int64{4}, notified)
+	for recipientID, expected := range map[int64][]int64{4: {4}, 3: {2, 28}} { // org3: only members who can create repositories
+		require.NoError(t, db.TruncateBeans(t.Context(), &repo_model.RepoTransfer{}))
+		_, err = db.GetEngine(t.Context()).ID(1).Cols("status").Update(&repo_model.Repository{Status: repo_model.RepositoryReady})
+		require.NoError(t, err)
+		recipient := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: recipientID})
+		require.NoError(t, repo_model.CreatePendingRepositoryTransfer(t.Context(), doer, recipient, 1, nil, false))
+		notified, err := notifyRepoTransfer(t.Context(), opts)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, expected, notified)
+	}
 }

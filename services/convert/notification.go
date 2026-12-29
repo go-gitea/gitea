@@ -64,12 +64,10 @@ func ToNotificationThread(ctx context.Context, n *activities_model.Notification)
 				result.Subject.LatestCommentHTMLURL = comment.HTMLURL(ctx)
 			}
 
-			if isPull {
-				if err := n.Issue.LoadPullRequest(ctx); err == nil &&
-					n.Issue.PullRequest != nil &&
-					n.Issue.PullRequest.HasMerged {
-					result.Subject.State = api.NotifySubjectStateMerged
-				}
+			if err := n.Issue.LoadPullRequest(ctx); err == nil &&
+				n.Issue.PullRequest != nil &&
+				n.Issue.PullRequest.HasMerged {
+				result.Subject.State = api.NotifySubjectStateMerged
 			}
 		}
 	case activities_model.NotificationSourceCommit:

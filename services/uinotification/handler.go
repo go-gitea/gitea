@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -93,12 +94,16 @@ func notifyCommitMention(ctx context.Context, opts notificationOpts) ([]int64, e
 	for _, name := range opts.Mentions {
 		names.Add(strings.ToLower(name))
 	}
-	users, err := user_model.GetMentionableUsersByNames(ctx, names.Values())
-	if err != nil {
-		return nil, err
+	var users []*user_model.User
+	for chunk := range slices.Chunk(names.Values(), db.DefaultMaxInSize) {
+		found, err := user_model.GetRealDoerUsersByNames(ctx, chunk)
+		if err != nil && !user_model.IsErrUserNotExist(err) {
+			return nil, err
+		}
+		users = append(users, found...)
 	}
 	users = slices.DeleteFunc(users, func(user *user_model.User) bool {
-		return user.ID == pusher.ID || user_model.IsUserBlockedBy(ctx, pusher, user.ID)
+		return !user.IsActive || user.ProhibitLogin || user.ID == pusher.ID || user_model.IsUserBlockedBy(ctx, pusher, user.ID)
 	})
 
 	recipients, err := filterRecipients(ctx, repo, users, unit.TypeCode)

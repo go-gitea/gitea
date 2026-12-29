@@ -279,21 +279,7 @@ func (n *Notification) GetIssue(ctx context.Context) (*issues_model.Issue, error
 
 // HTMLURL formats a URL-string to the notification, or to its repository if the subject is gone
 func (n *Notification) HTMLURL(ctx context.Context) string {
-	switch n.Source {
-	case NotificationSourceIssue, NotificationSourcePullRequest:
-		if n.Issue != nil && n.Comment != nil {
-			return n.Comment.HTMLURL(ctx)
-		} else if n.Issue != nil {
-			return n.Issue.HTMLURL(ctx)
-		}
-	case NotificationSourceCommit:
-		return httplib.MakeAbsoluteURL(ctx, n.Repository.CommitLink(n.SubjectRef))
-	case NotificationSourceRelease:
-		if n.Release != nil {
-			return n.Release.HTMLURL()
-		}
-	}
-	return n.Repository.HTMLURL(ctx)
+	return httplib.MakeAbsoluteURL(ctx, n.Link(ctx))
 }
 
 // Link formats a relative URL-string to the notification, or to its repository if the subject is gone
