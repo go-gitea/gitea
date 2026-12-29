@@ -850,7 +850,6 @@
   "repo.settings.danger_zone": "Vaaravyöhyke",
   "repo.settings.new_owner_has_same_repo": "Uudella omistajalla on jo samanniminen repo. Ole hyvä ja valitse toinen nimi.",
   "repo.settings.transfer": "Siirrä omistajuus",
-  "repo.settings.transfer_notices_3": "- Jos arkisto on yksityinen ja se siirretään yksittäiselle käyttäjälle, tämä toiminto varmistaa, että käyttäjällä on ainakin lukuoikeudet (ja muuttaa käyttöoikeuksia tarvittaessa).",
   "repo.settings.transfer_owner": "Uusi omistaja",
   "repo.settings.wiki_delete": "Poista Wiki data",
   "repo.settings.wiki_delete_desc": "Repon wikin data poistaminen on pysyvä eikä voi peruuttaa.",

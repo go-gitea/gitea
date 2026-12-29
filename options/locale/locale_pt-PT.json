@@ -2347,7 +2347,6 @@
   "repo.settings.transfer_in_progress": "Está a ser feita uma transferência. Cancele-a, por favor, se quiser transferir este repositório para outro utilizador.",
   "repo.settings.transfer_notices_1": "- Você perderá o acesso ao repositório se o transferir para um utilizador individual.",
   "repo.settings.transfer_notices_2": "- Você manterá o acesso ao repositório se o transferir para uma organização da qual você é (co-)proprietário(a).",
-  "repo.settings.transfer_notices_3": "- Se o repositório for privado e for transferido para um utilizador individual, esta operação certifica que o utilizador tem pelo menos a permissão de leitura (e altera as permissões se for necessário).",
   "repo.settings.transfer_notices_4": "- se o repositório pertencer a uma organização e o transferir para outra organização ou indivíduo, irá perder as ligações entre as questões do repositório e o quadro de planeamento da organização.",
   "repo.settings.transfer_owner": "Novo proprietário",
   "repo.settings.transfer_perform": "Executar transferência",
