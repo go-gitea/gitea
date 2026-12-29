@@ -1274,7 +1274,6 @@
   "repo.settings.transfer_desc": "Trasferisci questo repository a un altro utente o a un'organizzazione nella quale hai diritti d'amministratore.",
   "repo.settings.transfer_notices_1": "-Si perderà l'accesso al repository se lo si trasferisce ad un utente singolo.",
   "repo.settings.transfer_notices_2": "-Si manterrà l'accesso al repository se si trasferisce in un'organizzazione che possiedi (o condividi con qualcun'altro).",
-  "repo.settings.transfer_notices_3": "- Se il repository è privato e viene trasferito a un singolo utente, questa azione si assicura che l'utente abbia almeno i permessi di lettura (e le modifiche se necessario).",
   "repo.settings.transfer_owner": "Nuovo Proprietario",
   "repo.settings.transfer_perform": "Esegui trasferimento",
   "repo.settings.transfer_started": "Questo repository è stato contrassegnato per il trasferimento e attende conferma da \"%s\"",

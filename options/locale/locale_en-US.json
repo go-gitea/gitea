@@ -2347,7 +2347,7 @@
   "repo.settings.transfer_in_progress": "There is currently an ongoing transfer. Please cancel it if you would like to transfer this repository to another user.",
   "repo.settings.transfer_notices_1": "- You will lose access to the repository if you transfer it to an individual user.",
   "repo.settings.transfer_notices_2": "- You will keep access to the repository if you transfer it to an organization that you (co-)own.",
-  "repo.settings.transfer_notices_3": "- If the repository is private and is transferred to an individual user, this action makes sure that the user does have at least read permission (and changes permissions if necessary).",
+  "repo.settings.transfer_notices_3": "- If the repository is private, everyone who can accept the transfer gets read access while it is pending. For an organization, this is every member who can create repositories in it.",
   "repo.settings.transfer_notices_4": "- If the repository belongs to an organization, and you transfer it to another organization or individual, you will lose the links between the repository's issues and the organization's project board.",
   "repo.settings.transfer_owner": "New Owner",
   "repo.settings.transfer_perform": "Perform Transfer",

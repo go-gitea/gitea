@@ -33,13 +33,11 @@ func postReceiveCollectPushUpdates(opts *ReceiveOptions) []*repo_module.PushUpda
 		// may be a very large number of them).
 		if refFullName.IsBranch() || refFullName.IsTag() {
 			option := &repo_module.PushUpdateOptions{
-				RefFullName:  refFullName,
-				OldCommitID:  opts.OldCommitIDs[i],
-				NewCommitID:  opts.NewCommitIDs[i],
-				PusherID:     opts.UserID,
-				PusherName:   opts.UserName,
-				RepoUserName: opts.Repo.OwnerName,
-				RepoName:     opts.Repo.Name,
+				RefFullName: refFullName,
+				OldCommitID: opts.OldCommitIDs[i],
+				NewCommitID: opts.NewCommitIDs[i],
+				PusherID:    opts.UserID,
+				PusherName:  opts.UserName,
 			}
 			updates = append(updates, option)
 		}
@@ -76,7 +74,7 @@ func PostReceive(ctx context.Context, opts *ReceiveOptions) {
 	postReceiveSyncDatabaseBranches(ctx, opts, updates)
 
 	// handle async updates (e.g.: notification, cache management, repo update time, etc.)
-	if err := repo_service.PushUpdates(updates...); err != nil {
+	if err := repo_service.PushUpdates(opts.Repo, updates...); err != nil {
 		log.Error("failed to push updates: %v", err)
 	}
 }

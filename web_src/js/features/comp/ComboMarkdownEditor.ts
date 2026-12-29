@@ -242,7 +242,7 @@ export class ComboMarkdownEditor {
     const renderPreview = (data: string) => {
       renderPreviewPanelContent(panelPreviewer, data);
       // enable task list checkboxes in preview and sync state back to the editor
-      for (const checkbox of panelPreviewer.querySelectorAll<HTMLInputElement>('.task-list-item input[type=checkbox]')) {
+      for (const checkbox of panelPreviewer.querySelectorAll<HTMLInputElement>('input[type=checkbox][data-source-position]')) {
         checkbox.disabled = false;
         checkbox.addEventListener('input', () => {
           const position = parseInt(checkbox.getAttribute('data-source-position')!) + 1;

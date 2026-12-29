@@ -235,6 +235,11 @@ func performAutoLogin(ctx *context.Context) bool {
 }
 
 func performAutoLoginOAuth2(ctx *context.Context, data *preparedSignInData) bool {
+	// Show a pending message first: the redirect would drop it, and would loop if the provider sent the user back with an error.
+	if ctx.Data["Flash"] != nil {
+		return false
+	}
+
 	// If only 1 OAuth provider is present and other login methods are disabled, redirect to the OAuth provider.
 	onlySingleOAuth2 := len(data.oauth2Providers) == 1 &&
 		!setting.Service.EnablePasswordSignInForm &&
@@ -471,14 +476,6 @@ func extractUserNameFromOAuth2(gothUser *goth.User) (string, error) {
 	}
 }
 
-func oauth2IdentityMatchesUser(gothUser *goth.User, u *user_model.User) bool {
-	if gothUser.Email != "" && strings.EqualFold(gothUser.Email, u.Email) {
-		return true
-	}
-	uname, err := extractUserNameFromOAuth2(gothUser)
-	return err == nil && uname != "" && strings.EqualFold(uname, u.Name)
-}
-
 // HandleSignOut resets the session and sets the cookies
 func HandleSignOut(ctx *context.Context) {
 	_ = ctx.Session.Flush()
@@ -664,23 +661,20 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 		if possibleLinkAccountData != nil && (user_model.IsErrUserAlreadyExist(err) || user_model.IsErrEmailAlreadyUsed(err)) {
 			switch setting.OAuth2Client.AccountLinking {
 			case setting.OAuth2AccountLinkingAuto:
-				user, err := user_model.GetIndividualUserByName(ctx, u.Name)
-				if err != nil {
-					if !user_model.IsErrUserNotExist(err) {
-						ctx.ServerErrorAuto(err)
-						return false
-					}
-					user, err = user_model.GetIndividualUserByPrimaryEmail(ctx, u.Email)
-					if err != nil {
-						ctx.ServerErrorAuto(err)
-						return false
-					}
+				email := possibleLinkAccountData.GothUser.Email // not the name, it can belong to someone else
+				user, err := user_model.GetIndividualUserByPrimaryEmail(ctx, email)
+				if err != nil && !user_model.IsErrUserNotExist(err) {
+					ctx.ServerErrorAuto(err)
+					return false
 				}
-				if !oauth2IdentityMatchesUser(&possibleLinkAccountData.GothUser, user) {
-					break // name or email came from the sign-up form, report the conflict instead of linking
+				if user != nil && util.AsciiEqualFold(email, user.Email) { // some database collations ignore accents
+					(&pendingOAuth2{LinkAccountData: *possibleLinkAccountData, Link: true}).signIn(ctx, user, false)
+					return false // user is already created here, all redirects are handled
 				}
-				(&pendingOAuth2{LinkAccountData: *possibleLinkAccountData, Link: true}).signIn(ctx, user, false)
-				return false // user is already created here, all redirects are handled
+				if len(tpl) != 0 {
+					break // the sign-up form reports the conflict
+				}
+				fallthrough
 			case setting.OAuth2AccountLinkingLogin:
 				showLinkingLogin(ctx, possibleLinkAccountData.AuthSourceID, possibleLinkAccountData.GothUser)
 				return false // user will be created only after linking login

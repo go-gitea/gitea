@@ -222,10 +222,13 @@ func testHasUnmergedPullRequestsByHeadInfo(t *testing.T) {
 	assert.NoError(t, err)
 	assert.False(t, exist)
 
-	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 3})
-	require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{PullID: pr.ID, RepoID: pr.BaseRepoID}))
-	assert.ErrorIs(t, issues_model.CheckBranchNotQueuedForMerge(t.Context(), pr.HeadRepoID, pr.HeadBranch), issues_model.ErrQueuedPullHead)
-	assert.NoError(t, issues_model.CheckBranchNotQueuedForMerge(t.Context(), pr.BaseRepoID, pr.HeadBranch))
+	sameRepoPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	crossRepoPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 3})
+	for _, pr := range []*issues_model.PullRequest{sameRepoPR, crossRepoPR} {
+		require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{PullID: pr.ID, RepoID: pr.BaseRepoID}))
+	}
+	assert.ErrorIs(t, issues_model.CheckBranchNotQueuedForMerge(t.Context(), sameRepoPR.HeadRepoID, sameRepoPR.HeadBranch), issues_model.ErrQueuedPullHead)
+	assert.NoError(t, issues_model.CheckBranchNotQueuedForMerge(t.Context(), crossRepoPR.HeadRepoID, crossRepoPR.HeadBranch))
 }
 
 func testGetUnmergedPullRequestsByHeadInfo(t *testing.T) {

@@ -214,7 +214,7 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 					t.Run("ReadOnlyAGit", func(t *testing.T) {
 						doer := user_model.NewActionsUserWithTaskID(task.ID)
 						req := NewRequestWithJSON(t, "POST", "/api/internal/hook/proc-receive/"+repo.FullName(), private.HookOptions{
-							UserID: doer.ID, UserExtDoerData: doer.ExtDoerData.EncodeToString(),
+							RepoID: repo.ID, UserID: doer.ID, UserExtDoerData: doer.ExtDoerData.EncodeToString(),
 							RefFullNames: []git.RefName{git.RefName(git.ForPrefix + repo.DefaultBranch + "/topic")},
 							OldCommitIDs: []string{git.ObjectFormatFromName(repo.ObjectFormatName).EmptyObjectID().String()}, NewCommitIDs: []string{task.CommitSHA},
 						}).SetHeader("X-Gitea-Internal-Auth", "Bearer "+setting.InternalToken)
@@ -453,10 +453,10 @@ jobs:
 
 func TestActionsJobTokenPermissions(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
-	t.Run("WriteIssue", TestActionsJobTokenPermissionsWriteIssue)
+	t.Run("WriteIssue", testActionsJobTokenPermissionsWriteIssue)
 }
 
-func TestActionsJobTokenPermissionsWriteIssue(t *testing.T) {
+func testActionsJobTokenPermissionsWriteIssue(t *testing.T) {
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 	task := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: 53})
