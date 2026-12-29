@@ -1,34 +1,21 @@
 import {env} from 'node:process';
-import {execFileSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join, normalize} from 'node:path';
 import {test, expect} from '@playwright/test';
-import {login, randomString} from './utils.ts';
+import {createBareGitRepo, login, randomString} from './utils.ts';
 
 // A tiny Gerrit: the REST API of project "team/demo" with one change of two patch sets, and its git repository over the dumb HTTP protocol.
 async function startFakeGerrit() {
   const root = mkdtempSync(join(tmpdir(), 'e2e-gerrit-'));
   const repoDir = join(root, 'team', 'demo');
-  mkdirSync(repoDir, {recursive: true});
-  const git = (args: string[], input?: string) => execFileSync('git', args, {cwd: repoDir, input, encoding: 'utf8'});
-  git(['init', '--bare', '-b', 'main']);
-
-  const data = (content: string) => `data ${Buffer.byteLength(content)}\n${content}\n`;
-  let stream = '';
-  for (const [ref, content] of [
-    ['refs/heads/main', 'l1\nl2\nl3\n'],
-    ['refs/changes/01/1/1', 'l1\nfirst\nl3\n'],
-    ['refs/changes/01/1/2', 'l1\nsecond\nl3\n'],
-  ]) {
-    stream += `commit ${ref}\ncommitter Alice <alice@example.com> 1704067200 +0000\n${data(ref)}`;
-    if (ref !== 'refs/heads/main') stream += 'from refs/heads/main\n';
-    stream += `M 644 inline a.txt\n${data(content)}`;
-  }
-  git(['fast-import', '--quiet'], stream);
-  git(['update-server-info']); // lets git clone it without a smart HTTP backend
-  const [base, patchSet1, head] = git(['rev-parse', 'refs/heads/main', 'refs/changes/01/1/1', 'refs/changes/01/1/2']).trim().split('\n');
+  const shas = createBareGitRepo(repoDir, [
+    {ref: 'refs/heads/main', file: 'a.txt', content: 'l1\nl2\nl3\n'},
+    {ref: 'refs/changes/01/1/1', file: 'a.txt', content: 'l1\nfirst\nl3\n'},
+    {ref: 'refs/changes/01/1/2', file: 'a.txt', content: 'l1\nsecond\nl3\n'},
+  ]);
+  const [base, patchSet1, head] = ['refs/heads/main', 'refs/changes/01/1/1', 'refs/changes/01/1/2'].map((ref) => shas[ref]);
 
   const account = (id: number, name: string) => ({_account_id: id, name, email: `${name}@example.com`});
   const revision = (number: number, ref: string) => ({
@@ -93,22 +80,22 @@ test('migrate a Gerrit project with its changes', async ({page}) => {
     // public projects are read anonymously, so the items can be chosen without credentials
     const pullRequests = page.getByRole('checkbox', {name: 'Pull Requests'});
     await expect(pullRequests).toBeEnabled();
-    await page.locator('input[name=clone_addr]').fill(gerrit.cloneAddr);
-    await page.locator('input[name=repo_name]').fill(repoName);
-    await page.locator('.ui.checkbox', {has: pullRequests}).click();
+    await page.getByLabel('Migrate / Clone From URL').fill(gerrit.cloneAddr);
+    await page.getByLabel('Repository Name').fill(repoName);
+    await pullRequests.check();
     await page.getByRole('button', {name: 'Migrate Repository'}).click();
     await expect(page).toHaveURL(new RegExp(`/${env.GITEA_TEST_E2E_USER}/${repoName}$`));
     // the page reloads itself when the migration task is done
     await expect(page.getByRole('link', {name: 'a.txt'})).toBeVisible();
 
     await page.goto(`/${env.GITEA_TEST_E2E_USER}/${repoName}/pulls/1`);
-    await expect(page.locator('#issue-title-display')).toContainText('Change one');
+    await expect(page.getByRole('heading', {name: /Change one/})).toContainText('Change one');
     await expect(page.getByRole('main')).toContainText('alice');
     await expect(page.getByRole('main')).toContainText('Code-Review+2');
 
     await page.goto(`/${env.GITEA_TEST_E2E_USER}/${repoName}/pulls/1/files`);
-    await expect(page.locator('.diff-file-box')).toContainText('second');
-    await expect(page.locator('.comment-list')).toContainText('nice');
+    await expect(page.getByRole('main')).toContainText('second');
+    await expect(page.getByRole('main')).toContainText('nice');
   } finally {
     gerrit.close();
   }
