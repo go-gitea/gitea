@@ -309,11 +309,13 @@ func testUserSettingsSecurity(t *testing.T) {
 }
 
 func testUserSettingsApplications(t *testing.T) {
+	const link = "/user/settings/applications"
+
 	t.Run("Applications", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
 		session := loginUser(t, "user2")
-		req := NewRequest(t, "GET", "/user/settings/applications")
+		req := NewRequest(t, "GET", link)
 		resp := session.MakeRequest(t, req, http.StatusOK)
 		doc := NewHTMLParser(t, resp.Body)
 
@@ -327,15 +329,14 @@ func testUserSettingsApplications(t *testing.T) {
 
 		before := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{ID: 3, UID: 2})
 
-		req := NewRequestWithValues(t, "POST", "/user/settings/applications/regenerate", map[string]string{
-			"id":      "3",
-			"expires": "4070908800",
-		})
-		session.MakeRequest(t, req, http.StatusOK)
+		values := map[string]string{"id": "3", "expires": "4070908800", "scope-repository": "read:repository"}
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", link+"/regenerate", values), http.StatusOK)
+		values["scope-repository"] = ""
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", link+"/regenerate", values), http.StatusBadRequest)
 
 		after := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{ID: 3, UID: 2})
 		assert.Equal(t, before.Name, after.Name)
-		assert.Equal(t, before.Scope, after.Scope)
+		assert.Equal(t, auth_model.AccessTokenScopeReadRepository, after.Scope)
 		assert.NotEqual(t, before.TokenHash, after.TokenHash)
 		assert.Empty(t, after.TokenSalt)
 		assert.EqualValues(t, 4070908800, after.ExpiresUnix)
@@ -344,7 +345,6 @@ func testUserSettingsApplications(t *testing.T) {
 	t.Run("CreateAccessToken", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
-		const link = "/user/settings/applications"
 		session := loginUser(t, "user2")
 		values := map[string]string{"name": "expiring", "scope-user": "read:user", "expires": "1"}
 		session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusBadRequest)
@@ -353,7 +353,7 @@ func testUserSettingsApplications(t *testing.T) {
 		values["expires"] = "4070908800"
 		doc := NewHTMLParser(t, session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusOK).Body)
 		token := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{UID: 2, Name: "expiring"})
-		AssertHTMLElement(t, doc, fmt.Sprintf(`button[data-modal-form\.url="%s/regenerate?id=%d"][data-modal-expires="4070908800"]`, link, token.ID), 1)
+		AssertHTMLElement(t, doc, fmt.Sprintf(`button[data-modal-form\.url="%s/regenerate?id=%d"][data-modal-expires="4070908800"][data-modal-scopes="read:user"]`, link, token.ID), 1)
 	})
 
 	t.Run("OAuth2", func(t *testing.T) {

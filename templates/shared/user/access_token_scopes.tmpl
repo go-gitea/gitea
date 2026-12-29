@@ -1,0 +1,23 @@
+<div data-global-init="initAccessTokenScopes">
+	<input type="hidden" name="scopes">
+	<div class="field">
+		<div class="tw-my-2">{{ctx.Locale.Tr "settings.repo_and_org_access"}}</div>
+		<label class="gt-checkbox">
+			<input type="radio" name="scope-public-only" value="{{.ScopePublicOnly}}"> {{ctx.Locale.Tr "settings.permissions_public_only"}}
+		</label>
+		<label class="gt-checkbox">
+			<input type="radio" name="scope-public-only" value="" checked> {{ctx.Locale.Tr "settings.permissions_access_all"}}
+		</label>
+	</div>
+	<div class="tw-my-2">{{ctx.Locale.Tr "settings.access_token_desc" (HTMLFormat `href="%s/api/swagger" target="_blank"` AppSubUrl) (HTMLFormat `href="%s" target="_blank"` "https://docs.gitea.com/development/oauth2-provider#scopes")}}</div>
+	<table class="ui table unstackable tw-my-2">
+	{{range $category := .ScopeCategories}}
+		<tr>
+			<td>{{$category}}</td>
+			<td><label class="gt-checkbox"><input type="radio" name="scope-{{$category}}" value="" checked> {{ctx.Locale.Tr "settings.permission_no_access"}}</label></td>
+			<td><label class="gt-checkbox"><input type="radio" name="scope-{{$category}}" value="read:{{$category}}"> {{ctx.Locale.Tr "settings.permission_read"}}</label></td>
+			<td><label class="gt-checkbox"><input type="radio" name="scope-{{$category}}" value="write:{{$category}}"> {{ctx.Locale.Tr "settings.permission_write"}}</label></td>
+		</tr>
+	{{end}}
+	</table>
+</div>

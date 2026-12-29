@@ -120,11 +120,10 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		assert.Equal(t, "Token A", before.Name)
 
 		expiresUnix := timeutil.TimeStampNow().Add(60)
-		regenerated, err := auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID, expiresUnix)
+		regenerated, err := auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID, before.Scope, expiresUnix)
 		assert.NoError(t, err)
 		assert.Equal(t, before.ID, regenerated.ID)
 		assert.Equal(t, before.Name, regenerated.Name)
-		assert.Equal(t, before.Scope, regenerated.Scope)
 		assert.NotEqual(t, before.TokenHash, regenerated.TokenHash)
 		assert.NotEmpty(t, regenerated.Token)
 
@@ -139,12 +138,12 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		assert.Equal(t, before.UpdatedUnix, found.UpdatedUnix)
 
 		// wrong owner
-		_, err = auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID+1, 0)
+		_, err = auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID+1, "", 0)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, util.ErrNotExist)
 
 		// nonexistent token
-		_, err = auth_model.RegenerateAccessToken(t.Context(), 100, 100, 0)
+		_, err = auth_model.RegenerateAccessToken(t.Context(), 100, 100, "", 0)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, util.ErrNotExist)
 

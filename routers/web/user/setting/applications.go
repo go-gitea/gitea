@@ -15,6 +15,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/common"
 	"gitea.dev/services/audit"
@@ -69,13 +70,7 @@ func NewAccessTokensPanel(ctx *context.Context, owner *user_model.User, link str
 	return panel
 }
 
-// CreateAccessToken handles the panel's create form, which posts to the panel link
-func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
-	form := context.GetFetchActionForm[*forms.NewAccessTokenForm](ctx)
-	if form == nil {
-		return
-	}
-
+func parseAccessTokenFields(ctx *context.Context) (scope auth_model.AccessTokenScope, expiresUnix timeutil.TimeStamp, ok bool) {
 	var scopeNames []string
 	const accessTokenScopePrefix = "scope-"
 	for k, v := range ctx.FormValues() {
@@ -87,14 +82,24 @@ func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
 	scope, err := auth_model.AccessTokenScope(strings.Join(scopeNames, ",")).Normalize()
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return
+		return "", 0, false
 	}
 	if !scope.HasPermissionScope() {
 		ctx.JSONError(ctx.Tr("settings.at_least_one_permission"))
+		return "", 0, false
+	}
+	expiresUnix, ok = common.ParseExpiresField(ctx)
+	return scope, expiresUnix, ok
+}
+
+// CreateAccessToken handles the panel's create form, which posts to the panel link
+func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
+	form := context.GetFetchActionForm[*forms.NewAccessTokenForm](ctx)
+	if form == nil {
 		return
 	}
 
-	expiresUnix, ok := common.ParseExpiresField(ctx)
+	scope, expiresUnix, ok := parseAccessTokenFields(ctx)
 	if !ok {
 		return
 	}
@@ -150,16 +155,16 @@ func ApplicationsRegenerateToken(ctx *context.Context) {
 
 // RegenerateAccessToken regenerates an access token belonging to owner
 func RegenerateAccessToken(ctx *context.Context, owner *user_model.User) {
-	expiresUnix, ok := common.ParseExpiresField(ctx)
+	scope, expiresUnix, ok := parseAccessTokenFields(ctx)
 	if !ok {
 		return
 	}
-	t, err := auth_model.RegenerateAccessToken(ctx, ctx.FormInt64("id"), owner.ID, expiresUnix)
+	t, err := auth_model.RegenerateAccessToken(ctx, ctx.FormInt64("id"), owner.ID, scope, expiresUnix)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	audit.Record(ctx, audit_model.UserAccessTokenRegenerate, owner, "token", t.Name)
+	audit.Record(ctx, audit_model.UserAccessTokenRegenerate, owner, "token", t.Name, "token_scope", t.Scope)
 
 	common.FlashNewToken(ctx, t.Token)
 	ctx.JSONRedirect("")
