@@ -507,9 +507,10 @@ func TestChangeRepoFilesForDelete(t *testing.T) {
 		t.Run("Delete README.md by commit", func(t *testing.T) {
 			urlRaw := "/user2/repo1/raw/branch/branch2/README.md"
 			MakeRequest(t, NewRequest(t, "GET", urlRaw), http.StatusOK)
+			const headCommitID = "985f0301dba5e7b34be866819cd15ad3d8f508ee"
 			opts := &files_service.ChangeRepoFilesOptions{
 				OldBranch:    "branch2",
-				LastCommitID: "985f0301dba5e7b34be866819cd15ad3d8f508ee",
+				LastCommitID: ctx.Repo.Commit.ID.String(),
 				Files: []*files_service.ChangeRepoFile{
 					{
 						Operation: "delete",
@@ -518,6 +519,10 @@ func TestChangeRepoFilesForDelete(t *testing.T) {
 				},
 				Message: "test message",
 			}
+			_, err := files_service.ChangeRepoFiles(t.Context(), repo, doer, opts)
+			require.Equal(t, files_service.ErrCommitIDDoesNotMatch{GivenCommitID: ctx.Repo.Commit.ID.String(), CurrentCommitID: headCommitID}, err)
+
+			opts.LastCommitID = headCommitID
 			filesResponse, err := files_service.ChangeRepoFiles(t.Context(), repo, doer, opts)
 			require.NoError(t, err)
 			assert.NotNil(t, filesResponse)

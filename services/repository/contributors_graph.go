@@ -184,13 +184,12 @@ func generateContributorStats(genDone chan struct{}, cache cache.StringCache, ca
 	}
 
 	authorEmails := make(container.Set[string])
-	for _, v := range extendedCommitStats {
-		authorEmails.Add(v.Author.Email)
+	for _, stats := range extendedCommitStats {
+		authorEmails.Add(stats.Author.Email)
 	}
 	emailUsers, err := user_model.GetUsersByEmails(ctx, authorEmails.Values())
 	if err != nil {
-		_ = cache.PutJSON(cacheKey, fmt.Errorf("GetUsersByEmails: %w", err), contributorStatsCacheTimeout)
-		return
+		emailUsers = new(user_model.EmailUserMap)
 	}
 
 	layout := time.DateOnly
@@ -208,13 +207,12 @@ func generateContributorStats(genDone chan struct{}, cache cache.StringCache, ca
 		if len(userEmail) == 0 {
 			continue
 		}
-		u := emailUsers.GetByEmail(userEmail)
-		if u != nil && (u.IsIndividual() || u.IsTypeBot()) {
+		var u *user_model.User
+		if matchedUser := emailUsers.GetByEmail(userEmail); matchedUser != nil && (matchedUser.IsIndividual() || matchedUser.IsTypeBot()) {
+			u = matchedUser
 			// update userEmail with user's primary email address so
 			// that different mail addresses will linked to same account
 			userEmail = u.GetEmail()
-		} else {
-			u = nil
 		}
 		// duplicated logic
 		if _, ok := contributorsCommitStats[userEmail]; !ok {
