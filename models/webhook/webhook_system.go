@@ -51,9 +51,9 @@ func GetDefaultWebhooks(ctx context.Context) ([]*Webhook, error) {
 
 // GetSystemOrDefaultWebhook returns admin system or default webhook by given ID.
 func GetSystemOrDefaultWebhook(ctx context.Context, id int64) (*Webhook, error) {
-	webhook := &Webhook{ID: id}
+	webhook := new(Webhook)
 	has, err := db.GetEngine(ctx).
-		Where("repo_id=? AND owner_id=?", 0, 0).
+		Where("id=? AND repo_id=? AND owner_id=?", id, 0, 0).
 		Get(webhook)
 	if err != nil {
 		return nil, err
@@ -80,8 +80,8 @@ func GetSystemWebhooks(ctx context.Context, isActive optional.Option[bool]) ([]*
 func DeleteDefaultSystemWebhook(ctx context.Context, id int64) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		count, err := db.GetEngine(ctx).
-			Where("repo_id=? AND owner_id=?", 0, 0).
-			Delete(&Webhook{ID: id})
+			Where("id=? AND repo_id=? AND owner_id=?", id, 0, 0).
+			Delete(new(Webhook))
 		if err != nil {
 			return err
 		} else if count == 0 {

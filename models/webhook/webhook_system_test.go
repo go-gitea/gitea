@@ -37,3 +37,21 @@ func TestListSystemWebhookOptions(t *testing.T) {
 	require.Len(t, hooks, 1)
 	assert.Equal(t, hookDefault.ID, hooks[0].ID)
 }
+
+func TestSystemOrDefaultWebhookByID(t *testing.T) {
+	require.NoError(t, prepareWebhookTestData())
+	hook := unittest.AssertExistsAndLoadBean(t, &Webhook{URL: "https://www.example.com/system"})
+
+	for _, id := range []int64{0, unittest.NonexistentID} {
+		_, err := GetSystemOrDefaultWebhook(t.Context(), id)
+		assert.True(t, IsErrWebhookNotExist(err))
+		assert.True(t, IsErrWebhookNotExist(DeleteDefaultSystemWebhook(t.Context(), id)))
+	}
+
+	found, err := GetSystemOrDefaultWebhook(t.Context(), hook.ID)
+	require.NoError(t, err)
+	assert.Equal(t, hook.URL, found.URL)
+	require.NoError(t, DeleteDefaultSystemWebhook(t.Context(), hook.ID))
+	unittest.AssertNotExistsBean(t, &Webhook{ID: hook.ID})
+	unittest.AssertExistsAndLoadBean(t, &Webhook{URL: "https://www.example.com/default"})
+}
