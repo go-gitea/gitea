@@ -4,6 +4,7 @@
 package cron
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,7 +20,8 @@ import (
 func TestDocumentedOptions(t *testing.T) {
 	defer test.MockVariableValue(&setting.CfgProvider)()
 	defer test.MockVariableValue(&setting.StartupProblems, nil)()
-	defer test.MockVariableValue(&setting.AppWorkPath, "/work-path")()
+	workPath := t.TempDir()
+	defer test.MockVariableValue(&setting.AppWorkPath, workPath)()
 
 	example, sections := map[string]string{}, ""
 	section := "DEFAULT"
@@ -59,7 +61,7 @@ func TestDocumentedOptions(t *testing.T) {
 		assert.True(t, ok, "[%s].%s is missing in app.example.ini", opt.Section, opt.Key)
 		isSample := strings.HasPrefix(opt.Section, "markup.") || strings.HasPrefix(opt.Section, "storage.")
 		if value != "" && !isSample {
-			assert.Equal(t, strings.TrimSuffix(value, ","), strings.TrimPrefix(opt.Default, "/work-path/"), "default value of [%s].%s", opt.Section, opt.Key)
+			assert.Equal(t, strings.TrimSuffix(value, ","), strings.TrimPrefix(filepath.ToSlash(opt.Default), filepath.ToSlash(workPath)+"/"), "default value of [%s].%s", opt.Section, opt.Key)
 		}
 	}
 }
