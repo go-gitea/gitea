@@ -27,6 +27,12 @@ func TestDiff(t *testing.T) {
 			expected: blockChanged + `<p>The quick <del ` + del + `>brown</del><ins ` + add + `>red</ins> fox needs Go <del ` + del + `>1.24</del><ins ` + add + `>1.25</ins> or newer.</p></div>`,
 		},
 		{
+			name:     "words in Chinese and Japanese text",
+			old:      "<p>使用Git在2024年12月发布</p><p>このハ\u3099スを使います</p><p>サーバーURLを変更</p>",
+			new:      "<p>使用Git在2024年11月发布</p><p>このハ\u309aスを使います</p><p>サーバーAPIを変更</p>",
+			expected: blockChanged + `<p>使用Git在2024年<del ` + del + `>12</del><ins ` + add + `>11</ins>月发布</p></div>` + blockChanged + `<p>この<del ` + del + ">ハ\u3099</del><ins " + add + ">ハ\u309a</ins>スを使います</p></div>" + blockChanged + `<p>サーバー<del ` + del + `>URL</del><ins ` + add + `>API</ins>を変更</p></div>`,
+		},
+		{
 			name:     "reflowed text is unchanged",
 			old:      "<p>one two\nthree</p>",
 			new:      "<p>one\ntwo three</p>",

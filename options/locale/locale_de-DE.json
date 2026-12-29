@@ -2347,7 +2347,6 @@
   "repo.settings.transfer_in_progress": "Es gibt derzeit eine laufende Übertragung. Bitte brich diese ab, wenn du dieses Repository an einen anderen Benutzer übertragen möchtest.",
   "repo.settings.transfer_notices_1": "– Du wirst keinen Zugriff mehr haben, wenn der neue Besitzer ein individueller Benutzer ist.",
   "repo.settings.transfer_notices_2": "– Du wirst weiterhin Zugriff haben, wenn der neue Besitzer eine Organisation ist und du einer der Besitzer bist.",
-  "repo.settings.transfer_notices_3": "- Wenn das Repository privat ist und an einen einzelnen Benutzer übertragen wird, wird sichergestellt, dass der Benutzer mindestens Leserechte hat (die Berechtigungen werden gegebenenfalls geändert).",
   "repo.settings.transfer_notices_4": "- Wenn das Repository einer Organisation gehört und du es an eine andere Organisation oder eine andere Person überträgst, verlierst du die Verlinkungen zwischen den Issues des Repositorys und dem Projektboard der Organisation.",
   "repo.settings.transfer_owner": "Neuer Besitzer",
   "repo.settings.transfer_perform": "Übertragung durchführen",
