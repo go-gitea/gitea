@@ -49,9 +49,6 @@ func GetLanguageStats(ctx context.Context, repo *git.Repository, commitID string
 	// by default we will only count the sizes of programming languages or markup languages
 	// unless they are explicitly set using linguist-language
 	includedLanguage := map[string]bool{}
-	// or if there's only one language in the repository
-	firstExcludedLanguage := ""
-	firstExcludedLanguageSize := int64(0)
 
 	for _, f := range entries {
 		select {
@@ -173,15 +170,7 @@ func GetLanguageStats(ctx context.Context, repo *git.Repository, commitID string
 		}
 		if included || isDetectable.ValueOrDefault(false) {
 			sizes[language] += f.GetSize(ctx, repo)
-		} else if len(sizes) == 0 && (firstExcludedLanguage == "" || firstExcludedLanguage == language) {
-			firstExcludedLanguage = language
-			firstExcludedLanguageSize += f.GetSize(ctx, repo)
 		}
-	}
-
-	// If there are no included languages add the first excluded language
-	if len(sizes) == 0 && firstExcludedLanguage != "" {
-		sizes[firstExcludedLanguage] = firstExcludedLanguageSize
 	}
 
 	return mergeLanguageStats(sizes), nil
