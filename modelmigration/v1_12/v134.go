@@ -74,7 +74,7 @@ func RefixMergeBase(ctx context.Context, x base.EngineMigration) error {
 				continue
 			}
 
-			gitRepo := base.LocalCodeGitRepo(baseRepo.OwnerName, baseRepo.Name)
+			gitRepo := base.LegacyCodeGitRepo(baseRepo.OwnerName, baseRepo.Name)
 			gitRefName := fmt.Sprintf("refs/pull/%d/head", pr.Index)
 
 			parentsString, _, err := gitcmd.NewCommand("rev-list", "--parents", "-n", "1").AddDynamicArguments(pr.MergedCommitID).WithRepo(gitRepo).RunStdString(ctx)

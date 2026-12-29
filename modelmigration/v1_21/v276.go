@@ -157,7 +157,7 @@ func migratePushMirrors(ctx context.Context, x base.EngineMigration) error {
 }
 
 func getRemoteAddress(ctx context.Context, ownerName, repoName, remoteName string) (string, error) {
-	repo := base.LocalCodeGitRepo(ownerName, repoName)
+	repo := base.LegacyCodeGitRepo(ownerName, repoName)
 	if exist, _ := git.IsRepositoryExist(ctx, repo); !exist {
 		return "", nil
 	}

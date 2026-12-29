@@ -36,7 +36,7 @@ func SetLegacyWikiFileTitleFormat(ctx context.Context, x base.EngineMigration) e
 				return err
 			}
 
-			wiki := base.LocalWikiGitRepo(repo.OwnerName, repo.Name)
+			wiki := base.LegacyWikiGitRepo(repo.OwnerName, repo.Name)
 			exists, err := git.IsRepositoryExist(ctx, wiki)
 			if err != nil {
 				return fmt.Errorf("check wiki repository %d: %w", repo.ID, err)

@@ -49,7 +49,7 @@ func TestSetLegacyWikiFileTitleFormat(t *testing.T) {
 	})
 	require.NoError(t, err)
 	for _, name := range []string{"legacy", "configured"} {
-		require.NoError(t, os.MkdirAll(gitrepo.RepoLocalPath(base.LocalWikiGitRepo("owner", name)), 0o755))
+		require.NoError(t, os.MkdirAll(gitrepo.RepoLocalPath(base.LegacyWikiGitRepo("owner", name)), 0o755))
 	}
 
 	require.NoError(t, SetLegacyWikiFileTitleFormat(t.Context(), x))
