@@ -9,23 +9,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"net/url"
 
 	"gitea.dev/modules/setting"
+
+	"modernc.org/sqlite"
 )
 
 // BackupSQLiteDatabase writes a consistent snapshot of the open SQLite
-// database to dstPath. sqlite3_serialize reads the engine's own connection,
-// including frames that connection has not checkpointed. A second connection,
-// including sqlite3_backup of a newly opened file, sees a different database
-// and can miss those frames. Copying the main file after
+// database to dstPath. sqlite.Backup.Step uses sqlite3_backup on the engine's
+// own connection, so the snapshot includes WAL frames that connection has not
+// checkpointed. Opening the database file again sees a different connection
+// and can miss those frames. Copying the file after
 // PRAGMA wal_checkpoint(TRUNCATE) also drops frames another connection still
-// holds in the WAL. The result is a complete database file, so restoring it
-// does not depend on SQL functions such as unistr() that older sqlite3
-// shells do not provide.
-//
-// modernc.org/sqlite implements Serialize on its connection, but that type is
-// not exported. The method is matched structurally through database/sql.
+// holds. The result is a complete database file, so restoring it does not
+// depend on SQL functions such as unistr() that older sqlite3 shells do not
+// provide.
 func BackupSQLiteDatabase(ctx context.Context, dstPath string) error {
 	if xormEngine == nil {
 		return errors.New("database engine is not initialized")
@@ -40,30 +39,30 @@ func BackupSQLiteDatabase(ctx context.Context, dstPath string) error {
 	}
 	defer conn.Close()
 
-	var snapshot []byte
 	if err := conn.Raw(func(driverConn any) error {
-		source, ok := driverConn.(sqliteSerializeConn)
+		source, ok := driverConn.(sqliteBackupConn)
 		if !ok {
 			return errors.New("sqlite backup requires the modernc.org/sqlite driver")
 		}
-		var serializeErr error
-		snapshot, serializeErr = source.Serialize()
-		return serializeErr
+		backup, err := source.NewBackup("file:" + url.PathEscape(dstPath))
+		if err != nil {
+			return err
+		}
+		defer backup.Finish()
+		// Step(-1) copies every remaining page. false means SQLITE_DONE.
+		if _, err := backup.Step(-1); err != nil {
+			return err
+		}
+		return nil
 	}); err != nil {
-		return fmt.Errorf("BackupSQLiteDatabase: %w", err)
-	}
-	if len(snapshot) == 0 {
-		return errors.New("BackupSQLiteDatabase: sqlite snapshot is empty")
-	}
-	if err := os.WriteFile(dstPath, snapshot, 0o600); err != nil {
 		return fmt.Errorf("BackupSQLiteDatabase: %w", err)
 	}
 	return nil
 }
 
-// sqliteSerializeConn is the part of modernc.org/sqlite's unexported connection
-// used by database/sql. The concrete type is not part of the driver's public
-// API, so this is a structural match of Serialize.
-type sqliteSerializeConn interface {
-	Serialize() ([]byte, error)
+// sqliteBackupConn is the public backup entry on modernc.org/sqlite.Conn.
+// database/sql exposes that connection only through Raw, so the method is
+// matched structurally.
+type sqliteBackupConn interface {
+	NewBackup(dstURI string) (*sqlite.Backup, error)
 }
