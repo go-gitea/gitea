@@ -50,7 +50,7 @@ func GetDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool
 	return getDiffTree(ctx, gitRepo, useMergeBase, baseSha, headSha, nil, nil)
 }
 
-func getDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string, whitespace gitcmd.TrustedCmdArgs, review *DiffReview) (*DiffTree, error) {
+func getDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string, whitespace gitcmd.TrustedCmdArgs, visit func(*DiffTreeRecord) bool) (*DiffTree, error) {
 	useMergeBase, baseCommitID, headCommitID, err := validateGitDiffTreeArguments(ctx, gitRepo, useMergeBase, baseSha, headSha)
 	if err != nil {
 		return nil, err
@@ -75,14 +75,12 @@ func getDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool
 		if err != nil {
 			return err
 		}
-		if review != nil {
-			review.apply(record)
-		}
+		needMore := visit != nil && visit(record)
 		size += len(record.BasePath) + len(record.HeadPath)*(1+strings.Count(record.HeadPath, "/"))
 		if len(diffTree.Files) >= maxDiffTreeFiles || size > maxDiffTreeSize {
 			diffTree.IsTruncated = true
 			// A truncated sidebar does not limit which files can be reviewed.
-			if review != nil && (len(review.rendered) != 0 || len(review.byPath) != 0) {
+			if needMore {
 				return nil
 			}
 			return ctx.CancelPipeline(nil)
@@ -106,7 +104,7 @@ func validateGitDiffTreeArguments(ctx context.Context, gitRepo *git.Repository, 
 	// if the head commit doesn't exist its and error
 	headCommit, err := gitRepo.GetCommit(ctx, headSha)
 	if err != nil {
-		return false, "", "", fmt.Errorf("failed to get commit headSha: %v", err)
+		return false, "", "", fmt.Errorf("failed to get commit headSha: %w", err)
 	}
 	headCommitID := headCommit.ID.String()
 

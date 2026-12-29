@@ -762,7 +762,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 
 	var review *gitdiff.DiffReview
 	if ctx.IsSigned && isShowAllCommits {
-		viewed, err := pull_model.GetViewedFiles(ctx, ctx.Doer.ID, pull.ID)
+		viewed, err := gitdiff.GetViewedFiles(ctx, gitRepo, issue, ctx.Doer.ID, prCompareInfo.BaseCommitID)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
 	"gitea.dev/models/unittest"
@@ -1074,6 +1076,71 @@ func TestHighlightCodeLines(t *testing.T) {
 		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 2}}, "/*\ninside\n*/\n")
 		assert.Equal(t, map[int]template.HTML{1: `<span class="cm">inside` + "\n</span>"}, ret)
 	})
+}
+
+func TestLegacyViewedFiles(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo, err := git.ForceFastImportWithInit(ctx, t.TempDir(), []git.FastImportCommand{
+		{Ref: "refs/heads/base", Files: []git.FastImportFile{{Path: "a", Content: "old"}}},
+		{Ref: "refs/heads/feature", From: ":1", Files: []git.FastImportFile{{Path: "a", Content: "reviewed"}, {Path: "b", Content: "new"}}},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(ctx, repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	baseTip, err := gitRepo.GetRefCommitID(ctx, "refs/heads/base")
+	require.NoError(t, err)
+	head, err := gitRepo.GetRefCommitID(ctx, "refs/heads/feature")
+	require.NoError(t, err)
+	pr := &issues_model.PullRequest{ID: 7, BaseRepoID: 1, BaseBranch: "legacy-base"}
+	issue := &issues_model.Issue{ID: 99, CreatedUnix: 20, PullRequest: pr}
+	_, err = db.GetEngine(ctx).NoAutoTime().Insert(&git_model.Branch{RepoID: 1, Name: pr.BaseBranch, CommitID: baseTip, UpdatedUnix: 10})
+	require.NoError(t, err)
+	_, err = db.GetEngine(ctx).NoAutoTime().Insert(&pull_model.ReviewState{
+		UserID: 2, PullID: pr.ID, CommitSHA: baseTip, UpdatedUnix: 30,
+		UpdatedFiles: map[string]pull_model.ViewedState{"b": pull_model.Viewed},
+	})
+	require.NoError(t, err)
+	legacy := &pull_model.ReviewState{UserID: 2, PullID: pr.ID, CommitSHA: head, UpdatedFiles: map[string]pull_model.ViewedState{
+		"a": pull_model.Viewed, "b": pull_model.Unviewed, "gone": pull_model.Viewed,
+	}}
+	require.NoError(t, db.Insert(ctx, legacy))
+	files, err := GetViewedFiles(ctx, gitRepo, issue, 2, baseTip)
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	assert.Equal(t, "a", files[0].Path)
+	assert.Equal(t, legacy.UpdatedUnix, files[0].UpdatedUnix)
+	review := NewDiffReview(&Diff{}, files)
+	_, err = GetPullDiffTree(ctx, gitRepo, &DiffCommonOptions{BeforeCommitID: baseTip, AfterCommitID: head}, review)
+	require.NoError(t, err)
+	assert.Equal(t, pull_model.Viewed, review.ViewedFiles["a"])
+
+	require.NoError(t, pull_model.SetFileViewed(ctx, files[0], false))
+	require.NoError(t, legacy.Migrate(ctx, files)) // concurrent request with a stale snapshot
+	pending, err := pull_model.GetLegacyReview(ctx, 2, pr.ID)
+	require.NoError(t, err)
+	assert.Nil(t, pending)
+	files, err = GetViewedFiles(ctx, gitRepo, issue, 2, baseTip)
+	require.NoError(t, err)
+	assert.Empty(t, files)
+
+	legacy.ID, legacy.UserID = 0, 3
+	require.NoError(t, db.Insert(ctx, legacy))
+	issue.CreatedUnix = 5 // the base branch moved after this PR was opened
+	files, err = GetViewedFiles(ctx, gitRepo, issue, 3, baseTip)
+	require.NoError(t, err)
+	assert.Empty(t, files)
+
+	issue.CreatedUnix = 20
+	legacy.ID, legacy.UserID = 0, 4
+	require.NoError(t, db.Insert(ctx, legacy))
+	require.NoError(t, db.Insert(ctx, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeChangeTargetBranch}))
+	files, err = GetViewedFiles(ctx, gitRepo, issue, 4, baseTip)
+	require.NoError(t, err)
+	assert.Empty(t, files)
+	retained := unittest.AssertExistsAndLoadBean(t, &pull_model.ReviewState{ID: legacy.ID})
+	assert.Equal(t, legacy.UpdatedFiles, retained.UpdatedFiles)
 }
 
 func TestDiffReviewAfterRebase(t *testing.T) {
