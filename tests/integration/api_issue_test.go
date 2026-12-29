@@ -24,9 +24,11 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIIssueTemplateList(t *testing.T) {
@@ -221,6 +223,9 @@ func testAPICreateIssue(t *testing.T) {
 	assert.Equal(t, repoBefore.NumIssues+1, repoAfter.NumIssues)
 	assert.Equal(t, repoBefore.NumClosedIssues, repoAfter.NumClosedIssues)
 
+	req = NewRequestWithJSON(t, "POST", urlStr, &api.CreateIssueOption{Title: "   "}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
+
 	user34 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 34})
 	req = NewRequestWithJSON(t, "POST", urlStr, &api.CreateIssueOption{
 		Title: title,
@@ -301,7 +306,7 @@ func testAPIEditIssue(t *testing.T) {
 		RemoveDeadline: &removeDeadline,
 		Milestone:      &milestone,
 		Body:           &body,
-		Title:          title,
+		Title:          " " + title + " ",
 
 		// ToDo change more
 	}).AddTokenAuth(token)
@@ -400,7 +405,7 @@ func testAPIIssueCloseReason(t *testing.T) {
 
 func testAPISearchIssues(t *testing.T) {
 	defer test.MockVariableValue(&setting.API.DefaultPagingNum, 20)()
-	expectedIssueCount := 20 // 20 is from the fixtures
+	expectedIssueCount := 17 // 17 is from the fixtures
 
 	link, _ := url.Parse("/api/v1/repos/issues/search")
 	token := getUserToken(t, "user1", auth_model.AccessTokenScopeReadIssue)
@@ -417,7 +422,7 @@ func testAPISearchIssues(t *testing.T) {
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(publicOnlyToken)
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
-	assert.Len(t, apiIssues, 15) // 15 public issues
+	assert.Len(t, apiIssues, 13) // 13 public issues
 
 	since := "2000-01-01T00:50:01+00:00" // 946687801
 	before := time.Unix(999307200, 0).Format(time.RFC3339)
@@ -427,7 +432,7 @@ func testAPISearchIssues(t *testing.T) {
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
-	assert.Len(t, apiIssues, 11)
+	assert.Len(t, apiIssues, 8)
 	query.Del("since")
 	query.Del("before")
 
@@ -443,16 +448,16 @@ func testAPISearchIssues(t *testing.T) {
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
-	assert.Equal(t, "22", resp.Header().Get("X-Total-Count"))
-	assert.Len(t, apiIssues, 20)
+	assert.Equal(t, "21", resp.Header().Get("X-Total-Count"))
+	assert.Len(t, apiIssues, 18)
 
 	query.Add("limit", "10")
 	link.RawQuery = query.Encode()
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
-	assert.Equal(t, "22", resp.Header().Get("X-Total-Count"))
-	assert.Len(t, apiIssues, 10)
+	assert.Equal(t, "21", resp.Header().Get("X-Total-Count"))
+	assert.Len(t, apiIssues, 9)
 
 	query = url.Values{"assigned": {"true"}, "state": {"all"}}
 	link.RawQuery = query.Encode()
@@ -480,7 +485,7 @@ func testAPISearchIssues(t *testing.T) {
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
-	assert.Len(t, apiIssues, 8)
+	assert.Len(t, apiIssues, 7)
 
 	query = url.Values{"owner": {"org3"}} // organization
 	link.RawQuery = query.Encode()
@@ -515,19 +520,19 @@ func testAPISearchIssues(t *testing.T) {
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
-	assert.Len(t, apiIssues, 9)
+	assert.Len(t, apiIssues, 7)
 
 	query = url.Values{"created_by": {"user2"}, "type": {"pulls"}} // prs created by user2
 	link.RawQuery = query.Encode()
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
-	assert.Len(t, apiIssues, 3)
+	assert.Len(t, apiIssues, 2)
 }
 
 func testAPISearchIssuesWithLabels(t *testing.T) {
 	// as this API was used in the frontend, it uses UI page size
-	expectedIssueCount := min(20, setting.UI.IssuePagingNum) // 20 is from the fixtures
+	expectedIssueCount := min(17, setting.UI.IssuePagingNum) // 17 is from the fixtures
 
 	link, _ := url.Parse("/api/v1/repos/issues/search")
 	token := getUserToken(t, "user1", auth_model.AccessTokenScopeReadIssue)
@@ -672,7 +677,7 @@ func testAPIIssueAssignees(t *testing.T) {
 			AddTokenAuth(token)
 		resp := MakeRequest(t, req, http.StatusUnprocessableEntity)
 		apiErr := DecodeJSON(t, resp, &api.APIError{})
-		assert.Equal(t, "user does not exist [name: does-not-exist]", apiErr.Message)
+		assert.Equal(t, `user does not exist [name: "does-not-exist"]`, apiErr.Message)
 	})
 
 	t.Run("OrganizationAssignee", func(t *testing.T) {
@@ -809,4 +814,22 @@ func TestAPIArchivedRepoMutations(t *testing.T) {
 			MakeRequest(t, NewRequest(t, method, "/api/v1/repos/user2/repo1"+path).AddTokenAuth(token), status)
 		})
 	}
+}
+
+func TestAPISearchIssuesAfterOwnerVisibilityChange(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	assertFound := func(visibility api.VisibleType, found bool) {
+		require.NoError(t, user_service.UpdateUser(t.Context(), owner, &user_service.UpdateOptions{Visibility: optional.Some(visibility)}))
+		// Elasticsearch only finds the updated issues after its next refresh
+		assert.Eventually(t, func() bool {
+			resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/issues/search?state=all&q=issue1"), http.StatusOK)
+			return (resp.Header().Get("X-Total-Count") != "0") == found
+		}, 10*time.Second, 100*time.Millisecond, "visibility %s", visibility)
+	}
+	defer assertFound(api.VisibleTypePublic, true)
+	assertFound(api.VisibleTypePrivate, false)
+	assertFound(api.VisibleTypePublic, true)
+	assertFound(api.VisibleTypePrivate, false)
 }

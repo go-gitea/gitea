@@ -280,13 +280,14 @@ func TestAPICreateRelease(t *testing.T) {
 
 			if scenario == "InvalidTarget" {
 				urlStr := fmt.Sprintf("/api/v1/repos/%s/%s/releases", owner.Name, repo.Name)
-				req := NewRequestWithJSON(t, "POST", urlStr, &api.CreateReleaseOption{
-					TagName: "i-point-to-an-invalid-target",
-					Title:   "Invalid Target",
-					Target:  "invalid-target",
-				}).AddTokenAuth(token)
-
-				MakeRequest(t, req, http.StatusNotFound)
+				for _, target := range []string{"invalid-target", "refs/pull/2/head"} {
+					req := NewRequestWithJSON(t, "POST", urlStr, &api.CreateReleaseOption{
+						TagName: "i-point-to-an-invalid-target",
+						Title:   "Invalid Target",
+						Target:  target,
+					}).AddTokenAuth(token)
+					MakeRequest(t, req, http.StatusNotFound)
+				}
 			} else {
 				createNewReleaseUsingAPI(t, token, owner, repo, "v0.0.1", "", "v0.0.1", "test")
 			}
@@ -337,8 +338,11 @@ func testAPIGetDraftReleaseByTag(t *testing.T) {
 	req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/releases/tags/%s", owner.Name, repo.Name, tag))
 	MakeRequest(t, req, http.StatusNotFound)
 
-	// user 40 should be able to get draft release because he has write access to the repository
-	token := getUserToken(t, "user40", auth_model.AccessTokenScopeReadRepository)
+	readToken := getUserToken(t, "user40", auth_model.AccessTokenScopeReadRepository)
+	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/releases/tags/%s", owner.Name, repo.Name, tag)).AddTokenAuth(readToken)
+	MakeRequest(t, req, http.StatusNotFound)
+
+	token := getUserToken(t, "user40", auth_model.AccessTokenScopeWriteRepository)
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/releases/tags/%s", owner.Name, repo.Name, tag)).AddTokenAuth(token)
 	resp := MakeRequest(t, req, http.StatusOK)
 	release := DecodeJSON(t, resp, &api.Release{})
@@ -353,7 +357,7 @@ func testAPIGetDraftReleaseByTag(t *testing.T) {
 	MakeRequest(t, req, http.StatusNotFound)
 
 	// user 2 should be able to get draft release because he is the publisher
-	user2Token := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
+	user2Token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/releases/tags/%s", owner.Name, repo.Name, tag)).AddTokenAuth(user2Token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	release = DecodeJSON(t, resp, &api.Release{})

@@ -69,6 +69,10 @@ func init() {
 	db.RegisterModel(new(ActionTask))
 }
 
+func (task *ActionTask) Duration() time.Duration {
+	return calculateDuration(task.Started, task.Stopped, task.Status, task.Updated)
+}
+
 func (task *ActionTask) IsStopped() bool {
 	return task.Stopped > 0
 }
@@ -404,38 +408,39 @@ func runnerStillServes(ctx context.Context, runner *ActionRunner, job *ActionRun
 }
 
 // ReleaseTaskForRunner reverts a freshly-claimed but undelivered task: it deletes
-// the task together with its steps and returns the job to the waiting queue. It is
+// the task together with its steps and moves the job to nextStatus. It is
 // used when assembling the runner response fails after the job was already claimed,
 // so the job is not stranded in running state with no runner ever executing it.
-func ReleaseTaskForRunner(ctx context.Context, task *ActionTask) error {
-	return db.WithTx(ctx, func(ctx context.Context) error {
+func ReleaseTaskForRunner(ctx context.Context, task *ActionTask, nextStatus Status) (*ActionRunJob, error) {
+	return db.WithTx2(ctx, func(ctx context.Context) (*ActionRunJob, error) {
 		e := db.GetEngine(ctx)
 
 		job, err := GetRunJobByRepoAndID(ctx, task.RepoID, task.JobID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
-		job.Status = StatusWaiting
+		job.Status = nextStatus
 		job.Started = 0
+		job.Stopped = util.Iif(nextStatus.IsDone(), timeutil.TimeStampNow(), 0)
 		job.TaskID = 0
 		// Guard on task_id and status so we only release while the job still
 		// references this task and has not progressed past running.
-		n, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": task.ID, "status": StatusRunning}, "status", "started", "task_id")
+		n, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": task.ID, "status": StatusRunning}, "status", "started", "stopped", "task_id")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if n != 1 {
-			return fmt.Errorf("release task %d: job %d no longer references it", task.ID, task.JobID)
+			return nil, fmt.Errorf("release task %d: job %d no longer references it", task.ID, task.JobID)
 		}
 
 		if _, err := e.Delete(&ActionTaskStep{TaskID: task.ID}); err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := e.ID(task.ID).Delete(&ActionTask{}); err != nil {
-			return err
+			return nil, err
 		}
-		return nil
+		return job, nil
 	})
 }
 
@@ -453,11 +458,11 @@ func UpdateTask(ctx context.Context, task *ActionTask, cols ...string) error {
 	return err
 }
 
-func getRunIDByTaskID(ctx context.Context, taskID int64) (runID int64, _ error) {
+func getRunIDByRunnerTask(ctx context.Context, runnerID, taskID int64) (runID int64, _ error) {
 	if has, err := db.GetEngine(ctx).Cols("action_run_job.run_id").
 		Table("action_task").
 		Join("INNER", "action_run_job", "action_run_job.id = action_task.job_id").
-		Where(builder.Eq{"action_task.id": taskID}).Get(&runID); err != nil {
+		Where(builder.Eq{"action_task.id": taskID, "action_task.runner_id": runnerID}).Get(&runID); err != nil {
 		return runID, err
 	} else if !has {
 		return runID, util.ErrNotExist
@@ -465,10 +470,10 @@ func getRunIDByTaskID(ctx context.Context, taskID int64) (runID int64, _ error) 
 	return runID, nil
 }
 
-// UpdateTaskByState updates the task by the state.
+// UpdateTaskByState stores the outputs and then updates the task by the state, so that no dependent job starts without them.
 // It will always update the task if the state is not final, even there is no change.
 // So it will update ActionTask.Updated to avoid the task being judged as a zombie task.
-func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.TaskState) (*ActionTask, error) {
+func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.TaskState, outputs map[string]string) (*ActionTask, error) {
 	stepStates := map[int64]*runnerv1.StepState{}
 	for _, v := range state.Steps {
 		stepStates[v.Id] = v
@@ -482,7 +487,7 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 	// Only one request can update the task because the final state needs to be calculated with all job states.
 	// Otherwise, concurrent requests with transaction will make the SQL read stale job state and result in wrong final state.
 	taskID := state.Id
-	runID, err := getRunIDByTaskID(ctx, taskID)
+	runID, err := getRunIDByRunnerTask(ctx, runnerID, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -492,8 +497,6 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 			return err
 		} else if !has {
 			return util.ErrNotExist
-		} else if runnerID != task.RunnerID {
-			return errors.New("invalid runner for task")
 		}
 
 		if task.Status.IsDone() {
@@ -549,6 +552,7 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 		return nil
 	}
 	err = globallock.LockAndDo(ctx, fmt.Sprintf("UpdateTaskByState-run-%d", runID), func(ctx context.Context) error {
+		insertTaskOutputs(ctx, taskID, outputs) // not in the transaction, an output the database refuses must not undo the state
 		// A half-written report leaves the task done with a running job, which no retry repairs.
 		return db.WithTx(ctx, applyState)
 	})

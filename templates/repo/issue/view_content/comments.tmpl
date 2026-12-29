@@ -16,6 +16,7 @@
 		38 = COMMENT_TYPE_CHANGE_TIME_ESTIMATE, 39 = PR_ADDED_TO_MERGE_QUEUE, 40 = PR_REMOVED_FROM_MERGE_QUEUE,
 		41 = MARKED_AS_DUPLICATE, 42 = UNMARKED_AS_DUPLICATE -->
 		{{if eq .Type 0}}
+			{{$canEditContent := call $.CanEditComment $comment}}
 			<div class="timeline-item comment" id="{{.HashTag}}">
 			{{if .OriginalAuthor}}
 				<span class="timeline-avatar">
@@ -54,11 +55,11 @@
 						</div>
 						<div class="comment-header-right">
 							{{template "repo/issue/view_content/show_role" dict "ShowRole" .ShowRole}}
-							{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentItem" $comment}}
+							{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentItem" $comment "ConvContentCanEdit" $canEditContent}}
 						</div>
 					</div>
 					<div class="ui attached segment comment-body" role="article">
-						<div class="render-content markup" {{if or $.Permission.IsAdmin $.HasIssuesOrPullsWritePermission (and $.IsSigned (eq $.SignedUserID .PosterID))}}data-can-edit="true"{{end}}>
+						<div class="render-content markup" {{if $canEditContent}}data-can-edit="true"{{end}}>
 							{{if .RenderedContent}}
 								{{.RenderedContent}}
 							{{else}}
@@ -401,6 +402,7 @@
 					</span>
 				</div>
 				{{if or .Content .Attachments}}
+				{{$canEditContent := call $.CanEditComment $comment}}
 				<div class="timeline-item comment">
 					<div class="content comment-container">
 						<div class="comment-header avatar-content-left-arrow">
@@ -428,12 +430,12 @@
 							<div class="comment-header-right">
 								{{template "repo/issue/view_content/show_role" dict "ShowRole" .ShowRole}}
 								{{if not $.Repository.IsArchived}}
-									{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "pull_review" "ConvContentItem" $comment}}
+									{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "pull_review" "ConvContentItem" $comment "ConvContentCanEdit" $canEditContent}}
 								{{end}}
 							</div>
 						</div>
 						<div class="ui attached segment comment-body">
-							<div class="render-content markup" {{if or $.Permission.IsAdmin $.HasIssuesOrPullsWritePermission (and $.IsSigned (eq $.SignedUserID .PosterID))}}data-can-edit="true"{{end}}>
+							<div class="render-content markup" {{if $canEditContent}}data-can-edit="true"{{end}}>
 								{{if .RenderedContent}}
 									{{.RenderedContent}}
 								{{else}}
@@ -459,7 +461,9 @@
 				<div class="timeline-item event code-comments-list">
 					{{range $filename, $lines := .Review.CodeComments}}
 						{{range $line, $comms := $lines}}
-							{{template "repo/issue/view_content/conversation" dict "comments" $comms}}
+							{{range $conversation := $comms.CodeConversations}}
+								{{template "repo/issue/view_content/conversation" dict "comments" $conversation}}
+							{{end}}
 						{{end}}
 					{{end}}
 				</div>

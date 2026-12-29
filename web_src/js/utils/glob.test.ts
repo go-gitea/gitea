@@ -98,6 +98,8 @@ function loadGlobGolangCases() {
     glob(true, '*//{,*.}example.com', 'https://www.example.com'),
     glob(true, '*//{,*.}example.com', 'http://example.com'),
     glob(false, '*//{,*.}example.com', 'http://example.com.net'),
+
+    glob(true, '.gitea/**', '.gitea/workflows/a\nb.yml', './'),
   ];
 }
 
@@ -111,7 +113,7 @@ test('GlobCompiler', () => {
   }
 
   const golangCases = loadGlobGolangCases();
-  expect(golangCases.length).toBe(60);
+  expect(golangCases.length).toBe(61);
   for (const c of golangCases) {
     const compiled = globCompile(c.pattern, c.separators);
     const msg = `pattern: ${c.pattern}, input: ${c.input}, separators: ${c.separators || '(none)'}, compiled: ${compiled.regexpPattern}`;

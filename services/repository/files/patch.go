@@ -50,6 +50,8 @@ type ApplyDiffPatchOptions struct {
 	Committer    *IdentityOptions
 	Dates        *CommitDateOptions
 	Signoff      bool
+	ForcePush    bool
+	DryRun       bool
 }
 
 // Validate validates the provided options
@@ -77,7 +79,7 @@ func (opts *ApplyDiffPatchOptions) Validate(ctx context.Context, repo *repo_mode
 		exist, err := git_model.IsBranchExist(ctx, repo.ID, opts.NewBranch)
 		if err != nil {
 			return err
-		} else if exist {
+		} else if exist && !opts.ForcePush {
 			return git_model.ErrBranchAlreadyExists{
 				BranchName: opts.NewBranch,
 			}
@@ -137,9 +139,6 @@ func gitPatchPrepare(ctx context.Context, repo *repo_model.Repository, gitRepo *
 	if err := t.Clone(ctx, opts.OldBranch, false); err != nil {
 		return nil, err
 	}
-	if err := t.SetDefaultIndex(ctx); err != nil {
-		return nil, err
-	}
 
 	// Get the commit of the original branch
 	commit, err := t.GetBranchCommit(ctx, opts.OldBranch)
@@ -178,20 +177,26 @@ func ApplyDiffPatch(ctx reqctx.RequestContext, repo *repo_model.Repository, doer
 	}
 	defer t.Close()
 
+	if err := t.SetDefaultIndex(ctx); err != nil {
+		return nil, err
+	}
 	if err := gitcmd.NewCommand("apply", "--index", "--recount", "--cached", "--ignore-whitespace", "--whitespace=fix", "--binary", "-3").
 		WithRepo(t.gitRepo).
 		WithStdinBytes(opts.Content).
 		RunWithStderr(ctx); err != nil {
 		return nil, fmt.Errorf("git apply error: %w", err)
 	}
-
-	return gitPatchCommitPush(ctx, t, repo, gitRepo, doer, opts)
-}
-
-func gitPatchCommitPush(ctx context.Context, t *TemporaryUploadRepository, repo *repo_model.Repository, gitRepo *git.Repository, doer *user_model.User, opts *ApplyDiffPatchOptions) (*structs.FileResponse, error) {
 	treeHash, err := t.WriteTree(ctx)
 	if err != nil {
 		return nil, err
+	}
+
+	return gitPatchCommitPush(ctx, t, repo, gitRepo, doer, treeHash, opts)
+}
+
+func gitPatchCommitPush(ctx context.Context, t *TemporaryUploadRepository, repo *repo_model.Repository, gitRepo *git.Repository, doer *user_model.User, treeHash string, opts *ApplyDiffPatchOptions) (*structs.FileResponse, error) {
+	if opts.DryRun {
+		return &structs.FileResponse{}, nil
 	}
 
 	commitOpts := &CommitTreeUserOptions{
@@ -214,7 +219,7 @@ func gitPatchCommitPush(ctx context.Context, t *TemporaryUploadRepository, repo 
 	}
 
 	// Then push this tree to NewBranch
-	if err := t.Push(ctx, doer, commitHash, opts.NewBranch, false); err != nil {
+	if err := t.Push(ctx, doer, commitHash, opts.NewBranch, opts.ForcePush); err != nil {
 		return nil, err
 	}
 

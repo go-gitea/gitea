@@ -139,7 +139,7 @@ func RetryMigrateTask(ctx context.Context, repoID int64) error {
 		log.Error("GetMigratingTask: %v", err)
 		return err
 	}
-	if migratingTask.Status == structs.TaskStatusQueued || migratingTask.Status == structs.TaskStatusRunning {
+	if migratingTask.Status != structs.TaskStatusFailed {
 		return nil
 	}
 

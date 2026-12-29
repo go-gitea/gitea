@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 )
@@ -38,7 +37,7 @@ func GetRawDiff(ctx context.Context, repo *Repository, commitID string, diffType
 // GetFileDiffCutAroundLine cuts the old or new part of the diff of a file around a specific line number
 func GetFileDiffCutAroundLine(
 	ctx context.Context, repo *Repository, startCommit, endCommit, treePath string,
-	line int64, old bool, numbersOfLine int,
+	line int64, old bool, numbersOfLine int, startLine int64,
 ) (ret string, retErr error) {
 	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, startCommit, endCommit, RawDiffNormal, treePath)
 	if err != nil {
@@ -47,10 +46,50 @@ func GetFileDiffCutAroundLine(
 	stdoutReader, stdoutClose := cmd.MakeStdoutPipe()
 	defer stdoutClose()
 	cmd.WithPipelineFunc(func(ctx gitcmd.Context) error {
-		ret, err = CutDiffAroundLine(stdoutReader, line, old, numbersOfLine)
+		ret, err = CutDiffAroundLine(stdoutReader, line, old, numbersOfLine, startLine)
 		return err
 	})
 	return ret, cmd.RunWithStderr(ctx)
+}
+
+type FileDiffHunk struct {
+	OldStart, OldCount int64
+	NewStart, NewCount int64
+}
+
+func parseFileDiffHunk(header string) FileDiffHunk {
+	number := func(field string) int64 {
+		value, _ := strconv.ParseInt(cmp.Or(field, "1"), 10, 64)
+		return value
+	}
+	fields := globalVars().hunkRegex.FindStringSubmatch(header)
+	if fields == nil {
+		return FileDiffHunk{}
+	}
+	return FileDiffHunk{OldStart: number(fields[1]), OldCount: number(fields[2]), NewStart: number(fields[3]), NewCount: number(fields[4])}
+}
+
+// GetFileDiffHunks returns the changes of a file without context, an addition starts at the old line that follows it
+func GetFileDiffHunks(ctx context.Context, repo *Repository, startCommit, endCommit, path string) ([]FileDiffHunk, error) {
+	cmd := gitcmd.NewCommand("diff", "--unified=0", "--text").WithRepo(repo).
+		AddDynamicArguments(startCommit, endCommit).AddDashesAndLiteralPaths(path)
+	stdout, closeStdout := cmd.MakeStdoutPipe()
+	defer closeStdout()
+	var hunks []FileDiffHunk
+	cmd.WithPipelineFunc(func(_ctx gitcmd.Context) error {
+		scanner := NewGitDiffScanner(stdout)
+		for scanner.Scan() {
+			if !strings.HasPrefix(scanner.Text(), "@@ ") {
+				continue
+			}
+			hunk := parseFileDiffHunk(scanner.Text())
+			hunk.OldStart += util.Iif[int64](hunk.OldCount == 0, 1, 0)
+			hunks = append(hunks, hunk)
+		}
+		return scanner.Err()
+	})
+	err := cmd.RunWithStderr(ctx)
+	return hunks, err
 }
 
 // getRepoRawDiffForFile returns an io.Reader for the diff results of file in given commit ID
@@ -105,30 +144,9 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 
 // ParseDiffHunkString parse the diff hunk content and return
 func ParseDiffHunkString(diffHunk string) (leftLine, leftHunk, rightLine, rightHunk int) {
-	ss := strings.Split(diffHunk, "@@")
-	ranges := strings.Split(ss[1][1:], " ")
-	leftRange := strings.Split(ranges[0], ",")
-	leftLine, _ = strconv.Atoi(leftRange[0][1:])
-	if len(leftRange) > 1 {
-		leftHunk, _ = strconv.Atoi(leftRange[1])
-	}
-	if len(ranges) > 1 {
-		rightRange := strings.Split(ranges[1], ",")
-		rightLine, _ = strconv.Atoi(rightRange[0])
-		if len(rightRange) > 1 {
-			rightHunk, _ = strconv.Atoi(rightRange[1])
-		}
-	} else {
-		log.Debug("Parse line number failed: %v", diffHunk)
-		rightLine = leftLine
-		rightHunk = leftHunk
-	}
-	if rightLine == 0 {
-		// FIXME: GIT-DIFF-CUT-BUG search this tag to see details
-		// this is only a hacky patch, the rightLine&rightHunk might still be incorrect in some cases.
-		rightLine++
-	}
-	return leftLine, leftHunk, rightLine, rightHunk
+	hunk := parseFileDiffHunk(diffHunk)
+	// patches stored before 28.3 can start at right line 0
+	return int(hunk.OldStart), int(hunk.OldCount), max(int(hunk.NewStart), 1), int(hunk.NewCount)
 }
 
 const cmdDiffHead = "diff --git "
@@ -137,18 +155,30 @@ func isHeader(lof string, inHunk bool) bool {
 	return strings.HasPrefix(lof, cmdDiffHead) || (!inHunk && (strings.HasPrefix(lof, "---") || strings.HasPrefix(lof, "+++")))
 }
 
+// NewGitDiffScanner cuts lines that don't fit into its buffer, see GIT-DIFF-PARSE-LONG-LINE
 func NewGitDiffScanner(r io.Reader) *bufio.Scanner {
-	// TODO: GIT-DIFF-PARSE-LONG-LINE: ideally it shouldn't use bufio.Scanner which has a limit.
-	// It will cause errors if a line is very long.
+	maxLineSize := max(512*1024, int(setting.UI.MaxDisplayFileSize/16))
 	scanner := bufio.NewScanner(r)
-	scanner.Buffer(nil, max(512*1024, int(setting.UI.MaxDisplayFileSize/16)))
+	scanner.Buffer(nil, maxLineSize)
+	inCutLine := false
+	scanner.Split(func(data []byte, atEOF bool) (advance int, line []byte, err error) {
+		advance, line, err = bufio.ScanLines(data, atEOF)
+		skip := inCutLine // the start of this line was already returned
+		if advance == 0 && len(data) >= maxLineSize {
+			advance, line, inCutLine = len(data), data, true
+		} else if advance > 0 {
+			inCutLine = false
+		}
+		return advance, util.Iif(skip, nil, line), err
+	})
 	return scanner
 }
 
 // CutDiffAroundLine cuts a diff of a file in way that only the given line + numberOfLine above it will be shown
 // it also recalculates hunks and adds the appropriate headers to the new diff.
 // Warning: Only one-file diffs are allowed.
-func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLine int) (string, error) {
+func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLine int, startLines ...int64) (string, error) {
+	startLine := util.OptionalArg(startLines)
 	if line == 0 || numbersOfLine == 0 {
 		// no line or num of lines => no diff
 		return "", nil
@@ -187,28 +217,13 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 			if len(hunk) > headerLines {
 				break
 			}
-			// A map with named groups of our regex to recognize them later more easily
-			submatches := globalVars().hunkRegex.FindStringSubmatch(lof)
-			groups := make(map[string]string)
-			for i, name := range globalVars().hunkRegex.SubexpNames() {
-				if i != 0 && name != "" {
-					groups[name] = submatches[i]
-				}
-			}
+			section := parseFileDiffHunk(lof)
 			if old {
-				begin, _ = strconv.ParseInt(groups["beginOld"], 10, 64)
-				end, _ = strconv.ParseInt(cmp.Or(groups["endOld"], "1"), 10, 64)
-				// init otherLine with begin of opposite side
-				otherLine, _ = strconv.ParseInt(groups["beginNew"], 10, 64)
+				begin, end, otherLine = section.OldStart, section.OldCount, section.NewStart
 			} else {
-				begin, _ = strconv.ParseInt(groups["beginNew"], 10, 64)
-				end, _ = strconv.ParseInt(cmp.Or(groups["endNew"], "1"), 10, 64)
-				// init otherLine with begin of opposite side
-				otherLine, _ = strconv.ParseInt(groups["beginOld"], 10, 64)
+				begin, end, otherLine = section.NewStart, section.NewCount, section.OldStart
 			}
-			end += begin // end is for real only the number of lines in hunk
-			// lof is between begin and end
-			if begin <= line && line < end {
+			if begin <= line && line < begin+end {
 				hunk = append(hunk, lof)
 				currentLine = begin
 				continue
@@ -246,7 +261,7 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 		return "", nil
 	}
 	// headerLines + hunkLine (1) = totalNonCodeLines
-	if len(hunk)-headerLines-1 <= numbersOfLine {
+	if startLine == 0 && len(hunk)-headerLines-1 <= numbersOfLine {
 		// No need to cut the hunk => return existing hunk
 		return strings.Join(hunk, "\n"), nil
 	}
@@ -262,7 +277,8 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 	start := len(hunk)
 	for count := 0; count < numbersOfLine && start > headerLines+1; {
 		start--
-		switch hunk[start][0] {
+		marker := hunk[start][0]
+		switch marker {
 		case '+':
 			newBegin--
 			newNumOfLines++
@@ -277,13 +293,11 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 			newNumOfLines++
 			oldNumOfLines++
 		}
+		if (startLine < 0 && marker != '+' && -oldBegin == startLine) || (startLine > 0 && marker != '-' && newBegin == startLine) {
+			break
+		}
 		count++
 	}
-
-	// "git diff" outputs "@@ -1 +1,3 @@" for "OLD" => "A\nB\nC"
-	// FIXME: GIT-DIFF-CUT-BUG But there is a bug in CutDiffAroundLine, then the "Patch" stored in the comment model becomes "@@ -1,1 +0,4 @@"
-	// It may generate incorrect results for difference cases, for example: delete 2 line add 1 line, delete 2 line add 2 line etc, need to double check.
-	// For example: "L1\nL2" => "A\nB", then the patch shows "L2" as line 1 on the left (deleted part)
 
 	// construct the new hunk header
 	hunk[headerLines] = fmt.Sprintf("@@ -%d,%d +%d,%d @@",
@@ -311,12 +325,4 @@ func GetAffectedFiles(ctx context.Context, repo *Repository, branchName, oldComm
 		oldCommitID = startCommitID
 	}
 	return getFilesChangedBetweenWithEnv(ctx, repo, oldCommitID, newCommitID, env)
-}
-
-// GetReverseRawDiff dumps the reverse diff results of repository in given commit ID to io.Writer.
-func GetReverseRawDiff(ctx context.Context, repo RepositoryFacade, commitID string, writer io.Writer) error {
-	return gitcmd.NewCommand("show", "--pretty=format:revert %H%n", "-R").
-		AddDynamicArguments(commitID).
-		WithStdoutCopy(writer).
-		WithRepo(repo).RunWithStderr(ctx)
 }

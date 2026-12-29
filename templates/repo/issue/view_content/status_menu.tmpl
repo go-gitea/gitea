@@ -26,7 +26,7 @@
 <dialog class="modal-dialog" id="duplicate-issue-modal" data-button-text="{{ctx.Locale.Tr "repo.issues.close_reason.duplicate_of" "{issue}"}}">
 	<div class="header">{{ctx.Locale.Tr "repo.issues.close_reason.duplicate"}}</div>
 	<div class="content">
-		<div class="ui fluid search selection dropdown custom" data-issue-id="{{.ID}}">
+		<div class="ui fluid search selection dropdown custom" data-query-url="{{.Link}}/duplicate/candidates?q={query}">
 			<input type="hidden">
 			{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 			<input type="text" class="search" aria-label="{{ctx.Locale.Tr "repo.issues.close_reason.duplicate_select"}}">

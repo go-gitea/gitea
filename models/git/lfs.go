@@ -6,11 +6,13 @@ package git
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -133,6 +135,22 @@ func GetLFSMetaObjectByOid(ctx context.Context, repoID int64, oid string) (*LFSM
 		return nil, ErrLFSObjectNotExist
 	}
 	return m, nil
+}
+
+// GetLFSMetaObjectsByOids returns the repository's LFSMetaObjects keyed by OID. Unknown OIDs are skipped.
+func GetLFSMetaObjectsByOids(ctx context.Context, repoID int64, oids []string) (map[string]*LFSMetaObject, error) {
+	uniqueOids := container.SetOf(oids...)
+	result := make(map[string]*LFSMetaObject, len(uniqueOids))
+	for chunk := range slices.Chunk(uniqueOids.Values(), db.DefaultMaxInSize) {
+		var metas []*LFSMetaObject
+		if err := db.GetEngine(ctx).Where("repository_id = ?", repoID).In("oid", chunk).Find(&metas); err != nil {
+			return nil, err
+		}
+		for _, m := range metas {
+			result[m.Oid] = m
+		}
+	}
+	return result, nil
 }
 
 // RemoveLFSMetaObjectByOid removes a LFSMetaObject entry from database by its OID.

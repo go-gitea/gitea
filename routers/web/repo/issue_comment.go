@@ -6,18 +6,12 @@ package repo
 import (
 	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
-	"strconv"
 
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
-	"gitea.dev/models/renderhelper"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -89,39 +83,6 @@ func NewComment(ctx *context.Context) {
 	if (ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull) || (ctx.IsSigned && issue.IsPoster(ctx.Doer.ID))) &&
 		(form.Status == "reopen" || form.Status == "close") &&
 		!(issue.IsPull && issue.PullRequest.HasMerged) {
-		// TODO: move the code to services package, don't make route handler logic so complex
-		// Duplication and conflict check should apply to reopen pull request.
-		var branchOtherUnmergedPR *issues_model.PullRequest
-		var err error
-		if form.Status == "reopen" && issue.IsPull {
-			pull := issue.PullRequest
-			branchOtherUnmergedPR, err = issues_model.GetUnmergedPullRequest(ctx, pull.HeadRepoID, pull.BaseRepoID, pull.HeadBranch, pull.BaseBranch, pull.Flow)
-			if err != nil {
-				if !issues_model.IsErrPullRequestNotExist(err) {
-					ctx.Flash.Error(ctx.Tr("repo.issues.dependency.pr_close_blocked"))
-				}
-			}
-
-			if branchOtherUnmergedPR != nil {
-				ctx.Flash.Error(ctx.Tr("repo.pulls.open_unmerged_pull_exists_link", htmlutil.HTMLFormat(`<a href="%s/pulls/%d">#%d</a>`, ctx.Repo.RepoLink, branchOtherUnmergedPR.Index, branchOtherUnmergedPR.Index)))
-			} else {
-				// sync ref of PR <refs/pulls/pr_index/head> in base repo for a reopened PR
-				if pull.Flow == issues_model.PullRequestFlowGithub {
-					if exist, _ := git_model.IsBranchExist(ctx, pull.HeadRepoID, pull.HeadBranch); !exist {
-						ctx.Flash.Error("The origin branch is delete, cannot reopen.")
-						return
-					}
-					if err := pull_service.PushToBaseRepo(ctx, pull); err != nil {
-						ctx.ServerErrorAuto(err)
-						return
-					}
-				}
-				// Regenerate patch and test conflict.
-				issue.PullRequest.HeadCommitID = ""
-				pull_service.StartPullRequestCheckImmediately(ctx, issue.PullRequest)
-			}
-		}
-
 		if form.Status == "close" && (!issue.IsClosed || form.StateReason != "") { // without a reason, the page was loaded before the issue got closed
 			if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, "", closeOpts); err != nil {
 				log.Error("CloseIssue: %v", err)
@@ -139,10 +100,15 @@ func NewComment(ctx *context.Context) {
 				}
 				log.Trace("Issue [%d] status changed to closed: %v", issue.ID, issue.IsClosed)
 			}
-		} else if form.Status == "reopen" && issue.IsClosed && branchOtherUnmergedPR == nil {
-			if err := issue_service.ReopenIssue(ctx, issue, ctx.Doer, ""); err != nil {
-				log.Error("ReopenIssue: %v", err)
-				ctx.Flash.Error("Unable to reopen.")
+		} else if form.Status == "reopen" && issue.IsClosed {
+			var err error
+			if issue.IsPull {
+				err = pull_service.ReopenPullRequest(ctx, issue, ctx.Doer)
+			} else {
+				err = issue_service.ReopenIssue(ctx, issue, ctx.Doer, "")
+			}
+			if err != nil {
+				ctx.FlashErrorAuto(err)
 			}
 		}
 	} // end if: handle close or reopen
@@ -222,21 +188,13 @@ func UpdateCommentContent(ctx *context.Context) {
 		}
 	}
 
-	var renderedContent template.HTML
-	if comment.Content != "" {
-		rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository, renderhelper.RepoCommentOptions{
-			FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-		})
-		var err error
-		renderedContent, err = markdown.RenderString(rctx, comment.Content)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
+	if err := renderCodeComments(ctx, comment.Issue, issues_model.CommentList{comment}, restorePullFilesView(ctx).IsCommitView); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
 
 	ctx.JSON(http.StatusOK, map[string]any{
-		"content":        commentContentHTML(ctx, renderedContent),
+		"content":        commentContentHTML(ctx, comment.RenderedContent),
 		"contentVersion": comment.ContentVersion,
 		"attachments":    attachmentsHTML(ctx, comment.Attachments, comment.Content),
 	})

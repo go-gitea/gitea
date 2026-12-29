@@ -118,6 +118,8 @@ func (repo *Repository) GetTagWithID(ctx context.Context, idStr, name string) (*
 // maxTagInfoObjectSize is how much of each tag's object GetTagInfos reads to get the message
 const maxTagInfoObjectSize = 10 * 1024
 
+const maxTagInfoTaggerSize = 1024 // for each name and email
+
 // GetTagInfos returns all tag infos of the repository, or one page of them, and their total count.
 // Only a page of tags (page > 0) gets its messages, they are truncated if the object exceeds maxTagInfoObjectSize.
 func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]*Tag, int, error) {
@@ -176,15 +178,8 @@ func (repo *Repository) loadTagInfoMessages(tags []*Tag) error {
 		if err != nil {
 			return err
 		}
-		limitReader, limitDiscard := limitDiscardReader(rd, info.Size, maxTagInfoObjectSize)
-		data, err := io.ReadAll(limitReader)
+		data, err := readBatchObject(rd, info.Size, maxTagInfoObjectSize)
 		if err != nil {
-			return err
-		}
-		if err = limitDiscard(); err != nil {
-			return err
-		}
-		if _, err = rd.Discard(1); err != nil {
 			return err
 		}
 		_, message, _ := bytes.Cut(data, []byte("\n\n")) // the message follows the headers
@@ -200,8 +195,8 @@ func (repo *Repository) loadTagInfoMessages(tags []*Tag) error {
 // parseTagRef parses a tag from a 'git for-each-ref'-produced reference.
 func parseTagRef(ref map[string]string) (tag *Tag, err error) {
 	tag = &Tag{
-		Type: ref["objecttype"],
-		Name: ref["refname:lstrip=2"],
+		Type: strings.Clone(ref["objecttype"]), // the values share the memory of the whole record, don't keep it for every tag
+		Name: strings.Clone(ref["refname:lstrip=2"]),
 	}
 
 	tag.ID, err = NewIDFromString(ref["objectname"])
@@ -221,6 +216,8 @@ func parseTagRef(ref map[string]string) (tag *Tag, err error) {
 	}
 
 	tag.Tagger = parseSignatureFromCommitLine(ref["creator"])
+	tag.Tagger.Name = strings.Clone(util.TruncateStringBytes(tag.Tagger.Name, maxTagInfoTaggerSize))
+	tag.Tagger.Email = strings.Clone(util.TruncateStringBytes(tag.Tagger.Email, maxTagInfoTaggerSize))
 
 	// a lightweight tag reports the commit date directly, an annotated one only behind the dereferencing "*"
 	if committerDate := util.IfZero(ref["*committerdate:unix"], ref["committerdate:unix"]); committerDate != "" {
@@ -355,15 +352,7 @@ func (repo *Repository) getTag(ctx context.Context, tagID ObjectID, name string)
 	}
 
 	// then we need to parse the tag and load the commit
-	limitReader, limitDiscard := limitDiscardReader(rd, info.Size, MaxGitObjectSize)
-	data, err := io.ReadAll(limitReader)
-	if err != nil {
-		return nil, err
-	}
-	if err = limitDiscard(); err != nil {
-		return nil, err
-	}
-	_, err = rd.Discard(1)
+	data, err := readBatchObject(rd, info.Size, MaxGitObjectSize)
 	if err != nil {
 		return nil, err
 	}

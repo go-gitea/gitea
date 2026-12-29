@@ -1,11 +1,11 @@
 <div class="ui attached segment">
-	<form class="ui form ignore-dirty tw-flex tw-flex-wrap tw-gap-2">
+	<form class="ui form ignore-dirty flex-text-block tw-flex-wrap">
 		{{if .AuditSort}}<input type="hidden" name="sort" value="{{.AuditSort}}">{{end}}
-		<div class="ui small action input tw-flex-1">
+		<div class="ui action input tw-flex-1">
 			<input type="text" name="actor" value="{{.AuditFilterActor}}" placeholder="{{ctx.Locale.Tr "audit.filter.actor"}}">
 			{{template "shared/search/button"}}
 		</div>
-		<div class="ui small input">
+		<div class="ui input">
 			<select class="ui dropdown" name="action">
 				<option value="">{{ctx.Locale.Tr "audit.filter.action"}}</option>
 				{{range $action := .AuditActions}}
@@ -13,7 +13,7 @@
 				{{end}}
 			</select>
 		</div>
-		<div class="ui small input">
+		<div class="ui input">
 			<select class="ui dropdown" name="origin">
 				<option value="">{{ctx.Locale.Tr "audit.filter.origin"}}</option>
 				{{range $origin := .AuditOrigins}}
@@ -24,7 +24,7 @@
 	</form>
 </div>
 <div class="ui attached table segment">
-	<table class="ui very basic striped table unstackable">
+	<table class="ui very basic table unstackable">
 		<thead>
 			<tr>
 				<th>{{ctx.Locale.Tr "audit.actor"}}</th>

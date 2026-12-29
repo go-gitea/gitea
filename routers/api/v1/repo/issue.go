@@ -27,6 +27,7 @@ import (
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	issue_service "gitea.dev/services/issue"
+	pull_service "gitea.dev/services/pull"
 )
 
 // SearchIssues searches for issues across the repositories that the user has access to
@@ -135,11 +136,13 @@ func SearchIssues(ctx *context.APIContext) {
 	}
 
 	isClosed := common.ParseIssueFilterStateIsClosed(ctx.FormString("state"))
+	isPull := common.ParseIssueFilterTypeIsPull(ctx.FormString("type"))
 
 	repoIDs, allPublic, err := common.SearchIssuesRepoIDs(ctx, common.SearchIssuesRepoIDsOptions{
 		Doer:      ctx.Doer,
 		OwnerName: ctx.FormString("owner"),
 		TeamName:  ctx.FormString("team"),
+		IsPull:    isPull,
 	})
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrInvalidArgument) {
@@ -151,7 +154,6 @@ func SearchIssues(ctx *context.APIContext) {
 	}
 
 	keyword := ctx.FormTrim("q")
-	isPull := common.ParseIssueFilterTypeIsPull(ctx.FormString("type"))
 
 	var includedAnyLabels []int64
 	{
@@ -247,7 +249,7 @@ func SearchIssues(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	issues, err := issues_model.GetIssuesByIDs(ctx, ids, true)
+	issues, err := common.GetSearchedIssues(ctx, ctx.Doer, ids)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -539,7 +541,7 @@ func GetIssue(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, convert.ToAPIIssue(ctx, ctx.Doer, issue))
 }
 
-func loadAssigneeUserIDs(ctx *context.APIContext, oneAssignee string, multipleAssignees []string) []int64 {
+func loadAssigneeUserIDs(ctx *context.APIContext, unitType unit.Type, oneAssignee string, multipleAssignees []string) []int64 {
 	assigneeNames := container.Set[string]{}
 	assigneeNames.Add(strings.ToLower(oneAssignee))
 	for _, assignee := range multipleAssignees {
@@ -559,7 +561,7 @@ func loadAssigneeUserIDs(ctx *context.APIContext, oneAssignee string, multipleAs
 	// Check if the passed assignees is assignable
 	assigneeIDs := make([]int64, 0, len(assignees))
 	for _, assignee := range assignees {
-		valid, err := access_model.CanBeAssigned(ctx, assignee, ctx.Repo.Repository)
+		valid, err := access_model.CanBeAssigned(ctx, assignee, ctx.Repo.Repository, unitType)
 		if err != nil {
 			ctx.APIErrorAuto(err)
 			return nil
@@ -621,7 +623,7 @@ func CreateIssue(ctx *context.APIContext) {
 			return
 		}
 		issue.MilestoneID = form.Milestone
-		assigneeIDs = loadAssigneeUserIDs(ctx, form.Assignee, form.Assignees)
+		assigneeIDs = loadAssigneeUserIDs(ctx, unit.TypeIssues, form.Assignee, form.Assignees)
 		if ctx.Written() {
 			return
 		}
@@ -709,7 +711,7 @@ func EditIssue(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !canWrite {
+	if !issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -743,7 +745,7 @@ func EditIssue(ctx *context.APIContext) {
 			return
 		}
 	}
-	if form.Body != nil {
+	if form.Body != nil && *form.Body != issue.Content {
 		contentVersion := issue.ContentVersion
 		if form.ContentVersion != nil {
 			contentVersion = *form.ContentVersion
@@ -993,8 +995,14 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 			return
 		}
 	} else if state == api.StateOpen && issue.IsClosed {
-		if err := issue_service.ReopenIssue(ctx, issue, ctx.Doer, ""); err != nil {
-			ctx.APIErrorInternal(err)
+		var err error
+		if issue.IsPull {
+			err = pull_service.ReopenPullRequest(ctx, issue, ctx.Doer)
+		} else {
+			err = issue_service.ReopenIssue(ctx, issue, ctx.Doer, "")
+		}
+		if err != nil {
+			ctx.APIErrorAuto(err)
 			return
 		}
 	}

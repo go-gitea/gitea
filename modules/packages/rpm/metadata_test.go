@@ -11,6 +11,8 @@ import (
 	"io"
 	"testing"
 
+	"gitea.dev/modules/packages"
+
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 	"github.com/stretchr/testify/assert"
@@ -179,6 +181,17 @@ OvSXaRmpzyTLHvsXg/M9EcwbAAA=`
 			_, err := readHeader(bytes.NewReader(content), maxHeaderEntries, maxHeaderData)
 			assert.ErrorIs(t, err, ErrInvalidPackage)
 		}
+	})
+
+	t.Run("FilePathsLimit", func(t *testing.T) {
+		const directorySize = 1024 * 1024
+		const fileCount = maxFilePathsSize/directorySize + 1
+		_, err := getFiles(&header{entries: map[uint32]headerEntry{
+			tagDirIndexes: {typ: typeInt32, count: fileCount, data: make([]byte, 4*fileCount)},
+			tagBaseNames:  {typ: typeStringArray, count: fileCount, data: bytes.Repeat([]byte("a\x00"), fileCount)},
+			tagDirNames:   {typ: typeStringArray, count: 1, data: append(bytes.Repeat([]byte("d"), directorySize), 0)},
+		}})
+		assert.ErrorIs(t, err, packages.ErrContentTooLarge)
 	})
 
 	t.Run("SignPackage", func(t *testing.T) {

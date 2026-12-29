@@ -9,7 +9,6 @@ import (
 	"net/mail"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -421,13 +420,7 @@ func fillInstallConfigCleanUp(cfg setting.ConfigProvider) {
 func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigProvider, form *forms.InstallForm) bool {
 	log.Info("Save settings to custom config file %s", setting.CustomConf)
 
-	err := os.MkdirAll(filepath.Dir(setting.CustomConf), os.ModePerm)
-	if err != nil {
-		ctx.RenderWithErrDeprecated(ctx.Tr("install.save_config_failed", err), tplInstall, form)
-		return false
-	}
-
-	if err := cfg.SaveTo(setting.CustomConf); err != nil {
+	if err := cfg.Save(); err != nil {
 		ctx.RenderWithErrDeprecated(ctx.Tr("install.save_config_failed", err), tplInstall, form)
 		return false
 	}
@@ -479,7 +472,7 @@ func initAdminUser(ctx *context.Context, form *forms.InstallForm) bool {
 
 	audit.RecordAs(ctx, adminUser, audit_model.UserCreate, adminUser)
 
-	nt, token, err := auth_service.CreateAuthTokenForUserID(ctx, adminUser.ID)
+	nt, token, err := auth_service.CreateAuthTokenForUserID(ctx, adminUser.ID, "")
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return false
@@ -488,6 +481,7 @@ func initAdminUser(ctx *context.Context, form *forms.InstallForm) bool {
 	// Auto-login for admin, even if any "session" error happens, it should still continue
 	ctx.SetSiteCookie(setting.CookieRememberName, nt.ID+":"+token, setting.LogInRememberDays*timeutil.Day)
 	_ = ctx.Session.Set(session.KeyUID, adminUser.ID)
+	_ = ctx.Session.Set(session.KeyPasswordSalt, adminUser.Salt)
 	_ = ctx.Session.Release()
 	return true
 }

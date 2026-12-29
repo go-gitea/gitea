@@ -100,10 +100,11 @@ type RepoSettingForm struct {
 	// Advanced settings
 	EnableCode bool
 
-	EnableWiki         bool
-	EnableExternalWiki bool
-	DefaultWikiBranch  string
-	ExternalWikiURL    string
+	EnableWiki          bool
+	EnableExternalWiki  bool
+	DefaultWikiBranch   string
+	WikiFileTitleFormat string
+	ExternalWikiURL     string
 
 	EnableInternalTracker                 bool
 	EnableExternalTracker                 bool
@@ -404,7 +405,7 @@ type EditProjectColumnForm struct {
 // CreateMilestoneForm form for creating milestone
 type CreateMilestoneForm struct {
 	middleware.FormDefaultValidator
-	Title    string `binding:"Required;MaxSize(50)"`
+	Title    string `binding:"TrimSpace;Required;MaxSize(50)"`
 	Content  string
 	Deadline string
 }
@@ -484,15 +485,15 @@ func (f *MergePullRequestForm) UnmarshalJSON(b []byte) error {
 // CodeCommentForm form for adding code comments for PRs
 type CodeCommentForm struct {
 	middleware.FormDefaultValidator
-	Origin         string `binding:"Required;In(timeline,diff)"`
-	Content        string `binding:"Required"`
-	Side           string `binding:"Required;In(previous,proposed)"`
-	Line           int64
-	TreePath       string `form:"path" binding:"Required"`
-	SingleReview   bool   `form:"single_review"`
-	Reply          int64  `form:"reply"`
-	LatestCommitID string
-	Files          []string
+	Origin       string `binding:"Required;In(timeline,diff)"`
+	Content      string `binding:"Required"`
+	StartLine    int64
+	Line         int64
+	TreePath     string `form:"path" binding:"Required"`
+	SingleReview bool   `form:"single_review"`
+	Reply        int64  `form:"reply"`
+	CodeCommitID string
+	Files        []string
 }
 
 // SubmitReviewForm for submitting a finished code review
@@ -582,13 +583,6 @@ type EditReleaseForm struct {
 	Files      []string
 }
 
-type WikiEditForm struct {
-	middleware.FormDefaultValidator
-	Title   string `binding:"TrimSpace;Required"`
-	Content string
-	Message string
-}
-
 // AddTimeManuallyForm form that adds spent time manually.
 type AddTimeManuallyForm struct {
 	middleware.FormDefaultValidator
@@ -601,4 +595,12 @@ type AddDeployTokenForm struct {
 	middleware.FormDefaultValidator
 	Title      string `binding:"Required;MaxSize(50)"`
 	IsWritable bool
+}
+
+type ApplyCodeSuggestionsForm struct {
+	middleware.FormDefaultValidator
+	CommentIDs    string `form:"comment_ids" binding:"Required"`
+	HeadCommitID  string `binding:"Required"`
+	CommitSummary string `binding:"Required;MaxSize(100)"`
+	CommitMessage string
 }

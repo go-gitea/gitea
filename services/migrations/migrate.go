@@ -72,8 +72,10 @@ func IsMigrateURLAllowed(remoteURL string) error {
 		return &git.ErrInvalidCloneAddr{Host: u.String(), IsURLError: true}
 	}
 
-	if err := egress.NewMigrationPolicy().CheckHostIPs(u); err != nil {
-		return &git.ErrInvalidCloneAddr{Host: u.Hostname(), IsPermissionDenied: true}
+	// TODO: propagate context here
+	if err := egress.NewMigrationPolicy().CheckHostIPs(context.TODO(), u); err != nil {
+		log.Warn("IsMigrateURLAllowed: %v", err)
+		return &git.ErrInvalidCloneAddr{Host: u.Hostname(), IsPermissionDenied: true, Reason: err}
 	}
 	return nil
 }

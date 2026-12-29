@@ -47,7 +47,7 @@ func (err ErrUserNotExist) Error() string {
 	if err.UID != 0 {
 		ret += fmt.Sprintf(" [id: %d]", err.UID)
 	} else if err.Name != "" {
-		ret += fmt.Sprintf(" [name: %s]", err.Name)
+		ret += fmt.Sprintf(" [name: %q]", err.Name)
 	}
 	if err.ExtraMsg != "" {
 		ret += ": " + err.ExtraMsg
@@ -73,7 +73,7 @@ func IsErrUserProhibitLogin(err error) bool {
 }
 
 func (err ErrUserProhibitLogin) Error() string {
-	return fmt.Sprintf("user is not allowed login [uid: %d, name: %s]", err.UID, err.Name)
+	return fmt.Sprintf("user is not allowed login [uid: %d, name: %q]", err.UID, err.Name)
 }
 
 // Unwrap unwraps this error as a ErrPermission error

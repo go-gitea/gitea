@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,6 +25,12 @@ func TestDiff(t *testing.T) {
 			old:      `<p>The quick brown fox needs Go 1.24 or newer.</p>`,
 			new:      `<p>The quick red fox needs Go 1.25 or newer.</p>`,
 			expected: blockChanged + `<p>The quick <del ` + del + `>brown</del><ins ` + add + `>red</ins> fox needs Go <del ` + del + `>1.24</del><ins ` + add + `>1.25</ins> or newer.</p></div>`,
+		},
+		{
+			name:     "words in Chinese and Japanese text",
+			old:      "<p>使用Git在2024年12月发布</p><p>このハ\u3099スを使います</p><p>サーバーURLを変更</p>",
+			new:      "<p>使用Git在2024年11月发布</p><p>このハ\u309aスを使います</p><p>サーバーAPIを変更</p>",
+			expected: blockChanged + `<p>使用Git在2024年<del ` + del + `>12</del><ins ` + add + `>11</ins>月发布</p></div>` + blockChanged + `<p>この<del ` + del + ">ハ\u3099</del><ins " + add + ">ハ\u309a</ins>スを使います</p></div>" + blockChanged + `<p>サーバー<del ` + del + `>URL</del><ins ` + add + `>API</ins>を変更</p></div>`,
 		},
 		{
 			name:     "reflowed text is unchanged",
@@ -135,4 +144,28 @@ func TestDiff(t *testing.T) {
 			assert.Equal(t, testCase.expected, string(out))
 		})
 	}
+}
+
+func TestDiffMemoryLimit(t *testing.T) {
+	defer test.MockVariableValue(&maxDocumentDiffMemorySize, 2*1024*1024)()
+
+	value := strings.Repeat("x", 8*1024)
+	cases := []struct {
+		name, old string
+	}{
+		{"words", "<p>" + strings.Repeat("text old ", 2*1024) + "</p>"},
+		{"nesting", "<p>" + strings.Repeat("<b>", 100) + strings.Repeat("<i>old</i>", 200) + strings.Repeat("</b>", 100) + "</p>"},
+		{"long link", `<p><a href="` + value + `">` + strings.Repeat("text old ", 64) + "</a></p>"},
+		{"long id", `<p><b id="` + value + `">` + strings.Repeat("text old ", 64) + "</b></p>"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := Diff(testCase.old, strings.ReplaceAll(testCase.old, "old", "new"), nil)
+			assert.ErrorIs(t, err, util.ErrContentTooLarge)
+		})
+	}
+
+	text := "<p>" + strings.Repeat("text old ", 1024) + "</p>"
+	_, err := Diff(text, strings.ReplaceAll(text, "old", "new"), nil)
+	require.NoError(t, err)
 }

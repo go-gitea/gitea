@@ -1,14 +1,14 @@
 import {POST} from '../modules/fetch.ts';
-import {queryElems, toggleElem} from '../utils/dom.ts';
+import {createElementFromHTML, queryElems, toggleElem} from '../utils/dom.ts';
 import {IssueSidebarComboList} from './repo-issue-sidebar-combolist.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
 import {parseIssuePageInfo} from '../utils.ts';
 import {html, htmlRaw} from '../utils/html.ts';
 import {svgRaw} from '../svg.ts';
 import {getIssueIcon} from './issue.ts';
-import {fomanticQuery} from '../modules/fomantic/base.ts';
+import {initDropdown} from '../modules/dropdown.ts';
 import {showTemporaryTooltip} from '../modules/tippy.ts';
-import type {FomanticApiResponse, Issue} from '../types.ts';
+import type {Issue} from '../types.ts';
 
 const {appSubUrl} = window.config;
 
@@ -52,47 +52,30 @@ function initRepoIssueDue(elSidebar: HTMLElement) {
 }
 
 export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
-  const elDropdown = elSidebar.querySelector('#new-dependency-drop-list');
+  const elDropdown = elSidebar.querySelector<HTMLElement>('#new-dependency-drop-list');
   if (!elDropdown) return;
 
-  const issuePageInfo = parseIssuePageInfo();
-  const crossRepoSearch = elDropdown.getAttribute('data-issue-cross-repo-search');
-  let issueSearchUrl = `${issuePageInfo.repoLink}/issues/search?q={query}&type=${issuePageInfo.issueDependencySearchType}`;
-  if (crossRepoSearch === 'true') {
-    issueSearchUrl = `${appSubUrl}/issues/search?q={query}&priority_repo_id=${issuePageInfo.repoId}&type=${issuePageInfo.issueDependencySearchType}`;
-  }
-  initIssueSearchDropdown(elDropdown, issueSearchUrl);
+  initIssueSearchDropdown(elDropdown);
 }
 
-export function initIssueSearchDropdown(elDropdown: Element, url: string, onSelect?: (reference: string, id: string) => void) {
-  const {repoId} = parseIssuePageInfo();
-  fomanticQuery(elDropdown).dropdown({
-    fullTextSearch: true,
-    ...(onSelect && {selectOnKeydown: false, forceSelection: false, action: onSelect}),
-    apiSettings: {
-      url,
-      rawResponse: true, // backend responds an array, prevent fomantic api from converting it to an object
-      onResponse(response: Issue[]) {
-        const filteredResponse: FomanticApiResponse<{value: number, name: string, text?: string}> = {success: true, results: []};
-        const currIssueId = elDropdown.getAttribute('data-issue-id');
-        // Parse the response from the api to work with our dropdown
-        for (const issue of response) {
-          // Don't list current issue in the dependency list.
-          if (String(issue.id) === currIssueId) continue;
-          const icon = getIssueIcon(issue);
-          const repoName = issue.repository.id === repoId ? '' : issue.repository.full_name;
-          filteredResponse.results.push({
-            value: issue.id,
-            text: onSelect ? `${repoName}#${issue.number}` : undefined,
-            name: html`<div class="issue-search-result">
+export function initIssueSearchDropdown(elDropdown: HTMLElement) {
+  const {repoLink} = parseIssuePageInfo();
+  return initDropdown(elDropdown, {
+    remote: {
+      url: elDropdown.getAttribute('data-query-url')!,
+      items: (issues: Issue[]) => issues.map((issue) => {
+        const icon = getIssueIcon(issue);
+        const repoName = `${appSubUrl}/${issue.repository.full_name}` === repoLink ? '' : issue.repository.full_name;
+        return createElementFromHTML(html`
+          <div class="item" data-value="${issue.id}" data-reference="${repoName}#${issue.number}">
+            <div class="issue-search-result">
               ${svgRaw(icon.name, 16, icon.class)}
               <div class="gt-ellipsis">${issue.title}${repoName ? htmlRaw`<small>${repoName}</small>` : ''}</div>
               <small>#${issue.number}</small>
-            </div>`,
-          });
-        }
-        return filteredResponse;
-      },
+            </div>
+          </div>
+        `);
+      }),
     },
   });
 }

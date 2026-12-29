@@ -4,6 +4,7 @@
 package pypi
 
 import (
+	"cmp"
 	"encoding/hex"
 	"io"
 	"net/http"
@@ -182,7 +183,7 @@ func UploadPackageFile(ctx *context.Context) {
 				LongDescription: ctx.Req.FormValue("long_description"),
 				Summary:         ctx.Req.FormValue("summary"),
 				ProjectURL:      homepageURL,
-				License:         ctx.Req.FormValue("license"),
+				License:         cmp.Or(ctx.Req.FormValue("license_expression"), ctx.Req.FormValue("license")), // PEP 639: License-Expression supersedes License
 				RequiresPython:  ctx.Req.FormValue("requires_python"),
 			},
 		},

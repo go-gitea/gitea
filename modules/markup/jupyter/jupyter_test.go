@@ -83,6 +83,14 @@ func TestRender(t *testing.T) {
 		assert.NotContains(t, result, `<script>`)
 	})
 
+	t.Run("Unique heading IDs across cells", func(t *testing.T) {
+		cell := `{"cell_type": "markdown", "source": ["# Title"]}`
+		ctx := markup.NewRenderContext(t.Context()).WithEnableHeadingIDGeneration(true)
+		result := render(t, ctx, fmt.Sprintf(`{"cells": [%s, %s], "metadata": {}, "nbformat": 4}`, cell, cell))
+		assert.Contains(t, result, `id="user-content-title-1"`)
+		assert.Len(t, ctx.TocHeadingItems, 2)
+	})
+
 	t.Run("Cell limit truncation guardrail", func(t *testing.T) {
 		// Generate an oversized notebook containing 105 cells dynamically
 		var cellBlocks []string

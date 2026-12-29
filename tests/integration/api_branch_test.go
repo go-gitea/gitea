@@ -184,6 +184,12 @@ func TestAPIRenameBranch(t *testing.T) {
 			resp := testAPIRenameBranch(t, "user2", "user2", "repo1", "master", "branch2", http.StatusUnprocessableEntity)
 			assert.Contains(t, resp.Body.String(), "Cannot rename a branch using the same name or rename to a branch that already exists.")
 		})
+		t.Run("RenameBranchNameConflict", func(t *testing.T) {
+			testAPIRenameBranch(t, "user2", "user2", "repo1", "branch2", "feature", http.StatusConflict)
+			testAPIRenameBranch(t, "user2", "user2", "repo1", "branch2", "feature/1/x", http.StatusConflict)
+			testAPIRenameBranch(t, "user2", "user2", "repo1", "feature/1", "feature", http.StatusNoContent)
+			testAPIRenameBranch(t, "user2", "user2", "repo1", "feature", "feature/1", http.StatusNoContent)
+		})
 		t.Run("RenameBranchWithNonExistentBranch", func(t *testing.T) {
 			resp := testAPIRenameBranch(t, "user2", "user2", "repo1", "i-dont-exist", "new-branch-name", http.StatusNotFound)
 			assert.Contains(t, resp.Body.String(), "Branch doesn't exist.")

@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -215,7 +214,7 @@ func (m msteamsConvertor) Review(p *api.PullRequestPayload, event webhook_module
 	var text, title string
 	var color int
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return MSTeamsPayload{}, err
@@ -285,7 +284,7 @@ func (m msteamsConvertor) Wiki(p *api.WikiPayload) (MSTeamsPayload, error) {
 		p.Sender,
 		title,
 		"",
-		p.Repository.HTMLURL+"/wiki/"+url.PathEscape(p.Page),
+		p.Repository.HTMLURL+"/wiki/"+p.Page,
 		color,
 	), nil
 }

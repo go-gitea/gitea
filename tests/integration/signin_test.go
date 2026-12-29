@@ -14,7 +14,9 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/web"
@@ -24,6 +26,7 @@ import (
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/services/auth/source/sspi"
 	"gitea.dev/services/context"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/markbates/goth"
@@ -88,31 +91,40 @@ func TestSignInWithRememberMe(t *testing.T) {
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	baseURL, _ := url.Parse(setting.AppURL)
 
-	session := emptyTestSession(t)
-	req := NewRequestWithValues(t, "POST", "/user/login", map[string]string{
-		"user_name": user.Name,
-		"password":  userPassword,
-		"remember":  "on",
-	})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	for _, tc := range []struct {
+		mode, remember    string
+		shown, remembered bool
+	}{
+		{mode: "checked", remember: "on", shown: true, remembered: true},
+		{mode: "unchecked", remember: "false", shown: true, remembered: false},
+		{mode: "never", remember: "on", shown: false, remembered: false},
+		{mode: "always", remember: "", shown: false, remembered: true},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			defer test.MockVariableValue(&setting.LogInRememberMe, tc.mode)()
+			doc := NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", "/user/login"), http.StatusOK).Body)
+			AssertHTMLElement(t, doc, "[type=checkbox][name=remember]", tc.shown)
+			AssertHTMLElement(t, doc, "[type=checkbox][name=remember][checked]", tc.mode == "checked")
 
-	c := session.GetRawCookie(setting.CookieRememberName)
-	assert.NotNil(t, c)
+			session := emptyTestSession(t)
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/login", map[string]string{
+				"user_name": user.Name,
+				"password":  userPassword,
+				"remember":  tc.remember,
+			}), http.StatusSeeOther)
+			c := session.GetRawCookie(setting.CookieRememberName)
+			require.Equal(t, tc.remembered, c != nil)
+			if !tc.remembered {
+				return
+			}
 
-	session = emptyTestSession(t)
-
-	// Without session the settings page should not be reachable
-	req = NewRequest(t, "GET", "/user/settings")
-	session.MakeRequest(t, req, http.StatusSeeOther)
-
-	req = NewRequest(t, "GET", "/user/login")
-	// Set the remember me cookie for the login GET request
-	session.jar.SetCookies(baseURL, []*http.Cookie{c})
-	session.MakeRequest(t, req, http.StatusSeeOther)
-
-	// With session the settings page should be reachable
-	req = NewRequest(t, "GET", "/user/settings")
-	session.MakeRequest(t, req, http.StatusOK)
+			session = emptyTestSession(t)
+			session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
+			session.jar.SetCookies(baseURL, []*http.Cookie{c})
+			session.MakeRequest(t, NewRequest(t, "GET", "/user/login"), http.StatusSeeOther)
+			session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+		})
+	}
 }
 
 func TestEnablePasswordSignInFormAndEnablePasskeyAuth(t *testing.T) {
@@ -172,6 +184,10 @@ func TestRequireSignInView(t *testing.T) {
 		MakeRequest(t, req, http.StatusOK)
 		req = NewRequest(t, "GET", "/-/ws")
 		MakeRequest(t, req, http.StatusUpgradeRequired)
+
+		req = NewRequestWithJSON(t, "POST", "/user2/repo1/markup", &api.MarkupOption{Mode: "comment", Text: "text"})
+		MakeRequest(t, req, http.StatusSeeOther)
+		loginUser(t, "user2").MakeRequest(t, req, http.StatusOK)
 	})
 	t.Run("RequireSignInView", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)()
@@ -240,4 +256,33 @@ func TestSignOut(t *testing.T) {
 		req = NewRequest(t, "GET", "/user2/repo2")
 		session.MakeRequest(t, req, http.StatusNotFound)
 	})
+}
+
+func TestPasswordChangeEndsOtherSessions(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	changePassword := func(t *testing.T, session *TestSession, link, oldPassword, newPassword string) string {
+		t.Helper()
+		resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", link, map[string]string{
+			"old_password": oldPassword,
+			"password":     newPassword,
+			"retype":       newPassword,
+		}), http.StatusSeeOther)
+		return test.RedirectURL(resp)
+	}
+
+	oldSession := loginUser(t, "user2")
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	require.NoError(t, user_service.UpdateAuth(t.Context(), user2, &user_service.UpdateAuthOptions{
+		Password:           optional.Some("temporary-password"),
+		MustChangePassword: optional.Some(true),
+	}))
+	assert.Equal(t, "/user/login?redirect_to=%2Fuser%2Fsettings%2Fchange_password", changePassword(t, oldSession, "/user/settings/change_password", "", "stolen-password"))
+
+	session := loginUserWithPassword(t, "user2", "temporary-password")
+	otherSession := loginUserWithPassword(t, "user2", "temporary-password")
+	assert.Equal(t, "/", changePassword(t, session, "/user/settings/change_password", "", "chosen-password"))
+	assert.Equal(t, "/user/settings/account", changePassword(t, session, "/user/settings/account", "chosen-password", "final-password"))
+	session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+	otherSession.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
 }

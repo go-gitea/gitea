@@ -131,6 +131,7 @@ func Dashboard(ctx *context.Context) {
 		OnlyPerformedBy: false,
 		IncludeDeleted:  false,
 		Date:            ctx.FormString("date"),
+		Year:            ctx.FormInt("year"),
 		ListOptions:     db.ListOptions{Page: page, PageSize: pageSize},
 	})
 	if err != nil {
@@ -178,7 +179,7 @@ func Milestones(ctx *context.Context) {
 	}
 
 	var (
-		userRepoCond = repo_model.SearchRepositoryCondition(repoOpts) // all repo condition user could visit
+		userRepoCond = repo_model.IssuesOrPullsRepoCondition(repoOpts, optional.None[bool]())
 		repoCond     = userRepoCond
 		repoIDs      []int64
 

@@ -170,10 +170,7 @@ func ListPushMirrors(ctx *context.APIContext) {
 
 	responsePushMirrors := make([]*api.PushMirror, 0, len(pushMirrors))
 	for _, mirror := range pushMirrors {
-		m, err := convert.ToPushMirror(ctx, mirror)
-		if err == nil {
-			responsePushMirrors = append(responsePushMirrors, m)
-		}
+		responsePushMirrors = append(responsePushMirrors, convert.ToPushMirror(repo, mirror))
 	}
 	ctx.SetLinkHeader(int64(len(responsePushMirrors)), utils.GetListOptions(ctx).PageSize)
 	ctx.SetTotalCountHeader(count)
@@ -221,12 +218,7 @@ func GetPushMirrorByName(ctx *context.APIContext) {
 		return
 	}
 
-	m, err := convert.ToPushMirror(ctx, pushMirror)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	ctx.JSON(http.StatusOK, m)
+	ctx.JSON(http.StatusOK, convert.ToPushMirror(ctx.Repo.Repository, pushMirror))
 }
 
 // AddPushMirror adds a push mirror to a repository
@@ -347,12 +339,7 @@ func CreatePushMirror(ctx *context.APIContext, mirrorOption *api.CreatePushMirro
 		ctx.APIErrorAuto(err)
 		return
 	}
-	m, err := convert.ToPushMirror(ctx, pushMirror)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	ctx.JSON(http.StatusOK, m)
+	ctx.JSON(http.StatusOK, convert.ToPushMirror(repo, pushMirror))
 }
 
 func HandleRemoteAddressError(ctx *context.APIContext, err error) {
@@ -364,6 +351,8 @@ func HandleRemoteAddressError(ctx *context.APIContext, err error) {
 			ctx.APIError(http.StatusBadRequest, "Username and password are not supported for SSH addresses, authentication uses the managed SSH key.")
 		case addrErr.IsURLError:
 			ctx.APIError(http.StatusBadRequest, "Invalid Url ")
+		case addrErr.Reason != nil && ctx.Doer.IsAdmin:
+			ctx.APIError(http.StatusUnauthorized, "Permission denied: "+addrErr.Reason.Error())
 		case addrErr.IsPermissionDenied:
 			ctx.APIError(http.StatusUnauthorized, "Permission denied")
 		default:
