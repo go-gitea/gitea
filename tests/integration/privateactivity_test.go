@@ -98,6 +98,7 @@ func testPrivateActivityHelperHasVisibleProfileHeatmapFromSession(t *testing.T, 
 }
 
 func testPrivateActivityHelperHasVisibleDashboardHeatmapFromSession(t *testing.T, session *TestSession) bool {
+	session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/dashboard_tab", map[string]string{"tab": "activity"}), http.StatusSeeOther)
 	req := NewRequest(t, "GET", "/")
 	resp := session.MakeRequest(t, req, http.StatusOK)
 
@@ -139,6 +140,8 @@ func testPrivateActivityHelperHasHeatmapContentFromSession(t *testing.T, session
 }
 
 func TestPrivateActivityVisibility(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	testPrivateActivityDoSomethingForActionEntries(t)
 	for _, test := range []struct {
 		name    string
 		private bool
@@ -157,8 +160,6 @@ func TestPrivateActivityVisibility(t *testing.T) {
 		{"YesVisibleForAdmin", true, privateActivityTestAdmin, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			defer tests.PrepareTestEnv(t)()
-			testPrivateActivityDoSomethingForActionEntries(t)
 			if test.private {
 				testPrivateActivityHelperEnablePrivateActivity(t)
 			}
@@ -179,6 +180,8 @@ func TestPrivateActivityVisibility(t *testing.T) {
 }
 
 func TestPrivateActivityHeatmapVisibility(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	testPrivateActivityDoSomethingForActionEntries(t)
 	for _, test := range []struct {
 		name      string
 		private   bool
@@ -200,8 +203,6 @@ func TestPrivateActivityHeatmapVisibility(t *testing.T) {
 		{"YesHeatmapVisibleForAdmin", true, privateActivityTestAdmin, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			defer tests.PrepareTestEnv(t)()
-			testPrivateActivityDoSomethingForActionEntries(t)
 			if test.private {
 				testPrivateActivityHelperEnablePrivateActivity(t)
 			}
@@ -224,6 +225,8 @@ func TestPrivateActivityHeatmapVisibility(t *testing.T) {
 }
 
 func TestPrivateActivityHeatmapContent(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	testPrivateActivityDoSomethingForActionEntries(t)
 	for _, test := range []struct {
 		name       string
 		private    bool
@@ -244,8 +247,6 @@ func TestPrivateActivityHeatmapContent(t *testing.T) {
 		{"YesHeatmapHasNoContentForAdmin", true, privateActivityTestAdmin, true, "heatmap should show content for admin"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			defer tests.PrepareTestEnv(t)()
-			testPrivateActivityDoSomethingForActionEntries(t)
 			if test.private {
 				testPrivateActivityHelperEnablePrivateActivity(t)
 			}

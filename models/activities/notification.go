@@ -6,7 +6,6 @@ package activities
 import (
 	"context"
 	"fmt"
-	"html/template"
 	"net/url"
 	"strconv"
 
@@ -16,7 +15,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/svg"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -455,22 +453,19 @@ func (n *Notification) Link(ctx context.Context) string {
 	return n.Repository.Link()
 }
 
-func (n *Notification) IconHTML(ctx context.Context) template.HTML {
+// IconName returns the icon for a notification whose live issue is not available
+func (n *Notification) IconName() string {
 	switch n.Source {
-	case NotificationSourceIssue, NotificationSourcePullRequest:
-		if n.Issue != nil {
-			return n.Issue.IconHTML(ctx)
-		}
-		// the issue is gone or was not loaded, fall back to a state-less icon
-		return svg.RenderHTML(util.Iif(n.Source == NotificationSourcePullRequest, "octicon-git-pull-request", "octicon-issue-opened"), 16, "tw-text-text-light")
+	case NotificationSourceIssue:
+		return "octicon-issue-opened"
+	case NotificationSourcePullRequest:
+		return "octicon-git-pull-request"
 	case NotificationSourceCommit:
-		return svg.RenderHTML("octicon-git-commit", 16, "tw-text-text-light")
-	case NotificationSourceRepository:
-		return svg.RenderHTML("octicon-repo", 16, "tw-text-text-light")
+		return "octicon-git-commit"
 	case NotificationSourceRelease:
-		return svg.RenderHTML("octicon-tag", 16, "tw-text-text-light")
+		return "octicon-tag"
 	default:
-		return ""
+		return "octicon-repo"
 	}
 }
 

@@ -84,6 +84,15 @@ func (err errCallback) Error() string {
 	return err.Description
 }
 
+// errMissingUserID is not an errCallback, because any link can set the code of an errCallback with the "error" parameter
+type errMissingUserID struct {
+	SourceName string
+}
+
+func (err errMissingUserID) Error() string {
+	return fmt.Sprintf("OAuth2 provider %q didn't return a user ID", err.SourceName)
+}
+
 type userInfoResponse struct {
 	Sub               string   `json:"sub"`
 	Name              string   `json:"name"`
@@ -628,6 +637,9 @@ func handleRefreshToken(ctx *context.Context, form forms.AccessTokenForm, server
 
 	// check if token got already used
 	if isRefreshTokenUsed(grant, token) {
+		if err := grant.RevokeRefreshTokens(ctx); err != nil {
+			log.Error("Failed to revoke refresh tokens for grant_id = %d: %v", grant.ID, err)
+		}
 		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
 			ErrorCode:        oauth2_provider.AccessTokenErrorCodeUnauthorizedClient,
 			ErrorDescription: "token was already used",

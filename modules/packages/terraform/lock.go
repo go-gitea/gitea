@@ -21,7 +21,7 @@ import (
 const (
 	LockFile = "terraform.lock"
 
-	maxLockInfoSize = 64 * 1024
+	MaxLockInfoSize = 64 * 1024
 )
 
 // LockInfo is the metadata for a terraform lock.
@@ -41,7 +41,7 @@ func (l *LockInfo) IsLocked() bool {
 
 func ParseLockInfo(r io.Reader) (*LockInfo, error) {
 	var lock LockInfo
-	err := jsonlimit.DecodeWithLimit(r, maxLockInfoSize, &lock)
+	err := jsonlimit.DecodeWithLimit(r, MaxLockInfoSize, &lock)
 	if err != nil {
 		return nil, err
 	}

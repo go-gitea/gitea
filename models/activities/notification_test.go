@@ -609,7 +609,7 @@ func TestNotificationRendersWithoutSubject(t *testing.T) {
 				assert.NotEmpty(t, tc.notf.DisplayTitle())
 				assert.NotEmpty(t, tc.notf.Link(t.Context()))
 				assert.NotEmpty(t, tc.notf.HTMLURL(t.Context()))
-				assert.NotEmpty(t, tc.notf.IconHTML(t.Context()))
+				assert.NotEmpty(t, tc.notf.IconName())
 			})
 		})
 	}

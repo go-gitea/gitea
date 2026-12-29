@@ -5,12 +5,12 @@
 * ClosedMilestones: list of closed milestones
 */}}
 {{$queryLink := .QueryLink}}
-<div class="item ui dropdown jump {{if not (or .OpenMilestones .ClosedMilestones)}}disabled{{end}}">
+<div class="item ui dropdown {{if not (or .OpenMilestones .ClosedMilestones)}}disabled{{end}}">
 	<span class="text">
 		{{ctx.Locale.Tr "repo.issues.filter_milestone"}}
 	</span>
 	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
-	<div class="menu">
+	<div class="menu flex-items-menu">
 		<div class="ui icon search input">
 			<i class="icon">{{svg "octicon-search" 16}}</i>
 			<input type="text" placeholder="{{ctx.Locale.Tr "repo.issues.filter_milestone"}}">
@@ -23,7 +23,7 @@
 			<div class="header">{{ctx.Locale.Tr "repo.issues.filter_milestone_open"}}</div>
 			{{range .OpenMilestones}}
 			<a class="{{if $.MilestoneID}}{{if eq $.MilestoneID .ID}}active selected {{end}}{{end}}item" href="{{QueryBuild $queryLink "milestone" .ID}}">
-				{{svg "octicon-milestone" 16 "mr-2"}}
+				{{svg "octicon-milestone"}}
 				{{.Name}}
 			</a>
 			{{end}}
@@ -33,7 +33,7 @@
 			<div class="header">{{ctx.Locale.Tr "repo.issues.filter_milestone_closed"}}</div>
 			{{range .ClosedMilestones}}
 			<a class="{{if $.MilestoneID}}{{if eq $.MilestoneID .ID}}active selected {{end}}{{end}}item" href="{{QueryBuild $queryLink "milestone" .ID}}">
-				{{svg "octicon-milestone" 16 "mr-2"}}
+				{{svg "octicon-milestone"}}
 				{{.Name}}
 			</a>
 			{{end}}

@@ -17,6 +17,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIFork(t *testing.T) {
@@ -25,6 +26,7 @@ func TestAPIFork(t *testing.T) {
 	t.Run("CreateForkOrgNoCreatePermission", testCreateForkOrgNoCreatePermission)
 	t.Run("APIForkListLimitedAndPrivateRepos", testAPIForkListLimitedAndPrivateRepos)
 	t.Run("GetPrivateReposForks", testGetPrivateReposForks)
+	t.Run("ForkListPublicOnlyAdminToken", testForkListPublicOnlyAdminToken)
 }
 
 func testCreateForkNoLogin(t *testing.T) {
@@ -161,4 +163,16 @@ func testGetPrivateReposForks(t *testing.T) {
 	assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
 	assert.Equal(t, "forked-repo", forks[0].Name)
 	assert.Equal(t, privateOrg.Name, forks[0].Owner.UserName)
+}
+
+func testForkListPublicOnlyAdminToken(t *testing.T) {
+	fork := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ForkID: 27})
+	fork.IsPrivate = true
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), fork, "is_private"))
+	listForks := func(scopes ...auth_model.AccessTokenScope) []*api.Repository {
+		req := NewRequest(t, "GET", "/api/v1/repos/org19/big_test_public_mirror_6/forks").AddTokenAuth(getUserToken(t, "user1", scopes...))
+		return DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.Repository{})
+	}
+	assert.Len(t, listForks(auth_model.AccessTokenScopeReadRepository), 1)
+	assert.Empty(t, listForks(auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopePublicOnly))
 }

@@ -163,7 +163,7 @@ func (r *Review) LoadCodeComments(ctx context.Context) (err error) {
 	if err = r.LoadIssue(ctx); err != nil {
 		return err
 	}
-	r.CodeComments, err = fetchCodeCommentsByReview(ctx, r.Issue, nil, r, false)
+	r.CodeComments, err = fetchCodeCommentsByReview(ctx, r.Issue, nil, r, "", false)
 	return err
 }
 
@@ -312,7 +312,7 @@ func IsOfficialReviewerTeam(ctx context.Context, issue *Issue, team *organizatio
 	return team.UnitAccessMode(ctx, unit.TypeCode) >= perm.AccessModeWrite, nil
 }
 
-// updateReviewerOfficial keeps the official flag only on the reviewer's latest approval, rejection or review request, and only if the reviewer is official
+// updateReviewerOfficial sets review flags and keeps rejections official across review requests.
 func updateReviewerOfficial(ctx context.Context, issueID, reviewerID int64, official bool) error {
 	if _, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID, "reviewer_id": reviewerID}).
 		NoAutoTime().Cols("official").Update(&Review{}); err != nil {
@@ -327,7 +327,17 @@ func updateReviewerOfficial(ctx context.Context, issueID, reviewerID int64, offi
 	} else if err != nil {
 		return err
 	}
-	_, err = db.GetEngine(ctx).ID(latest.ID).NoAutoTime().Cols("official").Update(&Review{Official: true})
+	ids := []int64{latest.ID}
+	if latest.Type == ReviewTypeRequest {
+		verdict, err := getLatestUserReview(ctx, issueID, reviewerID, ReviewTypeApprove, ReviewTypeReject)
+		if err != nil && !IsErrReviewNotExist(err) {
+			return err
+		}
+		if verdict != nil && verdict.Type == ReviewTypeReject {
+			ids = append(ids, verdict.ID)
+		}
+	}
+	_, err = db.GetEngine(ctx).In("id", ids).NoAutoTime().Cols("official").Update(&Review{Official: true})
 	return err
 }
 
@@ -454,11 +464,6 @@ func GetCurrentReview(ctx context.Context, reviewer *user_model.User, issue *Iss
 	return pendingReview, nil
 }
 
-// ReviewExists returns whether a review exists for a particular line of code in the PR
-func ReviewExists(ctx context.Context, issue *Issue, treePath string, line int64) (bool, error) {
-	return db.GetEngine(ctx).Cols("id").Exist(&Comment{IssueID: issue.ID, TreePath: treePath, Line: line, Type: CommentTypeCode})
-}
-
 // ContentEmptyErr represents an content empty error
 type ContentEmptyErr struct{}
 
@@ -530,8 +535,11 @@ func SubmitReview(ctx context.Context, doer *user_model.User, issue *Issue, revi
 			return nil, nil, err
 		}
 
-		// make sure the leftover review request is cleared, consistent with CreateReview
 		if reviewType != ReviewTypePending {
+			if _, err := sess.Where(builder.Eq{"review_id": review.ID}).Cols("updated_unix").Update(new(Comment)); err != nil { // others only see the comments from now on
+				return nil, nil, err
+			}
+			// make sure the leftover review request is cleared, consistent with CreateReview
 			if _, err := sess.Where(builder.Eq{"reviewer_id": doer.ID, "issue_id": issue.ID, "type": ReviewTypeRequest}).
 				Delete(new(Review)); err != nil {
 				return nil, nil, err
@@ -589,13 +597,13 @@ func SubmitReview(ctx context.Context, doer *user_model.User, issue *Issue, revi
 
 // GetReviewByIssueIDAndUserID get the latest review of reviewer for a pull request
 func GetReviewByIssueIDAndUserID(ctx context.Context, issueID, userID int64) (*Review, error) {
-	review := new(Review)
+	return getLatestUserReview(ctx, issueID, userID, ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest)
+}
 
-	has, err := db.GetEngine(ctx).Where(
-		builder.In("type", ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest).
-			And(builder.Eq{"issue_id": issueID, "reviewer_id": userID, "original_author_id": 0})).
-		Desc("id").
-		Get(review)
+func getLatestUserReview(ctx context.Context, issueID, reviewerID int64, types ...ReviewType) (*Review, error) {
+	review := new(Review)
+	has, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID, "reviewer_id": reviewerID, "original_author_id": 0}).
+		In("type", types).Desc("id").Get(review)
 	if err != nil {
 		return nil, err
 	}
@@ -628,13 +636,6 @@ func GetTeamReviewerByIssueIDAndTeamID(ctx context.Context, issueID, teamID int6
 // MarkReviewsAsStale marks existing reviews as stale
 func MarkReviewsAsStale(ctx context.Context, issueID int64) (err error) {
 	_, err = db.GetEngine(ctx).Exec("UPDATE `review` SET stale=? WHERE issue_id=?", true, issueID)
-
-	return err
-}
-
-// MarkReviewsAsNotStale marks existing reviews as not stale for a giving commit SHA
-func MarkReviewsAsNotStale(ctx context.Context, issueID int64, commitID string) (err error) {
-	_, err = db.GetEngine(ctx).Exec("UPDATE `review` SET stale=? WHERE issue_id=? AND commit_id=?", false, issueID, commitID)
 
 	return err
 }
@@ -924,7 +925,7 @@ func CanMarkConversation(ctx context.Context, issue *Issue, doer *user_model.Use
 	if issue.Repo.IsArchived {
 		return false, nil
 	}
-	if doer.ID == issue.PosterID || doerPerm.CanWrite(unit.TypePullRequests) {
+	if doerPerm.CanActAsAuthorOf(doer, issue.PosterID, issue.IsPull) || doerPerm.CanWrite(unit.TypePullRequests) {
 		return true, nil
 	}
 	return IsOfficialReviewer(ctx, issue, doer)

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	gohtml "html"
 	"html/template"
+	"iter"
 	"strings"
 	"sync"
 
@@ -123,16 +124,73 @@ func RenderCodeByLexer(lexer chroma.Lexer, code string) template.HTML {
 		log.Error("Can't tokenize code: %v", err)
 		return htmlEscape(code)
 	}
-
-	htmlBuf := &bytes.Buffer{}
-	vars := globalVars()
-	// style not used for live site but need to pass something
-	err = vars.htmlFormatter.Format(htmlBuf, vars.githubStyles, iterator)
+	html, err := formatTokens(iterator)
 	if err != nil {
 		log.Error("Can't format code: %v", err)
 		return htmlEscape(code)
 	}
-	return template.HTML(util.UnsafeBytesToString(htmlBuf.Bytes()))
+	return html
+}
+
+// RenderCodeLinesByLexer highlights the ascending zero-based lines with all preceding code as lexer context
+func RenderCodeLinesByLexer(lexer chroma.Lexer, code string, lineNumbers []int) map[int]template.HTML {
+	iterator := chroma.Literator(chroma.Token{Type: chroma.Text, Value: code})
+	if lexer != lexers.Fallback {
+		var err error
+		if iterator, err = lexer.Tokenise(code); err != nil {
+			log.Error("Can't tokenize code: %v", err)
+			return nil
+		}
+	}
+	html, err := formatTokens(codeTokensForLines(iterator, lineNumbers))
+	if err != nil {
+		log.Error("Can't format code: %v", err)
+		return nil
+	}
+	lines := make(map[int]template.HTML, len(lineNumbers))
+	for idx, line := range UnsafeSplitHighlightedLines(html) {
+		lines[lineNumbers[idx]] = template.HTML(util.UnsafeBytesToString(line))
+	}
+	return lines
+}
+
+func codeTokensForLines(tokens iter.Seq[chroma.Token], lineNumbers []int) iter.Seq[chroma.Token] {
+	return func(yield func(chroma.Token) bool) {
+		if len(lineNumbers) == 0 {
+			return
+		}
+		line, target := 0, 0
+		for pending := range tokens {
+			for pending.Value != "" {
+				token := pending
+				nl := strings.IndexByte(token.Value, '\n')
+				if nl >= 0 {
+					token.Value = token.Value[:nl+1]
+				}
+				pending.Value = pending.Value[len(token.Value):]
+				selected := line == lineNumbers[target]
+				if nl >= 0 {
+					line++
+					if selected {
+						target++
+					}
+				}
+				if selected && !yield(token) {
+					return
+				}
+				if target == len(lineNumbers) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func formatTokens(tokens iter.Seq[chroma.Token]) (template.HTML, error) {
+	htmlBuf := &bytes.Buffer{}
+	vars := globalVars()
+	err := vars.htmlFormatter.Format(htmlBuf, vars.githubStyles, tokens) // the style is unused with classes
+	return template.HTML(util.UnsafeBytesToString(htmlBuf.Bytes())), err
 }
 
 // RenderFullFile returns a slice of chroma syntax highlighted HTML lines of code and the matched lexer name

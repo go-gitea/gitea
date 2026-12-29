@@ -1612,17 +1612,19 @@ func ListProjectColumnIssues(ctx *context.APIContext) {
 		ProjectIDs: []int64{project.ID}, // joins project_issue so the column sorting applies
 		SortType:   "project-column-sorting",
 	}
+	// reading the board doesn't imply reading issues and pull requests
 	if scope.Repo != nil {
-		// the route already established repo read access, and every issue here is that repo's
 		issuesOpts.RepoIDs = []int64{scope.Repo.ID}
-	} else {
-		// an owner-level board spans repositories, so filter to what this doer may see
-		issuesOpts.Owner = scope.Owner
-		if user_model.DoerCanViewPrivate(ctx.Doer) {
-			issuesOpts.Doer = ctx.Doer
-		} else {
-			issuesOpts.AllPublic = true
+		isPull, canReadAny := common.ParseIssueFilterTypeIsPullWithPermission(ctx.Repo.Permission, "")
+		if !canReadAny {
+			ctx.SetTotalCountHeader(0)
+			ctx.JSON(http.StatusOK, []*api.Issue{})
+			return
 		}
+		issuesOpts.IsPull = isPull
+	} else {
+		issuesOpts.Owner = scope.Owner
+		issuesOpts.RepoCond = issues_model.ReadableRepoCond(ctx.Doer)
 	}
 
 	count, err := issues_model.CountIssues(ctx, issuesOpts)

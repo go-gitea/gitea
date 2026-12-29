@@ -7,13 +7,14 @@ import (
 	"context"
 
 	"gitea.dev/models/db"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/timeutil"
 
 	"xorm.io/builder"
 )
 
 type Session struct {
-	Key            string             `xorm:"pk CHAR(16)"` // the limit is from legacy go-chi/session
+	Key            string             `xorm:"pk CHAR(64)"` // sha256 of the session ID, the plaintext ID only exists in the cookie
 	Data           []byte             `xorm:"BLOB"`        // on MySQL this has a maximum size of 64Kb
 	LastAccessTime timeutil.TimeStamp `xorm:"expiry"`      // last access time, the field name is from legacy go-chi/session, we don't want to change it at the moment
 }
@@ -26,6 +27,7 @@ func init() {
 
 // UpdateSession stores the data of the session with provided id, creating the session only if create is set
 func UpdateSession(ctx context.Context, key string, data []byte, create bool) error {
+	key = base.EncodeSha256(key)
 	session := &Session{Key: key, Data: data, LastAccessTime: timeutil.TimeStampNow()}
 	update := func() (int64, error) {
 		return db.GetEngine(ctx).ID(key).Cols("data", DbSessionLastAccessTime).Update(session)
@@ -46,18 +48,18 @@ func UpdateSession(ctx context.Context, key string, data []byte, create bool) er
 }
 
 func UpdateSessionLastAccessTime(ctx context.Context, key string) error {
-	_, err := db.GetEngine(ctx).ID(key).Cols(DbSessionLastAccessTime).Update(&Session{LastAccessTime: timeutil.TimeStampNow()})
+	_, err := db.GetEngine(ctx).ID(base.EncodeSha256(key)).Cols(DbSessionLastAccessTime).Update(&Session{LastAccessTime: timeutil.TimeStampNow()})
 	return err
 }
 
 func GetSession(ctx context.Context, key string) (*Session, bool, error) {
-	return db.Get[Session](ctx, builder.Eq{"`key`": key})
+	return db.Get[Session](ctx, builder.Eq{"`key`": base.EncodeSha256(key)})
 }
 
 // DestroySession destroys a session
 func DestroySession(ctx context.Context, key string) error {
 	_, err := db.GetEngine(ctx).Delete(&Session{
-		Key: key,
+		Key: base.EncodeSha256(key),
 	})
 	return err
 }

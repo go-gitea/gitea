@@ -25,6 +25,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -50,7 +51,11 @@ func TestOAuth2AvatarFromPicture(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	defer test.MockVariableValue(&setting.OAuth2Client.UpdateAvatar, true)()
 	// the SSRF-protected avatar client blocks loopback by default; allow the loopback mock server here
-	defer test.MockVariableValue(&setting.Security.AllowedHostList, "loopback,external")()
+	defer test.MockVariableValue(&setting.Egress, setting.Egress)()
+	// lax mode allows public targets by default, allow the loopback mock server
+	rule, err := policy.NewRule(policy.RuleSpec{CIDRs: []string{"loopback"}})
+	assert.NoError(t, err)
+	setting.Egress.Default = setting.EgressPolicy{Mode: policy.Lax, Allow: []policy.Rule{rule}}
 
 	mockServer := createOAuth2MockProvider()
 	defer mockServer.Close()
@@ -145,7 +150,7 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 		{"FormUsesOtherUsersEmail", "new-user", user2.Email, "The email address is already used."},
 	} {
 		t.Run(form.name, func(t *testing.T) {
-			gothUser := goth.User{UserID: form.name, Email: "external@example.com"}
+			gothUser := goth.User{UserID: form.name, NickName: user2.Name, Email: "external@example.com"}
 			_, resp := signUp(t, gothUser, form.userName, form.email, http.StatusOK)
 			assert.Contains(t, resp.Body.String(), form.errMsg)
 			unittest.AssertNotExistsBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID}, unittest.OrderBy("external_id"))
@@ -153,9 +158,11 @@ func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
 	}
 
 	t.Run("ExternalIdentityMatchesUser", func(t *testing.T) {
-		gothUser := goth.User{UserID: "user2-sub", Email: user2.Email}
-		session, _ := signUp(t, gothUser, user2.Name, user2.Email, http.StatusSeeOther)
-		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user2.ID}, unittest.OrderBy("external_id"))
+		user := &user_model.User{Name: "same-email", Email: "Same.Email@example.com"}
+		require.NoError(t, user_model.CreateUser(t.Context(), user, &user_model.Meta{}))
+		gothUser := goth.User{UserID: "same-email-sub", NickName: user2.Name, Email: "same.email@example.com"}
+		session, _ := signUp(t, gothUser, user2.Name, gothUser.Email, http.StatusSeeOther)
+		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user.ID}, unittest.OrderBy("external_id"))
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 	})
 }
@@ -164,14 +171,14 @@ func testOAuth2PrepareTestCode(t *testing.T) {
 	require.NoError(t, db.TruncateBeans(t.Context(), &auth_model.OAuth2AuthorizationCode{}))
 	err := db.Insert(t.Context(), &auth_model.OAuth2AuthorizationCode{
 		GrantID:             1,
-		Code:                "authcode",
+		CodeHash:            base.EncodeSha256("authcode"),
 		CodeChallenge:       "CjvyTLSdR47G5zYenDA-eDWW4lRrO8yvjcWwbD_deOg", // Code Verifier: N1Zo9-8Rfwhkt68r1r29ty8YwIraXR8eh_1Qwxg7yQXsonBt
 		CodeChallengeMethod: "S256",
 		RedirectURI:         "https://example.com",
 		ValidUntil:          timeutil.TimeStampNow() + 86400,
 	}, &auth_model.OAuth2AuthorizationCode{
 		GrantID:             4,
-		Code:                "authcodepublic",
+		CodeHash:            base.EncodeSha256("authcodepublic"),
 		CodeChallenge:       "CjvyTLSdR47G5zYenDA-eDWW4lRrO8yvjcWwbD_deOg", //# Code Verifier: N1Zo9-8Rfwhkt68r1r29ty8YwIraXR8eh_1Qwxg7yQXsonBt
 		CodeChallengeMethod: "S256",
 		RedirectURI:         "http://127.0.0.1/",
@@ -206,18 +213,9 @@ func issueOAuthAuthorizationCode(t *testing.T, user *user_model.User, app *api.O
 
 	verifier := "phase3-verifier-" + util.FastCryptoRandomHex(12)
 	challengeBytes := sha256.Sum256([]byte(verifier))
-	code := "phase3-code-" + util.FastCryptoRandomHex(10)
-
-	require.NoError(t, db.Insert(t.Context(), &auth_model.OAuth2AuthorizationCode{
-		GrantID:             grant.ID,
-		Code:                code,
-		CodeChallenge:       base64.RawURLEncoding.EncodeToString(challengeBytes[:]),
-		CodeChallengeMethod: "S256",
-		RedirectURI:         redirectURI,
-		ValidUntil:          timeutil.TimeStampNow() + 86400,
-	}))
-
-	return code, verifier
+	code, err := grant.GenerateNewAuthorizationCode(t.Context(), redirectURI, base64.RawURLEncoding.EncodeToString(challengeBytes[:]), "S256")
+	require.NoError(t, err)
+	return code.Code, verifier
 }
 
 func TestOAuth2(t *testing.T) {
@@ -909,7 +907,8 @@ func testRefreshTokenInvalidation(t *testing.T) {
 	// test with invalidation
 	setting.OAuth2.InvalidateRefreshTokens = true
 	req.Body = io.NopCloser(bytes.NewReader(bs))
-	MakeRequest(t, req, http.StatusOK)
+	active := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &response{})
+	assert.NotEmpty(t, active.RefreshToken)
 
 	// repeat request should fail
 	req.Body = io.NopCloser(bytes.NewReader(bs))
@@ -919,7 +918,7 @@ func testRefreshTokenInvalidation(t *testing.T) {
 	assert.Equal(t, "unauthorized_client", string(parsedError.ErrorCode))
 	assert.Equal(t, "token was already used", parsedError.ErrorDescription)
 
-	req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": parsed.RefreshToken}).
+	req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": active.RefreshToken}).
 		AddBasicAuth("da7da3ba-9a13-4167-856f-3899de0b0138", "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=")
 	assert.JSONEq(t, `{"active":false}`, MakeRequest(t, req, http.StatusOK).Body.String())
 }
@@ -1546,6 +1545,7 @@ func testOAuthGrantScopesClaimAllGroups(t *testing.T) {
 func testOAuth2WellKnown(t *testing.T) {
 	defer test.MockVariableValue(&setting.AppURL, "https://try.gitea.io/")()
 	urlOpenidConfiguration := "/.well-known/openid-configuration"
+	urlWebfinger := "/.well-known/webfinger?resource=acct:user1@example.com"
 
 	t.Run("WellKnown", func(t *testing.T) {
 		req := NewRequest(t, "GET", urlOpenidConfiguration)
@@ -1571,8 +1571,19 @@ func testOAuth2WellKnown(t *testing.T) {
 		assert.Equal(t, "https://try.gitea.io/login/oauth/authorize", respMap["authorization_endpoint"])
 	})
 
+	t.Run("Webfinger", func(t *testing.T) {
+		resp := MakeRequest(t, NewRequest(t, "GET", urlWebfinger), http.StatusOK)
+		// only the issuer of openid-configuration, nothing about the user
+		assert.Equal(t, map[string]any{
+			"subject": "acct:user1@example.com",
+			"links":   []any{map[string]any{"rel": "http://openid.net/specs/connect/1.0/issuer", "href": "https://try.gitea.io"}},
+		}, DecodeJSON(t, resp, map[string]any{}))
+		MakeRequest(t, NewRequest(t, "GET", "/.well-known/webfinger"), http.StatusBadRequest)
+	})
+
 	defer test.MockVariableValue(&setting.OAuth2.Enabled, false)()
 	MakeRequest(t, NewRequest(t, "GET", urlOpenidConfiguration), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "GET", urlWebfinger), http.StatusNotFound)
 }
 
 func addOAuth2Source(t *testing.T, authName string, cfg oauth2.Source) {

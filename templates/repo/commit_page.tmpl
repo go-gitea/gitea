@@ -6,7 +6,7 @@
 		<div class="ui top attached header segment">
 			<div class="flex-left-right tw-mb-4 tw-items-start">
 				<h3 class="tw-m-0">
-					<span class="commit-summary tw-align-middle" title="{{.Commit.MessageTitle}}">{{ctx.RenderUtils.RenderCommitMessage .Commit.MessageUTF8 $.Repository}}</span>
+					<span class="commit-summary tw-align-middle" title="{{.CommitTitle}}">{{ctx.RenderUtils.RenderCommitMessage .CommitTitle $.Repository}}</span>
 					{{template "repo/commit_statuses" dict "Status" .CommitStatus "Statuses" .CommitStatuses}}
 				</h3>
 				{{if not $.PageIsWiki}}
@@ -18,7 +18,7 @@
 							<div class="ui dropdown tiny button">
 								{{ctx.Locale.Tr "repo.commit.operations"}}
 								{{svg "octicon-triangle-down" 14 "dropdown icon"}}
-								<div class="menu">
+								<div class="left menu">
 									<div class="header">{{ctx.Locale.Tr "repo.commit.operations"}}</div>
 									<div class="divider"></div>
 									<div class="item show-create-branch-modal"

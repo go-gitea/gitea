@@ -9,6 +9,7 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/session"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -40,7 +41,7 @@ func TestCheckAuthToken(t *testing.T) {
 	t.Run("Expired", func(t *testing.T) {
 		timeutil.MockSet(time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC))
 
-		at, token, err := CreateAuthTokenForUserID(t.Context(), 2)
+		at, token, err := CreateAuthTokenForUserID(t.Context(), 2, "")
 		assert.NoError(t, err)
 		assert.NotNil(t, at)
 		assert.NotEmpty(t, token)
@@ -55,7 +56,7 @@ func TestCheckAuthToken(t *testing.T) {
 	})
 
 	t.Run("InvalidHash", func(t *testing.T) {
-		at, token, err := CreateAuthTokenForUserID(t.Context(), 2)
+		at, token, err := CreateAuthTokenForUserID(t.Context(), 2, "")
 		assert.NoError(t, err)
 		assert.NotNil(t, at)
 		assert.NotEmpty(t, token)
@@ -70,7 +71,7 @@ func TestCheckAuthToken(t *testing.T) {
 	})
 
 	t.Run("Valid", func(t *testing.T) {
-		at, token, err := CreateAuthTokenForUserID(t.Context(), 2)
+		at, token, err := CreateAuthTokenForUserID(t.Context(), 2, "")
 		assert.NoError(t, err)
 		assert.NotNil(t, at)
 		assert.NotEmpty(t, token)
@@ -89,7 +90,7 @@ func TestRegenerateAuthToken(t *testing.T) {
 	timeutil.MockSet(time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC))
 	defer timeutil.MockUnset()
 
-	at, token, err := CreateAuthTokenForUserID(t.Context(), 2)
+	at, token, err := CreateAuthTokenForUserID(t.Context(), 2, "")
 	assert.NoError(t, err)
 	assert.NotNil(t, at)
 	assert.NotEmpty(t, token)
@@ -122,4 +123,11 @@ func TestRegenerateAuthToken(t *testing.T) {
 	_, err = auth_model.GetAuthTokenByID(t.Context(), at.ID)
 	require.ErrorIs(t, err, util.ErrNotExist)
 	assert.NoError(t, auth_model.DeleteAuthTokenByID(t.Context(), at.ID))
+
+	oauth2Token, _, err := CreateAuthTokenForUserID(t.Context(), 2, session.SignInMethodOAuth2)
+	require.NoError(t, err)
+	timeutil.MockSet(time.Date(2023, 1, 2, 0, 0, 0, 0, time.UTC))
+	rotated, _, err := RegenerateAuthToken(t.Context(), oauth2Token)
+	require.NoError(t, err)
+	assert.Equal(t, oauth2Token.ExpiresUnix, rotated.ExpiresUnix)
 }

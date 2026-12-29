@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"gitea.dev/modules/test"
-
 	"github.com/stretchr/testify/assert"
 )
 
@@ -42,9 +40,7 @@ func TestWithCacheContext(t *testing.T) {
 	v, _ = c.Get(field, "my_config1")
 	assert.EqualValues(t, 1, v)
 
-	defer test.MockVariableValue(&timeNow, func() time.Time {
-		return time.Now().Add(5 * time.Minute)
-	})()
+	c.created = c.created.Add(-contextCacheLifetime - time.Nanosecond)
 	v, _ = c.Get(field, "my_config1")
 	assert.Nil(t, v)
 }

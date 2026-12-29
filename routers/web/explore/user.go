@@ -4,7 +4,6 @@
 package explore
 
 import (
-	"bytes"
 	"net/http"
 
 	"gitea.dev/models/db"
@@ -25,12 +24,6 @@ const (
 	tplExploreUsers templates.TplName = "explore/users"
 )
 
-var nullByte = []byte{0x00}
-
-func isKeywordValid(keyword string) bool {
-	return !bytes.Contains([]byte(keyword), nullByte)
-}
-
 // RenderUserSearch render user search page
 func RenderUserSearch(ctx *context.Context, opts user_model.SearchUserOptions, tplName templates.TplName) {
 	// Sitemap index for sitemap paths
@@ -47,12 +40,7 @@ func RenderUserSearch(ctx *context.Context, opts user_model.SearchUserOptions, t
 		opts.PageSize = setting.UI.SitemapPagingNum
 	}
 
-	var (
-		users   []*user_model.User
-		count   int64
-		err     error
-		orderBy db.SearchOrderBy
-	)
+	var orderBy db.SearchOrderBy
 
 	// we can not set orderBy to `models.SearchOrderByXxx`, because there may be a JOIN in the statement, different tables may have the same name columns
 	sortOrder := util.IfZero(string(opts.OrderBy), ctx.FormString("sort", setting.UI.ExploreDefaultSort))
@@ -89,12 +77,10 @@ func RenderUserSearch(ctx *context.Context, opts user_model.SearchUserOptions, t
 
 	opts.Keyword = ctx.FormTrim("q")
 	opts.OrderBy = orderBy
-	if len(opts.Keyword) == 0 || isKeywordValid(opts.Keyword) {
-		users, count, err = user_model.SearchUsers(ctx, opts)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
+	users, count, err := user_model.SearchUsers(ctx, opts)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
 	if isSitemap {
 		m := sitemap.NewSitemap()

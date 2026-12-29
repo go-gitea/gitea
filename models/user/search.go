@@ -65,14 +65,12 @@ func (opts *SearchUserOptions) toSearchQueryBase(ctx context.Context) db.Session
 	cond = builder.In("type", opts.Types)
 
 	if len(opts.Keyword) > 0 {
-		lowerKeyword := strings.ToLower(opts.Keyword)
 		keywordCond := builder.Or(
-			builder.Like{"lower_name", lowerKeyword},
-			builder.Like{"LOWER(full_name)", lowerKeyword},
+			builder.Like{"lower_name", strings.ToLower(opts.Keyword)},
+			db.BuildCaseInsensitiveLike("full_name", opts.Keyword),
 		)
 		if opts.SearchByEmail {
-			var emailCond builder.Cond
-			emailCond = builder.Like{"LOWER(email)", lowerKeyword}
+			emailCond := db.BuildCaseInsensitiveLike("email", opts.Keyword)
 			if opts.Actor == nil {
 				emailCond = emailCond.And(builder.Eq{"keep_email_private": false})
 			} else if !opts.Actor.IsAdmin {
@@ -145,6 +143,9 @@ func (opts *SearchUserOptions) toSearchQueryBase(ctx context.Context) db.Session
 // SearchUsers takes options i.e. keyword and part of user name to search,
 // it returns results in given range and number of total results.
 func SearchUsers(ctx context.Context, opts SearchUserOptions) (users []*User, _ int64, _ error) {
+	if strings.Contains(opts.Keyword, "\x00") {
+		return nil, 0, nil
+	}
 	sessCount := opts.toSearchQueryBase(ctx)
 	defer sessCount.Close()
 	count, err := sessCount.Count(new(User))

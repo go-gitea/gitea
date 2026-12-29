@@ -16,9 +16,7 @@ import (
 
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
-	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/json"
@@ -195,26 +193,6 @@ func UploadPackage(ctx *context.Context) {
 		return
 	}
 
-	repo, err := repo_model.GetRepositoryByURLRelax(ctx, npmPackage.Metadata.Repository.URL)
-	if err == nil {
-		canWrite := repo.OwnerID == ctx.Doer.ID
-
-		if !canWrite {
-			perms, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
-			if err != nil {
-				apiError(ctx, http.StatusInternalServerError, err)
-				return
-			}
-
-			canWrite = perms.CanWrite(unit.TypePackages)
-		}
-
-		if !canWrite {
-			apiError(ctx, http.StatusForbidden, "no permission to upload this package")
-			return
-		}
-	}
-
 	buf, err := packages_module.CreateHashedBufferFromReader(bytes.NewReader(npmPackage.Data))
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
@@ -267,8 +245,13 @@ func UploadPackage(ctx *context.Context) {
 		}
 	}
 
-	if repo != nil {
-		if err := packages_model.SetRepositoryLink(ctx, pv.PackageID, repo.ID); err != nil {
+	if repo, err := repo_model.GetRepositoryByURLRelax(ctx, npmPackage.Metadata.Repository.URL); err == nil {
+		pkg, err := packages_model.GetPackageByID(ctx, pv.PackageID)
+		if err != nil {
+			apiError(ctx, http.StatusInternalServerError, err)
+			return
+		}
+		if err := packages_service.UpdateRepositoryLink(ctx, pkg, repo, ctx.Doer); err != nil && !errors.Is(err, util.ErrPermissionDenied) {
 			apiError(ctx, http.StatusInternalServerError, err)
 			return
 		}
@@ -295,13 +278,14 @@ func deprecatePackage(ctx *context.Context, dep *npm_module.PackageDeprecation) 
 	// Run per-version updates in one transaction so a partial failure does
 	// not leave the package in a half-applied state.
 	err := db.WithTx(ctx, func(txCtx std_ctx.Context) error {
-		for version, message := range dep.Versions {
-			pv, err := packages_model.GetVersionByNameAndVersion(txCtx, ctx.Package.Owner.ID, packages_model.TypeNpm, dep.PackageName, version)
-			if err != nil {
-				if errors.Is(err, packages_model.ErrPackageNotExist) {
-					continue
-				}
-				return err
+		pvs, err := packages_model.GetVersionsByPackageName(txCtx, ctx.Package.Owner.ID, packages_model.TypeNpm, dep.PackageName)
+		if err != nil {
+			return err
+		}
+		for _, pv := range pvs {
+			message, ok := dep.Versions[pv.LowerVersion]
+			if !ok {
+				continue
 			}
 
 			metadata := &npm_module.Metadata{}

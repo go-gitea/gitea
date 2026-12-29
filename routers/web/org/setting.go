@@ -248,8 +248,8 @@ func SettingsChangeVisibilityPost(ctx *context.Context) {
 		return
 	}
 
-	if err := org_service.ChangeOrganizationVisibility(ctx, ctx.Org.Organization, visibility); err != nil {
-		log.Error("ChangeOrganizationVisibility: %v", err)
+	if err := user_service.UpdateUser(ctx, ctx.Org.Organization.AsUser(), &user_service.UpdateOptions{Visibility: optional.Some(visibility)}); err != nil {
+		log.Error("UpdateUser: %v", err)
 		ctx.JSONError(ctx.Tr("error.occurred"))
 		return
 	}

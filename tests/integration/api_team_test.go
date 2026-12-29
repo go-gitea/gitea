@@ -39,10 +39,19 @@ func TestAPITeam(t *testing.T) {
 		req := NewRequestf(t, "GET", "/api/v1/orgs/%s/teams/search?q=%s", org.Name, "_team").
 			AddTokenAuth(token)
 		resp := MakeRequest(t, req, http.StatusOK)
+		body := resp.Body.String()
 		results := DecodeJSON(t, resp, &TeamSearchResults{})
+		assert.NotContains(t, body, `"organization"`)
 		assert.NotEmpty(t, results.Data)
 		assert.Len(t, results.Data, 1)
 		assert.Equal(t, "test_team", results.Data[0].Name)
+
+		req = NewRequestf(t, "GET", "/api/v1/orgs/%s/teams", org.Name).AddTokenAuth(token)
+		resp = MakeRequest(t, req, http.StatusOK)
+		body = resp.Body.String()
+		teams := DecodeJSON(t, resp, []*api.Team{})
+		assert.NotEmpty(t, teams)
+		assert.NotContains(t, body, `"organization"`)
 
 		// no access if not organization member
 		user5 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
@@ -72,6 +81,24 @@ func TestAPITeam(t *testing.T) {
 		req = NewRequestf(t, "GET", "/api/v1/teams/%d/repos/%s/", team.ID, teamRepo.FullName()).
 			AddTokenAuth(token5)
 		MakeRequest(t, req, http.StatusNotFound)
+
+		// user28 is an org3 member on team 12 only, without access to the private repo3 and repo5:
+		// a repo they cannot access or that is not on the team must answer exactly like a missing one
+		limitedTeam := &organization.Team{OrgID: 3, LowerName: "limited-repos", Name: "limited-repos", AccessMode: perm.AccessModeRead, Visibility: structs.VisibleTypeLimited}
+		assert.NoError(t, db.Insert(t.Context(), limitedTeam))
+		assert.NoError(t, db.Insert(t.Context(), &organization.TeamRepo{OrgID: 3, TeamID: limitedTeam.ID, RepoID: 3}))
+		token28 := getUserToken(t, "user28", auth_model.AccessTokenScopeWriteOrganization)
+		notFoundBody := func(method string, teamID int64, repoName string) string {
+			req := NewRequestf(t, method, "/api/v1/teams/%d/repos/org3/%s", teamID, repoName).AddTokenAuth(token28)
+			return MakeRequest(t, req, http.StatusNotFound).Body.String()
+		}
+		missing := notFoundBody("GET", limitedTeam.ID, "no-such-repo")
+		assert.Equal(t, missing, notFoundBody("GET", limitedTeam.ID, "repo3"))
+		assert.Equal(t, missing, notFoundBody("GET", limitedTeam.ID, "repo5"))
+		assert.Equal(t, missing, notFoundBody("GET", limitedTeam.ID, "repo21"))
+		assert.Equal(t, missing, notFoundBody("PUT", 12, "no-such-repo"))
+		assert.Equal(t, missing, notFoundBody("PUT", 12, "repo3"))
+		assert.Equal(t, missing, notFoundBody("DELETE", 12, "repo3"))
 	})
 
 	t.Run("CRUD", func(t *testing.T) {
@@ -124,6 +151,7 @@ func TestAPITeam(t *testing.T) {
 			AddTokenAuth(token)
 		resp = MakeRequest(t, req, http.StatusCreated)
 		apiTeam = DecodeJSON(t, resp, &api.Team{})
+		assert.Equal(t, convert.ToOrganization(t.Context(), org), apiTeam.Organization)
 		expectedTeamUnitsMap := map[string]string{"repo.code": "read", "repo.issues": "read"}
 		checkTeamResponse(t, "CreateTeam1", apiTeam, teamToCreate.Name, teamToCreate.Description, teamToCreate.IncludesAllRepositories, api.AccessLevelNameNone, expectedTeamUnitsMap)
 		checkTeamBean(t, apiTeam.ID, teamToCreate.Name, teamToCreate.Description, teamToCreate.IncludesAllRepositories, api.AccessLevelNameNone, expectedTeamUnitsMap)
@@ -147,6 +175,7 @@ func TestAPITeam(t *testing.T) {
 			AddTokenAuth(token)
 		resp = MakeRequest(t, req, http.StatusOK)
 		apiTeam = DecodeJSON(t, resp, &api.Team{})
+		assert.Equal(t, convert.ToOrganization(t.Context(), org), apiTeam.Organization)
 		checkTeamResponse(t, "EditTeam1", apiTeam, teamToEdit.Name, *teamToEdit.Description, *teamToEdit.IncludesAllRepositories, api.AccessLevelName(teamToEdit.Permission), nil)
 		checkTeamBean(t, apiTeam.ID, teamToEdit.Name, *teamToEdit.Description, *teamToEdit.IncludesAllRepositories, api.AccessLevelName(teamToEdit.Permission), nil)
 
@@ -324,6 +353,13 @@ func TestAPITeam(t *testing.T) {
 		// The single-repo lookup must not confirm an inaccessible repo's existence.
 		req = NewRequestf(t, "GET", "/api/v1/teams/%d/repos/org3/repo3", limitedTeam.ID).AddTokenAuth(token28)
 		MakeRequest(t, req, http.StatusNotFound)
+	})
+
+	t.Run("AddPrivateMember", func(t *testing.T) {
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/1/members/user31").AddBasicAuth("user2"), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/1/members/org6").AddBasicAuth("user2"), http.StatusUnprocessableEntity)
+		loginUser(t, "user2").MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/owners/action/add", map[string]string{"uname": "user31"}), http.StatusSeeOther)
+		unittest.AssertNotExistsBean(t, &organization.TeamUser{TeamID: 1, UID: 31})
 	})
 
 	t.Run("RepositoryAccess", func(t *testing.T) {

@@ -42,7 +42,7 @@ func Init() {
 func handleSignInNonInteractive(resp http.ResponseWriter, req *http.Request, sess SessionStore, user *user_model.User) {
 	sess.Regenerate(resp, req)
 	ClearSessionKeysForSignIn(sess)
-	if err := sess.Set(session.KeyUID, user.ID); err != nil {
+	if err := errors.Join(sess.Set(session.KeyUID, user.ID), sess.Set(session.KeyPasswordSalt, user.Salt)); err != nil {
 		log.Error(fmt.Sprintf("Error setting session: %v", err))
 	}
 	if err := sess.Release(); err != nil { // save before a long-lived handler like a websocket runs

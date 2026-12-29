@@ -25,13 +25,14 @@ import (
 	packages_module "gitea.dev/modules/packages"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
+	"gitea.dev/modules/util"
 	notify_service "gitea.dev/services/notify"
 )
 
 var (
-	ErrQuotaTypeSize   = errors.New("maximum allowed package type size exceeded")
-	ErrQuotaTotalSize  = errors.New("maximum allowed package storage quota exceeded")
-	ErrQuotaTotalCount = errors.New("maximum allowed package count exceeded")
+	ErrQuotaTypeSize   = util.NewPermissionDeniedErrorf("maximum allowed package type size exceeded")
+	ErrQuotaTotalSize  = util.NewPermissionDeniedErrorf("maximum allowed package storage quota exceeded")
+	ErrQuotaTotalCount = util.NewPermissionDeniedErrorf("maximum allowed package count exceeded")
 )
 
 type Specialization interface {
@@ -84,7 +85,7 @@ func CreatePackageAndAddFile(ctx context.Context, pvci *PackageCreationInfo, pfc
 
 // CreatePackageOrAddFileToExisting creates a package with a file or adds the file if the package exists already
 func CreatePackageOrAddFileToExisting(ctx context.Context, pvci *PackageCreationInfo, pfci *PackageFileCreationInfo) (pv *packages_model.PackageVersion, pf *packages_model.PackageFile, err error) {
-	lockKey := fmt.Sprintf("pkg-upsert-%v-%v-%v", pvci.PackageType, pvci.Name, pvci.Version)
+	lockKey := fmt.Sprintf("pkg-upsert-%d-%v-%v-%v", pvci.Owner.ID, pvci.PackageType, pvci.Name, pvci.Version)
 	err = globallock.LockAndDo(ctx, lockKey, func(ctx context.Context) error {
 		pv, pf, err = createPackageAndAddFile(ctx, pvci, pfci, true)
 		return err

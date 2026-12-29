@@ -6,7 +6,6 @@ package repo
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -125,8 +124,9 @@ func RestoreBranchPost(ctx *context.Context) {
 	}
 
 	if err := git.PushManaged(ctx, ctx.Repo.Repository, ctx.Repo.Repository, git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", deletedBranch.CommitID, git.BranchPrefix, deletedBranch.Name),
-		Env:    repo_module.PushingEnvironment(ctx.Doer, ctx.Repo.Repository),
+		FromCommit: deletedBranch.CommitID,
+		ToRefName:  git.BranchPrefix + deletedBranch.Name,
+		Env:        repo_module.PushingEnvironment(ctx.Doer, ctx.Repo.Repository),
 	}); err != nil {
 		if strings.Contains(err.Error(), "already exists") {
 			log.Debug("RestoreBranch: Can't restore branch '%s', since one with same name already exist", deletedBranch.Name)
@@ -141,15 +141,13 @@ func RestoreBranchPost(ctx *context.Context) {
 	objectFormat := git.ObjectFormatFromName(ctx.Repo.Repository.ObjectFormatName)
 
 	// Don't return error below this
-	if err := repo_service.PushUpdates(
+	if err := repo_service.PushUpdates(ctx.Repo.Repository,
 		&repo_module.PushUpdateOptions{
-			RefFullName:  git.RefNameFromBranch(deletedBranch.Name),
-			OldCommitID:  objectFormat.EmptyObjectID().String(),
-			NewCommitID:  deletedBranch.CommitID,
-			PusherID:     ctx.Doer.ID,
-			PusherName:   ctx.Doer.Name,
-			RepoUserName: ctx.Repo.Owner.Name,
-			RepoName:     ctx.Repo.Repository.Name,
+			RefFullName: git.RefNameFromBranch(deletedBranch.Name),
+			OldCommitID: objectFormat.EmptyObjectID().String(),
+			NewCommitID: deletedBranch.CommitID,
+			PusherID:    ctx.Doer.ID,
+			PusherName:  ctx.Doer.Name,
 		}); err != nil {
 		log.Error("RestoreBranch: Update: %v", err)
 	}
@@ -186,6 +184,11 @@ func CreateBranch(ctx *context.Context) {
 		err = repo_service.CreateNewBranchFromCommit(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.GitRepo, ctx.Repo.CommitID, form.NewBranchName)
 	}
 	if err != nil {
+		if errors.Is(err, repo_model.ErrImmutableTag) {
+			ctx.FlashErrorAuto(err)
+			ctx.Redirect(ctx.Repo.RepoLink + "/src/" + ctx.Repo.RefTypeNameSubURL())
+			return
+		}
 		if release_service.IsErrProtectedTagName(err) {
 			ctx.Flash.Error(ctx.Tr("repo.release.tag_name_protected"))
 			ctx.Redirect(ctx.Repo.RepoLink + "/src/" + ctx.Repo.RefTypeNameSubURL())

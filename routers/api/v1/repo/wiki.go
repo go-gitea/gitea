@@ -7,18 +7,57 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
-	"net/url"
+	"path"
+	"slices"
 
-	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
+	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	notify_service "gitea.dev/services/notify"
 	wiki_service "gitea.dev/services/wiki"
 )
+
+func newWikiContext(ctx *context.APIContext) *wiki_service.WikiContext {
+	return wiki_service.NewWikiContext(ctx, ctx.Repo.Repository, ctx.Locale)
+}
+
+func singlePageEntryByWebPath(ctx *context.APIContext) (*wiki_service.WikiContext, *wiki_service.EntryMeta) {
+	ctxWiki := newWikiContext(ctx)
+	wikiWebPath := ctx.PathParamRaw("*")
+	entries, _, err := wiki_service.MatchGitPaths(ctxWiki, "", wikiWebPath)
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return ctxWiki, nil
+	}
+
+	isNonPage := func(entry *wiki_service.EntryMeta) bool {
+		return !entry.IsPage() || !entry.GitEntry.IsRegular()
+	}
+	// Exact Git paths take precedence over title matches, even when they point to a non-page entry.
+	if len(entries) > 0 && entries[0].MatchesExactGitPath(wikiWebPath) {
+		if isNonPage(entries[0]) {
+			ctx.APIError(http.StatusBadRequest, "Wiki path does not refer to a page")
+			return ctxWiki, nil
+		}
+		return ctxWiki, entries[0]
+	}
+
+	pages := slices.DeleteFunc(entries, isNonPage)
+	// The API currently requires an unambiguous path to a page.
+	if len(pages) == 0 {
+		ctx.APIError(http.StatusNotFound, "Wiki page not found")
+		return ctxWiki, nil
+	} else if len(pages) > 1 {
+		ctx.APIError(http.StatusBadRequest, "Wiki path is ambiguous")
+		return ctxWiki, nil
+	}
+	return ctxWiki, pages[0]
+}
 
 // NewWikiPage response for wiki create request
 func NewWikiPage(ctx *context.APIContext) {
@@ -49,14 +88,7 @@ func NewWikiPage(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	form := web.GetForm[*api.CreateWikiPageOptions](ctx)
-	// EditWikiPage shares the form but allows an empty title
-	if form.Title == "" {
-		ctx.APIError(http.StatusUnprocessableEntity, "title is required")
-		return
-	}
-	wikiName := wiki_service.UserTitleToWebPath("", form.Title)
-
-	if len(form.Message) == 0 {
+	if form.Message == "" {
 		form.Message = fmt.Sprintf("Add %q", form.Title)
 	}
 
@@ -65,25 +97,25 @@ func NewWikiPage(ctx *context.APIContext) {
 		ctx.APIError(http.StatusBadRequest, err.Error())
 		return
 	}
-	form.ContentBase64 = string(content)
 
-	if err := wiki_service.AddWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wikiName, form.ContentBase64, form.Message); err != nil {
-		if repo_model.IsErrWikiReservedName(err) {
-			ctx.APIError(http.StatusBadRequest, err.Error())
-		} else if repo_model.IsErrWikiAlreadyExist(err) {
-			ctx.APIError(http.StatusBadRequest, err.Error())
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+	ctxWiki := newWikiContext(ctx)
+	newGitPath, err := wiki_service.EditWikiPage(ctxWiki, ctx.Doer, wiki_service.EditWikiPageOptions{
+		WikiTitle:     form.Title,
+		WikiContent:   string(content),
+		FileExt:       ".md",
+		CommitMessage: form.Message,
+	})
+	if err != nil {
+		ctx.APIErrorAuto(err)
 		return
 	}
 
-	wikiPage := getWikiPage(ctx, wikiName)
-
-	if !ctx.Written() {
-		notify_service.NewWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, string(wikiName), form.Message)
-		ctx.JSON(http.StatusCreated, wikiPage)
+	wikiPage := getWikiPage(ctx, ctxWiki, newGitPath)
+	if wikiPage == nil {
+		return
 	}
+	notify_service.NewWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wikiPage.SubURL, form.Message)
+	ctx.JSON(http.StatusCreated, wikiPage)
 }
 
 // EditWikiPage response for wiki modify request
@@ -112,86 +144,92 @@ func EditWikiPage(ctx *context.APIContext) {
 	// - name: body
 	//   in: body
 	//   schema:
-	//     "$ref": "#/definitions/CreateWikiPageOptions"
+	//     "$ref": "#/definitions/EditWikiPageOptions"
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/WikiPage"
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	form := web.GetForm[*api.CreateWikiPageOptions](ctx)
-
-	oldWikiName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("pageName"))
-	newWikiName := oldWikiName
-	if form.Title != "" {
-		newWikiName = wiki_service.UserTitleToWebPath("", form.Title)
+	form := web.GetForm[*api.EditWikiPageOptions](ctx)
+	ctxWiki, curPage := singlePageEntryByWebPath(ctx)
+	if curPage == nil {
+		return
 	}
 
-	if len(form.Message) == 0 {
-		form.Message = fmt.Sprintf("Update %q", newWikiName)
-	}
+	form.Title = util.IfZero(form.Title, curPage.WebTitle)
+	form.Message = util.IfZero(form.Message, fmt.Sprintf("Update %q", form.Title))
 
 	content, err := base64.StdEncoding.DecodeString(form.ContentBase64)
 	if err != nil {
 		ctx.APIError(http.StatusBadRequest, err.Error())
 		return
 	}
-	form.ContentBase64 = string(content)
 
-	if err := wiki_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, oldWikiName, newWikiName, form.ContentBase64, form.Message); err != nil {
-		ctx.APIErrorInternal(err)
+	newGitPath, err := wiki_service.EditWikiPage(ctxWiki, ctx.Doer, wiki_service.EditWikiPageOptions{
+		OldGitPath:    curPage.GitPath,
+		NewGitDir:     curPage.GitDir,
+		WikiTitle:     form.Title,
+		WikiContent:   string(content),
+		FileExt:       curPage.PageExt,
+		CommitMessage: form.Message,
+	})
+	if err != nil {
+		ctx.APIErrorAuto(err)
 		return
 	}
 
-	wikiPage := getWikiPage(ctx, newWikiName)
-
-	if !ctx.Written() {
-		notify_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, string(newWikiName), form.Message)
-		ctx.JSON(http.StatusOK, wikiPage)
+	wikiPage := getWikiPage(ctx, ctxWiki, newGitPath)
+	if wikiPage == nil {
+		return
 	}
+	notify_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wikiPage.SubURL, form.Message)
+	ctx.JSON(http.StatusOK, wikiPage)
 }
 
-func getWikiPage(ctx *context.APIContext, wikiName wiki_service.WebPath) *api.WikiPage {
-	wikiRepo, commit := findWikiRepoCommit(ctx)
-	if wikiRepo != nil {
-		defer wikiRepo.Close()
-	}
-	if ctx.Written() {
+func getWikiPage(ctx *context.APIContext, ctxWiki *wiki_service.WikiContext, gitPath string) *api.WikiPage {
+	wikiRepo, commit, err := ctxWiki.HeadCommit()
+	if err != nil {
+		ctx.APIErrorAuto(err)
 		return nil
 	}
 
-	// lookup filename in wiki - get filecontent, real filename
-	content, pageFilename := wikiContentsByName(ctx, wikiRepo, commit, wikiName, false)
-	if ctx.Written() {
+	blob, err := commit.GetBlobByPath(ctx, wikiRepo, gitPath)
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return nil
+	}
+	content, err := blob.GetBlobContent(ctx, setting.UI.MaxDisplayFileSize) // use the same limit as the web UI for consistency
+	if err != nil {
+		ctx.APIErrorAuto(err)
 		return nil
 	}
 
-	sidebarContent, _ := wikiContentsByName(ctx, wikiRepo, commit, "_Sidebar", true)
-	if ctx.Written() {
+	subPages, err := wiki_service.ListDirectory(ctxWiki, path.Dir(gitPath), wiki_service.ListDirectoryOptions{IncludePage: true})
+	if err != nil {
+		ctx.APIErrorAuto(err)
 		return nil
 	}
 
-	footerContent, _ := wikiContentsByName(ctx, wikiRepo, commit, "_Footer", true)
-	if ctx.Written() {
-		return nil
+	sidebarContent, footerContent := "", ""
+	for _, subPage := range subPages {
+		switch subPage.WebTitle {
+		case "_Sidebar":
+			sidebarContent, _ = subPage.GitEntry.Blob(wikiRepo).GetBlobContent(ctx, setting.UI.MaxDisplayFileSize)
+		case "_Footer":
+			footerContent, _ = subPage.GitEntry.Blob(wikiRepo).GetBlobContent(ctx, setting.UI.MaxDisplayFileSize)
+		}
 	}
 
 	// get commit count - wiki revisions
-	commitsCount, _ := git.FileCommitsCount(ctx, ctx.Repo.Repository.WikiStorageRepo(), ctx.Repo.Repository.DefaultWikiBranch, pageFilename)
-
-	// Get last change information.
-	lastCommit, err := wikiRepo.GetCommitByPath(ctx, pageFilename)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return nil
-	}
-
+	commitsCount, _ := git.FileCommitsCount(ctx, ctx.Repo.Repository.WikiStorageRepo(), ctx.Repo.Repository.DefaultWikiBranch, gitPath)
+	metaData, _ := toWikiPageMetaDataByPath(ctxWiki, gitPath)
 	return &api.WikiPage{
-		WikiPageMetaData: wiki_service.ToWikiPageMetaData(wikiName, lastCommit, ctx.Repo.Repository),
-		ContentBase64:    content,
+		WikiPageMetaData: metaData,
+		ContentBase64:    base64.StdEncoding.EncodeToString(util.UnsafeStringToBytes(content)),
 		CommitCount:      commitsCount,
-		Sidebar:          sidebarContent,
-		Footer:           footerContent,
+		Sidebar:          base64.StdEncoding.EncodeToString(util.UnsafeStringToBytes(sidebarContent)),
+		Footer:           base64.StdEncoding.EncodeToString(util.UnsafeStringToBytes(footerContent)),
 	}
 }
 
@@ -222,15 +260,17 @@ func DeleteWikiPage(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	wikiName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("pageName"))
+	_, curPage := singlePageEntryByWebPath(ctx)
+	if curPage == nil {
+		return
+	}
 
-	if err := wiki_service.DeleteWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wikiName); err != nil {
+	if err := wiki_service.DeleteWikiEntry(ctx, ctx.Doer, ctx.Repo.Repository, curPage.GitPath); err != nil {
 		ctx.APIErrorAuto(err)
 		return
 	}
 
-	notify_service.DeleteWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, string(wikiName))
-
+	notify_service.DeleteWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, curPage.WebLink)
 	ctx.Status(http.StatusNoContent)
 }
 
@@ -266,50 +306,24 @@ func ListWikiPages(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	wikiRepo, commit := findWikiRepoCommit(ctx)
-	if wikiRepo != nil {
-		defer wikiRepo.Close()
-	}
-	if ctx.Written() {
-		return
-	}
+	ctxWiki := newWikiContext(ctx)
+	opts := utils.GetListOptions(ctx)
 
-	page := max(ctx.FormInt("page"), 1)
-	limit := ctx.FormInt("limit")
-	if limit <= 1 {
-		limit = setting.API.DefaultPagingNum
-	}
-
-	skip := (page - 1) * limit
-	maxNum := page * limit
-
-	entries, err := commit.Tree().ListEntries(ctx, wikiRepo)
+	entries, err := wiki_service.ListDirectory(ctxWiki, "", wiki_service.ListDirectoryOptions{
+		IncludePage:    true,
+		FillLastCommit: true,
+	})
 	if err != nil {
-		ctx.APIErrorInternal(err)
+		ctx.APIErrorAuto(err)
 		return
 	}
-	pages := make([]*api.WikiPageMetaData, 0, len(entries))
-	for i, entry := range entries {
-		if i < skip || i >= maxNum || !entry.IsRegular() {
-			continue
-		}
-		c, err := wikiRepo.GetCommitByPath(ctx, entry.Name())
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-		wikiName, err := wiki_service.GitPathToWebPath(entry.Name())
-		if err != nil {
-			if repo_model.IsErrWikiInvalidFileName(err) {
-				continue
-			}
-			ctx.APIErrorInternal(err)
-			return
-		}
-		pages = append(pages, wiki_service.ToWikiPageMetaData(wikiName, c, ctx.Repo.Repository))
+	pageEntries := util.PaginateSlice(entries, opts.Page, opts.PageSize)
+	pages := make([]*api.WikiPageMetaData, 0, len(pageEntries))
+	for _, entry := range pageEntries {
+		pages = append(pages, toWikiPageMetaDataByEntry(ctxWiki, entry))
 	}
 
-	ctx.SetLinkHeader(int64(len(entries)), limit)
+	ctx.SetLinkHeader(int64(len(entries)), opts.PageSize)
 	ctx.SetTotalCountHeader(int64(len(entries)))
 	ctx.JSON(http.StatusOK, pages)
 }
@@ -343,13 +357,15 @@ func GetWikiPage(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	// get requested pagename
-	pageName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("pageName"))
-
-	wikiPage := getWikiPage(ctx, pageName)
-	if !ctx.Written() {
-		ctx.JSON(http.StatusOK, wikiPage)
+	ctxWiki, curPage := singlePageEntryByWebPath(ctx)
+	if curPage == nil {
+		return
 	}
+	wikiPage := getWikiPage(ctx, ctxWiki, curPage.GitPath)
+	if wikiPage == nil {
+		return
+	}
+	ctx.JSON(http.StatusOK, wikiPage)
 }
 
 // ListPageRevisions renders file revision list of wiki page
@@ -385,40 +401,24 @@ func ListPageRevisions(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	wikiRepo, commit := findWikiRepoCommit(ctx)
-	if wikiRepo != nil {
-		defer wikiRepo.Close()
-	}
-	if ctx.Written() {
-		return
-	}
-
-	// get requested pagename
-	pageName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("pageName"))
-	if len(pageName) == 0 {
-		pageName = "Home"
-	}
-
-	// lookup filename in wiki - get filecontent, gitTree entry , real filename
-	_, pageFilename := wikiContentsByName(ctx, wikiRepo, commit, pageName, false)
-	if ctx.Written() {
+	ctxWiki, curPage := singlePageEntryByWebPath(ctx)
+	if curPage == nil {
 		return
 	}
 
 	// get commit count - wiki revisions
-	commitsCount, _ := git.FileCommitsCount(ctx, ctx.Repo.Repository.WikiStorageRepo(), ctx.Repo.Repository.DefaultWikiBranch, pageFilename)
+	commitsCount, _ := git.FileCommitsCount(ctx, ctx.Repo.Repository.WikiStorageRepo(), ctx.Repo.Repository.DefaultWikiBranch, curPage.GitPath)
 
 	page := max(ctx.FormInt("page"), 1)
 
 	// get Commit Count
-	commitsHistory, _, err := wikiRepo.CommitsByFileAndRange(ctx,
-		git.CommitsByFileAndRangeOptions{
-			Revision: ctx.Repo.Repository.DefaultWikiBranch,
-			File:     pageFilename,
-			Page:     page,
-		})
+	commitsHistory, _, err := ctxWiki.MustGitRepo().CommitsByFileAndRange(ctx, git.CommitsByFileAndRangeOptions{
+		Revision: ctx.Repo.Repository.DefaultWikiBranch,
+		File:     curPage.GitPath,
+		Page:     page,
+	})
 	if err != nil {
-		ctx.APIErrorInternal(err)
+		ctx.APIErrorAuto(err)
 		return
 	}
 
@@ -427,70 +427,19 @@ func ListPageRevisions(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, convert.ToWikiCommitList(commitsHistory, commitsCount))
 }
 
-// findEntryForFile finds the tree entry for a target filepath.
-func findEntryForFile(ctx *context.APIContext, wikiRepo *git.Repository, commit *git.Commit, target string) (*git.TreeEntry, error) {
-	entry, err := commit.GetTreeEntryByPath(ctx, wikiRepo, target)
+func toWikiPageMetaDataByPath(ctxWiki *wiki_service.WikiContext, gitPath string) (*api.WikiPageMetaData, error) {
+	entryMeta, err := wiki_service.GetEntryMetaWithLastCommit(ctxWiki, gitPath)
 	if err != nil {
 		return nil, err
 	}
-	if entry != nil {
-		return entry, nil
-	}
-
-	// Then the unescaped, shortest alternative
-	var unescapedTarget string
-	if unescapedTarget, err = url.QueryUnescape(target); err != nil {
-		return nil, err
-	}
-	return commit.GetTreeEntryByPath(ctx, wikiRepo, unescapedTarget)
+	return toWikiPageMetaDataByEntry(ctxWiki, entryMeta), nil
 }
 
-// findWikiRepoCommit opens the wiki repo and returns the latest commit, writing to context on error.
-// The caller is responsible for closing the returned repo again
-func findWikiRepoCommit(ctx *context.APIContext) (*git.Repository, *git.Commit) {
-	wikiRepo, err := git.OpenRepository(ctx, ctx.Repo.Repository.WikiStorageRepo())
-	if err != nil {
-		ctx.APIErrorAuto(err)
-		return nil, nil
+func toWikiPageMetaDataByEntry(ctxWiki *wiki_service.WikiContext, entryMeta *wiki_service.EntryMeta) *api.WikiPageMetaData {
+	return &api.WikiPageMetaData{
+		Title:      entryMeta.WebTitle,
+		HTMLURL:    ctxWiki.Repo.HTMLURL(ctxWiki) + "/wiki/" + entryMeta.WebLink,
+		SubURL:     entryMeta.WebLink,
+		LastCommit: convert.ToWikiCommit(entryMeta.LastCommit),
 	}
-
-	commit, err := wikiRepo.GetBranchCommit(ctx, ctx.Repo.Repository.DefaultWikiBranch)
-	if err != nil {
-		ctx.APIErrorAuto(err)
-		return wikiRepo, nil
-	}
-	return wikiRepo, commit
-}
-
-// wikiContentsByEntry returns the contents of the wiki page referenced by the
-// given tree entry, encoded with base64. Writes to ctx if an error occurs.
-func wikiContentsByEntry(ctx *context.APIContext, wikiRepo *git.Repository, entry *git.TreeEntry) string {
-	blob := entry.Blob(wikiRepo)
-	if blob.Size(ctx) > setting.API.DefaultMaxBlobSize {
-		return ""
-	}
-	content, err := blob.GetBlobContentBase64(ctx, nil)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return ""
-	}
-	return content
-}
-
-// wikiContentsByName returns the contents of a wiki page, along with a boolean
-// indicating whether the page exists. Writes to ctx if an error occurs.
-func wikiContentsByName(ctx *context.APIContext, wikiRepo *git.Repository, commit *git.Commit, wikiName wiki_service.WebPath, isSidebarOrFooter bool) (string, string) {
-	gitFilename := wiki_service.WebPathToGitPath(wikiName)
-	entry, err := findEntryForFile(ctx, wikiRepo, commit, gitFilename)
-	if err != nil {
-		if git.IsErrNotExist(err) {
-			if !isSidebarOrFooter {
-				ctx.APIErrorNotFound()
-			}
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return "", ""
-	}
-	return wikiContentsByEntry(ctx, wikiRepo, entry), gitFilename
 }

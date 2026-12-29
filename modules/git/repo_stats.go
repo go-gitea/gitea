@@ -23,7 +23,7 @@ type CodeActivityStats struct {
 	Additions                int64
 	Deletions                int64
 	CommitCountInAllBranches int64
-	Authors                  []*CodeActivityAuthor
+	AuthorsInAllBranches     []*CodeActivityAuthor
 }
 
 // CodeActivityAuthor represents git statistics data for commit authors
@@ -46,15 +46,15 @@ func (repo *Repository) GetCodeActivityStats(ctx context.Context, fromTime time.
 	}
 	stats := &CodeActivityStats{}
 	commitsByID := make(map[string]codeActivityCommit)
+	allAuthors := make(map[string]*CodeActivityAuthor)
 	err = walkCodeActivityCommits(ctx, repo, fromTime, func(commitID string, commit codeActivityCommit) {
 		commitsByID[commitID] = commit
-		if !commit.isMerge {
-			stats.CommitCountInAllBranches++
-		}
+		stats.CommitCountInAllBranches += tallyCodeActivityCommit(allAuthors, commit)
 	})
 	if err != nil {
 		return nil, err
 	}
+	stats.AuthorsInAllBranches = sortedCodeActivityAuthors(allAuthors)
 
 	authors := make(map[string]*CodeActivityAuthor)
 	baseCommitID := headCommitID
@@ -62,7 +62,7 @@ func (repo *Repository) GetCodeActivityStats(ctx context.Context, fromTime time.
 		stats.CommitCount += tallyCodeActivityCommit(authors, commit)
 		baseCommitID = commit.firstParentID
 	}
-	stats.Authors, stats.AuthorCount = sortedCodeActivityAuthors(authors), int64(len(authors))
+	stats.AuthorCount = int64(len(authors))
 	if baseCommitID == headCommitID {
 		return stats, nil
 	}

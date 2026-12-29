@@ -165,33 +165,7 @@ func ListDeliveries(ctx *context.APIContext) {
 		return
 	}
 
-	listOptions := utils.GetListOptions(ctx)
-	tasks, count, err := db.FindAndCount[webhook.HookTask](ctx, webhook.ListHookTaskOptions{
-		ListOptions: listOptions,
-		HookID:      hookID,
-	})
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	deliveries := make([]*api.HookDelivery, len(tasks))
-	for i, task := range tasks {
-		delivery := webhook_service.ToHookDelivery(task)
-		if delivery.Request != nil { // the list omits payloads, they are only returned per delivery
-			delivery.Request.Headers = nil
-			delivery.Request.Body = ""
-		}
-		if delivery.Response != nil {
-			delivery.Response.Headers = nil
-			delivery.Response.Body = ""
-		}
-		deliveries[i] = delivery
-	}
-
-	ctx.SetLinkHeader(count, listOptions.PageSize)
-	ctx.SetTotalCountHeader(count)
-	ctx.JSON(http.StatusOK, deliveries)
+	utils.ListHookDeliveries(ctx, hookID)
 }
 
 func GetDelivery(ctx *context.APIContext) {
@@ -232,17 +206,7 @@ func GetDelivery(ctx *context.APIContext) {
 	if _, err := utils.GetRepoHook(ctx, ctx.Repo.Repository.ID, hookID); err != nil {
 		return
 	}
-	task, err := webhook.GetHookTaskByUUID(ctx, hookID, ctx.PathParam("uuid"))
-	if err != nil {
-		if webhook.IsErrHookTaskNotExist(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return
-	}
-
-	ctx.JSON(http.StatusOK, webhook_service.ToHookDelivery(task))
+	utils.GetHookDelivery(ctx, hookID)
 }
 
 // TestHook tests a hook

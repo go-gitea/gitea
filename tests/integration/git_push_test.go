@@ -16,6 +16,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	repo_service "gitea.dev/services/repository"
@@ -53,11 +54,15 @@ func TestGitPush(t *testing.T) {
 			u.User = url.UserPassword(user.LowerName, userPassword)
 			doGitAddRemote(gitPath, "origin", u)(t)
 
+			files := test.NewFileHelper(gitrepo.RepoLocalPath(repo))
+			files.WriteFile(t, "git-daemon-export-ok", "")
+
 			// The first push into an empty repository is a "push-to-create", so the
 			// repo.private push option is honored to set the initial visibility.
 			doGitPushTestRepository(gitPath, "origin", "master", "-o", "repo.private=true")(t)
 			repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
 			assert.True(t, repo.IsPrivate, "repo.private option should apply on push-to-create")
+			files.AssertExists(t, "git-daemon-export-ok", false)
 
 			// The repository is now populated; a later push must NOT silently flip
 			// visibility, otherwise a repo admin could change it bypassing the audit

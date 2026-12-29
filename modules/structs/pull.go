@@ -61,8 +61,11 @@ type PullRequest struct {
 	// The URL to download the patch file
 	PatchURL string `json:"patch_url"`
 
-	// Whether the pull request can be merged
+	// Whether the conflict check passed and the pull request is not a draft
 	Mergeable bool `json:"mergeable"`
+	// Whether the pull request can be merged now, omitted in lists
+	// enum: ["clean","dirty","blocked","unknown"]
+	MergeableState string `json:"mergeable_state,omitempty"`
 	// The scheduled auto merge, null if the pull request is not scheduled to auto merge
 	AutoMerge *PullRequestAutoMerge `json:"auto_merge"`
 	// Whether the pull request has been merged
@@ -141,7 +144,7 @@ type CreatePullRequestOption struct {
 	// The base branch for the pull request
 	Base string `json:"base" binding:"Required"`
 	// The title of the pull request
-	Title string `json:"title" binding:"Required"`
+	Title string `json:"title" binding:"TrimSpace;Required"`
 	// The description body of the pull request
 	Body string `json:"body"`
 	// The primary assignee username
@@ -165,7 +168,7 @@ type CreatePullRequestOption struct {
 // EditPullRequestOption options when modify pull request
 type EditPullRequestOption struct {
 	// The new title for the pull request
-	Title string `json:"title"`
+	Title string `json:"title" binding:"TrimSpace"`
 	// The new description body for the pull request
 	Body *string `json:"body"`
 	// The new base branch for the pull request
@@ -174,8 +177,9 @@ type EditPullRequestOption struct {
 	Assignee string `json:"assignee"`
 	// The new list of assignee usernames
 	Assignees []string `json:"assignees"`
-	// The new milestone ID for the pull request
-	Milestone int64 `json:"milestone"`
+	// The new milestone ID for the pull request, use null to remove the milestone
+	// swagger:type int64
+	Milestone optional.Option[*int64] `json:"milestone,omitzero"`
 	// The new list of label IDs for the pull request
 	Labels []int64 `json:"labels"`
 	// The new state for the pull request

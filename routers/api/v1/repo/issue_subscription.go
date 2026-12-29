@@ -244,33 +244,12 @@ func GetIssueSubscribers(ctx *context.APIContext) {
 		return
 	}
 
-	iwl, err := issues_model.GetIssueWatchers(ctx, issue.ID, utils.GetListOptions(ctx))
+	users, total, err := issues_model.GetIssueWatchers(ctx, issue.ID, ctx.Doer, utils.GetListOptions(ctx))
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
 
-	userIDs := make([]int64, 0, len(iwl))
-	for _, iw := range iwl {
-		userIDs = append(userIDs, iw.UserID)
-	}
-
-	users, err := user_model.GetUsersByIDs(ctx, userIDs)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	apiUsers := make([]*api.User, 0, len(users))
-	for _, v := range users {
-		apiUsers = append(apiUsers, convert.ToUser(ctx, v, ctx.Doer))
-	}
-
-	count, err := issues_model.CountIssueWatchers(ctx, issue.ID)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	ctx.SetTotalCountHeader(count)
-	ctx.JSON(http.StatusOK, apiUsers)
+	ctx.SetTotalCountHeader(total)
+	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, users))
 }

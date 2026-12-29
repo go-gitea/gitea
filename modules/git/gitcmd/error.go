@@ -99,6 +99,7 @@ const (
 	StderrBadRevision        StderrPrefix = "fatal: bad revision"
 	StderrNoSuchPath         StderrPrefix = "fatal: no such path"
 	StderrBadObject          StderrPrefix = "fatal: bad object "
+	StderrGcAlreadyRunning   StderrPrefix = "fatal: gc is already running"
 	StderrUnrelatedHistories StderrPrefix = "fatal: refusing to merge unrelated histories"
 
 	StderrAuthenticationFailed StderrPrefix = "fatal: Authentication failed for"

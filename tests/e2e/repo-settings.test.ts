@@ -1,6 +1,6 @@
 import {env} from 'node:process';
 import {expect, test} from '@playwright/test';
-import {apiCreateBranchProtection, apiCreateRepo, login, randomString} from './utils.ts';
+import {apiCreateBranchProtection, apiCreateRepo, login, randomString, waitForSortable} from './utils.ts';
 
 test('branch protection toggles queue controls and keeps the push allowlist and priority', async ({page, request}) => {
   const owner = env.GITEA_TEST_E2E_USER;
@@ -32,6 +32,7 @@ test('branch protection toggles queue controls and keeps the push allowlist and 
   await expect(rules).toHaveText([/release\/stable/, /release\/\*\*/]);
   const rule = rules.filter({hasText: 'release/**'});
   const handle = rule.locator('.drag-handle');
+  await waitForSortable(page.locator('#protected-branches-list'));
   const saved = page.waitForResponse('**/settings/branches/priority');
   await handle.hover();
   await page.mouse.down();

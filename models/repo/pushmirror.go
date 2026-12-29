@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"gitea.dev/models/db"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -17,11 +16,12 @@ import (
 
 // PushMirror represents mirror information of a repository.
 type PushMirror struct {
-	ID            int64       `xorm:"pk autoincr"`
-	RepoID        int64       `xorm:"INDEX"`
-	Repo          *Repository `xorm:"-"`
-	RemoteName    string
-	RemoteAddress string `xorm:"VARCHAR(2048)"`
+	ID             int64       `xorm:"pk autoincr"`
+	RepoID         int64       `xorm:"INDEX"`
+	Repo           *Repository `xorm:"-"`
+	RemoteName     string
+	RemoteAddress  string `xorm:"VARCHAR(2048)"`
+	UseOwnerSSHKey bool   `xorm:"NOT NULL DEFAULT false"`
 
 	SyncOnCommit   bool `xorm:"NOT NULL DEFAULT true"`
 	Interval       time.Duration
@@ -34,17 +34,11 @@ func init() {
 	db.RegisterModel(new(PushMirror))
 }
 
-// GetRepository returns the path of the repository.
-func (m *PushMirror) GetRepository(ctx context.Context) *Repository {
-	if m.Repo != nil {
-		return m.Repo
+func (m *PushMirror) LoadRepo(ctx context.Context) (err error) {
+	if m.Repo == nil {
+		m.Repo, err = GetRepositoryByID(ctx, m.RepoID)
 	}
-	var err error
-	m.Repo, err = GetRepositoryByID(ctx, m.RepoID)
-	if err != nil {
-		log.Error("getRepositoryByID[%d]: %v", m.ID, err)
-	}
-	return m.Repo
+	return err
 }
 
 // GetRemoteName returns the name of the remote.

@@ -5,6 +5,7 @@ package issue
 
 import (
 	"context"
+	"slices"
 
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
@@ -77,7 +78,7 @@ func isValidReviewRequest(ctx context.Context, reviewer, doer *user_model.User, 
 		return err
 	}
 
-	canDoerChangeReviewRequests := CanDoerChangeReviewRequests(ctx, doer, issue.Repo, issue.PosterID)
+	canDoerChangeReviewRequests := CanDoerChangeReviewRequests(ctx, doer, *permDoer, issue.Repo, issue.PosterID)
 
 	if isAdd {
 		if !permReviewer.CanAccessAny(perm.AccessModeRead, unit.TypePullRequests) {
@@ -100,7 +101,7 @@ func isValidReviewRequest(ctx context.Context, reviewer, doer *user_model.User, 
 			return nil
 		}
 
-		if doer.ID == issue.PosterID && issue.OriginalAuthorID == 0 && lastReview != nil && lastReview.Type != issues_model.ReviewTypeRequest {
+		if issue.CanActAsPoster(doer, *permDoer) && lastReview != nil && lastReview.Type != issues_model.ReviewTypeRequest {
 			return nil
 		}
 
@@ -130,80 +131,104 @@ func isValidReviewRequest(ctx context.Context, reviewer, doer *user_model.User, 
 	}
 }
 
-// isValidTeamReviewRequest Check permission for ReviewRequest Team
-func isValidTeamReviewRequest(ctx context.Context, reviewer *organization.Team, doer *user_model.User, isAdd bool, issue *issues_model.Issue) error {
+// validateTeamReviewRequestDoer returns ErrNotValidReviewRequest with the reason if doer can't change the team review requests of the PR
+func validateTeamReviewRequestDoer(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, reason string) error {
 	if doer.IsOrganization() {
-		return issues_model.ErrNotValidReviewRequest{
-			Reason: "Organization can't be doer to add reviewer",
-			UserID: doer.ID,
-			RepoID: issue.Repo.ID,
+		reason = "Organization can't be doer to add reviewer"
+	} else {
+		permDoer, err := access_model.GetDoerRepoPermission(ctx, issue.Repo, doer)
+		if err != nil {
+			return err
 		}
-	}
-
-	canDoerChangeReviewRequests := CanDoerChangeReviewRequests(ctx, doer, issue.Repo, issue.PosterID)
-
-	if isAdd {
-		if issue.Repo.IsPrivate {
-			hasTeam := organization.HasTeamRepo(ctx, reviewer.OrgID, reviewer.ID, issue.RepoID)
-
-			if !hasTeam {
-				return issues_model.ErrNotValidReviewRequest{
-					Reason: "Reviewing team can't read repo",
-					UserID: doer.ID,
-					RepoID: issue.Repo.ID,
-				}
-			}
-		}
-
-		if canDoerChangeReviewRequests {
+		if CanDoerChangeReviewRequests(ctx, doer, permDoer, issue.Repo, issue.PosterID) {
 			return nil
 		}
-
-		return issues_model.ErrNotValidReviewRequest{
-			Reason: "Doer can't choose reviewer",
-			UserID: doer.ID,
-			RepoID: issue.Repo.ID,
-		}
 	}
-
-	if canDoerChangeReviewRequests {
-		return nil
-	}
-
 	return issues_model.ErrNotValidReviewRequest{
-		Reason: "Doer can't remove reviewer",
+		Reason: reason,
 		UserID: doer.ID,
 		RepoID: issue.Repo.ID,
 	}
 }
 
-// TeamReviewRequest add or remove a review request from a team for this PR, and make comment for it.
-func TeamReviewRequest(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, reviewer *organization.Team, isAdd bool) (comment *issues_model.Comment, err error) {
-	err = isValidTeamReviewRequest(ctx, reviewer, doer, isAdd, issue)
-	if err != nil {
+// GetReviewerTeams get all teams can be requested to review
+func GetReviewerTeams(ctx context.Context, repo *repo_model.Repository) ([]*organization.Team, error) {
+	if err := repo.LoadOwner(ctx); err != nil {
 		return nil, err
 	}
-	if isAdd {
-		comment, err = issues_model.AddTeamReviewRequest(ctx, issue, reviewer, doer, false)
-	} else {
-		comment, err = issues_model.RemoveTeamReviewRequest(ctx, issue, reviewer, doer)
+	if !repo.Owner.IsOrganization() {
+		return nil, nil
 	}
 
+	return organization.GetTeamsWithAccessToAnyRepoUnit(ctx, repo.OwnerID, repo.ID, perm.AccessModeRead, unit.TypePullRequests)
+}
+
+// CheckReviewerTeams returns ErrNotValidReviewRequest unless the doer may request all teams to review, see GetReviewerTeams
+func CheckReviewerTeams(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, teams ...*organization.Team) error {
+	if len(teams) == 0 {
+		return nil
+	}
+	if err := validateTeamReviewRequestDoer(ctx, issue, doer, "Doer can't choose reviewer"); err != nil {
+		return err
+	}
+	reviewerTeams, err := GetReviewerTeams(ctx, issue.Repo)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	for _, team := range teams {
+		if !slices.ContainsFunc(reviewerTeams, func(reviewerTeam *organization.Team) bool { return reviewerTeam.ID == team.ID }) {
+			return issues_model.ErrNotValidReviewRequest{
+				Reason: "Reviewing team can't read pull requests",
+				UserID: doer.ID,
+				RepoID: issue.Repo.ID,
+			}
+		}
+	}
+	return nil
+}
 
-	if comment != nil && !isAdd {
-		if err := issue.LoadPullRequest(ctx); err != nil {
+// AddTeamReviewRequests add review requests from teams for this PR, and make comments for them.
+// Call CheckReviewerTeams first: it must fail before the PR is created or anybody is notified.
+func AddTeamReviewRequests(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, reviewers ...*organization.Team) ([]*issues_model.Comment, error) {
+	comments := make([]*issues_model.Comment, 0, len(reviewers))
+	for _, reviewer := range reviewers {
+		comment, err := issues_model.AddTeamReviewRequest(ctx, issue, reviewer, doer, false)
+		if err != nil {
 			return nil, err
+		}
+		if comment == nil {
+			continue
+		}
+		if err := teamReviewRequestNotify(ctx, issue, doer, reviewer, true, comment); err != nil {
+			return nil, err
+		}
+		comments = append(comments, comment)
+	}
+	return comments, nil
+}
+
+// RemoveTeamReviewRequests remove review requests from teams for this PR, and make comments for them.
+func RemoveTeamReviewRequests(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, reviewers ...*organization.Team) error {
+	if len(reviewers) == 0 {
+		return nil
+	}
+	if err := validateTeamReviewRequestDoer(ctx, issue, doer, "Doer can't remove reviewer"); err != nil {
+		return err
+	}
+	for _, reviewer := range reviewers {
+		comment, err := issues_model.RemoveTeamReviewRequest(ctx, issue, reviewer, doer)
+		if err != nil {
+			return err
+		}
+		if comment == nil {
+			continue
+		}
+		if err := issue.LoadPullRequest(ctx); err != nil {
+			return err
 		}
 		automergequeue.StartAutoMergeCheckByPullHead(ctx, issue.PullRequest) // team removals don't reach the notifier
 	}
-	if comment == nil || !isAdd {
-		return nil, nil //nolint:nilnil // return nil because no comment was created or it is a removal
-	}
-
-	return comment, teamReviewRequestNotify(ctx, issue, doer, reviewer, isAdd, comment)
+	return nil
 }
 
 func ReviewRequestNotify(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, reviewNotifiers []*ReviewRequestNotifier) {
@@ -244,12 +269,12 @@ func teamReviewRequestNotify(ctx context.Context, issue *issues_model.Issue, doe
 }
 
 // CanDoerChangeReviewRequests returns if the doer can add/remove review requests of a PR
-func CanDoerChangeReviewRequests(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, posterID int64) bool {
+func CanDoerChangeReviewRequests(ctx context.Context, doer *user_model.User, doerPerm access_model.Permission, repo *repo_model.Repository, posterID int64) bool {
 	if repo.IsArchived {
 		return false
 	}
 	// The poster of the PR can change the reviewers
-	if doer.ID == posterID {
+	if doerPerm.CanActAsAuthorOf(doer, posterID, true) {
 		return true
 	}
 

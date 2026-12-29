@@ -4,10 +4,12 @@
 package git
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const exampleDiff = `diff --git a/README.md b/README.md
@@ -184,9 +186,22 @@ func ExampleCutDiffAroundLine() {
 }
 
 func TestParseDiffHunkString(t *testing.T) {
-	leftLine, leftHunk, rightLine, rightHunk := ParseDiffHunkString("@@ -19,3 +19,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER")
-	assert.Equal(t, 19, leftLine)
-	assert.Equal(t, 3, leftHunk)
-	assert.Equal(t, 19, rightLine)
-	assert.Equal(t, 5, rightHunk)
+	for diffHunk, expected := range map[string][4]int{
+		"@@ -19,3 +19,5 @@ section": {19, 3, 19, 5},
+		"@@ -1 +1 @@":               {1, 1, 1, 1},
+		"invalid":                   {0, 0, 1, 0},
+	} {
+		leftLine, leftHunk, rightLine, rightHunk := ParseDiffHunkString(diffHunk)
+		assert.Equal(t, expected, [4]int{leftLine, leftHunk, rightLine, rightHunk}, diffHunk)
+	}
+}
+
+func TestGetAffectedFilesNewBranchWithoutSharedHistory(t *testing.T) {
+	repo, err := OpenRepositoryLocal(t.Context(), filepath.Join(testReposDir, "repo6_blame"))
+	require.NoError(t, err)
+	defer repo.Close()
+
+	files, err := GetAffectedFiles(t.Context(), repo, "master", Sha1ObjectFormat.EmptyObjectID().String(), "544d8f7a3b15927cddf2299b4b562d6ebd71b6a7", nil)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{".git-blame-ignore-revs", "blame.txt"}, files)
 }

@@ -6,19 +6,21 @@ test('diff sidebar filtering and folded file navigation', async ({page, request}
   await apiCreateUser(request, user);
   const headers = apiUserHeaders(user);
   const repo = `e2e-difffilter-${randomString(8)}`;
-  await apiCreateRepo(request, {name: repo, headers});
-
-  await apiCreateFiles(request, user, repo, [
-    {path: 'src/a.ts', content: 'a\n'},
-    {path: 'src/b.ts', content: 'b\n'},
-    {path: 'src/.eslintrc', content: 'e\n'}, // dotfiles count as "No extension"
-    {path: 'styles/x.css', content: 'x\n'.repeat(150)},
-    {path: 'docs/intro.md', content: 'r\n'},
-    {path: 'Makefile', content: 'm\n'},
-  ], {branch: 'main', newBranch: 'feat', headers});
-  const prIndex = await apiCreatePR(request, user, repo, 'feat', 'main', 'diff filter test', {headers});
-
-  await loginUser(page, user);
+  const [prIndex] = await Promise.all([
+    (async () => {
+      await apiCreateRepo(request, {name: repo, headers});
+      await apiCreateFiles(request, user, repo, [
+        {path: 'src/a.ts', content: 'a\n'},
+        {path: 'src/b.ts', content: 'b\n'},
+        {path: 'src/.eslintrc', content: 'e\n'}, // dotfiles count as "No extension"
+        {path: 'styles/x.css', content: 'x\n'.repeat(150)},
+        {path: 'docs/intro.md', content: 'r\n'},
+        {path: 'Makefile', content: 'm\n'},
+      ], {branch: 'main', newBranch: 'feat', headers});
+      return apiCreatePR(request, user, repo, 'feat', 'main', 'diff filter test', {headers});
+    })(),
+    loginUser(page, user),
+  ]);
   await page.goto(`/${user}/${repo}/pulls/${prIndex}/files`);
 
   const tree = page.locator('#diff-file-tree');
@@ -39,6 +41,14 @@ test('diff sidebar filtering and folded file navigation', async ({page, request}
   await tree.getByRole('link', {name: 'x.css'}).click();
   const cssFileHeader = page.getByRole('link', {name: 'styles/x.css', exact: true});
   await expect.poll(async () => (await cssFileHeader.boundingBox())!.y).toBeLessThan(page.viewportSize()!.height / 2);
+
+  const target = page.locator('.diff-file-box:target');
+  await tree.getByRole('link', {name: 'a.ts'}).click();
+  await expect(target).toHaveAttribute('data-new-filename', 'src/a.ts');
+  await page.goBack();
+  await expect(target).toHaveAttribute('data-new-filename', 'styles/x.css');
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/pulls/${prIndex}/files$`));
 
   // search filters tree and file boxes
   await search.fill('a.ts');

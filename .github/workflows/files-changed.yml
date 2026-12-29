@@ -28,6 +28,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read # paths-filter lists PR files via the API
 
 jobs:
   detect:

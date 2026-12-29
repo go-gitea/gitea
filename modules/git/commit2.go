@@ -39,7 +39,7 @@ func CommitsCount(ctx context.Context, repo RepositoryFacade, opts CommitsCountO
 	}
 
 	if len(opts.RelPath) > 0 {
-		cmd.AddDashesAndList(opts.RelPath...)
+		cmd.AddDashesAndLiteralPaths(opts.RelPath...)
 	}
 
 	stdout, _, err := cmd.WithRepo(repo).RunStdString(ctx)
@@ -74,7 +74,7 @@ func AllCommitsCount(ctx context.Context, repo RepositoryFacade, hidePRRefs bool
 	}
 	cmd.AddArguments("--all", "--count")
 	if len(files) > 0 {
-		cmd.AddDashesAndList(files...)
+		cmd.AddDashesAndLiteralPaths(files...)
 	}
 
 	stdout, _, err := cmd.WithRepo(repo).RunStdString(ctx)

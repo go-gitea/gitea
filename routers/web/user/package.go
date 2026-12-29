@@ -164,12 +164,16 @@ func RedirectToLastVersion(ctx *context.Context) {
 
 func viewPackageContainerImage(ctx gocontext.Context, pd *packages_model.PackageDescriptor, digest string) (*container_module.Metadata, error) {
 	manifestBlob, err := container_model.GetContainerBlob(ctx, &container_model.BlobSearchOptions{
-		OwnerID: pd.Owner.ID,
-		Image:   pd.Package.LowerName,
-		Digest:  digest,
+		OwnerID:    pd.Owner.ID,
+		Image:      pd.Package.LowerName,
+		Digest:     digest,
+		IsManifest: true,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !container_module.IsMediaTypeImageManifest(manifestBlob.Properties.GetByName(container_module.PropertyMediaType)) {
+		return nil, container_model.ErrContainerBlobNotExist
 	}
 	manifestReader, err := packages_service.OpenBlobStream(manifestBlob.Blob)
 	if err != nil {
@@ -193,9 +197,10 @@ func ViewPackageVersion(ctx *context.Context) {
 	ctx.Data["IsPackagesPage"] = true
 	ctx.Data["PackageDescriptor"] = pd
 
-	registryHostURL, err := url.Parse(httplib.GuessCurrentHostURL(ctx))
+	registryHostURL, err := url.Parse(httplib.GuessCurrentAppURL(ctx))
 	if err != nil {
-		registryHostURL, _ = url.Parse(setting.AppURL)
+		setting.PanicInDevOrTesting("Failed to parse guessed app URL: %v", err)
+		registryHostURL = &url.URL{Host: "invalid-registry-host"}
 	}
 	ctx.Data["PackageRegistryHost"] = registryHostURL.Host
 
@@ -424,7 +429,14 @@ func PackageSettings(ctx *context.Context) {
 			ctx.ServerErrorAuto(err)
 			return
 		}
-		ctx.Data["LinkedRepoName"] = repo.Name
+		permission, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		if permission.HasAnyUnitAccessOrPublicAccess() {
+			ctx.Data["LinkedRepoName"] = repo.Name
+		}
 	}
 
 	ctx.HTML(http.StatusOK, tplPackagesSettings)
@@ -445,33 +457,30 @@ func PackageSettingsPost(ctx *context.Context) {
 
 func packageSettingsPostActionLink(ctx *context.Context, form *forms.PackageSettingForm) {
 	pd := ctx.Package.Descriptor
-	if form.RepoName == "" { // remove the link
-		if err := packages_model.SetRepositoryLink(ctx, pd.Package.ID, 0); err != nil {
-			ctx.JSONError(ctx.Tr("packages.settings.unlink.error"))
+	var repo *repo_model.Repository
+	if form.RepoName != "" {
+		var err error
+		repo, err = repo_model.GetRepositoryByName(ctx, pd.Owner.ID, form.RepoName)
+		if err != nil {
+			if repo_model.IsErrRepoNotExist(err) {
+				ctx.JSONError(ctx.Tr("packages.settings.link.repo_not_found", form.RepoName))
+			} else {
+				ctx.ServerErrorAuto(err)
+			}
 			return
 		}
+	}
 
+	if err := packages_service.UpdateRepositoryLink(ctx, pd.Package, repo, ctx.Doer); err != nil {
+		ctx.JSONErrorAuto(err)
+		return
+	}
+
+	if repo == nil {
 		ctx.Flash.Success(ctx.Tr("packages.settings.unlink.success"))
-		ctx.JSONRedirect("")
-		return
+	} else {
+		ctx.Flash.Success(ctx.Tr("packages.settings.link.success"))
 	}
-
-	repo, err := repo_model.GetRepositoryByName(ctx, pd.Owner.ID, form.RepoName)
-	if err != nil {
-		if repo_model.IsErrRepoNotExist(err) {
-			ctx.JSONError(ctx.Tr("packages.settings.link.repo_not_found", form.RepoName))
-		} else {
-			ctx.ServerErrorAuto(err)
-		}
-		return
-	}
-
-	if err := packages_model.SetRepositoryLink(ctx, pd.Package.ID, repo.ID); err != nil {
-		ctx.JSONError(ctx.Tr("packages.settings.link.error"))
-		return
-	}
-
-	ctx.Flash.Success(ctx.Tr("packages.settings.link.success"))
 	ctx.JSONRedirect("")
 }
 

@@ -6,11 +6,15 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 
+	asymkey_model "gitea.dev/models/asymkey"
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
@@ -19,9 +23,11 @@ import (
 	"gitea.dev/services/auth/source/ldap"
 	"gitea.dev/tests"
 
+	"github.com/42wim/sshsig"
 	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestAdminViewUsers(t *testing.T) {
@@ -30,7 +36,9 @@ func TestAdminViewUsers(t *testing.T) {
 	t.Run("List", func(t *testing.T) {
 		session := loginUser(t, "user1")
 		req := NewRequest(t, "GET", "/-/admin/users")
-		session.MakeRequest(t, req, http.StatusOK)
+		resp := session.MakeRequest(t, req, http.StatusOK)
+		doc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "(User One)", doc.Find(`a[href$="/user1"] + .username-fullname`).Text())
 
 		session = loginUser(t, "user2")
 		req = NewRequest(t, "GET", "/-/admin/users")
@@ -169,17 +177,19 @@ func TestAdminImpersonatedUser(t *testing.T) {
 	currentUsername := func(doc *HTMLDoc) string {
 		return doc.Find("[data-signed-in-username]").AttrOr("data-signed-in-username", "")
 	}
+	const impersonationBanner = `.site-banner-container:has(a[href$="/user/logout"])`
 
 	// user1 is admin, can visit admin pages
-	assert.Equal(t, "user1", currentUsername(homeDoc(t)))
-	assert.Equal(t, 0, homeDoc(t).Find(".site-banner-container").Length())
+	doc := homeDoc(t)
+	assert.Equal(t, "user1", currentUsername(doc))
+	AssertHTMLElement(t, doc, impersonationBanner, false)
 	session.MakeRequest(t, NewRequest(t, "GET", "/-/admin/users/2"), http.StatusOK)
 
 	// impersonate to user2, user2 can't visit admin pages
 	session.MakeRequest(t, NewRequest(t, "POST", "/-/admin/users/2/impersonate"), http.StatusOK)
-	doc := homeDoc(t)
+	doc = homeDoc(t)
 	assert.Equal(t, "user2", currentUsername(doc))
-	assert.Contains(t, doc.Find(".site-banner-container").Text(), "user2")
+	assert.Contains(t, doc.Find(impersonationBanner).Text(), "user2")
 	session.MakeRequest(t, NewRequest(t, "GET", "/-/admin/users/2"), http.StatusForbidden)
 	// the impersonating admin must not set the password of the impersonated user
 	session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/change_password"), http.StatusSeeOther)
@@ -220,7 +230,7 @@ func TestAdminBotUser(t *testing.T) {
 		assert.Empty(t, doc.Find("#password").Nodes)
 		doc = NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/-/admin/users/%d", bot.ID)), http.StatusOK).Body)
 		assert.NotEmpty(t, doc.Find(`form[action$="/access_tokens"]`).Nodes)
-		assert.NotEmpty(t, doc.Find("dialog#regenerate-token").Nodes)
+		assert.NotEmpty(t, doc.Find("template#regenerate-token dialog").Nodes)
 	})
 
 	t.Run("EditWithoutAuthSource", func(t *testing.T) {
@@ -279,6 +289,55 @@ func TestAdminBotUser(t *testing.T) {
 			require.Len(t, events, 1, "audit events for %s", action)
 			assert.Equal(t, int64(1), events[0].ActorID)
 			assert.Equal(t, "ci", audit_model.DecodeMetadata(events[0].Metadata)["token"])
+		}
+	})
+
+	t.Run("SSHKeys", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
+		defer test.MockVariableValue(&setting.SSH.MinimumKeySizeCheck, false)()
+		bot := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "bot-user"})
+		viewURL := fmt.Sprintf("/-/admin/users/%d", bot.ID)
+		keysURL := viewURL + "/ssh_keys"
+		post := func(link string, values map[string]string, expectedStatus int) string {
+			return session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), expectedStatus).Body.String()
+		}
+
+		signer, err := ssh.ParsePrivateKey([]byte(httpsigPrivateKey))
+		require.NoError(t, err)
+		addForm := map[string]string{"type": "ssh", "title": "deploy", "content": string(ssh.MarshalAuthorizedKey(signer.PublicKey()))}
+		assert.Contains(t, post("/-/admin/users/2/ssh_keys", addForm, http.StatusBadRequest), "only be generated for bot accounts")
+		post(keysURL, addForm, http.StatusOK)
+		assert.Contains(t, post(keysURL, addForm, http.StatusBadRequest), "already been added")
+
+		source := &auth_model.Source{Type: auth_model.LDAP, Name: "ldap-keys", Cfg: &ldap.Source{AttributeSSHPublicKey: "sshPublicKey"}}
+		require.NoError(t, auth_model.CreateSource(t.Context(), source))
+		key := unittest.AssertExistsAndLoadBean(t, &asymkey_model.PublicKey{OwnerID: bot.ID, Name: "deploy"})
+		_, err = db.GetEngine(t.Context()).ID(key.ID).Cols("login_source_id").Update(&asymkey_model.PublicKey{LoginSourceID: source.ID})
+		require.NoError(t, err)
+
+		resp := session.MakeRequest(t, NewRequest(t, "GET", viewURL+"?verify_ssh="+url.QueryEscape(key.Fingerprint)), http.StatusOK)
+		panel := NewHTMLParser(t, resp.Body).Find("#keys-ssh")
+		assert.Equal(t, 1, panel.Find(".link-action:not(.disabled)").Length(), "formerly synced key is removable")
+		token := panel.Find(fmt.Sprintf(`form[action="%s"] input[readonly]`, keysURL)).AttrOr("value", "")
+		signature, err := sshsig.Sign([]byte(httpsigPrivateKey), strings.NewReader(token), "gitea")
+		require.NoError(t, err)
+		verifyForm := map[string]string{"type": "verify_ssh", "title": "none", "content": key.Content, "fingerprint": key.Fingerprint, "signature": "invalid"}
+		assert.Contains(t, post(keysURL, verifyForm, http.StatusOK), "?verify_ssh="+url.QueryEscape(key.Fingerprint))
+		assert.Contains(t, session.GetCookieFlashMessage().ErrorMsg, "do not match")
+		verifyForm["signature"] = string(signature)
+		post(keysURL, verifyForm, http.StatusOK)
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &asymkey_model.PublicKey{ID: key.ID}).Verified)
+
+		otherKey := unittest.AssertExistsAndLoadBean(t, &asymkey_model.PublicKey{OwnerID: 2})
+		post(keysURL+"/delete", map[string]string{"id": strconv.FormatInt(otherKey.ID, 10)}, http.StatusBadRequest)
+		post(keysURL+"/delete", map[string]string{"id": strconv.FormatInt(key.ID, 10)}, http.StatusOK)
+		unittest.AssertCount(t, &asymkey_model.PublicKey{OwnerID: bot.ID}, 0)
+
+		for _, action := range []audit_model.Action{audit_model.UserKeySSHAdd, audit_model.UserKeySSHRemove} {
+			events, _, err := audit_model.FindEvents(t.Context(), &audit_model.EventSearchOptions{Action: action, ScopeType: audit_model.ScopeUser, ScopeID: bot.ID})
+			require.NoError(t, err)
+			require.Len(t, events, 1, "audit events for %s", action)
+			assert.Equal(t, int64(1), events[0].ActorID)
 		}
 	})
 

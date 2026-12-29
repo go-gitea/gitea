@@ -8,13 +8,12 @@ import (
 	"context"
 	"fmt"
 	"html/template"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"gitea.dev/models/db"
+	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
@@ -23,7 +22,6 @@ import (
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/svg"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -113,16 +111,6 @@ type Issue struct {
 	// Time estimate
 	TimeEstimate int64 `xorm:"NOT NULL DEFAULT 0"`
 }
-
-var globalVars = sync.OnceValue(func() (ret struct {
-	issueTasksPat     *regexp.Regexp
-	issueTasksDonePat *regexp.Regexp
-},
-) {
-	ret.issueTasksPat = regexp.MustCompile(`(^\s*[-*]\s\[[\sxX]\]\s.)|(\n\s*[-*]\s\[[\sxX]\]\s.)`)
-	ret.issueTasksDonePat = regexp.MustCompile(`(^\s*[-*]\s\[[xX]\]\s.)|(\n\s*[-*]\s\[[xX]\]\s.)`)
-	return ret
-})
 
 // IssueIndex represents the issue index table
 type IssueIndex db.ResourceIndex
@@ -450,32 +438,6 @@ func (issue *Issue) PatchURL() string {
 	return ""
 }
 
-// IconHTML returns the HTML for the issue icon.
-// the logic should be kept the same as getIssueIcon/getIssueColor in TS code
-func (issue *Issue) IconHTML(ctx context.Context) template.HTML {
-	if !issue.IsPull {
-		if issue.IsClosed {
-			return svg.RenderHTML("octicon-issue-closed", 16, "tw-text-red")
-		}
-		return svg.RenderHTML("octicon-issue-opened", 16, "tw-text-green")
-	}
-
-	switch {
-	case issue.PullRequest == nil: // pull request should be loaded before calling this function
-		setting.PanicInDevOrTesting("Issue.IconHTML called on pull request %d without PullRequest loaded", issue.ID)
-		return ""
-	case issue.IsClosed:
-		if issue.PullRequest.HasMerged {
-			return svg.RenderHTML("octicon-git-merge", 16, "tw-text-purple")
-		}
-		return svg.RenderHTML("octicon-git-pull-request-closed", 16, "tw-text-red")
-	case issue.PullRequest.IsWorkInProgress(ctx):
-		return svg.RenderHTML("octicon-git-pull-request-draft", 16, "tw-text-text-light")
-	default:
-		return svg.RenderHTML("octicon-git-pull-request", 16, "tw-text-green")
-	}
-}
-
 // State returns string representation of issue status.
 func (issue *Issue) State() api.StateType {
 	if issue.IsClosed {
@@ -494,14 +456,9 @@ func (issue *Issue) IsPoster(uid int64) bool {
 	return issue.OriginalAuthorID == 0 && issue.PosterID == uid
 }
 
-// GetTasks returns the amount of tasks in the issues content
-func (issue *Issue) GetTasks() int {
-	return len(globalVars().issueTasksPat.FindAllStringIndex(issue.Content, -1))
-}
-
-// GetTasksDone returns the amount of completed tasks in the issues content
-func (issue *Issue) GetTasksDone() int {
-	return len(globalVars().issueTasksDonePat.FindAllStringIndex(issue.Content, -1))
+// CanActAsPoster returns true if the doer is the poster and may use the poster's rights, nobody can for a migrated issue.
+func (issue *Issue) CanActAsPoster(doer *user_model.User, doerPerm access_model.Permission) bool {
+	return issue.OriginalAuthorID == 0 && doerPerm.CanActAsAuthorOf(doer, issue.PosterID, issue.IsPull)
 }
 
 // GetLastEventTimestamp returns the last user visible event timestamp, either the creation of this issue or the close.

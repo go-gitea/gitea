@@ -68,6 +68,7 @@ func EnumeratePackages(ctx *context.Context) {
 		Build         string   `json:"build"`
 		BuildNumber   int64    `json:"build_number"`
 		Dependencies  []string `json:"depends"`
+		Constrains    []string `json:"constrains,omitempty"`
 		License       string   `json:"license"`
 		LicenseFamily string   `json:"license_family"`
 		HashMD5       string   `json:"md5"`
@@ -151,6 +152,7 @@ func EnumeratePackages(ctx *context.Context) {
 			Build:         fileMetadata.Build,
 			BuildNumber:   fileMetadata.BuildNumber,
 			Dependencies:  util.SliceNilAsEmpty(fileMetadata.Dependencies),
+			Constrains:    fileMetadata.Constrains,
 			License:       versionMetadata.License,
 			LicenseFamily: versionMetadata.LicenseFamily,
 			HashMD5:       pfd.Blob.HashMD5,

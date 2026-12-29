@@ -12,14 +12,20 @@ import (
 	"gitea.dev/modules/web"
 	"gitea.dev/services/agit"
 	gitea_context "gitea.dev/services/context"
+	"gitea.dev/services/githook"
 )
 
 // HookProcReceive proc-receive hook - only handles agit Proc-Receive requests at present
 func HookProcReceive(ctx *gitea_context.PrivateContext) {
 	opts := web.GetForm[*private.HookOptions](ctx)
-	if !loadContextDoerPermission(ctx, opts.UserID, opts.UserExtDoerData) ||
-		(slices.ContainsFunc(opts.RefFullNames, git.RefName.IsFor) && !assertCanCreatePullRequest(ctx, opts)) {
+	if !loadContextDoerPermission(ctx, opts.UserID, opts.UserExtDoerData) {
 		return
+	}
+	if slices.ContainsFunc(opts.RefFullNames, git.RefName.IsFor) {
+		if err := githook.CheckCanCreatePullRequest(ctx.Doer, ctx.Repo.Permission, opts.IsWiki); err != nil {
+			ctx.PrivateUserErrorAuto(err)
+			return
+		}
 	}
 
 	results, err := agit.ProcReceive(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, ctx.Repo.Permission, &agit.ProcReceiveOptions{

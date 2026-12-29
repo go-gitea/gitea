@@ -85,6 +85,7 @@ func (l *LocalStorage) Save(path string, r io.Reader, size int64) (int64, error)
 	tmpRemoved := false
 	defer func() {
 		if !tmpRemoved {
+			_ = tmp.Close()
 			_ = util.RemoveWithRetry(tmp.Name())
 		}
 	}()

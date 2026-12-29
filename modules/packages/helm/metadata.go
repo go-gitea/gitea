@@ -13,10 +13,10 @@ import (
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
+	"gitea.dev/modules/yamllimit"
 
 	"github.com/ProtonMail/go-crypto/openpgp/clearsign"
 	"github.com/hashicorp/go-version"
-	"go.yaml.in/yaml/v4"
 )
 
 var (
@@ -70,7 +70,10 @@ type Dependency struct {
 	Alias        string   `json:"alias,omitempty" yaml:"alias,omitempty"`
 }
 
-const maxArchiveSize = 256 * 1024 * 1024 // tar members are inflated while looking for Chart.yaml
+const (
+	maxArchiveSize   = 256 * 1024 * 1024 // tar members are inflated while looking for Chart.yaml
+	maxChartFileSize = 1024 * 1024       // parsed YAML takes over 100 times its size in memory
+)
 
 // ParseChartArchive parses the metadata of a Helm archive
 func ParseChartArchive(r io.Reader) (*Metadata, error) {
@@ -108,8 +111,8 @@ func ParseChartArchive(r io.Reader) (*Metadata, error) {
 
 // ParseChartFile parses a Chart.yaml file to retrieve the metadata of a Helm chart
 func ParseChartFile(r io.Reader) (*Metadata, error) {
-	var metadata *Metadata
-	if err := yaml.NewDecoder(packages.NewLimitedReader(r, packages.MaxMetadataSize)).Decode(&metadata); err != nil {
+	var metadata Metadata
+	if err := yamllimit.Decode(packages.NewLimitedReader(r, maxChartFileSize), 0, &metadata); err != nil { // stored JSON would duplicate aliased import-values
 		return nil, err
 	}
 
@@ -133,7 +136,7 @@ func ParseChartFile(r io.Reader) (*Metadata, error) {
 		metadata.Home = ""
 	}
 
-	return metadata, nil
+	return &metadata, nil
 }
 
 // ParseProvenanceFile parses a provenance file to retrieve the metadata of a Helm chart
