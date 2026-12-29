@@ -207,6 +207,16 @@ func SignInOAuthCallback(ctx *context.Context) {
 				// error already handled
 				return
 			}
+		} else if setting.OAuth2Client.AccountLinking == setting.OAuth2AccountLinkingAuto {
+			linked, err := tryAutoLinkOAuth2Account(ctx, &LinkAccountData{authSource.ID, gothUser})
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+			if !linked {
+				showLinkingLogin(ctx, authSource.ID, gothUser)
+			}
+			return
 		} else {
 			// no existing user is found, request attach or new account
 			showLinkingLogin(ctx, authSource.ID, gothUser)

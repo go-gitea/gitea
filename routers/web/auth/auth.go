@@ -641,6 +641,28 @@ func SignUpPost(ctx *context.Context) {
 	handleSignIn(ctx, u, ctx.FormBool("remember"))
 }
 
+// tryAutoLinkOAuth2Account links an external OAuth2 identity to an existing individual user
+// matching by primary email when ACCOUNT_LINKING=auto is configured.
+// It returns (true, nil) if the account was linked and sign-in/redirect was handled.
+func tryAutoLinkOAuth2Account(ctx *context.Context, linkAccountData *LinkAccountData) (bool, error) {
+	email := linkAccountData.GothUser.Email // not the name, it can belong to someone else
+	if linkAccountData.GothUser.UserID == "" || email == "" {
+		return false, nil
+	}
+	user, err := user_model.GetIndividualUserByPrimaryEmail(ctx, email)
+	if err != nil {
+		if user_model.IsErrUserNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	if util.AsciiEqualFold(email, user.Email) { // some database collations ignore accents
+		(&pendingOAuth2{LinkAccountData: *linkAccountData, Link: true}).signIn(ctx, user, false)
+		return true, nil
+	}
+	return false, nil
+}
+
 // createAndHandleCreatedUser calls createUserInContext and
 // then handleUserCreated.
 func createAndHandleCreatedUser(ctx *context.Context, tpl templates.TplName, form any, u *user_model.User, overwrites *user_model.CreateUserOverwriteOptions, possibleLinkAccountData *LinkAccountData) bool {
@@ -661,14 +683,12 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 		if possibleLinkAccountData != nil && (user_model.IsErrUserAlreadyExist(err) || user_model.IsErrEmailAlreadyUsed(err)) {
 			switch setting.OAuth2Client.AccountLinking {
 			case setting.OAuth2AccountLinkingAuto:
-				email := possibleLinkAccountData.GothUser.Email // not the name, it can belong to someone else
-				user, err := user_model.GetIndividualUserByPrimaryEmail(ctx, email)
-				if err != nil && !user_model.IsErrUserNotExist(err) {
+				linked, err := tryAutoLinkOAuth2Account(ctx, possibleLinkAccountData)
+				if err != nil {
 					ctx.ServerErrorAuto(err)
 					return false
 				}
-				if user != nil && util.AsciiEqualFold(email, user.Email) { // some database collations ignore accents
-					(&pendingOAuth2{LinkAccountData: *possibleLinkAccountData, Link: true}).signIn(ctx, user, false)
+				if linked {
 					return false // user is already created here, all redirects are handled
 				}
 				if len(tpl) != 0 {
