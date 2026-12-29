@@ -118,10 +118,8 @@ func disableAutoMergeIfHookRejected(ctx context.Context, pr *issues_model.PullRe
 	if !declined {
 		return nil
 	}
-	if currentHeadCommitID, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName()); err != nil || currentHeadCommitID != headCommitID {
-		return err
-	}
-	if pull_service.CheckPullMergeable(ctx, autoMerge.Doer, perm, pr, pull_service.MergeCheckTypeGeneral, autoMerge.MergeStyle, false) != nil {
+	currentHeadCommitID, err := pull_service.CheckPullMergeable(ctx, autoMerge.Doer, perm, pr, pull_service.MergeCheckTypeGeneral, autoMerge.MergeStyle, false)
+	if err != nil || currentHeadCommitID != headCommitID {
 		return nil // Gitea's own protection check declined it, retry
 	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
@@ -258,7 +256,7 @@ func handlePullRequestAutoMerge(ctx context.Context, pr *issues_model.PullReques
 		return fmt.Errorf("failed to get doer repo permission: %w", err)
 	}
 
-	if err := pull_service.CheckPullMergeable(ctx, doer, &perm, pr, pull_service.MergeCheckTypeGeneral, scheduledPRM.MergeStyle, false); err != nil {
+	if _, err := pull_service.CheckPullMergeable(ctx, doer, &perm, pr, pull_service.MergeCheckTypeGeneral, scheduledPRM.MergeStyle, false); err != nil {
 		return errors.Join(errSkipAutoMerge, errors.New("pull request is not mergeable"))
 	}
 

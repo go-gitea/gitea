@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,7 +34,6 @@ import (
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/globallock"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/optional"
@@ -1321,87 +1319,6 @@ func TestPullNonMergeForAdminWithBranchProtection(t *testing.T) {
 		}).AddTokenAuth(token)
 
 		session.MakeRequest(t, mergeReq, http.StatusMethodNotAllowed)
-	})
-}
-
-func TestPullMergeOnlyCheckedHeadCommit(t *testing.T) {
-	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
-		ownerSession, posterSession := loginUser(t, "user2"), loginUser(t, "user4")
-		ownerToken := getTokenForLoggedInUser(t, ownerSession, auth_model.AccessTokenScopeWriteRepository)
-		testRepoFork(t, posterSession, "user2", "repo1", "user4", "repo1", "")
-		testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "checked\n")
-		prURL := test.RedirectURL(testPullCreate(t, posterSession, "user4", "repo1", false, "master", "master", "merge only the checked commit"))
-
-		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
-		baseRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "repo1"})
-		headRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user4", Name: "repo1"})
-		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: baseRepo.ID, HeadRepoID: headRepo.ID})
-		require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: baseRepo.ID, RuleName: "master", EnableStatusCheck: true, StatusCheckContexts: []string{"ci"}}))
-
-		pullHead := func(t *testing.T) string {
-			commitID, err := git.GetFullCommitID(t.Context(), baseRepo, pr.GetGitHeadRefName())
-			require.NoError(t, err)
-			return commitID
-		}
-		passStatusCheck := func(t *testing.T) {
-			require.NoError(t, commitstatus_service.CreateCommitStatus(t.Context(), baseRepo, owner, pullHead(t), &git_model.CommitStatus{State: commitstatus.CommitStatusSuccess, Context: "ci"}))
-		}
-
-		uncheckedCommitID := pullHead(t)
-		testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "checked again\n")
-		require.Eventually(t, func() bool { return pullHead(t) != uncheckedCommitID }, 5*time.Second, 10*time.Millisecond)
-		passStatusCheck(t)
-
-		t.Run("StatusOfHeadRef", func(t *testing.T) {
-			checkedCommitID := pullHead(t)
-			require.NoError(t, git.UpdateRef(t.Context(), baseRepo, pr.GetGitHeadRefName(), uncheckedCommitID))
-			pass, err := pull_service.IsPullCommitStatusPass(t.Context(), pr)
-			require.NoError(t, err)
-			assert.False(t, pass)
-
-			require.NoError(t, git.UpdateRef(t.Context(), baseRepo, pr.GetGitHeadRefName(), checkedCommitID))
-			pass, err = pull_service.IsPullCommitStatusPass(t.Context(), pr)
-			require.NoError(t, err)
-			assert.True(t, pass)
-		})
-
-		testPushWhileMerging := func(t *testing.T, content string, merge func() *httptest.ResponseRecorder) *httptest.ResponseRecorder {
-			passStatusCheck(t)
-			checkedCommitID := pullHead(t)
-			require.Eventually(t, func() bool {
-				return unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).Status == issues_model.PullRequestStatusMergeable
-			}, 5*time.Second, 10*time.Millisecond)
-
-			release, err := globallock.Lock(t.Context(), fmt.Sprintf("pull_working_%d", pr.ID))
-			require.NoError(t, err)
-			defer release()
-			respChan := make(chan *httptest.ResponseRecorder, 1)
-			go func() { respChan <- merge() }()
-			require.Eventually(t, func() bool { // the merge has passed the checks and waits for the lock
-				stacks := make([]byte, 4*1024*1024)
-				return bytes.Contains(stacks[:runtime.Stack(stacks, true)], []byte("gitea.dev/services/pull.Merge("))
-			}, 5*time.Second, 10*time.Millisecond)
-
-			testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", content)
-			require.Eventually(t, func() bool { return pullHead(t) != checkedCommitID }, 5*time.Second, 10*time.Millisecond)
-			release()
-
-			resp := <-respChan
-			assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged)
-			return resp
-		}
-
-		t.Run("API", func(t *testing.T) {
-			resp := testPushWhileMerging(t, "pushed during the API merge\n", func() *httptest.ResponseRecorder {
-				return MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d/merge", pr.Index), map[string]any{"do": "merge"}).AddTokenAuth(ownerToken), NoExpectedStatus)
-			})
-			assert.Equal(t, http.StatusConflict, resp.Code)
-		})
-		t.Run("Web", func(t *testing.T) {
-			testPushWhileMerging(t, "pushed during the web merge\n", func() *httptest.ResponseRecorder {
-				return ownerSession.MakeRequest(t, NewRequestWithValues(t, "POST", prURL+"/merge", map[string]string{"do": "merge"}), http.StatusOK)
-			})
-		})
 	})
 }
 

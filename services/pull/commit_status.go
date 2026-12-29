@@ -111,10 +111,9 @@ func GetPullRequestCommitStatusState(ctx context.Context, pr *issues_model.PullR
 		}
 	}
 
-	// the pull request's head ref is what gets merged, the head branch can differ from it
 	sha, err := ResolveHeadCommitID(ctx, pr, "")
 	if err != nil {
-		return "", fmt.Errorf("ResolveHeadCommitID: %w", err)
+		return "", err
 	}
 
 	commitStatuses, err := GetLatestPullCommitStatuses(ctx, pr.BaseRepo.ID, sha)

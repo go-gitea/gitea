@@ -1009,17 +1009,9 @@ func MergePullRequest(ctx *context.Context) {
 		mergeCheckType = pull_service.MergeCheckTypeManually
 	}
 
-	if form.HeadCommitID == "" { // only merge the commit that is checked below
-		headCommitID, err := pull_service.ResolveHeadCommitID(ctx, pr, "")
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		form.HeadCommitID = headCommitID
-	}
-
 	// start with merging by checking
-	if err := pull_service.CheckPullMergeable(ctx, ctx.Doer, &ctx.Repo.Permission, pr, mergeCheckType, repo_model.MergeStyle(form.Do), form.ForceMerge); err != nil {
+	headCommitID, err := pull_service.CheckPullMergeable(ctx, ctx.Doer, &ctx.Repo.Permission, pr, mergeCheckType, repo_model.MergeStyle(form.Do), form.ForceMerge)
+	if err != nil {
 		switch {
 		case errors.Is(err, pull_service.ErrIsClosed):
 			if issue.IsPull {
@@ -1049,6 +1041,7 @@ func MergePullRequest(ctx *context.Context) {
 
 		return
 	}
+	form.HeadCommitID = util.IfZero(form.HeadCommitID, headCommitID)
 
 	// handle manually-merged mark
 	if manuallyMerged {
@@ -1071,7 +1064,6 @@ func MergePullRequest(ctx *context.Context) {
 
 	message := strings.TrimSpace(form.MergeTitleField)
 	if len(message) == 0 {
-		var err error
 		message, _, err = pull_service.GetDefaultMergeMessage(ctx, ctx.Repo.GitRepo, pr, repo_model.MergeStyle(form.Do))
 		if err != nil {
 			ctx.ServerErrorAuto(err)
