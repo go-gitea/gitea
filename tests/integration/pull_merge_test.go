@@ -1101,8 +1101,11 @@ func mockPullCheckAndAutoMergeQueues(t *testing.T) (runCheck, reset func()) {
 	autoMergeItems := make(chan automergequeue.AutoMergeItem, 10)
 	addToCheckQueue, addToAutoMergeQueue := pull_service.AddPullRequestToCheckQueue, automergequeue.AddToQueue
 	resetCheckQueue := test.MockVariableValue(&pull_service.AddPullRequestToCheckQueue, func(prID int64) {
-		checkRequests <- prID
-		<-checkDone // the requester goes on only after the check, the worst case for what it does next
+		select {
+		case checkRequests <- prID:
+			<-checkDone // the requester goes on only after the check, the worst case for what it does next
+		case <-checkDone:
+		}
 	})
 	resetAutoMergeQueue := test.MockVariableValue(&automergequeue.AddToQueue, func(item automergequeue.AutoMergeItem) { autoMergeItems <- item })
 	reset = sync.OnceFunc(func() {
