@@ -103,6 +103,11 @@ textarea {
   font-family: var(--fonts-regular);
 }
 
+/* WebKit can render password dots as striped blocks with the localized font faces. */
+input[type="password"] {
+  font-family: var(--fonts-proportional);
+}
+
 pre,
 code,
 kbd,
