@@ -2346,7 +2346,6 @@
   "repo.settings.transfer_in_progress": "Il y a actuellement un transfert en cours. Veuillez l’annuler si vous souhaitez transférer ce dépôt à un autre utilisateur.",
   "repo.settings.transfer_notices_1": "- Vous perdrez l’accès à ce dépôt si vous le transférez à un autre utilisateur.",
   "repo.settings.transfer_notices_2": "- Vous conserverez l’accès à ce dépôt si vous le transférez à une organisation dont vous êtes (co-)propriétaire.",
-  "repo.settings.transfer_notices_3": "- Si le dépôt est privé et est transféré à un utilisateur individuel, cette action s’assure que l’utilisateur a au moins la permission de lire (et modifie les permissions si nécessaire).",
   "repo.settings.transfer_notices_4": "- Si le dépôt appartient à une organisation et que vous le transférez à une autre organisation ou personne, vous perdrez les liens entre les tickets du dépôt et le tableau de projet de l’organisation.",
   "repo.settings.transfer_owner": "Nouveau propriétaire",
   "repo.settings.transfer_perform": "Effectuer le transfert",
