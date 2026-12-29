@@ -6,6 +6,7 @@ package actions
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -83,6 +84,14 @@ func ListWorkflows(ctx context.Context, gitRepo *git.Repository, commit *git.Com
 	return listWorkflowsInDirs(ctx, gitRepo, commit, setting.Actions.WorkflowDirs)
 }
 
+// Each event parses all workflows, about 350 files totaling 1.5 MiB in apache/beam.
+const (
+	maxWorkflowFiles          = 512
+	maxWorkflowFilesTotalSize = 16 * 1024 * 1024
+	maxWorkflowTreeEntries    = 10000            // files of any kind and subdirectories
+	maxWorkflowTreeSize       = 16 * 1024 * 1024 // output of git ls-tree
+)
+
 func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, dirs []string) (string, git.Entries, error) {
 	var tree *git.Tree
 	var err error
@@ -100,16 +109,27 @@ func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *g
 		return "", nil, nil
 	}
 
-	entries, err := tree.ListEntriesRecursiveFast(ctx, gitRepo)
+	entries, truncated, err := tree.ListEntriesRecursiveWithSizeLimit(ctx, gitRepo, maxWorkflowTreeEntries, maxWorkflowTreeSize)
 	if err != nil {
 		return "", nil, err
 	}
+	if truncated {
+		return "", nil, util.ErrorWrap(util.ErrUnprocessableContent, "too many entries in workflow directory %q", workflowDir)
+	}
 
+	var totalSize int64
 	ret := make(git.Entries, 0, len(entries))
 	for _, entry := range entries {
+		if entry.IsDir() || entry.IsSubModule() { // Keep symlinks so their stored target paths are reported as invalid workflows.
+			continue
+		}
 		if strings.HasSuffix(entry.Name(), ".yml") || strings.HasSuffix(entry.Name(), ".yaml") {
+			totalSize += entry.GetSize(ctx, gitRepo)
 			ret = append(ret, entry)
 		}
+	}
+	if len(ret) > maxWorkflowFiles || totalSize > maxWorkflowFilesTotalSize {
+		return "", nil, util.ErrorWrap(util.ErrUnprocessableContent, "too many or too large workflow files in %q", workflowDir)
 	}
 	return workflowDir, ret, nil
 }
@@ -140,7 +160,7 @@ func readWorkflowEvents(content []byte) (events []*jobparser.Event, static bool,
 	if err = validateEventFilterSizes(events); err != nil {
 		return nil, true, err
 	}
-	if err = ValidateWorkflowContent(content); err != nil {
+	if err = ValidateWorkflowContent(content); err != nil && !errors.Is(err, util.ErrInvalidArgument) { // a workflow above a limit is reported when it is triggered
 		return nil, !bytes.Contains(content, []byte("${{")), err
 	}
 	return events, false, nil
@@ -737,16 +757,21 @@ func matchReleaseEvent(payload *api.ReleasePayload, evt *jobparser.Event) bool {
 			// published
 			// Activity types need to be converted:
 			// updated -> edited
+			// published -> released (when not a pre-release)
 			// Unsupported activity types:
-			// unpublished, created, deleted, prereleased, released
+			// unpublished, created, deleted, prereleased
 
-			action := payload.Action
-			switch action {
+			actions := []string{string(payload.Action)}
+			switch payload.Action {
 			case api.HookReleaseUpdated:
-				action = "edited"
+				actions = []string{"edited"}
+			case api.HookReleasePublished:
+				if !payload.Release.IsPrerelease {
+					actions = append(actions, "released")
+				}
 			}
 			for _, val := range vals {
-				if matchActivityType(val, string(action)) {
+				if matchActivityType(val, actions...) {
 					matchTimes++
 					break
 				}

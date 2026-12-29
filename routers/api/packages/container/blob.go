@@ -177,6 +177,9 @@ func deleteBlob(ctx context.Context, ownerID int64, image string, digest digest.
 		if err != nil {
 			return err
 		}
+		if len(pfds) == 0 {
+			return container_model.ErrContainerBlobNotExist
+		}
 
 		for _, file := range pfds {
 			if err := packages_service.DeletePackageFile(ctx, file.File); err != nil {

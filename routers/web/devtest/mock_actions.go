@@ -562,6 +562,9 @@ func MockActionsRunsJobs(ctx *context.Context) {
 	}
 
 	fillViewRunResponseCurrentJob(ctx, resp)
+	if ctx.Written() {
+		return
+	}
 	ctx.JSON(http.StatusOK, resp)
 }
 

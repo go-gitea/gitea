@@ -101,6 +101,14 @@ func getCodeEditorConfigByEditorconfig(ctx *context_service.Context, treePath st
 	return ret
 }
 
+func editorContentWithDominantLineEnding(content, oldContent string) string {
+	content = strings.ReplaceAll(content, "\r", "") // browsers submit form fields with CRLF
+	if strings.Count(oldContent, "\r\n")*2 > strings.Count(oldContent, "\n") {
+		return strings.ReplaceAll(content, "\n", "\r\n")
+	}
+	return content
+}
+
 // getParentTreeFields returns list of parent tree names and corresponding tree paths based on given treePath.
 // eg: []{"a", "b", "c"}, []{"a", "a/b", "a/b/c"}
 // or: []{""}, []{""} for the root treePath

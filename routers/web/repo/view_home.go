@@ -249,7 +249,7 @@ func handleRepoEmptyOrBroken(ctx *context.Context) {
 	showEmpty := true
 	if ctx.Repo.GitRepo == nil {
 		// in case the repo really exists and works, but the status was incorrectly marked as "broken", we need to open and check it again
-		ctx.Repo.GitRepo, _ = git.RepositoryFromRequestContextOrOpen(ctx, ctx.Repo.Repository)
+		ctx.Repo.GitRepo, _ = git.RepositoryFromRequestContext(ctx, ctx.Repo.Repository)
 	}
 	if ctx.Repo.GitRepo != nil {
 		reallyEmpty, err := ctx.Repo.GitRepo.IsEmpty(ctx)
@@ -272,6 +272,9 @@ func handleRepoEmptyOrBroken(ctx *context.Context) {
 			showEmpty = false
 		}
 	}
+	if ctx.Written() {
+		return
+	}
 	if showEmpty {
 		ctx.HTML(http.StatusOK, tplRepoEMPTY)
 		return
@@ -281,6 +284,9 @@ func handleRepoEmptyOrBroken(ctx *context.Context) {
 	// 1) an error occurs during pushing/receiving.
 	// 2) the user replaces an empty git repo manually.
 	updateContextRepoEmptyAndStatus(ctx, false, repo_model.RepositoryReady)
+	if ctx.Written() {
+		return
+	}
 	if err := repo_module.UpdateRepoSize(ctx, ctx.Repo.Repository); err != nil {
 		ctx.ServerErrorAuto(err)
 		return

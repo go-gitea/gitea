@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/auth/password"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/timeutil"
@@ -25,6 +26,7 @@ import (
 	"gitea.dev/services/audit"
 	"gitea.dev/services/auth"
 	"gitea.dev/services/auth/source/db"
+	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/services/auth/source/smtp"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
@@ -46,9 +48,7 @@ func Account(ctx *context.Context) {
 	ctx.Data["PageIsSettingsAccount"] = true
 	ctx.Data["Email"] = ctx.Doer.Email
 
-	loadAccountData(ctx)
-
-	ctx.HTML(http.StatusOK, tplSettingsAccount)
+	renderAccount(ctx)
 }
 
 // AccountPost response for change user's password
@@ -63,9 +63,7 @@ func AccountPost(ctx *context.Context) {
 	ctx.Data["Email"] = ctx.Doer.Email
 
 	if ctx.HasError() {
-		loadAccountData(ctx)
-
-		ctx.HTML(http.StatusOK, tplSettingsAccount)
+		renderAccount(ctx)
 		return
 	}
 
@@ -93,6 +91,7 @@ func AccountPost(ctx *context.Context) {
 				return
 			}
 		} else {
+			_ = ctx.Session.Set(session.KeyPasswordSalt, ctx.Doer.Salt)
 			ctx.Flash.Success(ctx.Tr("settings.change_password_success"))
 		}
 	}
@@ -131,13 +130,6 @@ func EmailPost(ctx *context.Context) {
 	}
 	// Send activation Email
 	if ctx.FormString("_method") == "SENDACTIVATION" {
-		var address string
-		if ctx.Cache.IsExist("MailResendLimit_" + ctx.Doer.LowerName) {
-			log.Error("Send activation: activation still pending")
-			ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
-			return
-		}
-
 		id := ctx.FormInt64("id")
 		email, err := user_model.GetEmailAddressByID(ctx, ctx.Doer.ID, id)
 		if err != nil {
@@ -150,29 +142,22 @@ func EmailPost(ctx *context.Context) {
 			ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
 			return
 		}
-		if email.IsActivated {
+		if email.IsActivated || (email.IsPrimary && ctx.Doer.IsActive && !setting.Service.RegisterEmailConfirm) {
 			log.Debug("Send activation failed: email %s is already activated for user: %-v", email.Email, ctx.Doer)
 			ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
 			return
 		}
+		if err := mailer.AcquireVerificationMail(ctx, ctx.Doer); err != nil {
+			ctx.JSONErrorAuto(err)
+			return
+		}
 		if email.IsPrimary {
-			if ctx.Doer.IsActive && !setting.Service.RegisterEmailConfirm {
-				log.Debug("Send activation failed: email %s is already activated for user: %-v", email.Email, ctx.Doer)
-				ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
-				return
-			}
 			// Only fired when the primary email is inactive (Wrong state)
 			mailer.SendActivateAccountMail(ctx.Locale, ctx.Doer)
 		} else {
 			mailer.SendActivateEmailMail(ctx.Doer, email.Email)
 		}
-		address = email.Email
-
-		if err := ctx.Cache.Put("MailResendLimit_"+ctx.Doer.LowerName, ctx.Doer.LowerName, 180); err != nil {
-			log.Error("Set cache(MailResendLimit) fail: %v", err)
-		}
-
-		ctx.Flash.Info(ctx.Tr("settings.add_email_confirmation_sent", address, timeutil.MinutesToFriendly(setting.Service.ActiveCodeLives, ctx.Locale)))
+		ctx.Flash.Info(ctx.Tr("settings.add_email_confirmation_sent", email.Email, timeutil.MinutesToFriendly(setting.Service.ActiveCodeLives, ctx.Locale)))
 		ctx.JSONRedirect(setting.AppSubURL + "/user/settings/account")
 		return
 	}
@@ -182,7 +167,17 @@ func EmailPost(ctx *context.Context) {
 		return
 	}
 
+	if setting.Service.RegisterEmailConfirm {
+		if err := mailer.AcquireVerificationMail(ctx, ctx.Doer); err != nil {
+			ctx.JSONErrorAuto(err)
+			return
+		}
+	}
+
 	if err := user.AddEmailAddresses(ctx, ctx.Doer, []string{form.Email}); err != nil {
+		if setting.Service.RegisterEmailConfirm {
+			mailer.ResetVerificationMailCooldown(ctx.Doer) // no mail was sent
+		}
 		if user_model.IsErrEmailAlreadyUsed(err) {
 			ctx.JSONErrorWithField(ctx.Tr("form.email_been_used"), "Email")
 		} else if errors.Is(err, util.ErrInvalidArgument) {
@@ -196,10 +191,6 @@ func EmailPost(ctx *context.Context) {
 	// Send confirmation email
 	if setting.Service.RegisterEmailConfirm {
 		mailer.SendActivateEmailMail(ctx.Doer, form.Email)
-		if err := ctx.Cache.Put("MailResendLimit_"+ctx.Doer.LowerName, ctx.Doer.LowerName, 180); err != nil {
-			log.Error("Set cache(MailResendLimit) fail: %v", err)
-		}
-
 		ctx.Flash.Info(ctx.Tr("settings.add_email_confirmation_sent", form.Email, timeutil.MinutesToFriendly(setting.Service.ActiveCodeLives, ctx.Locale)))
 	} else {
 		ctx.Flash.Success(ctx.Tr("settings.add_email_success"))
@@ -242,7 +233,7 @@ func DeleteAccount(ctx *context.Context) {
 		switch {
 		case user_model.IsErrUserNotExist(err):
 			ctx.JSONError(ctx.Tr("form.user_not_exist"))
-		case errors.Is(err, smtp.ErrUnsupportedLoginType):
+		case errors.Is(err, smtp.ErrUnsupportedLoginType), errors.Is(err, oauth2.ErrAuthSourceNotActivated):
 			ctx.JSONError(ctx.Tr("form.unsupported_login_type"))
 		case errors.As(err, &db.ErrUserPasswordNotSet{}):
 			ctx.JSONError(ctx.Tr("form.unset_password"))
@@ -279,7 +270,7 @@ func DeleteAccount(ctx *context.Context) {
 	ctx.JSONRedirect(setting.AppSubURL + "/")
 }
 
-func loadAccountData(ctx *context.Context) {
+func renderAccount(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("settings.account")
 	emlist, err := user_model.GetEmailAddresses(ctx, ctx.Doer.ID)
 	if err != nil {
@@ -290,7 +281,7 @@ func loadAccountData(ctx *context.Context) {
 		user_model.EmailAddress
 		CanBePrimary bool
 	}
-	pendingActivation := ctx.Cache.IsExist("MailResendLimit_" + ctx.Doer.LowerName)
+	pendingActivation := mailer.IsVerificationMailCooldownActive(ctx.Doer)
 	emails := make([]*UserEmail, len(emlist))
 	for i, em := range emlist {
 		var email UserEmail
@@ -306,4 +297,5 @@ func loadAccountData(ctx *context.Context) {
 		ctx.Data["UserDeleteWithCommentsMaxTime"] = setting.Service.UserDeleteWithCommentsMaxTime.String()
 		ctx.Data["UserDeleteWithComments"] = ctx.Doer.CreatedUnix.AsTime().Add(setting.Service.UserDeleteWithCommentsMaxTime).After(time.Now())
 	}
+	ctx.HTML(http.StatusOK, tplSettingsAccount)
 }

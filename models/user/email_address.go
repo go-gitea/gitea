@@ -52,7 +52,7 @@ func IsErrEmailAddressNotExist(err error) bool {
 }
 
 func (err ErrEmailAddressNotExist) Error() string {
-	return fmt.Sprintf("Email address does not exist [email: %s]", err.Email)
+	return fmt.Sprintf("Email address does not exist [email: %q]", err.Email)
 }
 
 func (err ErrEmailAddressNotExist) Unwrap() error {
@@ -381,7 +381,7 @@ func VerifyActiveEmailCode(ctx context.Context, code, email string) *EmailAddres
 	return nil
 }
 
-// SearchEmailOrderBy is used to sort the results from SearchEmails()
+// SearchEmailOrderBy is used to sort the results from AdminSearchEmails()
 type SearchEmailOrderBy string
 
 func (s SearchEmailOrderBy) String() string {
@@ -417,10 +417,10 @@ type SearchEmailResult struct {
 	FullName string
 }
 
-// SearchEmails takes options i.e. keyword and part of email name to search,
+// AdminSearchEmails takes options i.e. keyword and part of email name to search,
 // it returns results in given range and number of total results.
-func SearchEmails(ctx context.Context, opts *SearchEmailOptions) ([]*SearchEmailResult, int64, error) {
-	var cond builder.Cond = builder.Eq{"`user`.`type`": UserTypeIndividual}
+func AdminSearchEmails(ctx context.Context, opts *SearchEmailOptions) ([]*SearchEmailResult, int64, error) {
+	cond := builder.In("`user`.`type`", AdminListedUserTypes) // include bots like the admin user list does
 	if len(opts.Keyword) > 0 {
 		likeStr := "%" + strings.ToLower(opts.Keyword) + "%"
 		cond = cond.And(builder.Or(
@@ -498,6 +498,12 @@ func ActivateUserEmail(ctx context.Context, userID int64, email string, activate
 				return err
 			} else if !exist || !strings.EqualFold(user.Email, email) {
 				return fmt.Errorf("no user with ID: %d and Email: %s", userID, email)
+			}
+
+			if activate {
+				if err := DeleteUserSetting(ctx, userID, SettingsKeyAccountDeactivated); err != nil {
+					return err
+				}
 			}
 
 			// The user's activation state should be synchronized with the primary email

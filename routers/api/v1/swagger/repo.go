@@ -533,6 +533,13 @@ type swaggerRunnerGroup struct {
 	Body api.ActionRunnerGroup `json:"body"`
 }
 
+// RunnerGroupRepositoryList
+// swagger:response RunnerGroupRepositoryList
+type swaggerRunnerGroupRepositoryList struct {
+	// in:body
+	Body api.ActionRunnerGroupRepositoriesResponse `json:"body"`
+}
+
 // swagger:response Compare
 type swaggerCompare struct {
 	// in:body

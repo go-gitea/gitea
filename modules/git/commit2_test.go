@@ -43,14 +43,17 @@ func TestCommitsCount(t *testing.T) {
 func TestPathsWithSpecialCharacters(t *testing.T) {
 	// as patterns, most of these paths would match "a.txt"
 	paths := []string{"*.txt", "?.txt", "[a].txt", ":a.txt", "-a.txt"}
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.protectNTFS")
+	t.Setenv("GIT_CONFIG_VALUE_0", "false")
 	files := make([]FastImportFile, len(paths))
 	for i, path := range paths {
 		files[i] = FastImportFile{Path: path, Content: path}
 	}
-	repoFacade, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommit{
+	repoFacade, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommand{
 		{Ref: "refs/heads/main", Files: []FastImportFile{{Path: "a.txt", Content: "1"}}},
-		{Ref: "refs/heads/main", Parent: ":1", Files: files},
-		{Ref: "refs/heads/main", Parent: ":2", Files: []FastImportFile{{Path: "a.txt", Content: "2"}}},
+		{Ref: "refs/heads/main", From: ":1", Files: files},
+		{Ref: "refs/heads/main", From: ":2", Files: []FastImportFile{{Path: "a.txt", Content: "2"}}},
 	})
 	require.NoError(t, err)
 	repo, err := OpenRepository(t.Context(), repoFacade)

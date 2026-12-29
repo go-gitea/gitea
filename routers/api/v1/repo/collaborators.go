@@ -7,11 +7,13 @@ package repo
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
@@ -58,6 +60,7 @@ func ListCollaborators(ctx *context.APIContext) {
 	collaborators, total, err := repo_model.GetCollaborators(ctx, &repo_model.FindCollaborationOptions{
 		ListOptions: utils.GetListOptions(ctx),
 		RepoID:      ctx.Repo.Repository.ID,
+		Doer:        ctx.Doer,
 	})
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -102,21 +105,10 @@ func IsCollaborator(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	user, err := user_model.GetUserByName(ctx, ctx.PathParam("collaborator"))
-	if err != nil {
-		if user_model.IsErrUserNotExist(err) {
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return
-	}
-	isColab, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, user.ID)
-	if err != nil {
+	_, isCollaborator, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, ctx.PathParam("collaborator"))
+	if err != nil && !user_model.IsErrUserNotExist(err) {
 		ctx.APIErrorInternal(err)
-		return
-	}
-	if isColab {
+	} else if isCollaborator {
 		ctx.Status(http.StatusNoContent)
 	} else {
 		ctx.APIErrorNotFound()
@@ -158,7 +150,7 @@ func AddOrUpdateCollaborator(ctx *context.APIContext) {
 
 	form := web.GetForm[*api.AddCollaboratorOption](ctx)
 
-	collaborator, err := user_model.GetUserByName(ctx, ctx.PathParam("collaborator"))
+	collaborator, _, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, ctx.PathParam("collaborator"))
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
@@ -178,7 +170,7 @@ func AddOrUpdateCollaborator(ctx *context.APIContext) {
 		p = perm.ParseAccessMode(string(*form.Permission), perm.AccessModeRead, perm.AccessModeWrite, perm.AccessModeAdmin)
 	}
 
-	if err := repo_service.AddOrUpdateCollaborator(ctx, ctx.Repo.Repository, collaborator, p); err != nil {
+	if err := repo_service.AddOrUpdateCollaboratorWithNotify(ctx, ctx.Doer, ctx.Repo.Repository, collaborator, p); err != nil {
 		if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.APIError(http.StatusForbidden, err.Error())
 		} else {
@@ -219,7 +211,7 @@ func DeleteCollaborator(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	collaborator, err := user_model.GetUserByName(ctx, ctx.PathParam("collaborator"))
+	collaborator, _, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, ctx.PathParam("collaborator"))
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
@@ -271,7 +263,7 @@ func GetRepoPermissions(ctx *context.APIContext) {
 		return
 	}
 
-	collaborator, err := user_model.GetUserByName(ctx, collaboratorUsername)
+	collaborator, _, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, collaboratorUsername)
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.APIError(http.StatusNotFound, err.Error())
@@ -287,7 +279,7 @@ func GetRepoPermissions(ctx *context.APIContext) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, convert.ToUserAndPermission(ctx, collaborator, ctx.ContextUser, permission.AccessMode))
+	ctx.JSON(http.StatusOK, convert.ToUserAndPermission(ctx, collaborator, ctx.Doer, permission.AccessMode))
 }
 
 // GetReviewers return all users that can be requested to review in this repo
@@ -314,7 +306,7 @@ func GetReviewers(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	canChooseReviewer := issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, ctx.Repo.Repository, 0)
+	canChooseReviewer := issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, 0)
 	if !canChooseReviewer {
 		ctx.APIError(http.StatusForbidden, "doer has no permission to get reviewers")
 		return
@@ -325,14 +317,16 @@ func GetReviewers(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+
+	reviewers = slices.DeleteFunc(reviewers, func(u *user_model.User) bool { return !user_model.DoerTokenAllowsOwner(ctx.Doer, u) })
 	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, reviewers))
 }
 
-// GetAssignees return all users that have write access and can be assigned to issues
+// GetAssignees return all users that can be assigned to issues or pull requests
 func GetAssignees(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/assignees repository repoGetAssignees
 	// ---
-	// summary: Return all users that have write access and can be assigned to issues
+	// summary: Return all users that can be assigned to issues or pull requests
 	// produces:
 	// - application/json
 	// parameters:
@@ -352,12 +346,13 @@ func GetAssignees(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	assignees, err := repo_model.GetRepoAssignees(ctx, ctx.Repo.Repository)
+	assignees, err := repo_model.GetRepoAssignees(ctx, ctx.Repo.Repository, unit.TypeIssues)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
 
+	assignees = slices.DeleteFunc(assignees, func(u *user_model.User) bool { return !user_model.DoerTokenAllowsOwner(ctx.Doer, u) })
 	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, assignees))
 }
 
@@ -390,7 +385,5 @@ func CheckRepoIssueAssignee(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	if checkAssignableUser(ctx, ctx.PathParam("assignee"), ctx.Repo.Repository) {
-		ctx.Status(http.StatusNoContent)
-	}
+	checkAssignableUser(ctx, unit.TypeIssues)
 }

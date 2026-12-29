@@ -162,12 +162,12 @@ func generateContributorStats(genDone chan struct{}, cache cache.StringCache, ca
 	defer generateLock.Delete(cacheKey)
 	ctx := graceful.GetManager().HammerContext()
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		_ = cache.PutJSON(cacheKey, fmt.Errorf("OpenRepository: %w", err), contributorStatsCacheTimeout)
 		return
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	if len(revision) == 0 {
 		revision = repo.DefaultBranch

@@ -33,10 +33,12 @@ func parseOrgTimes(ctx *context.Context) (unixFrom, unixTo int64) {
 	timeFrom, err := time.Parse("2006-01-02", rangeFrom)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
+		return 0, 0
 	}
 	timeTo, err := time.Parse("2006-01-02", rangeTo)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
+		return 0, 0
 	}
 	unixFrom = timeFrom.Unix()
 	unixTo = timeTo.Add(1440*time.Minute - 1*time.Second).Unix() // humans expect that we include the ending day too

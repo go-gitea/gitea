@@ -5,7 +5,6 @@ package user
 
 import (
 	"net/http"
-	"strings"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	audit_model "gitea.dev/models/audit"
@@ -15,6 +14,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
+	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -150,7 +150,7 @@ func CreateUserGPGKey(ctx *context.APIContext, form api.CreateGPGKeyOption, uid 
 		keys, err = asymkey_model.AddGPGKey(ctx, uid, form.ArmoredKey, lastToken, form.Signature)
 	}
 	if err != nil {
-		HandleAddGPGKeyError(ctx, err, token)
+		handleGPGKeyError(ctx, err, token)
 		return
 	}
 	owner := audit.ScopeFromUserID(ctx, uid)
@@ -197,23 +197,14 @@ func VerifyUserGPGKey(ctx *context.APIContext) {
 	token := asymkey_model.VerificationToken(ctx.Doer, 1)
 	lastToken := asymkey_model.VerificationToken(ctx.Doer, 0)
 
-	form.KeyID = strings.TrimLeft(form.KeyID, "0")
-	if form.KeyID == "" {
-		ctx.APIErrorNotFound()
-		return
-	}
-
 	_, err := asymkey_model.VerifyGPGKey(ctx, ctx.Doer.ID, form.KeyID, token, form.Signature)
 	if err != nil && asymkey_model.IsErrGPGInvalidTokenSignature(err) {
 		_, err = asymkey_model.VerifyGPGKey(ctx, ctx.Doer.ID, form.KeyID, lastToken, form.Signature)
 	}
 
 	if err != nil {
-		if asymkey_model.IsErrGPGInvalidTokenSignature(err) {
-			ctx.APIError(http.StatusUnprocessableEntity, "The provided GPG key, signature and token do not match or token is out of date. Provide a valid signature for the token: "+token)
-			return
-		}
-		ctx.APIErrorInternal(err)
+		handleGPGKeyError(ctx, err, token)
+		return
 	}
 
 	keys, err := db.Find[asymkey_model.GPGKey](ctx, asymkey_model.FindGPGKeyOptions{
@@ -281,24 +272,15 @@ func DeleteGPGKey(ctx *context.APIContext) {
 		return
 	}
 
-	key, err := asymkey_model.GetGPGKeyForUserByID(ctx, ctx.Doer.ID, ctx.PathParamInt64("id"))
-	if err != nil && !asymkey_model.IsErrGPGKeyNotExist(err) {
-		ctx.APIErrorInternal(err)
+	if err := asymkey_service.DeleteGPGKey(ctx, ctx.Doer, ctx.PathParamInt64("id")); err != nil {
+		ctx.APIErrorAuto(err)
 		return
-	}
-	if err := asymkey_model.DeleteGPGKey(ctx, ctx.Doer, ctx.PathParamInt64("id")); err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	if key != nil {
-		audit.Record(ctx, audit_model.UserKeyGPGRemove, ctx.Doer, "gpg_key_id", key.KeyID)
 	}
 
 	ctx.Status(http.StatusNoContent)
 }
 
-// HandleAddGPGKeyError handle add GPGKey error
-func HandleAddGPGKeyError(ctx *context.APIContext, err error, token string) {
+func handleGPGKeyError(ctx *context.APIContext, err error, token string) {
 	switch {
 	case asymkey_model.IsErrGPGKeyIDAlreadyUsed(err):
 		ctx.APIError(http.StatusUnprocessableEntity, "A key with the same id already exists")
@@ -307,7 +289,11 @@ func HandleAddGPGKeyError(ctx *context.APIContext, err error, token string) {
 	case asymkey_model.IsErrGPGNoEmailFound(err):
 		ctx.APIError(http.StatusNotFound, "None of the emails attached to the GPG key could be found. It may still be added if you provide a valid signature for the token: "+token)
 	case asymkey_model.IsErrGPGInvalidTokenSignature(err):
-		ctx.APIError(http.StatusUnprocessableEntity, "The provided GPG key, signature and token do not match or token is out of date. Provide a valid signature for the token: "+token)
+		if feature, ok := asymkey_model.GetGPGUnsupportedSignatureFeature(err); ok {
+			ctx.APIError(http.StatusUnprocessableEntity, "The GPG signature uses an unsupported algorithm ("+feature+"). Remove legacy digest algorithms from your gpg.conf and sign the token again: "+token)
+		} else {
+			ctx.APIError(http.StatusUnprocessableEntity, "The provided GPG key, signature and token do not match or token is out of date. Provide a valid signature for the token: "+token)
+		}
 	default:
 		ctx.APIErrorInternal(err)
 	}

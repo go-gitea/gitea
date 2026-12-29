@@ -12,10 +12,8 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	auth_model "gitea.dev/models/auth"
@@ -111,10 +109,6 @@ func CheckAcceptMediaType(ctx *context.Context) {
 	}
 }
 
-var rangeHeaderRegexp = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`bytes=(\d+)-(\d*).*`)
-})
-
 // DownloadHandler gets the content from the content store
 func DownloadHandler(ctx *context.Context) {
 	rc := getRequestContext(ctx)
@@ -125,31 +119,32 @@ func DownloadHandler(ctx *context.Context) {
 		return
 	}
 
-	// Support resume download using Range header
-	var fromByte, toByte int64
-	toByte = meta.Size - 1
-	statusCode := http.StatusOK
-	if rangeHdr := ctx.Req.Header.Get("Range"); rangeHdr != "" {
-		match := rangeHeaderRegexp().FindStringSubmatch(rangeHdr)
-		if len(match) > 1 {
-			statusCode = http.StatusPartialContent
-			fromByte, _ = strconv.ParseInt(match[1], 10, 32)
-
-			if fromByte >= meta.Size {
-				writeStatus(ctx, http.StatusRequestedRangeNotSatisfiable)
-				return
-			}
-
-			if match[2] != "" {
-				_toByte, _ := strconv.ParseInt(match[2], 10, 32)
-				if _toByte >= fromByte && _toByte < toByte {
-					toByte = _toByte
-				}
-			}
-
-			ctx.Resp.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", fromByte, toByte, meta.Size))
-			ctx.Resp.Header().Set("Access-Control-Expose-Headers", "Content-Range")
+	var downloadFilename string
+	if filename := ctx.PathParam("filename"); len(filename) > 0 {
+		if decodedFilename, err := base64.RawURLEncoding.DecodeString(filename); err == nil {
+			downloadFilename = string(decodedFilename)
 		}
+	}
+
+	// The internal API client would forward the internal token to the redirect target
+	if setting.LFS.Storage.ServeDirect() && !context.IsPrivateRequest(ctx) {
+		// If we have a signed url (S3, object storage, blob storage), redirect to this directly.
+		// The client re-sends any "Range" header to the object storage, which supports it natively.
+		u, err := storage.LFS.ServeDirectURL(meta.RelativePath(), util.IfZero(downloadFilename, meta.Oid), ctx.Req.Method, nil)
+		if u != nil && err == nil {
+			ctx.Redirect(u.String())
+			return
+		}
+	}
+
+	// Support resume download using Range header
+	fromByte, contentLength, statusCode := httplib.EvaluateRange(ctx.Req, ctx.Resp, meta.Size)
+	switch statusCode {
+	case http.StatusRequestedRangeNotSatisfiable:
+		writeStatus(ctx, statusCode)
+		return
+	case http.StatusPartialContent:
+		ctx.AppendAccessControlExposeHeaders("Content-Range")
 	}
 
 	contentStore := lfs_module.NewContentStore()
@@ -169,22 +164,20 @@ func DownloadHandler(ctx *context.Context) {
 		}
 	}
 
-	contentLength := toByte + 1 - fromByte
 	contentLengthStr := strconv.FormatInt(contentLength, 10)
 	ctx.Resp.Header().Set("Content-Length", contentLengthStr)
 	ctx.Resp.Header().Set("X-Gitea-LFS-Content-Length", contentLengthStr) // we need this header to make sure it won't be affected by reverse proxy or compression
 	ctx.Resp.Header().Set("Content-Type", "application/octet-stream")
 
-	filename := ctx.PathParam("filename")
-	if len(filename) > 0 {
-		decodedFilename, err := base64.RawURLEncoding.DecodeString(filename)
-		if err == nil {
-			ctx.Resp.Header().Set("Content-Disposition", httplib.EncodeContentDispositionAttachment(string(decodedFilename)))
-			ctx.Resp.Header().Set("Access-Control-Expose-Headers", "Content-Disposition")
-		}
+	if downloadFilename != "" {
+		ctx.Resp.Header().Set("Content-Disposition", httplib.EncodeContentDispositionAttachment(downloadFilename))
+		ctx.AppendAccessControlExposeHeaders("Content-Disposition")
 	}
 
 	ctx.Resp.WriteHeader(statusCode)
+	if ctx.Req.Method == http.MethodHead {
+		return
+	}
 	if written, err := io.CopyN(ctx.Resp, content, contentLength); err != nil {
 		log.Error("Error whilst copying LFS OID[%s] to the response after %d bytes. Error: %v", meta.Oid, written, err)
 	}
@@ -195,7 +188,7 @@ func BatchHandler(ctx *context.Context) {
 	var br lfs_module.BatchRequest
 	if err := decodeJSON(ctx.Req, &br); err != nil {
 		log.Trace("Unable to decode BATCH request vars: Error: %v", err)
-		writeStatus(ctx, http.StatusBadRequest)
+		writeStatus(ctx, util.Iif(errors.Is(err, util.ErrInvalidArgument), http.StatusRequestEntityTooLarge, http.StatusBadRequest))
 		return
 	}
 
@@ -226,6 +219,19 @@ func BatchHandler(ctx *context.Context) {
 
 	contentStore := lfs_module.NewContentStore()
 
+	oids := make([]string, 0, len(br.Objects))
+	for _, p := range br.Objects {
+		if p.IsValid() {
+			oids = append(oids, p.Oid)
+		}
+	}
+	metasByOid, err := git_model.GetLFSMetaObjectsByOids(ctx, repository.ID, oids)
+	if err != nil {
+		log.Error("Unable to get LFS MetaObjects for %s/%s. Error: %v", rc.User, rc.Repo, err)
+		writeStatus(ctx, http.StatusInternalServerError)
+		return
+	}
+
 	var responseObjects []*lfs_module.ObjectResponse
 
 	for _, p := range br.Objects {
@@ -237,19 +243,7 @@ func BatchHandler(ctx *context.Context) {
 			continue
 		}
 
-		exists, err := contentStore.Exists(p)
-		if err != nil {
-			log.Error("Unable to check if LFS object with ID '%s' exists for %s/%s. Error: %v", p.Oid, rc.User, rc.Repo, err)
-			writeStatus(ctx, http.StatusInternalServerError)
-			return
-		}
-
-		meta, err := git_model.GetLFSMetaObjectByOid(ctx, repository.ID, p.Oid)
-		if err != nil && err != git_model.ErrLFSObjectNotExist {
-			log.Error("Unable to get LFS MetaObject [%s] for %s/%s. Error: %v", p.Oid, rc.User, rc.Repo, err)
-			writeStatus(ctx, http.StatusInternalServerError)
-			return
-		}
+		meta := metasByOid[p.Oid]
 
 		if meta != nil && p.Size != meta.Size {
 			responseObjects = append(responseObjects, buildObjectResponse(rc, p, false, false, &lfs_module.ObjectError{
@@ -259,19 +253,17 @@ func BatchHandler(ctx *context.Context) {
 			continue
 		}
 
+		var exists bool // objects not linked to this repo need a hash-verified upload as proof of possession, cross-repo access is not trusted
+		if meta != nil {
+			if exists, err = contentStore.Exists(p); err != nil {
+				log.Error("Unable to check if LFS object with ID '%s' exists for %s/%s. Error: %v", p.Oid, rc.User, rc.Repo, err)
+				writeStatus(ctx, http.StatusInternalServerError)
+				return
+			}
+		}
+
 		var responseObject *lfs_module.ObjectResponse
 		if isUpload {
-			if exists && meta == nil {
-				// The object exists in the content store but is not linked to this
-				// repo. Do not auto-link it based on cross-repo access: the token
-				// only authorizes this repo, and for deploy keys ctx.Doer is the
-				// repo owner, so trusting it here would let a single-repo key pull
-				// objects from any repo the owner can see. Require proof of
-				// possession by making the client upload the (hash-verified) bytes,
-				// and treat it as a new upload for size-limit enforcement below.
-				exists = false
-			}
-
 			var err *lfs_module.ObjectError
 			if !exists && setting.LFS.MaxFileSize > 0 && p.Size > setting.LFS.MaxFileSize {
 				err = &lfs_module.ObjectError{
@@ -283,7 +275,7 @@ func BatchHandler(ctx *context.Context) {
 			responseObject = buildObjectResponse(rc, p, false, !exists, err)
 		} else {
 			var err *lfs_module.ObjectError
-			if !exists || meta == nil {
+			if !exists {
 				err = &lfs_module.ObjectError{
 					Code:    http.StatusNotFound,
 					Message: http.StatusText(http.StatusNotFound),
@@ -418,8 +410,10 @@ func VerifyHandler(ctx *context.Context) {
 	writeStatus(ctx, status)
 }
 
+const maxJSONBodySize = 1024 * 1024 // a default git-lfs batch of 100 pointers takes about 9 KiB
+
 func decodeJSON(req *http.Request, v any) error {
-	return jsonlimit.DecodeWithLimit(req.Body, 100*1024*1024, v)
+	return jsonlimit.DecodeWithLimit(req.Body, maxJSONBodySize, v)
 }
 
 func getRequestContext(ctx *context.Context) *requestContext {

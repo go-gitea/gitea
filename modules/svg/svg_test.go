@@ -11,6 +11,13 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestRenderHTMLVariant24(t *testing.T) {
+	defer MockIcon("variant")()
+	defer MockIcon("variant-24")()
+	assert.Contains(t, RenderHTML("variant", 20), `class="svg variant" width="20"`)
+	assert.Contains(t, RenderHTML("variant", 32), `class="svg variant-24" width="32"`)
+}
+
 func TestRenderHTMLCache(t *testing.T) {
 	const svgRealContent = "RealContent"
 	svgIcons = map[string]svgIconItem{

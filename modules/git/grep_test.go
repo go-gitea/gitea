@@ -61,7 +61,7 @@ func TestGrepSearch(t *testing.T) {
 		return false, errors.New("read failed")
 	})
 	assert.ErrorContains(t, err, "read failed")
-	nonExistingRepo := &Repository{RepositoryBase: RepositoryBase{repoFacade: gitrepo.RepositoryUnmanaged("no-such-git-repo")}}
+	nonExistingRepo := &Repository{repoFacade: gitrepo.RepositoryUnmanaged("no-such-git-repo")}
 	_, err = GrepSearch(t.Context(), nonExistingRepo, []string{"(*UTF)void"}, "HEAD", visit)
 	assert.Error(t, err)
 }

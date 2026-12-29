@@ -128,7 +128,7 @@ type PointerBlob struct {
 
 // ErrorResponse describes the error to the client.
 type ErrorResponse struct {
-	Message          string
+	Message          string `json:"message"`
 	DocumentationURL string `json:"documentation_url,omitempty"`
 	RequestID        string `json:"request_id,omitempty"`
 }

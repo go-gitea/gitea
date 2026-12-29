@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"gitea.dev/modules/test"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -145,14 +147,20 @@ type testLocalStoragePathCase struct {
 func testLocalStoragePath(t *testing.T, appDataPath, iniStr string, cases []testLocalStoragePathCase) {
 	cfg, err := NewConfigProviderFromData(iniStr)
 	assert.NoError(t, err)
-	AppDataPath = appDataPath
+	root := t.TempDir()
+	defer test.MockVariableValue(&AppDataPath, filepath.Join(root, appDataPath))()
+	for _, sec := range cfg.Sections() {
+		if key := ConfigSectionKey(sec, "PATH"); key != nil && strings.HasPrefix(key.String(), "/") {
+			key.SetValue(filepath.Join(root, key.String()))
+		}
+	}
 	for _, c := range cases {
 		assert.NoError(t, c.loader(cfg))
 		storage := *c.storagePtr
 
 		assert.EqualValues(t, "local", storage.Type)
 		assert.True(t, filepath.IsAbs(storage.Path))
-		assert.Equal(t, filepath.Clean(c.expectedPath), filepath.Clean(storage.Path))
+		assert.Equal(t, filepath.Join(root, c.expectedPath), filepath.Clean(storage.Path))
 	}
 }
 

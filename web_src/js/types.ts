@@ -31,9 +31,7 @@ export type IssuePathInfo = {
 
 export type IssuePageInfo = {
   repoLink: string,
-  repoId: number,
   issueNumber: number,
-  issueDependencySearchType: string,
 };
 
 export type Label = {
@@ -57,6 +55,7 @@ export type Issue = {
   pull_request?: {
     draft: boolean;
     merged: boolean;
+    in_merge_queue: boolean;
   },
   repository: {
     id: number,
@@ -65,15 +64,6 @@ export type Issue = {
     full_name: string,
   },
   labels: Array<Label>,
-};
-
-export type JQueryElem<T extends HTMLElement = HTMLElement> = ReturnType<typeof $<T>>;
-
-export type FomanticApiResponse<T> = {success: boolean, results: T[]};
-
-export type FomanticInitFunction = {
-  settings?: Record<string, any>,
-  (...args: any[]): any,
 };
 
 export type GitRefType = 'branch' | 'tag';
@@ -91,9 +81,10 @@ export type StopwatchData = {
 export type ServerUserEventMessage =
   {eventType: 'notification-count', eventData: {count: number}} |
   {eventType: 'stopwatches', eventData: Array<StopwatchData>} |
+  {eventType: 'pull-head', eventData: {pullID: number, head: string}} |
   {eventType: 'logout'};
 
-export const serverUserEventTypes = ['notification-count', 'stopwatches', 'logout'] as const satisfies ReadonlyArray<ServerUserEventMessage['eventType']>;
+export const serverUserEventTypes = ['notification-count', 'stopwatches', 'pull-head', 'logout'] as const satisfies ReadonlyArray<ServerUserEventMessage['eventType']>;
 
 export type UserEventMessage = ServerUserEventMessage |
   {eventType: 'worker-unavailable'} |
@@ -114,4 +105,4 @@ export type SharedWorkerControlMessage = {
   type: 'start',
   url: string,
   showDebugLog: boolean,
-} | {type: 'close'};
+} | {type: 'close'} | {type: 'subscribe', eventType: string, params: Record<string, unknown>};

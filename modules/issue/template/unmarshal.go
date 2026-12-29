@@ -14,8 +14,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
-
-	"go.yaml.in/yaml/v4"
+	"gitea.dev/modules/yamllimit"
 )
 
 // CouldBe indicates a file with the filename could be a template,
@@ -119,11 +118,11 @@ func unmarshal(filename string, content []byte) (*api.IssueTemplate, error) {
 			}
 		}
 	} else if typ == api.IssueTemplateTypeYaml {
-		if err := yaml.Unmarshal(content, it); err != nil {
+		if err := yamllimit.Unmarshal(content, yamllimit.MaxAliasExpansion, it); err != nil {
 			return nil, fmt.Errorf("yaml unmarshal: %w", err)
 		}
 		if it.About == "" {
-			if err := yaml.Unmarshal(content, compatibleTemplate); err == nil && compatibleTemplate.About != "" {
+			if err := yamllimit.Unmarshal(content, yamllimit.MaxAliasExpansion, compatibleTemplate); err == nil && compatibleTemplate.About != "" {
 				it.About = compatibleTemplate.About
 			}
 		}

@@ -456,6 +456,49 @@ func TestPackageConan(t *testing.T) {
 		})
 
 		t.Run("Delete", func(t *testing.T) {
+			t.Run("InvalidPackageReference", func(t *testing.T) {
+				defer tests.PrintCurrentTest(t)()
+
+				rref, _ := conan_module.NewRecipeReference(name, version1, user1, channel1, conan_module.DefaultRevision)
+				before, err := conan_model.GetPackageReferences(t.Context(), user.ID, rref)
+				require.NoError(t, err)
+				require.NotEmpty(t, before)
+				beforeValues := make([]string, 0, len(before))
+				for _, reference := range before {
+					beforeValues = append(beforeValues, reference.Value)
+				}
+				require.Contains(t, beforeValues, conanPackageReference)
+
+				assertReferencesUnchanged := func() {
+					t.Helper()
+					after, err := conan_model.GetPackageReferences(t.Context(), user.ID, rref)
+					require.NoError(t, err)
+					afterValues := make([]string, 0, len(after))
+					for _, reference := range after {
+						afterValues = append(afterValues, reference.Value)
+					}
+					assert.ElementsMatch(t, beforeValues, afterValues)
+				}
+
+				deleteURL := fmt.Sprintf("%s/v1/conans/%s/%s/%s/%s/packages/delete", url, name, version1, user1, channel1)
+				for _, packageIDs := range [][]string{
+					{conanPackageReference, "!"},
+					{""},
+				} {
+					req := NewRequestWithJSON(t, "POST", deleteURL, map[string][]string{
+						"package_ids": packageIDs,
+					}).AddTokenAuth(token)
+					MakeRequest(t, req, http.StatusBadRequest)
+					assertReferencesUnchanged()
+				}
+
+				req := NewRequestWithBody(t, "POST", deleteURL, strings.NewReader("null")).
+					SetHeader("Content-Type", "application/json").
+					AddTokenAuth(token)
+				MakeRequest(t, req, http.StatusBadRequest)
+				assertReferencesUnchanged()
+			})
+
 			t.Run("Package", func(t *testing.T) {
 				defer tests.PrintCurrentTest(t)()
 

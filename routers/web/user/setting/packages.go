@@ -26,9 +26,7 @@ func Packages(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsSettingsPackages"] = true
 
-	shared.SetPackagesContext(ctx, ctx.Doer)
-
-	ctx.HTML(http.StatusOK, tplSettingsPackages)
+	shared.RenderPackages(ctx, ctx.Doer, tplSettingsPackages)
 }
 
 func PackagesRuleAdd(ctx *context.Context) {
@@ -42,9 +40,7 @@ func PackagesRuleAdd(ctx *context.Context) {
 func PackagesRuleEdit(ctx *context.Context) {
 	ctx.Data["PageIsSettingsPackages"] = true
 
-	shared.SetRuleEditContext(ctx, ctx.Doer)
-
-	ctx.HTML(http.StatusOK, tplSettingsPackagesRuleEdit)
+	shared.RenderRuleEdit(ctx, ctx.Doer, tplSettingsPackagesRuleEdit)
 }
 
 func PackagesRuleAddPost(ctx *context.Context) {
@@ -72,9 +68,7 @@ func PackagesRuleEditPost(ctx *context.Context) {
 func PackagesRulePreview(ctx *context.Context) {
 	ctx.Data["PageIsSettingsPackages"] = true
 
-	shared.SetRulePreviewContext(ctx, ctx.Doer)
-
-	ctx.HTML(http.StatusOK, tplSettingsPackagesRulePreview)
+	shared.RenderRulePreview(ctx, ctx.Doer, tplSettingsPackagesRulePreview)
 }
 
 func InitializeCargoIndex(ctx *context.Context) {

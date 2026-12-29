@@ -20,7 +20,7 @@ func TestCatFileBatch(t *testing.T) {
 	repo1 := gitrepo.RepositoryUnmanaged(repo1Path)
 	t.Run("CorruptedGitRepo", func(t *testing.T) {
 		tmpDir := t.TempDir()
-		batch, err := NewBatch(t.Context(), gitrepo.RepositoryUnmanaged(tmpDir))
+		batch, err := NewBatch(t.Context(), gitrepo.RepositoryUnmanaged(tmpDir), nil)
 		// as long as the directory exists, no error, because we can't really know whether the git repo is valid until we run commands
 		require.NoError(t, err)
 		defer batch.Close()
@@ -41,7 +41,7 @@ func TestCatFileBatch(t *testing.T) {
 			assert.ErrorIs(t, err, expectedErr)
 		}
 
-		batch, err := NewBatch(t.Context(), repo1)
+		batch, err := NewBatch(t.Context(), repo1, nil)
 		require.NoError(t, err)
 		defer batch.Close()
 		_, err = batch.QueryInfo("e2129701f1a4d54dc44f03c93bca0a2aec7c5449")
@@ -66,7 +66,7 @@ func TestCatFileBatch(t *testing.T) {
 		simulateQueryTerminated(t, nil, os.ErrClosed) // pipes are closed faster
 	})
 
-	batch, err := NewBatch(t.Context(), repo1)
+	batch, err := NewBatch(t.Context(), repo1, nil)
 	require.NoError(t, err)
 	defer batch.Close()
 

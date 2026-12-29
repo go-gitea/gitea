@@ -9,6 +9,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,7 +18,7 @@ import (
 func TestDeployToken(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
-	key, err := AddDeployKeyToken(t.Context(), 1, "ci", perm.AccessModeWrite)
+	key, err := AddDeployKey(t.Context(), &DeployKey{RepoID: 1, KeyType: KeyTypeToken, Name: "ci", Mode: perm.AccessModeWrite}, "")
 	require.NoError(t, err)
 	assert.False(t, key.IsReadOnly())
 	assert.Len(t, key.Token, len(DeployTokenPrefix)+deployTokenLength)
@@ -30,10 +31,11 @@ func TestDeployToken(t *testing.T) {
 	_, err = VerifyDeployKeyToken(t.Context(), "not-a-token")
 	assert.True(t, IsErrDeployKeyNotExist(err))
 
-	_, err = AddDeployKeyToken(t.Context(), 1, "ci", perm.AccessModeWrite)
+	_, err = AddDeployKey(t.Context(), &DeployKey{RepoID: 1, KeyType: KeyTypeToken, Name: "ci", Mode: perm.AccessModeWrite}, "")
 	assert.True(t, IsErrDeployKeyNameAlreadyUsed(err))
 
-	regenerated, err := RegenerateDeployKeyToken(t.Context(), 1, key.ID)
+	expiresUnix := timeutil.TimeStampNow().Add(60)
+	regenerated, err := RegenerateDeployKeyToken(t.Context(), 1, key.ID, expiresUnix)
 	require.NoError(t, err)
 	assert.Equal(t, key.Name, regenerated.Name)
 	assert.Equal(t, key.Mode, regenerated.Mode)
@@ -44,9 +46,13 @@ func TestDeployToken(t *testing.T) {
 	_, err = VerifyDeployKeyToken(t.Context(), regenerated.Token)
 	require.NoError(t, err)
 
+	defer timeutil.MockSet(expiresUnix.AsTime())()
+	_, err = VerifyDeployKeyToken(t.Context(), regenerated.Token)
+	assert.True(t, IsErrDeployKeyNotExist(err))
+
 	// an SSH deploy-key has no token to regenerate
 	sshKey := &DeployKey{RepoID: 1, KeyType: KeyTypeSSH, Name: "ssh"}
 	require.NoError(t, db.Insert(t.Context(), sshKey))
-	_, err = RegenerateDeployKeyToken(t.Context(), 1, sshKey.ID)
+	_, err = RegenerateDeployKeyToken(t.Context(), 1, sshKey.ID, 0)
 	assert.True(t, IsErrDeployKeyNotExist(err))
 }

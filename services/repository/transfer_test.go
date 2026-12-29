@@ -17,6 +17,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/feed"
@@ -46,6 +47,8 @@ func TestTransferOwnership(t *testing.T) {
 	assert.NoError(t, sourceRepo.LoadOwner(t.Context()))
 	repoTransfer := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoTransfer{ID: 1})
 	assert.NoError(t, repoTransfer.LoadAttributes(t.Context()))
+	require.NoError(t, repo_model.InsertMirror(t.Context(), &repo_model.Mirror{RepoID: 3, UseOwnerSSHKey: true}))
+	require.NoError(t, db.Insert(t.Context(), &repo_model.PushMirror{RepoID: 3, RemoteName: "ssh", UseOwnerSSHKey: true}))
 	oldOwnerGroup, groupErr := actions_model.CreateRunnerGroup(t.Context(), sourceRepo.OwnerID, "gpu")
 	require.NoError(t, groupErr)
 	globalGroup, groupErr := actions_model.CreateRunnerGroup(t.Context(), 0, "global")
@@ -57,12 +60,15 @@ func TestTransferOwnership(t *testing.T) {
 	for _, ownerID := range []int64{0, sourceRepo.OwnerID, 1} {
 		require.NoError(t, actions_model.AddScopedWorkflowSource(t.Context(), ownerID, sourceRepo.ID))
 	}
+	test.NewFileHelper(gitrepo.RepoLocalPath(sourceRepo)).WriteFile(t, "git-daemon-export-ok", "")
 	assert.NoError(t, AcceptTransferOwnership(t.Context(), sourceRepo, doer))
 	unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: oldOwnerGroup.ID, RepoID: sourceRepo.ID})
 	unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerAccess{GroupID: globalGroup.ID, RepoID: sourceRepo.ID})
 
 	transferredRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
 	assert.EqualValues(t, 1, transferredRepo.OwnerID) // repo_transfer.yml id=1
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 3}).UseOwnerSSHKey)
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.PushMirror{RepoID: 3, RemoteName: "ssh"}).UseOwnerSSHKey)
 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{ID: 1})
 	unittest.AssertCount(t, &actions_model.ActionScopedWorkflowSource{SourceRepoID: 3}, 1)
 	unittest.AssertCountByCond(t, "action_scoped_workflow_source", builder.Eq{"owner_id": 0, "source_repo_id": 3}, 1)
@@ -73,6 +79,7 @@ func TestTransferOwnership(t *testing.T) {
 	exist, err = git.IsRepositoryExist(t.Context(), transferredRepo)
 	assert.NoError(t, err)
 	assert.True(t, exist)
+	test.NewFileHelper(gitrepo.RepoLocalPath(transferredRepo)).AssertExists(t, "git-daemon-export-ok", false)
 	unittest.AssertExistsAndLoadBean(t, &activities_model.Action{
 		OpType:    activities_model.ActionTransferRepo,
 		ActUserID: 1,
@@ -96,11 +103,15 @@ func TestStartRepositoryTransferSetPermission(t *testing.T) {
 	assert.NoError(t, err)
 	assert.False(t, hasAccess)
 
-	for _, name := range []string{"RevokeAccessAfterRejection", "RevokeAccessAfterCancel"} {
+	for name, newOwner := range map[string]*user_model.User{
+		"RevokeAccessAfterRejection": recipient,
+		"RevokeAccessAfterCancel":    recipient,
+		"RevokeOrgAccessAfterCancel": unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 6}),
+	} {
 		t.Run(name, func(t *testing.T) {
 			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 			assert.NoError(t, repo.LoadOwner(t.Context()))
-			assert.NoError(t, StartRepositoryTransfer(t.Context(), doer, recipient, repo, nil))
+			assert.NoError(t, StartRepositoryTransfer(t.Context(), doer, newOwner, repo, nil))
 			hasAccess, err = access_model.HasAnyUnitAccess(t.Context(), recipient.ID, repo)
 			assert.NoError(t, err)
 			assert.True(t, hasAccess)

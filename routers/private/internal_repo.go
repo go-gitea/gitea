@@ -8,40 +8,27 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/private"
+	"gitea.dev/modules/web"
 	gitea_context "gitea.dev/services/context"
 )
 
 // This file contains common functions relating to setting the Repository for the internal routes
 
-// RepoAssignment assigns the repository and git repository to the private context
+// RepoAssignment assigns the repository git was started for, the hook options must be bound before
 func RepoAssignment(ctx *gitea_context.PrivateContext) {
-	ownerName := ctx.PathParam("owner")
-	repoName := ctx.PathParam("repo")
-
-	repo := loadRepository(ctx, ownerName, repoName)
-	if ctx.Written() {
-		// Error handled in loadRepository
+	repo, err := repo_model.GetRepositoryByID(ctx, web.GetForm[*private.HookOptions](ctx).RepoID)
+	if err != nil {
+		ctx.PrivateInternalErrorf("Failed to get repository: %s/%s Error: %v", ctx.PathParam("owner"), ctx.PathParam("repo"), err)
 		return
 	}
 
-	gitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, repo)
+	ctx.Repo = &gitea_context.Repository{Repository: repo}
+	ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
-		ctx.PrivateInternalErrorf("Failed to open repository: %s/%s Error: %v", ownerName, repoName, err)
+		ctx.PrivateInternalErrorf("Failed to open repository: %s Error: %v", repo.FullName(), err)
 		return
 	}
-	ctx.Repo = &gitea_context.Repository{Repository: repo, GitRepo: gitRepo}
-}
-
-func loadRepository(ctx *gitea_context.PrivateContext, ownerName, repoName string) *repo_model.Repository {
-	repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, ownerName, repoName)
-	if err != nil {
-		ctx.PrivateInternalErrorf("Failed to get repository: %s/%s Error: %v", ownerName, repoName, err)
-		return nil
-	}
-	if repo.OwnerName == "" {
-		repo.OwnerName = ownerName
-	}
-	return repo
 }
 
 func loadContextDoerPermission(ctx *gitea_context.PrivateContext, userID int64, extDoerData string) bool {

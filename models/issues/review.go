@@ -163,7 +163,7 @@ func (r *Review) LoadCodeComments(ctx context.Context) (err error) {
 	if err = r.LoadIssue(ctx); err != nil {
 		return err
 	}
-	r.CodeComments, err = fetchCodeCommentsByReview(ctx, r.Issue, nil, r, false)
+	r.CodeComments, err = fetchCodeCommentsByReview(ctx, r.Issue, nil, r, "", false)
 	return err
 }
 
@@ -464,11 +464,6 @@ func GetCurrentReview(ctx context.Context, reviewer *user_model.User, issue *Iss
 	return pendingReview, nil
 }
 
-// ReviewExists returns whether a review exists for a particular line of code in the PR
-func ReviewExists(ctx context.Context, issue *Issue, treePath string, line int64) (bool, error) {
-	return db.GetEngine(ctx).Cols("id").Exist(&Comment{IssueID: issue.ID, TreePath: treePath, Line: line, Type: CommentTypeCode})
-}
-
 // ContentEmptyErr represents an content empty error
 type ContentEmptyErr struct{}
 
@@ -540,8 +535,11 @@ func SubmitReview(ctx context.Context, doer *user_model.User, issue *Issue, revi
 			return nil, nil, err
 		}
 
-		// make sure the leftover review request is cleared, consistent with CreateReview
 		if reviewType != ReviewTypePending {
+			if _, err := sess.Where(builder.Eq{"review_id": review.ID}).Cols("updated_unix").Update(new(Comment)); err != nil { // others only see the comments from now on
+				return nil, nil, err
+			}
+			// make sure the leftover review request is cleared, consistent with CreateReview
 			if _, err := sess.Where(builder.Eq{"reviewer_id": doer.ID, "issue_id": issue.ID, "type": ReviewTypeRequest}).
 				Delete(new(Review)); err != nil {
 				return nil, nil, err
@@ -638,13 +636,6 @@ func GetTeamReviewerByIssueIDAndTeamID(ctx context.Context, issueID, teamID int6
 // MarkReviewsAsStale marks existing reviews as stale
 func MarkReviewsAsStale(ctx context.Context, issueID int64) (err error) {
 	_, err = db.GetEngine(ctx).Exec("UPDATE `review` SET stale=? WHERE issue_id=?", true, issueID)
-
-	return err
-}
-
-// MarkReviewsAsNotStale marks existing reviews as not stale for a giving commit SHA
-func MarkReviewsAsNotStale(ctx context.Context, issueID int64, commitID string) (err error) {
-	_, err = db.GetEngine(ctx).Exec("UPDATE `review` SET stale=? WHERE issue_id=? AND commit_id=?", false, issueID, commitID)
 
 	return err
 }
@@ -934,7 +925,7 @@ func CanMarkConversation(ctx context.Context, issue *Issue, doer *user_model.Use
 	if issue.Repo.IsArchived {
 		return false, nil
 	}
-	if doer.ID == issue.PosterID || doerPerm.CanWrite(unit.TypePullRequests) {
+	if doerPerm.CanActAsAuthorOf(doer, issue.PosterID, issue.IsPull) || doerPerm.CanWrite(unit.TypePullRequests) {
 		return true, nil
 	}
 	return IsOfficialReviewer(ctx, issue, doer)

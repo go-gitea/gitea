@@ -79,7 +79,7 @@ func PostCronTask(ctx *context.APIContext) {
 		ctx.APIErrorNotFound()
 		return
 	}
-	task.Run()
+	task.RunWithUser(ctx.Doer, nil)
 	log.Trace("Cron Task %s started by admin(%s)", task.Name, ctx.Doer.Name)
 
 	ctx.Status(http.StatusNoContent)

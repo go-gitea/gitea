@@ -6,7 +6,6 @@ package reqctx
 import (
 	"context"
 	"fmt"
-	"io"
 	"maps"
 	"reflect"
 	"sync"
@@ -45,7 +44,6 @@ type RequestDataStore interface {
 	SetContextValue(k, v any)
 	GetContextValue(key any) any
 	AddCleanUp(f func())
-	AddCloser(c io.Closer)
 }
 
 type requestDataStoreKeyType struct{}
@@ -87,10 +85,6 @@ func (r *requestDataStore) AddCleanUp(f func()) {
 	r.mu.Lock()
 	r.cleanUpFuncs = append(r.cleanUpFuncs, f)
 	r.mu.Unlock()
-}
-
-func (r *requestDataStore) AddCloser(c io.Closer) {
-	r.AddCleanUp(func() { _ = c.Close() })
 }
 
 func (r *requestDataStore) cleanUp() {

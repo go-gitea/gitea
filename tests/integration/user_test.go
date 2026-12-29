@@ -107,6 +107,7 @@ func testViewLimitedAndPrivateUserAndRename(t *testing.T) {
 	unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: newName})
 	unittest.AssertNotExistsBean(t, &user_model.User{Name: oldName})
 
+	MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/"+oldName).AddBasicAuth("user4"), http.StatusNotFound)
 	req = NewRequest(t, "GET", "/"+oldName)
 	MakeRequest(t, req, http.StatusNotFound) // anonymous user cannot visit limited visibility org via old name
 	req = NewRequest(t, "GET", "/"+oldName)
@@ -136,6 +137,7 @@ func testViewLimitedAndPrivateUserAndRename(t *testing.T) {
 	MakeRequest(t, req, http.StatusNotFound) // anonymous user cannot visit private visibility user via old name
 	req = NewRequest(t, "GET", "/"+oldName)
 	session.MakeRequest(t, req, http.StatusTemporaryRedirect) // login user2 can visit private visibility user via old name
+	loginUser(t, "user20").MakeRequest(t, NewRequest(t, "GET", "/"+oldName), http.StatusTemporaryRedirect)
 }
 
 func testExportUserGPGKeys(t *testing.T) {

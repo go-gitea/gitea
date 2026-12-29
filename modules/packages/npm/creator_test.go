@@ -276,8 +276,8 @@ func TestParsePackage(t *testing.T) {
 }
 
 // buildTarball assembles a gzipped tar with the given entries.
-func buildTarball(files map[string]string) []byte {
-	return test.WriteTarCompression(gzip.NewWriter, files).Bytes()
+func buildTarball(fileGroups ...map[string]string) []byte {
+	return test.WriteTarCompression(gzip.NewWriter, fileGroups...).Bytes()
 }
 
 func TestInspectTarball(t *testing.T) {
@@ -364,6 +364,15 @@ func TestInspectTarball(t *testing.T) {
 		assert.False(t, hasInstaller)
 	})
 
+	t.Run("LastManifest", func(t *testing.T) {
+		data := buildTarball(
+			map[string]string{"package/package.json": `{"scripts":{"install":"noop"}}`},
+			map[string]string{"package/package.json": `{}`},
+		)
+		_, hasInstaller := inspectTarball(data)
+		assert.False(t, hasInstaller)
+	})
+
 	t.Run("malformed package.json falls through", func(t *testing.T) {
 		data := buildTarball(map[string]string{"package/package.json": "{ this is not json"})
 		_, hasInstaller := inspectTarball(data)
@@ -375,12 +384,12 @@ func TestParseUpload(t *testing.T) {
 	pkg := "@scope/test-package"
 
 	t.Run("dispatches deprecate on missing _attachments", func(t *testing.T) {
-		body := fmt.Sprintf(`{"name":%q,"versions":{"1.0.0":{"deprecated":"gone"},"1.0.1":{"deprecated":""},"1.0.2":{},"1.0.3":null}}`, pkg)
+		body := fmt.Sprintf(`{"name":%q,"versions":{"1.0.0-RC.1":{"deprecated":"gone"},"1.0.1":{"deprecated":""},"1.0.2":{},"1.0.3":null}}`, pkg)
 		p, dep, err := ParseUpload(strings.NewReader(body))
 		require.NoError(t, err)
 		assert.Nil(t, p)
 		require.NotNil(t, dep)
-		assert.Equal(t, map[string]string{"1.0.0": "gone", "1.0.1": ""}, dep.Versions)
+		assert.Equal(t, map[string]string{"1.0.0-rc.1": "gone", "1.0.1": ""}, dep.Versions)
 	})
 }
 

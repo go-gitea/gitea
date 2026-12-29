@@ -11,12 +11,12 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strconv"
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
 	pull_model "gitea.dev/models/pull"
@@ -116,23 +116,19 @@ func roleDescriptor(ctx *context.Context, repo *repo_model.Repository, poster *u
 	return roleDesc, nil
 }
 
-// checkBlockedByIssues return canRead and notPermitted
-func checkBlockedByIssues(ctx *context.Context, blockers []*issues_model.DependencyInfo) (canRead, notPermitted []*issues_model.DependencyInfo) {
+func checkBlockedByIssues(ctx *context.Context, blockers []*issues_model.DependencyInfo) (canRead []*issues_model.DependencyInfo, notPermittedCount int) {
 	for _, blocker := range blockers {
 		perm, err := ctx.DoerRepoPermission(&blocker.Repository)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
-			return nil, nil
+			return nil, 0
 		}
 		if perm.CanReadIssuesOrPulls(blocker.Issue.IsPull) {
 			canRead = append(canRead, blocker)
-		} else {
-			notPermitted = append(notPermitted, blocker)
 		}
 	}
 	sortDependencyInfo(canRead)
-	sortDependencyInfo(notPermitted)
-	return canRead, notPermitted
+	return canRead, len(blockers) - len(canRead)
 }
 
 func sortDependencyInfo(blockers []*issues_model.DependencyInfo) {
@@ -394,6 +390,7 @@ func ViewIssue(ctx *context.Context) {
 	ctx.Data["Reference"] = issue.Ref
 	ctx.Data["SignInLink"] = middleware.RedirectLinkUserLogin(ctx.Req)
 	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
+	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
 	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
 	ctx.Data["HasProjectsWritePermission"] = ctx.Repo.Permission.CanWrite(unit.TypeProjects)
 	ctx.Data["IsRepoAdmin"] = ctx.Repo.Permission.IsAdmin()
@@ -409,9 +406,7 @@ func ViewIssue(ctx *context.Context) {
 		ctx.Data["Tags"] = tags
 	}
 
-	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
-		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
-	}
+	prepareConvContentPermissions(ctx, issue)
 
 	if !setting.IsProd && issue.PullRequest != nil && prViewInfo.MergeBoxData != nil && prViewInfo.MergeBoxData.ReloadingInterval == 0 {
 		prViewInfo.MergeBoxData.ReloadingInterval = 1 // in dev env, force using the reloading logic to make sure it won't break
@@ -440,25 +435,23 @@ func ViewPullMergeBox(ctx *context.Context) {
 	}
 
 	// TODO: it should use a dedicated struct to render the pull merge box, to make sure all data is prepared correctly
-	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
-	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
+	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
 	ctx.HTML(http.StatusOK, tplPullMergeBox)
 }
 
-func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model.Issue) {
-	if issue.IsPull && !ctx.Repo.Permission.CanRead(unit.TypeIssues) {
-		ctx.Data["IssueDependencySearchType"] = "pulls"
-	} else if !issue.IsPull && !ctx.Repo.Permission.CanRead(unit.TypePullRequests) {
-		ctx.Data["IssueDependencySearchType"] = "issues"
-	} else {
-		ctx.Data["IssueDependencySearchType"] = "all"
+// prepareConvContentPermissions prepares the permission checks of the comment templates, every handler that renders comments needs it
+func prepareConvContentPermissions(ctx *context.Context, issue *issues_model.Issue) {
+	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
+		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
 	}
+	ctx.Data["CanEditComment"] = func(comment *issues_model.Comment) bool {
+		return issue_service.CanSelfChangeOrAccessContent(ctx.Doer, ctx.Repo.Permission, issue, comment.PosterID, perm.AccessModeWrite)
+	}
+}
 
+func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model.Issue) {
 	// Check if the user can use the dependencies
 	ctx.Data["CanCreateIssueDependencies"] = ctx.Repo.CanCreateIssueDependencies(ctx, ctx.Doer, issue.IsPull)
-
-	// check if dependencies can be created across repositories
-	ctx.Data["AllowCrossRepositoryDependencies"] = setting.Service.AllowCrossRepositoryDependencies
 
 	// Get Dependencies
 	blockedBy, _, err := issue.BlockedByDependencies(ctx, db.ListOptions{})
@@ -466,7 +459,7 @@ func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["BlockedByDependencies"], ctx.Data["BlockedByDependenciesNotPermitted"] = checkBlockedByIssues(ctx, blockedBy)
+	ctx.Data["BlockedByDependencies"], ctx.Data["BlockedByNotPermittedCount"] = checkBlockedByIssues(ctx, blockedBy)
 	if ctx.Written() {
 		return
 	}
@@ -477,7 +470,7 @@ func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model
 		return
 	}
 
-	ctx.Data["BlockingDependencies"], ctx.Data["BlockingDependenciesNotPermitted"] = checkBlockedByIssues(ctx, blocking)
+	ctx.Data["BlockingDependencies"], ctx.Data["BlockingNotPermittedCount"] = checkBlockedByIssues(ctx, blocking)
 }
 
 func (prInfo *pullRequestViewInfo) prepareMergeBoxCommitSigning(ctx *context.Context) {
@@ -594,6 +587,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		comment              *issues_model.Comment
 		participants         = make([]*user_model.User, 1, 10)
 		latestCloseCommentID int64
+		reviewComments       issues_model.CommentList
 		err                  error
 	)
 
@@ -617,11 +611,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		comment.Issue = issue
 
 		if comment.Type == issues_model.CommentTypeComment || comment.Type == issues_model.CommentTypeReview {
-			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
-				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-			})
-			comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
-			if err != nil {
+			if err = comment.RenderContent(ctx, issue.Repo); err != nil {
 				ctx.ServerErrorAuto(err)
 				return
 			}
@@ -688,11 +678,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 				return
 			}
 		} else if comment.Type.HasContentSupport() {
-			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
-				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-			})
-			comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
-			if err != nil {
+			if err = comment.RenderContent(ctx, issue.Repo); err != nil {
 				ctx.ServerErrorAuto(err)
 				return
 			}
@@ -701,7 +687,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 				return
 			}
 			participants = addParticipant(comment.Poster, participants)
-			if comment.Review == nil {
+			if comment.Review == nil || comment.Review.CodeComments != nil { // shared by all comments of a review
 				continue
 			}
 			if comment.Poster.ID == comment.Review.ReviewerID {
@@ -717,6 +703,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 			}
 			for _, codeComments := range comment.Review.CodeComments {
 				for _, lineComments := range codeComments {
+					reviewComments = append(reviewComments, lineComments...)
 					for _, c := range lineComments {
 						// Check tag.
 						role, ok = marked[c.PosterID]
@@ -776,6 +763,10 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		}
 	}
 
+	if err = renderCodeComments(ctx, issue, reviewComments, false); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	ctx.Data["LatestCloseCommentID"] = latestCloseCommentID
 
 	// Combine multiple label assignments into a single comment

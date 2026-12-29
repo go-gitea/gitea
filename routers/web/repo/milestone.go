@@ -10,10 +10,12 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/renderhelper"
+	"gitea.dev/models/unit"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/routers/common"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
@@ -228,6 +230,7 @@ func MilestoneIssuesAndPulls(ctx *context.Context) {
 
 	ctx.Data["Title"] = milestone.Name
 	ctx.Data["Milestone"] = milestone
+	ctx.Data["PosterSearchType"] = util.Iif(ctx.Repo.Permission.CanRead(unit.TypeIssues), "issues", "pulls")
 
 	isPull, ok := common.ParseIssueFilterTypeIsPullWithPermission(ctx.Repo.Permission, ctx.FormString("type"))
 	if !ok {
@@ -235,6 +238,9 @@ func MilestoneIssuesAndPulls(ctx *context.Context) {
 		return
 	}
 	prepareIssueFilterAndList(ctx, milestoneID, projectIDs, isPull)
+	if ctx.Written() {
+		return
+	}
 
 	ret := issue.ParseTemplatesFromDefaultBranch(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo)
 	ctx.Data["NewIssueChooseTemplate"] = len(ret.IssueTemplates) > 0

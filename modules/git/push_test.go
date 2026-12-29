@@ -12,7 +12,7 @@ import (
 
 func TestPushFromCommit(t *testing.T) {
 	ctx := t.Context()
-	repo, err := ForceFastImportWithInit(ctx, t.TempDir(), []FastImportCommit{
+	repo, err := ForceFastImportWithInit(ctx, t.TempDir(), []FastImportCommand{
 		{Ref: "refs/heads/main"},
 		{Ref: "refs/heads/other"},
 	})

@@ -103,13 +103,13 @@ func startSession(backend backend, resp http.ResponseWriter, req *http.Request) 
 }
 
 func newSessionID() string {
-	// lower case (in case the file system is case-insensitive) and length=16 (db session's primary key is fixed size 16)
+	// lower case (in case the file system is case-insensitive)
 	// the entropy is about 36^16 > 80 bits
 	return util.FastCryptoRandomString(16, "abcdefghijklmnopqrstuvwxyz0123456789")
 }
 
 func isValidSessionID(sid string) bool {
-	if len(sid) != 16 { // db session has a primary key with fixed size 16
+	if len(sid) != 16 {
 		return false
 	}
 	for i := range len(sid) {

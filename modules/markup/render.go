@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/public"
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
@@ -52,9 +53,15 @@ type StandalonePageOptions struct {
 	RenderQueryString string
 }
 
+type CodeSuggestionAnchor struct {
+	CommitID, FilePath string
+	StartLine, EndLine uint64
+}
+
 type RenderOptions struct {
 	UseAbsoluteLink bool
 	FeedExcerpt     bool
+	CodeSuggestion  *CodeSuggestionAnchor
 
 	// relative path from tree root of the branch
 	RelativePath string
@@ -80,8 +87,8 @@ type RenderOptions struct {
 type TocShowInSectionType string
 
 const (
-	TocShowInSidebar TocShowInSectionType = "sidebar"
-	TocShowInMain    TocShowInSectionType = "main"
+	TocShowInMain TocShowInSectionType = "main"
+	TocHidden     TocShowInSectionType = "hidden"
 )
 
 type TocHeadingItem struct {
@@ -100,10 +107,26 @@ type RenderContext struct {
 	postProcessSize  int64
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
+	HeadingIDCounts  map[string]int
+	CodeSuggestions  []string
 
 	RenderHelper   RenderHelper
 	RenderOptions  RenderOptions
 	RenderInternal internal.RenderInternal
+
+	mentionLookups map[string]bool
+}
+
+// RequestLookupCache shares results across renders of one request and falls back to a local map outside requests.
+func RequestLookupCache[K comparable, V any](ctx context.Context, key any) map[K]V {
+	if cache, ok := ctx.Value(key).(map[K]V); ok {
+		return cache
+	}
+	cache := make(map[K]V)
+	if store := reqctx.GetRequestDataStore(ctx); store != nil {
+		store.SetContextValue(key, cache)
+	}
+	return cache
 }
 
 func (ctx *RenderContext) Deadline() (deadline time.Time, ok bool) {
@@ -125,7 +148,7 @@ func (ctx *RenderContext) Value(key any) any {
 var _ context.Context = (*RenderContext)(nil)
 
 func NewRenderContext(ctx context.Context) *RenderContext {
-	return &RenderContext{ctx: ctx, RenderHelper: &SimpleRenderHelper{}}
+	return &RenderContext{ctx: ctx, HeadingIDCounts: map[string]int{}, RenderHelper: &SimpleRenderHelper{}}
 }
 
 func (ctx *RenderContext) WithMarkupType(typ string) *RenderContext {
@@ -336,11 +359,10 @@ func ComposeSimpleDocumentMetas() map[string]string {
 }
 
 type TestRenderHelper struct {
+	SimpleRenderHelper
 	ctx      *RenderContext
 	BaseLink string
 }
-
-func (r *TestRenderHelper) CleanUp() {}
 
 func (r *TestRenderHelper) IsCommitIDExisting(commitID string) bool {
 	return strings.HasPrefix(commitID, "65f1bf2") //|| strings.HasPrefix(commitID, "88fc37a")
