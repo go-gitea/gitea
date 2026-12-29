@@ -55,6 +55,7 @@ func TestPullRequest_APIFormat(t *testing.T) {
 	assert.EqualValues(t, -1, apiPullRequests[0].Head.RepoID)
 
 	pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	pr.Flow, pr.Index = issues_model.PullRequestFlowAGit, 100000
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 	assert.NoError(t, pull_model.ScheduleAutoMerge(t.Context(), doer, pr.ID, repo_model.MergeStyleSquash, "the title\n\nthe body", false))
 	expected := &structs.PullRequestAutoMerge{
@@ -67,4 +68,5 @@ func TestPullRequest_APIFormat(t *testing.T) {
 	apiPullRequests, err = ToAPIPullRequests(t.Context(), pr.BaseRepo, access_model.PermissionNoAccess(), []*issues_model.PullRequest{pr}, nil)
 	assert.NoError(t, err)
 	assert.Equal(t, expected, apiPullRequests[0].AutoMerge)
+	assert.Equal(t, "refs/pull/100000/head", apiPullRequests[0].Head.Ref)
 }

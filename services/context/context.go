@@ -53,9 +53,10 @@ type Context struct {
 
 	Link string // current request URL (without query string)
 
-	Doer        *user_model.User // current signed-in user
-	IsSigned    bool
-	IsBasicAuth bool
+	Doer                      *user_model.User // current signed-in user
+	IsSigned                  bool
+	IsBasicAuth               bool
+	LoginSourceSkipsTwoFactor bool
 
 	ContextUser *user_model.User // the user which is being visited, in most cases it differs from Doer
 
@@ -187,21 +188,12 @@ func Contexter() func(next http.Handler) http.Handler {
 	}
 }
 
-func (ctx *Context) DoerNeedTwoFactorAuth() (bool, error) {
+func (ctx *Context) DoerNeedTwoFactorAuth() bool {
 	if !setting.TwoFactorAuthEnforced {
-		return false, nil
+		return false
 	}
-	if ctx.Session.Get(session.KeyUserHasTwoFactorAuth) != false {
-		return false, nil
-	}
-	if ctx.Session.Get(session.KeyAuthSourceTwoFactorSkip) == true {
-		return false, nil
-	}
-	skip, err := user_model.LoginSourceSkipsLocalTwoFactor(ctx, ctx.Doer)
-	if err != nil {
-		return false, err
-	}
-	return !skip, nil
+	return ctx.Session.Get(session.KeyUserHasTwoFactorAuth) == false &&
+		ctx.Session.Get(session.KeyOAuth2SkipTwoFactor) != true && !ctx.LoginSourceSkipsTwoFactor
 }
 
 // HasError returns true if error occurs in form validation.

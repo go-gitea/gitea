@@ -21,12 +21,12 @@
 									data-create-repo-disallowed-prompt="{{ctx.Locale.TrN .MaxCreationLimit "repo.form.reach_limit_of_creation_1" "repo.form.reach_limit_of_creation_n" .MaxCreationLimitOfDoer}}"
 								{{end}}
 							>
-								{{ctx.AvatarUtils.Avatar .SignedUser 28 "mini"}}
+								{{ctx.AvatarUtils.Avatar .SignedUser 20 "mini"}}
 								{{.SignedUser.ShortName 40}}
 							</div>
 							{{range .Orgs}}
 								<div class="item" data-value="{{.ID}}" title="{{.Name}}">
-									{{ctx.AvatarUtils.Avatar . 28 "mini"}}
+									{{ctx.AvatarUtils.Avatar . 20 "mini"}}
 									{{.ShortName 40}}
 								</div>
 							{{end}}

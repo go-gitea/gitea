@@ -88,6 +88,12 @@ func IsMediaTypeImageIndex(mt string) bool {
 
 const maxImageConfigSize = 8 * 1024 * 1024
 
+const MaxManifestSize = 10 * 1024 * 1024 // https://github.com/opencontainers/distribution-spec/blob/main/spec.md#pushing-manifests
+
+func DecodeManifest(r io.Reader, v any) error {
+	return jsonlimit.DecodeWithLimit(r, MaxManifestSize, v)
+}
+
 // ParseImageConfig parses the metadata of an image config
 func ParseImageConfig(mediaType string, r io.Reader) (*Metadata, error) {
 	r = packages.NewLimitedReader(r, maxImageConfigSize)

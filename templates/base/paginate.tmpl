@@ -9,7 +9,7 @@
 	{{$textPrevious := ctx.Locale.Tr "repo.issues.previous"}}
 	{{$textNext := ctx.Locale.Tr "repo.issues.next"}}
 	<div class="center page buttons">
-		<nav class="ui borderless pagination menu {{if $unknownTotal}}pagination-prev-next{{end}}" aria-label="{{ctx.Locale.Tr "aria.pagination"}}">
+		<nav class="ui pagination menu {{if $unknownTotal}}pagination-prev-next{{end}}" aria-label="{{ctx.Locale.Tr "aria.pagination"}}">
 			<a class="{{if not $paginator.HasPrevious}}disabled {{end}}item flex-text-inline" {{if $paginator.HasPrevious}}href="{{QueryBuild $pageLink "page" $paginator.Previous}}"{{else}}role="link" aria-disabled="true"{{end}} {{if not $unknownTotal}}aria-label="{{$textPrevious}}" data-tooltip-content="{{$textPrevious}}"{{end}}>
 				{{svg "octicon-chevron-left"}}{{if $unknownTotal}}{{$textPrevious}}{{end}}
 			</a>

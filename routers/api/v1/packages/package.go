@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"gitea.dev/models/packages"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
@@ -397,6 +398,16 @@ func LinkPackage(ctx *context.APIContext) {
 		} else {
 			ctx.APIErrorInternal(err)
 		}
+		return
+	}
+
+	perm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	if !perm.HasAnyUnitAccessOrPublicAccess() {
+		ctx.APIError(http.StatusNotFound, repo_model.ErrRepoNotExist{UID: ctx.ContextUser.ID, Name: ctx.PathParam("repo_name")}.Error()) // the same response as for a missing repository
 		return
 	}
 

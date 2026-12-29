@@ -65,6 +65,11 @@ func TestParseRejectsAliases(t *testing.T) {
 			content: job("    env: *e\n    container: {image: alpine, env: &e {X: \"1\"}}\n"),
 			wantErr: "unknown anchor 'e' referenced",
 		},
+		{
+			name:    "tag directive",
+			content: append([]byte("%TAG !e! tag:x\n---\n"), job("    env: !e!x {X: \"1\"}\n")...),
+			wantErr: "%TAG directives are not supported",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := Parse(tt.content)

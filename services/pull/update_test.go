@@ -46,6 +46,20 @@ func TestIsUserAllowedToUpdate(t *testing.T) {
 
 	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 
+	t.Run("NeedsBaseCodeRead", func(t *testing.T) {
+		pull := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 3})
+		require.NoError(t, pull.LoadHeadRepo(t.Context()))
+		headOwner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: pull.HeadRepo.OwnerID})
+		mergeAllowed, _, _ := checkUserAllowedToUpdate(t, pull, headOwner)
+		assert.True(t, mergeAllowed)
+
+		var baseRepoPerm access_model.Permission
+		baseRepoPerm.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeRead)
+		ret, err := CheckUserAllowedToUpdate(t.Context(), pull, headOwner, baseRepoPerm)
+		require.NoError(t, err)
+		assert.False(t, ret.MergeAllowed || ret.RebaseAllowed)
+	})
+
 	t.Run("RespectsProtectedBranch", func(t *testing.T) {
 		pr2 := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
 		protectedBranch := &git_model.ProtectedBranch{

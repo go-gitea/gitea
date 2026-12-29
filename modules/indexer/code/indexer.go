@@ -74,11 +74,11 @@ func index(ctx context.Context, indexer internal.Indexer, repoID int64) error {
 		return nil
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	sha, err := getDefaultBranchSha(ctx, repo)
 	if err != nil {

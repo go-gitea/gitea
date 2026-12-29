@@ -437,10 +437,12 @@ func CreateTagProtection(ctx *context.APIContext) {
 	}
 
 	protectTag := &git_model.ProtectedTag{
-		RepoID:           repo.ID,
-		NamePattern:      strings.TrimSpace(namePattern),
-		AllowlistUserIDs: whitelistUsers,
-		AllowlistTeamIDs: whitelistTeams,
+		RepoID:      repo.ID,
+		NamePattern: strings.TrimSpace(namePattern),
+		ProtectedTagConfig: git_model.ProtectedTagConfig{
+			AllowlistUserIDs: whitelistUsers,
+			AllowlistTeamIDs: whitelistTeams,
+		},
 	}
 	if err := git_model.InsertProtectedTag(ctx, protectTag); err != nil {
 		ctx.APIErrorInternal(err)

@@ -4,6 +4,7 @@
 package asymkey
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -148,9 +149,9 @@ Unknown GPG key with good email
 	assert.NoError(t, err, "Could not parse a valid GPG armored signature", testBadSigArmor)
 
 	// Generating hash of commit
-	goodHash, err := populateHash(goodSig.Hash, []byte(testGoodPayload))
+	goodHash, err := populateHash(goodSig, []byte(testGoodPayload))
 	assert.NoError(t, err, "Could not generate a valid hash of payload", testGoodPayload)
-	badHash, err := populateHash(badSig.Hash, []byte(testBadPayload))
+	badHash, err := populateHash(badSig, []byte(testBadPayload))
 	assert.NoError(t, err, "Could not generate a valid hash of payload", testBadPayload)
 
 	// Verify
@@ -160,6 +161,18 @@ Unknown GPG key with good email
 	assert.Error(t, err, "Validate a bad signature")
 	err = verifySign(goodSig, goodHash, cannotsignkey)
 	assert.Error(t, err, "Validate a bad signature with a kay that can not sign")
+
+	v6Entity, err := openpgp.NewEntity("v6", "", "v6@example.com", &packet.Config{V6Keys: true, Algorithm: packet.PubKeyAlgoMldsa65Ed25519})
+	require.NoError(t, err)
+	var v6SigArmor strings.Builder
+	require.NoError(t, openpgp.ArmoredDetachSign(&v6SigArmor, v6Entity, strings.NewReader(testGoodPayload), nil))
+	v6Sig, err := ExtractSignature(v6SigArmor.String())
+	require.NoError(t, err)
+	v6Content, err := Base64EncPubKey(v6Entity.PrimaryKey)
+	require.NoError(t, err)
+	v6Hash, err := populateHash(v6Sig, []byte(testGoodPayload))
+	require.NoError(t, err)
+	assert.NoError(t, verifySign(v6Sig, v6Hash, &GPGKey{Content: v6Content, CanSign: true}))
 }
 
 func TestCheckGPGUserEmail(t *testing.T) {
@@ -391,4 +404,38 @@ func TestParseGPGKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, k.KeyID)
 	assert.Empty(t, k.Emails) // the key is revoked, matches no email
+}
+
+func TestGPGUnsupportedSignature(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ripemd160Key := `-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEZ9BP8xYJKwYBBAHaRw8BAQdAm8S9Moj1sWDZ3tPp+8kvEy5YjNHLKFtCCQbN
+Z9iWbQC0HUNocmlzdG9waCBCYWR1cmEgPGJhZEBic2QuZGU+iJwEExYKAEQCGwMF
+CQWjmoAFCwkIBwICIgIGFQoJCAsCBBYCAwECHgcCF4AWIQTNPOD4a/kq85eO00ff
+5Bxlv0iEBwUCZ9BQKAIZAQAKCRDf5Bxlv0iEB8NpAQDP3W744EmgQoun5Dt6kiSX
+DAe+OBjMrDUbcw5PFwNohwD+MtUGfROWu6TjixlRpkTkU7UnlN0MRrsdlvQMT4kY
+0gu4OARn0E/zEgorBgEEAZdVAQUBAQdA8xCeotGJO4Mu96vD8xSW2H/diEp2i36M
+lc5mvLn6eVsDAQgHiH4EGBYKACYWIQTNPOD4a/kq85eO00ff5Bxlv0iEBwUCZ9BP
+8wIbDAUJBaOagAAKCRDf5Bxlv0iEB9dLAP4pEUyxwIrsEJpp5Qm8JaXwtBB7Gg4Y
+JpXYqu2iNU0tRAD/e4oAv6TH0uZfywiUBOk9WhreGhDxy72dNkxe85IfWQk=
+=w8Zv
+-----END PGP PUBLIC KEY BLOCK-----`
+	ripemd160Sig := `-----BEGIN PGP SIGNATURE-----
+
+iHUEABYDAB0WIQTNPOD4a/kq85eO00ff5Bxlv0iEBwUCaDn0/AAKCRDf5Bxlv0iE
+BxkHAQCTSja1L9iLLSHFxkd7EjB8somyI1/qhbdqyfiBdbqzWQEAi96+ucn91JL0
+TmRiJFIF2dblOFF5pnZRqbGbnoA2Qwg=
+=e2NI
+-----END PGP SIGNATURE-----`
+
+	_, err := AddGPGKey(t.Context(), 1, ripemd160Key, "token", ripemd160Sig)
+	assert.True(t, IsErrGPGInvalidTokenSignature(err))
+	feature, _ := GetGPGUnsupportedSignatureFeature(err)
+	assert.Equal(t, "hash function 3", feature)
+
+	_, err = VerifyGPGKey(t.Context(), 36, "B15431642629B826", "token", ripemd160Sig)
+	assert.True(t, IsErrGPGInvalidTokenSignature(err))
+	feature, _ = GetGPGUnsupportedSignatureFeature(err)
+	assert.Equal(t, "hash function 3", feature)
 }

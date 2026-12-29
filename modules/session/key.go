@@ -6,12 +6,19 @@ package session
 const (
 	KeyUID = "uid"
 
+	KeyPasswordSalt = "passwordSalt" // changes with the password, so a password change ends the session
+
 	KeyImpersonatorData = "impersonatorData"
 
 	KeyUserHasTwoFactorAuth = "userHasTwoFactorAuth"
 
-	// KeyAuthSourceTwoFactorSkip records whether the source that authenticated the session skips local 2FA.
-	KeyAuthSourceTwoFactorSkip = "authSourceTwoFactorSkip"
+	KeyOAuth2SkipTwoFactor = "oauth2SkipTwoFactor"
+
+	KeyDashboardTab = "dashboardTab"
+
+	KeyOAuth2PendingSignIn = "oauth2PendingSignIn"
+
+	KeyOAuth2Remember = "oauth2Remember"
 
 	// KeySignInMethod records how the current session was authenticated so logout
 	// can decide whether RP-initiated OIDC logout is appropriate.

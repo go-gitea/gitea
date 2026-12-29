@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"html/template"
 
+	"gitea.dev/models/auth"
 	"gitea.dev/models/issues"
 	"gitea.dev/models/perm/access"
 	"gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/util"
@@ -52,6 +54,13 @@ func renderRepoIssueIconTitle(ctx context.Context, opts markup.RenderIssueIconTi
 	if !permission.CanReadIssuesOrPulls(issue.IsPull) {
 		return "", util.ErrPermissionDenied
 	}
+	if scope, ok := user_model.GetDoerTokenScope(webCtx.Doer); ok && !issue.IsPull { // the page itself only needs the repository scope, like pull requests
+		if allowed, err := scope.HasScope(auth.AccessTokenScopeReadIssue); err != nil {
+			return "", err
+		} else if !allowed {
+			return "", util.ErrPermissionDenied
+		}
+	}
 
 	if issue.IsPull {
 		if err = issue.LoadPullRequest(ctx); err != nil {
@@ -59,7 +68,7 @@ func renderRepoIssueIconTitle(ctx context.Context, opts markup.RenderIssueIconTi
 		}
 	}
 
-	htmlIcon, err := webCtx.RenderToHTML("shared/issueicon", issue)
+	htmlIcon, err := webCtx.RenderToHTML("shared/issueicon", map[string]any{"Issue": issue})
 	if err != nil {
 		return "", err
 	}

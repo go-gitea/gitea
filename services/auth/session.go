@@ -56,6 +56,11 @@ func (s *Session) Verify(req *http.Request, w http.ResponseWriter, store DataSto
 		return nil, nil //nolint:nilnil // the auth method is not applicable
 	}
 
+	if salt, _ := sess.Get(session.KeyPasswordSalt).(string); salt != user.Salt {
+		log.Trace("Session Authorization: password of user %-v changed, ignoring the session", user)
+		return nil, nil //nolint:nilnil // the auth method is not applicable
+	}
+
 	log.Trace("Session Authorization: Logged in user %-v", user)
 	return user, nil
 }
@@ -64,6 +69,7 @@ func ClearSessionKeysForSignIn(sess SessionStore) {
 	_ = sess.Delete("twofaUid")
 	_ = sess.Delete("twofaRemember")
 	_ = sess.Delete("webauthnAssertion")
-	_ = sess.Delete("linkAccount")
 	_ = sess.Delete("linkAccountData")
+	_ = sess.Delete(session.KeyOAuth2PendingSignIn)
+	_ = sess.Delete(session.KeyOAuth2SkipTwoFactor)
 }

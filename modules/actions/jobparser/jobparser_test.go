@@ -11,6 +11,7 @@ import (
 	"gitea.dev/actionslib/pkg/expreval"
 	"gitea.dev/actionslib/pkg/exprparser"
 	"gitea.dev/actionslib/pkg/model"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -539,4 +540,51 @@ jobs:
 			assert.Len(t, reparsed, 1)
 		})
 	}
+}
+
+func TestRunsOnGroupIsLowercasedAndSurvivesMatrixExpansion(t *testing.T) {
+	jobs, err := Parse([]byte(`
+on: push
+jobs:
+  grouped:
+    strategy:
+      matrix:
+        v: [1, 2]
+    runs-on:
+      labels: [ubuntu-latest]
+      group: GPU-${{ matrix.v }}
+    steps: [{run: echo}]
+  unset:
+    runs-on:
+      group: ${{ vars.UNSET }}
+    steps: [{run: echo}]
+`), WithGitContext(&model.GithubContext{}))
+	require.NoError(t, err)
+
+	got := map[string][]any{}
+	for _, sw := range jobs {
+		_, job := sw.Job()
+		got[job.DisplayName()] = []any{job.RunsOnGroup(), job.RunsOn(), job.RunsOnProblem() != ""}
+	}
+	assert.Equal(t, map[string][]any{
+		"grouped (1)": {"gpu-1", []string{"ubuntu-latest"}, false},
+		"grouped (2)": {"gpu-2", []string{"ubuntu-latest"}, false},
+		"unset":       {"", []string(nil), true},
+	}, got)
+}
+
+func TestParseJobLimit(t *testing.T) {
+	workflow := func(jobs int) []byte {
+		content := []byte("on: push\njobs:\n")
+		for i := range jobs {
+			content = fmt.Appendf(content, "  job%d: {runs-on: x, strategy: {matrix: {a: [1, 2, 3, 4], b: [1, 2, 3, 4]}}}\n", i)
+		}
+		return content
+	}
+	jobs, err := Parse(workflow(16))
+	require.NoError(t, err)
+	assert.Len(t, jobs, MaxJobNumPerRun)
+	jobs, err = Parse(workflow(17))
+	require.ErrorIs(t, err, util.ErrInvalidArgument)
+	assert.Empty(t, jobs)
 }

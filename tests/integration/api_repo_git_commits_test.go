@@ -37,6 +37,9 @@ func TestAPIReposGitCommits(t *testing.T) {
 	req = NewRequestf(t, "GET", "/api/v1/repos/%s/repo1/git/commits/ref-not-exist", user2.Name).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusNotFound)
 
+	req = NewRequestf(t, "GET", "/api/v1/repos/%s/repo1/commits?not=master^{/.}", user2.Name).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusNotFound)
+
 	for _, ref := range [...]string{
 		"master", // Branch
 		"v1.1",   // Tag

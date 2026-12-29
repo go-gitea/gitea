@@ -1,9 +1,10 @@
 {{template "base/head" .}}
 <div role="main" aria-label="{{.Title}}" class="page-content dashboard issues repository milestones">
-	{{template "user/dashboard/navbar" .}}
+	{{if .ContextUser.IsOrganization}}{{template "user/dashboard/navbar" .}}{{end}}
 	<div class="ui container">
 		<div class="flex-container">
 			<div class="flex-container-nav">
+				{{if not .ContextUser.IsOrganization}}<div class="ui secondary menu dashboard-context">{{template "user/dashboard/context_selectors" .}}</div>{{end}}
 				<div class="ui secondary vertical filter menu tw-bg-transparent">
 					<div class="item">
 						{{ctx.Locale.Tr "home.issues.in_your_repos"}}
@@ -35,7 +36,7 @@
 			</div>
 			<div class="flex-container-main">
 				<div class="list-header">
-					<div class="small-menu-items ui compact tiny menu list-header-toggle">
+					<div class="small-menu-items ui compact menu list-header-toggle">
 						<a class="item{{if not .IsShowClosed}} active{{end}}" href="?repos=[{{range $.RepoIDs}}{{.}}%2C{{end}}]&sort={{$.SortType}}&state=open&q={{$.Keyword}}">
 							{{svg "octicon-milestone" 16 "tw-mr-2"}}
 							{{ctx.Locale.PrettyNumber .MilestoneStats.OpenCount}}&nbsp;{{ctx.Locale.Tr "repo.issues.open_title"}}
@@ -52,9 +53,9 @@
 							<input type="hidden" name="state" value="{{$.State}}">
 						{{template "shared/search/combo" dict "Value" $.Keyword}}
 					</form>
-					<div class="list-header-filters">
+					<div class="list-header-filters ui secondary menu tw-m-0">
 						<!-- Sort -->
-						<div class="item ui dropdown jump">
+						<div class="item ui dropdown">
 							<span class="text">
 								{{ctx.Locale.Tr "repo.issues.filter_sort"}}
 							</span>

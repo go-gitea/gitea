@@ -13,6 +13,13 @@ runs:
   using: composite
   steps:
     - uses: ./.github/actions/free-disk-space
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        "GOCACHE=$env:RUNNER_TEMP\go-build" >> $env:GITHUB_ENV
+        "GOMODCACHE=$env:RUNNER_TEMP\go-mod" >> $env:GITHUB_ENV
+        "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+        "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
       id: setup-go
       with:

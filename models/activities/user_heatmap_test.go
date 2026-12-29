@@ -8,6 +8,9 @@ import (
 	"time"
 
 	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/json"
@@ -55,6 +58,8 @@ func TestGetUserHeatmapDataByUser(t *testing.T) {
 	}
 	// Prepare
 	assert.NoError(t, unittest.PrepareTestDatabase())
+	// the issue closed by user16 is in repo22, which has no units in the fixtures
+	assert.NoError(t, db.Insert(t.Context(), &repo_model.RepoUnit{RepoID: 22, Type: unit.TypeIssues, Config: &repo_model.IssuesConfig{}}))
 
 	// Mock time
 	timeutil.MockSet(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC))
@@ -93,5 +98,13 @@ func TestGetUserHeatmapDataByUser(t *testing.T) {
 		jsonData, err := json.Marshal(heatmap)
 		assert.NoError(t, err)
 		assert.JSONEq(t, tc.JSONResult, string(jsonData))
+	}
+
+	timeutil.MockSet(time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC))
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
+	for year, expected := range map[int]int{2020: 2, 2021: 0} {
+		heatmap, err := activities_model.GetUserHeatmapDataByUser(t.Context(), user, user, year)
+		assert.NoError(t, err)
+		assert.Len(t, heatmap, expected)
 	}
 }

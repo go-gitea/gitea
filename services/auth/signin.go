@@ -5,6 +5,7 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"gitea.dev/models/auth"
@@ -133,9 +134,9 @@ func UserSignIn(ctx context.Context, username, password string) (*user_model.Use
 		}
 
 		if user_model.IsErrUserNotExist(err) {
-			log.Debug("Failed to login '%s' via '%s': %v", username, source.Name, err)
+			log.Debug("Failed to login %q via '%s': %v", username, source.Name, err)
 		} else {
-			log.Warn("Failed to login '%s' via '%s': %v", username, source.Name, err)
+			log.Warn("Failed to login %q via '%s': %v", username, source.Name, err)
 		}
 	}
 
@@ -144,4 +145,24 @@ func UserSignIn(ctx context.Context, username, password string) (*user_model.Use
 	}
 
 	return nil, nil, user_model.ErrUserNotExist{Name: username}
+}
+
+// SkipTwoFactorForPasswordSignIn reports whether a password sign-in through the source skips local 2FA
+func SkipTwoFactorForPasswordSignIn(source *auth.Source) bool {
+	return !source.IsOAuth2() && source.TwoFactorShouldSkip()
+}
+
+// LoginSourceSkipsLocalTwoFactor checks enrollment for users whose source verifies their password.
+func LoginSourceSkipsLocalTwoFactor(ctx context.Context, u *user_model.User) (bool, error) {
+	if u == nil || u.IsLocal() {
+		return false, nil
+	}
+	source, err := auth.GetSourceByID(ctx, u.LoginSource)
+	if err != nil {
+		if auth.IsErrSourceNotExist(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("LoginSourceSkipsLocalTwoFactor: %w", err)
+	}
+	return SkipTwoFactorForPasswordSignIn(source), nil
 }

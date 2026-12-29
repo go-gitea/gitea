@@ -4,11 +4,17 @@
 package setting
 
 import (
+	"bytes"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 )
 
@@ -62,12 +68,6 @@ var (
 		DisableDownloadSourceArchives           bool
 		AllowForkWithoutMaximumLimit            bool
 		AllowForkIntoSameOwner                  bool
-
-		// StreamArchives makes Gitea stream git archive files to the client directly instead of creating an archive first.
-		// Ideally all users should use this streaming method. However, at the moment we don't know whether there are
-		// any users who still need the old behavior, so we introduce this option, intentionally not documenting it.
-		// After one or two releases, if no one complains, we will remove this option and always use streaming.
-		StreamArchives bool
 
 		// Repository editor settings
 		Editor struct {
@@ -125,7 +125,8 @@ var (
 			Merges            []string
 			Wiki              []string
 			DefaultTrustModel string
-			TrustedSSHKeys    []string `ini:"TRUSTED_SSH_KEYS"`
+			TrustedSSHKeys    []string   `ini:"TRUSTED_SSH_KEYS"`
+			TrustedX509       *X509Trust `ini:"-"`
 		} `ini:"repository.signing"`
 	}{
 		DetectedCharsetsOrder:                   DefaultDetectedCharsetsOrder(),
@@ -155,7 +156,6 @@ var (
 		DefaultBranch:                           "main",
 		DefaultObjectFormat:                     "sha1",
 		AllowForkWithoutMaximumLimit:            true,
-		StreamArchives:                          true,
 
 		// Repository editor settings
 		Editor: struct {
@@ -248,7 +248,8 @@ var (
 			Merges            []string
 			Wiki              []string
 			DefaultTrustModel string
-			TrustedSSHKeys    []string `ini:"TRUSTED_SSH_KEYS"`
+			TrustedSSHKeys    []string   `ini:"TRUSTED_SSH_KEYS"`
+			TrustedX509       *X509Trust `ini:"-"`
 		}{
 			SigningKey:        "default",
 			SigningName:       "",
@@ -297,6 +298,62 @@ func DefaultDetectedCharsetsOrder() []string {
 		"ISO-2022-JP",
 		"ISO-2022-KR",
 		"ISO-2022-CN",
+	}
+}
+
+type X509Trust struct {
+	Roots   *x509.CertPool
+	revoked container.Set[string]
+}
+
+func ParseX509Trust(content []byte) (*X509Trust, error) {
+	trust := &X509Trust{Roots: x509.NewCertPool(), revoked: container.Set[string]{}}
+	blocks := 0
+	for block, rest := pem.Decode(content); block != nil; block, rest = pem.Decode(rest) {
+		blocks++
+		switch block.Type {
+		case "CERTIFICATE":
+			if cert, err := x509.ParseCertificate(block.Bytes); err == nil { // skipped like AppendCertsFromPEM does, OS bundles may hold certificates Go rejects
+				trust.Roots.AddCert(cert)
+			}
+		case "X509 CRL":
+			crl, err := x509.ParseRevocationList(block.Bytes)
+			if err != nil {
+				return nil, err
+			}
+			for _, entry := range crl.RevokedCertificateEntries {
+				trust.revoked.Add(string(crl.RawIssuer) + entry.SerialNumber.Text(16))
+			}
+		}
+	}
+	if blocks != bytes.Count(append([]byte{'\n'}, content...), []byte("\n-----BEGIN ")) {
+		return nil, errors.New("malformed PEM block") // pem.Decode skips it, which would silently drop a CRL
+	}
+	if trust.Roots.Equal(x509.NewCertPool()) {
+		return nil, errors.New("no PEM certificate found")
+	}
+	return trust, nil
+}
+
+func (trust *X509Trust) IsRevoked(cert *x509.Certificate) bool {
+	return trust.revoked.Contains(string(cert.RawIssuer) + cert.SerialNumber.Text(16))
+}
+
+func loadTrustedX509From(rootCfg ConfigProvider) {
+	Repository.Signing.TrustedX509 = nil
+	trustedCA := rootCfg.Section("repository.signing").Key("TRUSTED_X509_CA").String()
+	if trustedCA == "" {
+		return
+	}
+	if !filepath.IsAbs(trustedCA) {
+		trustedCA = filepath.Join(CustomPath, trustedCA)
+	}
+	content, err := os.ReadFile(trustedCA)
+	if err != nil {
+		log.Fatal("Failed to read [repository.signing].TRUSTED_X509_CA: %v", err)
+	}
+	if Repository.Signing.TrustedX509, err = ParseX509Trust(content); err != nil {
+		log.Fatal("Failed to parse [repository.signing].TRUSTED_X509_CA %q: %v", trustedCA, err)
 	}
 }
 
@@ -392,9 +449,5 @@ func loadRepositoryFrom(rootCfg ConfigProvider) {
 			Repository.DetectedCharsetScore[charset] = i
 			i++
 		}
-	}
-
-	if err := loadRepoArchiveFrom(rootCfg); err != nil {
-		log.Fatal("loadRepoArchiveFrom: %v", err)
 	}
 }

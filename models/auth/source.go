@@ -117,6 +117,10 @@ type SSHKeyProvider interface {
 	ProvidesSSHKeys() bool
 }
 
+type GPGKeyProvider interface {
+	ProvidesGPGKeys() bool
+}
+
 // RegisterableSource configurations provide RegisterSource which needs to be run on creation
 type RegisterableSource interface {
 	RegisterSource() error
@@ -238,11 +242,6 @@ func (source *Source) SkipVerify() bool {
 
 func (source *Source) TwoFactorShouldSkip() bool {
 	return source.TwoFactorPolicy == "skip"
-}
-
-// TwoFactorShouldSkipForPasswordAuth returns whether password authentication through this source skips local 2FA.
-func (source *Source) TwoFactorShouldSkipForPasswordAuth() bool {
-	return source.TwoFactorShouldSkip() && source.Type != OAuth2 // OAuth2 password authentication falls back to the local database
 }
 
 // CreateSource inserts a AuthSource in the DB if not already

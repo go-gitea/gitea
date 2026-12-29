@@ -16,10 +16,12 @@ import (
 	"gitea.dev/models/organization"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/util"
 	shared_user "gitea.dev/routers/web/shared/user"
 	"gitea.dev/services/context"
 	issue_service "gitea.dev/services/issue"
@@ -93,7 +95,9 @@ func retrieveRepoIssueMetaData(ctx *context.Context, repo *repo_model.Repository
 
 	// it sets "Branches" template data,
 	// it is used to render the "edit PR target branches" dropdown, and the "branch selector" in the issue's sidebar.
-	PrepareBranchList(ctx)
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		PrepareBranchList(ctx)
+	}
 	if ctx.Written() {
 		return data
 	}
@@ -244,7 +248,7 @@ func (d *IssuePageMetaData) retrieveMilestonesDataForIssueWriter(ctx *context.Co
 
 func (d *IssuePageMetaData) retrieveAssigneesData(ctx *context.Context) {
 	var err error
-	d.AssigneesData.CandidateAssignees, err = repo_model.GetRepoAssignees(ctx, d.Repository)
+	d.AssigneesData.CandidateAssignees, err = repo_model.GetRepoAssignees(ctx, d.Repository, util.Iif(d.IsPullRequest, unit.TypePullRequests, unit.TypeIssues))
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -366,7 +370,7 @@ func (d *IssuePageMetaData) retrieveReviewersData(ctx *context.Context) {
 		if d.Issue == nil {
 			data.CanChooseReviewer = true
 		} else {
-			data.CanChooseReviewer = issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, repo, d.Issue.PosterID)
+			data.CanChooseReviewer = issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, ctx.Repo.Permission, repo, d.Issue.PosterID)
 		}
 	}
 
@@ -413,7 +417,7 @@ func (d *IssuePageMetaData) retrieveReviewersData(ctx *context.Context) {
 			return
 		}
 
-		teamReviewers, err = pull_service.GetReviewerTeams(ctx, repo)
+		teamReviewers, err = issue_service.GetReviewerTeams(ctx, repo)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

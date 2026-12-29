@@ -20,6 +20,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
@@ -78,6 +79,13 @@ func testEditorCreateFile(t *testing.T) {
 		"commit_choice":   "commit-to-new-branch",
 		"new_branch_name": "master",
 	}, `Branch "master" already exists in this repository.`)
+
+	defer test.MockVariableValue(&setting.LFS.MaxFileSize, 2)()
+	testEditorActionPostRequestError(t, session, "/user2/lfs/_new/master/", map[string]string{
+		"tree_path":     "too-big.bin",
+		"content":       "Content",
+		"commit_choice": "direct",
+	}, `LFS file "too-big.bin" exceeds limit 2`)
 }
 
 func testCreateFile(t *testing.T, session *TestSession, user, repo, baseBranchName, newBranchName, filePath, content string) {
@@ -455,33 +463,48 @@ func testForkToEditFile(t *testing.T, session *TestSession, user, owner, repo, b
 	})
 
 	t.Run("ViewBaseEditFormAndCommitToFork", func(t *testing.T) {
-		req := NewRequest(t, "GET", "/"+path.Join(owner, repo, "_edit", branch, filePath))
+		baseRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: owner, Name: repo})
+		baseOwner := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: owner})
+		testCreateFileInBranch(t, baseOwner, baseRepo, createFileInBranchOptions{NewBranch: "crlf"}, map[string]string{"crlf.txt": "a\r\nb\r\n"})
+
+		req := NewRequest(t, "GET", "/"+path.Join(owner, repo, "_edit/crlf/crlf.txt"))
 		resp := session.MakeRequest(t, req, http.StatusOK)
 		htmlDoc := NewHTMLParser(t, resp.Body)
+		formAction := htmlDoc.Find("form.ui.edit.form").AttrOr("action", "")
 		editRequestForm := map[string]string{
 			"last_commit":   htmlDoc.GetInputValueByName("last_commit"),
-			"tree_path":     filePath,
-			"content":       "new content in fork",
+			"tree_path":     "crlf.txt",
+			"content":       "a\nb\nc\n",
 			"commit_choice": "commit-to-new-branch",
 		}
 		// change a file in the forked repo with existing branch name (should fail)
 		editRequestForm["new_branch_name"] = "master"
-		req = NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s-1/_edit/%s/%s?from_base_branch=%s", user, repo, branch, filePath, branch), editRequestForm)
+		req = NewRequestWithValues(t, "POST", formAction, editRequestForm)
 		resp = session.MakeRequest(t, req, http.StatusBadRequest)
 		respJSON := test.ParseJSONError(resp.Body.Bytes())
 		assert.Equal(t, `Branch "master" already exists in your fork. Please choose a new branch name.`, respJSON.ErrorMessage)
 
+		// the base branch must be a branch name, not a revision expression
+		editRequestForm["new_branch_name"] = "from-base-expression"
+		req = NewRequestWithValues(t, "POST", formAction+"~0", editRequestForm)
+		session.MakeRequest(t, req, http.StatusNotFound)
+
 		// change a file in the forked repo (should succeed)
 		newBranchName := htmlDoc.GetInputValueByName("new_branch_name")
 		editRequestForm["new_branch_name"] = newBranchName
-		req = NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s-1/_edit/%s/%s?from_base_branch=%s", user, repo, branch, filePath, branch), editRequestForm)
+		req = NewRequestWithValues(t, "POST", formAction, editRequestForm)
 		resp = session.MakeRequest(t, req, http.StatusOK)
 		assert.Equal(t, fmt.Sprintf("/%s/%s/compare/%s...%s/%s-1:%s", owner, repo, branch, user, repo, newBranchName), test.RedirectURL(resp))
 
 		// check the file in the fork's branch is changed
-		req = NewRequest(t, "GET", fmt.Sprintf("/%s/%s-1/src/branch/%s/%s", user, repo, newBranchName, filePath))
+		req = NewRequest(t, "GET", fmt.Sprintf("/%s/%s-1/raw/branch/%s/crlf.txt", user, repo, newBranchName))
 		resp = session.MakeRequest(t, req, http.StatusOK)
-		assert.Contains(t, resp.Body.String(), "new content in fork")
+		assert.Equal(t, "a\r\nb\r\nc\r\n", resp.Body.String())
+
+		req = NewRequestWithValues(t, "POST", "/"+path.Join(owner, repo, "_preview/crlf/crlf.txt"), map[string]string{"content": "a\nb\nc\n"})
+		resp = session.MakeRequest(t, req, http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "add-code")
+		assert.NotContains(t, resp.Body.String(), "del-code")
 	})
 }
 

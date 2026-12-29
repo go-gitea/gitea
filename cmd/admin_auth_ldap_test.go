@@ -523,6 +523,7 @@ func TestUpdateLdapBindDn(t *testing.T) {
 				"--surname-attribute", "sn-bind full",
 				"--email-attribute", "mail-bind full",
 				"--public-ssh-key-attribute", "publickey-bind full",
+				"--public-gpg-key-attribute", "  gpg-publickey-bind full  ",
 				"--avatar-attribute", "avatar-bind full",
 				"--bind-dn", "cn=readonly,dc=full-domain-bind,dc=org",
 				"--bind-password", "secret-bind-full",
@@ -564,6 +565,7 @@ func TestUpdateLdapBindDn(t *testing.T) {
 					AttributeMail:         "mail-bind full",
 					AttributesInBind:      false,
 					AttributeSSHPublicKey: "publickey-bind full",
+					AttributeGPGPublicKey: "gpg-publickey-bind full",
 					AttributeAvatar:       "avatar-bind full",
 					SearchPageSize:        99,
 					Filter:                "(memberOf=cn=user-group,ou=example,dc=full-domain-bind,dc=org)",
@@ -724,6 +726,28 @@ func TestUpdateLdapBindDn(t *testing.T) {
 				Cfg: &ldap.Source{
 					Name:    "ldap (via Bind DN) flip 'active' and 'user sync' attributes",
 					Enabled: true,
+				},
+			},
+		},
+		// case 25
+		{
+			args: []string{
+				"ldap-test",
+				"--id", "25",
+				"--name", "ldap (via Bind DN) keep two-factor policy",
+			},
+			id: 25,
+			existingAuthSource: &auth.Source{
+				Type:            auth.LDAP,
+				TwoFactorPolicy: "skip",
+				Cfg:             &ldap.Source{},
+			},
+			authSource: &auth.Source{
+				Type:            auth.LDAP,
+				Name:            "ldap (via Bind DN) keep two-factor policy",
+				TwoFactorPolicy: "skip",
+				Cfg: &ldap.Source{
+					Name: "ldap (via Bind DN) keep two-factor policy",
 				},
 			},
 		},

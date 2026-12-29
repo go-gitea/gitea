@@ -66,15 +66,10 @@ jobs:
       - run: echo 'schedule workflow'
 `
 
-	mergeStyles := []repo_model.MergeStyle{
+	for _, mergeStyle := range []repo_model.MergeStyle{
 		repo_model.MergeStyleMerge,
-		repo_model.MergeStyleRebase,
-		repo_model.MergeStyleRebaseMerge,
-		repo_model.MergeStyleSquash,
 		repo_model.MergeStyleFastForwardOnly,
-	}
-
-	for _, mergeStyle := range mergeStyles {
+	} {
 		t.Run(string(mergeStyle), func(t *testing.T) {
 			doTestScheduleUpdate(t, func(t *testing.T, u *url.URL, testContext APITestContext, user *user_model.User, repo *repo_model.Repository) (expectedSpec string) {
 				// update workflow file

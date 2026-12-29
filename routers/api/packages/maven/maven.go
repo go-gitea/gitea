@@ -34,7 +34,7 @@ import (
 const maxChecksumSize = sha512.Size*2 + 1
 
 const (
-	mavenMetadataFile = "maven-metadata.xml"
+	mavenMetadataFile = maven_module.MetadataFileName
 	extensionMD5      = ".md5"
 	extensionSHA1     = ".sha1"
 	extensionSHA256   = ".sha256"
@@ -45,12 +45,9 @@ const (
 	contentTypeXML    = "text/xml"
 )
 
-var (
-	errInvalidParameters = errors.New("request parameters are invalid")
-	illegalCharacters    = sync.OnceValue(func() *regexp.Regexp {
-		return regexp.MustCompile(`[\\/:"<>|?*]`)
-	})
-)
+var illegalCharacters = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`[\\/:"<>|?*]`)
+})
 
 func apiError(ctx *context.Context, status int, obj any) {
 	message := helper.ProcessErrorForUser(ctx, status, obj)
@@ -71,7 +68,7 @@ func ProvidePackageFileHeader(ctx *context.Context) {
 func handlePackageFile(ctx *context.Context, serveContent bool) {
 	params, err := extractPathParameters(ctx)
 	if err != nil {
-		apiError(ctx, http.StatusBadRequest, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -233,8 +230,8 @@ func servePackageFile(ctx *context.Context, params parameters, serveContent bool
 	helper.ServePackageFile(ctx, s, u, pf, opts)
 }
 
-func mavenPkgNameKey(packageName string) string {
-	return "pkg_maven_" + packageName
+func mavenPkgNameKey(ownerID int64, packageName string) string {
+	return "pkg_maven_" + strconv.FormatInt(ownerID, 10) + "_" + packageName
 }
 
 // UploadPackageFile adds a file to the package. If the package does not exist, it gets created.
@@ -257,14 +254,6 @@ func UploadPackageFile(ctx *context.Context) {
 		packageName = params.toInternalPackageNameLegacy()
 	}
 
-	// for the same package, only one upload at a time
-	releaser, err := globallock.Lock(ctx, mavenPkgNameKey(packageName))
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
-	defer releaser()
-
 	ext := path.Ext(params.Filename)
 	reader := io.Reader(ctx.Req.Body)
 	if isChecksumExtension(ext) {
@@ -280,6 +269,14 @@ func UploadPackageFile(ctx *context.Context) {
 		apiError(ctx, http.StatusRequestEntityTooLarge, "checksum is too large")
 		return
 	}
+
+	// for the same package, only one upload at a time
+	releaser, err := globallock.Lock(ctx, mavenPkgNameKey(ctx.Package.Owner.ID, packageName))
+	if err != nil {
+		apiError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+	defer releaser()
 
 	pvci := &packages_service.PackageCreationInfo{
 		PackageInfo: packages_service.PackageInfo{
@@ -464,7 +461,7 @@ func extractPathParameters(ctx *context.Context) (parameters, error) {
 
 	parts = parts[:len(parts)-1]
 	if len(parts) == 0 {
-		return p, errInvalidParameters
+		return p, util.NewNotExistErrorf("path not found")
 	}
 
 	p.Version = parts[len(parts)-1]
@@ -475,18 +472,18 @@ func extractPathParameters(ctx *context.Context) (parameters, error) {
 	}
 
 	if illegalCharacters().MatchString(p.Version) {
-		return p, errInvalidParameters
+		return p, util.NewInvalidArgumentErrorf("version contains illegal characters")
 	}
 
 	if len(parts) < 2 {
-		return p, errInvalidParameters
+		return p, util.NewNotExistErrorf("path not found")
 	}
 
 	p.ArtifactID = parts[len(parts)-1]
 	p.GroupID = strings.Join(parts[:len(parts)-1], ".")
 
 	if illegalCharacters().MatchString(p.GroupID) || illegalCharacters().MatchString(p.ArtifactID) {
-		return p, errInvalidParameters
+		return p, util.NewInvalidArgumentErrorf("group id or artifact id contains illegal characters")
 	}
 
 	return p, nil

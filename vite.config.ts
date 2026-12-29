@@ -261,6 +261,7 @@ export default defineConfig(commonViteOpts({
         swagger: join(import.meta.dirname, 'web_src/js/swagger.ts'),
         'external-render-frontend': join(import.meta.dirname, 'web_src/js/external-render-frontend.ts'),
         'user-events.sharedworker': join(import.meta.dirname, 'web_src/js/user-events.sharedworker.ts'),
+        'mermaid-frame': join(import.meta.dirname, 'web_src/js/mermaid-frame.ts'),
         devtest: join(import.meta.dirname, 'web_src/css/devtest.css'),
         ...themes,
       },
@@ -320,10 +321,7 @@ export default defineConfig(commonViteOpts({
         context.emitFile({type: 'asset', fileName: 'licenses.txt', source: content});
       },
       match: /^((UN)?LICEN(S|C)E|COPYING).*$/i, // also defined in build/generate-go-licenses.go
-      allow(dep) {
-        if (dep.name === 'khroma') return true; // MIT: https://github.com/fabiospampinato/khroma/pull/33
-        return /(Apache-2\.0|0BSD|BSD-2-Clause|BSD-3-Clause|MIT|ISC|CPAL-1\.0|Unlicense|EPL-1\.0|EPL-2\.0)/.test(dep.license);
-      },
+      allow: (dep) => /(Apache-2\.0|0BSD|BSD-2-Clause|BSD-3-Clause|MIT|ISC|CPAL-1\.0|Unlicense|EPL-1\.0|EPL-2\.0)/.test(dep.license),
     }) : {
       name: 'dev-licenses-stub',
       configureServer() {

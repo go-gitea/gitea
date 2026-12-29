@@ -39,6 +39,7 @@ func TestAPIStar(t *testing.T) {
 			assert.Equal(t, "user5/repo4", repos[0].FullName)
 			assert.Equal(t, "Go", repos[0].Language)
 		}
+		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
 
 		req = NewRequest(t, "GET", "/api/v1/users/user2/starred").
 			AddTokenAuth(token)
@@ -46,6 +47,7 @@ func TestAPIStar(t *testing.T) {
 		repos = DecodeJSON(t, resp, []api.Repository{})
 		require.Len(t, repos, 1)
 		assert.Equal(t, "user5/repo4", repos[0].FullName)
+		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
 	})
 
 	for _, testCase := range []struct {
@@ -103,6 +105,13 @@ func TestAPIStar(t *testing.T) {
 						assert.Equal(t, repo, repos[0].FullName)
 					}
 				})
+			}
+
+			if !testCase.disabled {
+				req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/users/%s/starred", user)).AddTokenAuth(getUserToken(t, "user4", auth_model.AccessTokenScopeReadUser))
+				repos := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []api.Repository{})
+				require.Len(t, repos, 1)
+				assert.False(t, repos[0].Permissions.Admin)
 			}
 
 			t.Run("IsStarring", func(t *testing.T) {

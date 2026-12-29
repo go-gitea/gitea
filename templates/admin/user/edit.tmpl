@@ -78,6 +78,10 @@
 				<div class="required field">
 					<label for="email">{{ctx.Locale.Tr "email"}}</label>
 					<input id="email" name="email" type="email" value="{{.User.Email}}" required>
+					<p class="help">
+						{{ctx.Locale.Tr "admin.users.email_helper"}}
+						{{if .OtherEmails}}{{ctx.Locale.Tr "admin.users.other_emails" (StringUtils.Join .OtherEmails ", ")}}{{end}}
+					</p>
 				</div>
 				{{if not .User.IsTypeBot}}
 					<div class="js-local js-non-bot field {{if not (or .User.IsLocal .User.IsOAuth2)}}tw-hidden{{end}}">
@@ -152,12 +156,6 @@
 						<input name="allow_git_hook" type="checkbox" {{if .User.CanEditGitHook}}checked{{end}} {{if .DisableGitHooks}}disabled{{end}}>
 					</div>
 				</div>
-				<div class="inline field {{if or (.DisableImportLocal) (.DisableMigrations)}}tw-hidden{{end}}">
-					<div class="ui checkbox">
-						<label><strong>{{ctx.Locale.Tr "admin.users.allow_import_local"}}</strong></label>
-						<input name="allow_import_local" type="checkbox" {{if .User.CanImportLocal}}checked{{end}} {{if .DisableImportLocal}}disabled{{end}}>
-					</div>
-				</div>
 				{{if not .DisableRegularOrgCreation}}
 				<div class="inline field">
 					<div class="ui checkbox">
@@ -179,7 +177,7 @@
 
 				<div class="divider"></div>
 
-				<div class="field">
+				<div class="field flex-text-block tw-flex-wrap">
 					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "admin.users.update_profile"}}</button>
 					<button type="button" class="ui red button show-modal" data-modal="#delete-user-modal">{{ctx.Locale.Tr "admin.users.delete_account"}}</button>
 				</div>
@@ -215,7 +213,7 @@
 					{{template "shared/avatar_upload_crop" dict "LabelText" (ctx.Locale.Tr "settings.choose_new_avatar")}}
 				</div>
 
-				<div class="field">
+				<div class="field flex-text-block tw-flex-wrap">
 					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.update_avatar"}}</button>
 					<button type="button" class="ui red button link-action" data-url="./avatar/delete">{{ctx.Locale.Tr "settings.delete_current_avatar"}}</button>
 				</div>

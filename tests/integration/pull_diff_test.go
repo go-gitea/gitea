@@ -56,9 +56,11 @@ func testPullDiffSingleCommit(t *testing.T) {
 	require.Equal(t, 1, panel.Length())
 	assert.Equal(t, "c5626fc9eff57eb1bb7b796b01d4d0f2f3f792a2", panel.Find(`input[name="commit_id"]`).AttrOr("value", ""))
 
-	req = NewRequest(t, "GET", "/user2/commitsonpr/pulls/1/files/reviews/new_comment")
+	req = NewRequest(t, "GET", doc.Find("[data-new-comment-url]").AttrOr("data-new-comment-url", "")+"&start_line=-1&line=2")
 	resp = session.MakeRequest(t, req, http.StatusOK)
-	assert.Equal(t, "1978192d98bb1b65e11c2cf37da854fbf94bffd6", NewHTMLParser(t, resp.Body).Find(`input[name="latest_commit_id"]`).AttrOr("value", ""))
+	form := NewHTMLParser(t, resp.Body)
+	assert.Equal(t, "c5626fc9eff57eb1bb7b796b01d4d0f2f3f792a2", form.GetInputValueByName("code_commit_id"))
+	assert.Equal(t, "2", form.GetInputValueByName("start_line"))
 
 	req = NewRequest(t, "GET", "/user2/commitsonpr/pulls/1/commits/4ca8bcaf27e28504df7bf996819665986b01c847")
 	resp = session.MakeRequest(t, req, http.StatusOK)
@@ -108,8 +110,8 @@ func TestLongLineDiffRendering(t *testing.T) {
 	const suffix = "DISCARDED_SUFFIX"
 	const short = "following short line"
 	contextLine := strings.Repeat("context ", 8) + suffix + "\n"
-	before := git.FastImportCommit{Ref: "refs/heads/long-line-before"}
-	after := git.FastImportCommit{Ref: "refs/heads/long-line-after"}
+	before := git.FastImportCommand{Ref: "refs/heads/long-line-before"}
+	after := git.FastImportCommand{Ref: "refs/heads/long-line-after"}
 	for _, name := range []string{"long.txt", "long.csv"} {
 		before.Files = append(before.Files, git.FastImportFile{Path: name, Content: strings.Repeat("old ", 16) + suffix + "\n" + contextLine + short + "\n"})
 		after.Files = append(after.Files, git.FastImportFile{Path: name, Content: strings.Repeat("new ", 16) + suffix + "\n" + contextLine + short + "\n"})
@@ -117,7 +119,7 @@ func TestLongLineDiffRendering(t *testing.T) {
 	outsideHunk := "header\n" + contextLine + strings.Repeat("unchanged\n", 6)
 	before.Files = append(before.Files, git.FastImportFile{Path: "outside.csv", Content: outsideHunk + "old\n"})
 	after.Files = append(after.Files, git.FastImportFile{Path: "outside.csv", Content: outsideHunk + "new\n"})
-	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommit{before, after}))
+	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommand{before, after}))
 
 	oldPrefix := strings.Repeat("old ", 8)[:31]
 	newPrefix := strings.Repeat("new ", 8)[:31]

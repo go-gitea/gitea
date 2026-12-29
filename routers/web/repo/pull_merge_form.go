@@ -37,6 +37,7 @@ var autoMergeDisabledReasonTrKeys = map[string]string{
 	"pushed_by_non_writer": "repo.pulls.auto_merge_disabled_reason.pushed_by_non_writer",
 	"base_changed":         "repo.pulls.auto_merge_disabled_reason.base_changed",
 	"work_in_progress":     "repo.pulls.auto_merge_disabled_reason.work_in_progress",
+	"push_rejected":        "repo.pulls.auto_merge_disabled_reason.push_rejected",
 }
 
 func trAutoMergeDisabledReason(locale translation.Locale, reason string) template.HTML {
@@ -170,7 +171,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context
 		"textMergeCommitId":    ctx.Locale.Tr("repo.pulls.merge_commit_id"),
 		"textSelectMergeStyle": ctx.Locale.Tr("repo.pulls.select_merge_style"),
 		"textMergeTitle":       ctx.Locale.Tr("form.CommitMessage"),
-		"textMergeBlocked":     ctx.Locale.Tr("repo.pulls.merging_is_blocked"),
+		"textMergeBlocked":     ctx.Locale.Tr("repo.pulls.merging_is_blocked_desc"),
 
 		"isMergeStateClean":            data.IsMergeStateClean,
 		"canMergeNow":                  canMergeNow,

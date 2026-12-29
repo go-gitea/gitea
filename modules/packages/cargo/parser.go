@@ -47,6 +47,7 @@ type Metadata struct {
 	License          string              `json:"license,omitempty"`
 	RepositoryURL    string              `json:"repository_url,omitempty"`
 	Links            string              `json:"links,omitempty"`
+	RustVersion      string              `json:"rust_version,omitempty"`
 }
 
 type Dependency struct {
@@ -118,6 +119,7 @@ func parsePackage(r io.Reader) (*Package, error) {
 		LicenseFile   string              `json:"license_file"`
 		Repository    string              `json:"repository"`
 		Links         string              `json:"links"`
+		RustVersion   string              `json:"rust_version"`
 	}
 	if err := jsonlimit.DecodeWithLimit(r, 100*1024*1024, &meta); err != nil {
 		return nil, err
@@ -180,6 +182,7 @@ func parsePackage(r io.Reader) (*Package, error) {
 			License:          meta.License,
 			RepositoryURL:    meta.Repository,
 			Links:            meta.Links,
+			RustVersion:      meta.RustVersion,
 		},
 	}, nil
 }

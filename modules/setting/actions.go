@@ -144,6 +144,9 @@ func loadActionsFrom(rootCfg ConfigProvider) error {
 	}
 	Actions.WorkflowDirs = workflowDirs
 
+	if sec.HasKey("SCOPED_WORKFLOW_DIRS") { // MapTo keeps the default for an empty value
+		Actions.ScopedWorkflowDirs = sec.Key("SCOPED_WORKFLOW_DIRS").Strings(",")
+	}
 	// SCOPED_WORKFLOW_DIRS may be empty (feature disabled), but it must not overlap with WORKFLOW_DIRS:
 	// a scoped dir nested in (or equal to) a workflow dir would make the same file run both repo-level and scope-level.
 	Actions.ScopedWorkflowDirs = normalizeWorkflowDirs(Actions.ScopedWorkflowDirs)

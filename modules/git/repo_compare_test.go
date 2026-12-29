@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -171,4 +172,9 @@ func TestGetCommitFilesChanged(t *testing.T) {
 		assert.NoError(t, err)
 		assert.ElementsMatch(t, tc.files, changedFiles)
 	}
+
+	defer test.MockVariableValue(&MaxChangedFilesSize, len("file1.txt")+16)()
+	changedFiles, err := repo.GetFilesChangedBetween(t.Context(), objectFormat.EmptyTree().String(), "8d92fc957a4d7cfd98bc375f0b7bb189a0d6c9f2")
+	assert.ErrorIs(t, err, ErrTooManyChangedFiles)
+	assert.Empty(t, changedFiles)
 }

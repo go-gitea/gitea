@@ -4,12 +4,13 @@
 package markup
 
 import (
+	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/regexplru"
 	"gitea.dev/modules/templates/vars"
@@ -19,6 +20,20 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
+
+func ExpandExternalTrackerLinkFormat(format, ownerName, repoName, index string) (string, error) {
+	values := map[string]string{"user": ownerName, "repo": repoName, "index": index}
+	size := int64(len(format))
+	for key, value := range values {
+		if placeholder := "{" + key + "}"; len(value) > len(placeholder) {
+			size += int64(strings.Count(format, placeholder)) * int64(len(value)-len(placeholder))
+		}
+	}
+	if size > internal.MaxRenderedContentSize() {
+		return "", ErrRenderedContentTooLarge
+	}
+	return vars.ExpandCurlyBrace(format, values)
+}
 
 type RenderIssueIconTitleOptions struct {
 	OwnerName  string
@@ -83,12 +98,11 @@ func createIssueLinkContentWithSummary(ctx *RenderContext, linkHref string, ref 
 	if DefaultRenderHelperFuncs.RenderRepoIssueIconTitle == nil {
 		return nil
 	}
-	issueIndex, _ := strconv.ParseInt(ref.Issue, 10, 64)
 	h, err := DefaultRenderHelperFuncs.RenderRepoIssueIconTitle(ctx, RenderIssueIconTitleOptions{
 		OwnerName:  ref.Owner,
 		RepoName:   ref.Name,
 		LinkHref:   ctx.RenderHelper.ResolveLink(linkHref, LinkTypeDefault),
-		IssueIndex: issueIndex,
+		IssueIndex: ref.Index,
 	})
 	if err != nil {
 		log.Error("RenderRepoIssueIconTitle failed: %v", err)
@@ -111,8 +125,11 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 	crossLinkOnly := ctx.RenderOptions.Metas["markupAllowShortIssuePattern"] != "true"
 
 	var ref *references.RenderizableReference
+	var refFinder references.RenderizableReferenceFinder
 
 	next := node.NextSibling
+	content := node.Data
+	start := 0
 	for node != nil && node != next {
 		_, hasExternalTracker := ctx.RenderOptions.Metas["externalTrackerLinkFormat"]
 		hasInternalTracker := ctx.RenderOptions.Metas["internalTrackerEnabled"] == "true"
@@ -123,7 +140,7 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		// We need to concern with the first one that shows up in the text, whichever it is
 		isNumericStyle := ctx.RenderOptions.Metas["style"] == "" || ctx.RenderOptions.Metas["style"] == IssueNameStyleNumeric
 		prOnly := hasExternalTracker && !isNumericStyle
-		refNumeric := references.FindRenderizableReferenceNumeric(node.Data, prOnly, crossLinkOnly)
+		refNumeric := refFinder.FindNumeric(content, start, prOnly, crossLinkOnly)
 
 		useExtTrackerLink := true
 		switch ctx.RenderOptions.Metas["style"] {
@@ -132,13 +149,13 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 			// when internal tracker is enabled, Numeric (#123) style should only be use for internal tracker
 			useExtTrackerLink = !hasInternalTracker
 		case IssueNameStyleAlphanumeric:
-			ref = references.FindRenderizableReferenceAlphanumeric(node.Data)
+			ref = refFinder.FindAlphanumeric(content, start)
 		case IssueNameStyleRegexp:
 			pattern, err := regexplru.UserCache().GetCompiled(ctx.RenderOptions.Metas["regexp"])
 			if err != nil {
 				return
 			}
-			ref = references.FindRenderizableReferenceRegexp(node.Data, pattern)
+			ref = refFinder.FindRegexp(content, start, pattern)
 		}
 
 		// Repos with external issue trackers might still need to reference local PRs
@@ -154,16 +171,24 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		if ref == nil {
 			return
 		}
+		offset := start - (len(content) - len(node.Data)) // node.Data is what is left of the content after the previous link
+		refStart, refEnd := offset+ref.RefLocation.Start, offset+ref.RefLocation.End
+		start += ref.RefLocation.End
 
 		var link *html.Node
-		refText := node.Data[ref.RefLocation.Start:ref.RefLocation.End]
+		refText := node.Data[refStart:refEnd]
 		if useExtTrackerLink && !ref.IsPull {
-			ctx.RenderOptions.Metas["index"] = ref.Issue
-
-			res, err := vars.ExpandCurlyBrace(ctx.RenderOptions.Metas["externalTrackerLinkFormat"], ctx.RenderOptions.Metas)
+			res, err := ExpandExternalTrackerLinkFormat(ctx.RenderOptions.Metas["externalTrackerLinkFormat"], ctx.RenderOptions.Metas["user"], ctx.RenderOptions.Metas["repo"], ref.Issue)
+			if errors.Is(err, ErrRenderedContentTooLarge) {
+				ctx.postProcessSize = internal.MaxRenderedContentSize() + 1 // stops the traversal, postProcess reports the error
+				return
+			}
 			if err != nil {
 				// here we could just log the error and continue the rendering
 				log.Error("unable to expand template vars for ref %s, err: %v", ref.Issue, err)
+			}
+			if ctx.postProcessSize += int64(len(res)); ctx.postProcessSize > internal.MaxRenderedContentSize() {
+				return
 			}
 
 			link = createLink(ctx, res, refText, "ref-issue ref-external-issue")
@@ -173,12 +198,15 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 			// Gitea will redirect on click as appropriate.
 			issueOwner := util.Iif(ref.Owner == "", ctx.RenderOptions.Metas["user"], ref.Owner)
 			issueRepo := util.Iif(ref.Owner == "", ctx.RenderOptions.Metas["repo"], ref.Name)
+			if isCurrentRepo(ctx, issueOwner, issueRepo) && !ctx.RenderHelper.IsIssueIndexExisting(ref.Index) { // other repos might be private, don't reveal their issues
+				continue
+			}
 			issuePath := util.Iif(ref.IsPull, "pulls", "issues")
 			linkHref := fmt.Sprintf("/:root/%s/%s/%s/%s", issueOwner, issueRepo, issuePath, ref.Issue)
 
 			// at the moment, only render the issue index in a full line (or simple line) as icon+title
 			// otherwise it would be too noisy for "take #1 as an example" in a sentence
-			if node.Parent.DataAtom == atom.Li && ref.RefLocation.Start < 20 && ref.RefLocation.End == len(node.Data) {
+			if node.Parent.DataAtom == atom.Li && refStart < 20 && refEnd == len(node.Data) {
 				link = createIssueLinkContentWithSummary(ctx, linkHref, ref)
 			}
 			if link == nil {
@@ -187,26 +215,27 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		}
 
 		if ref.Action == references.XRefActionNone {
-			replaceContent(node, ref.RefLocation.Start, ref.RefLocation.End, link)
+			replaceContent(node, refStart, refEnd, link)
 			node = node.NextSibling.NextSibling
 			continue
 		}
 
+		actionStart, actionEnd := offset+ref.ActionLocation.Start, offset+ref.ActionLocation.End
 		// Decorate action keywords if actionable
 		var keyword *html.Node
 		if references.IsXrefActionable(ref, useExtTrackerLink) {
-			keyword = createKeyword(ctx, node.Data[ref.ActionLocation.Start:ref.ActionLocation.End])
+			keyword = createKeyword(ctx, node.Data[actionStart:actionEnd])
 		} else {
 			keyword = &html.Node{
 				Type: html.TextNode,
-				Data: node.Data[ref.ActionLocation.Start:ref.ActionLocation.End],
+				Data: node.Data[actionStart:actionEnd],
 			}
 		}
 		spaces := &html.Node{
 			Type: html.TextNode,
-			Data: node.Data[ref.ActionLocation.End:ref.RefLocation.Start],
+			Data: node.Data[actionEnd:refStart],
 		}
-		replaceContentList(node, ref.ActionLocation.Start, ref.RefLocation.End, []*html.Node{keyword, spaces, link})
+		replaceContentList(node, actionStart, refEnd, []*html.Node{keyword, spaces, link})
 		node = node.NextSibling.NextSibling.NextSibling.NextSibling
 	}
 }

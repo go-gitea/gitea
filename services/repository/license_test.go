@@ -10,6 +10,7 @@ import (
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	repo_module "gitea.dev/modules/repository"
 
 	"github.com/stretchr/testify/assert"
@@ -106,9 +107,10 @@ func Test_resolveLicenses(t *testing.T) {
 	gitRepo, err := git.OpenRepositoryLocal(t.Context(), repoDir)
 	require.NoError(t, err)
 	defer gitRepo.Close()
+	require.NoError(t, gitcmd.NewCommand("config", "core.ignorecase", "false").WithRepo(gitRepo).RunWithStderr(t.Context()))
 
 	resolve := func(message string, files ...git.FastImportFile) ([]repo_model.DetectedLicense, error) {
-		require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommit{{
+		require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommand{{
 			Ref:     "refs/heads/master",
 			Message: message,
 			Files:   files,
@@ -152,6 +154,16 @@ func Test_resolveLicenses(t *testing.T) {
 	licenses, err = resolve("remove licenses")
 	assert.Empty(t, licenses)
 	assert.NoError(t, err)
+
+	padding := strings.Repeat(" ", maxLicenseFileSize)
+	licenses, err = resolve("case variants and oversized license files",
+		git.FastImportFile{Path: "LICENSE", Content: string(mitLicense)},
+		git.FastImportFile{Path: "License", Content: string(mitLicense)},
+		git.FastImportFile{Path: "copying", Content: padding + string(mitLicense)},
+		git.FastImportFile{Path: "license.md", Content: string(mitLicense) + padding},
+	)
+	assert.NoError(t, err)
+	assert.Equal(t, []repo_model.DetectedLicense{{SPDXID: "MIT", LicensePath: "LICENSE"}, {SPDXID: "MIT", LicensePath: "license.md"}}, licenses)
 }
 
 func Test_isLicenseFile(t *testing.T) {

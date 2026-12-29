@@ -5,7 +5,6 @@ package asymkey
 
 import (
 	"bytes"
-	"crypto"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -100,8 +99,11 @@ func getExpiryTime(e *openpgp.Entity) time.Time {
 	return expiry
 }
 
-func populateHash(hashFunc crypto.Hash, msg []byte) (hash.Hash, error) {
-	h := hashFunc.New()
+func populateHash(sig *packet.Signature, msg []byte) (hash.Hash, error) {
+	h, err := sig.PrepareVerify()
+	if err != nil {
+		return nil, err
+	}
 	if _, err := h.Write(msg); err != nil {
 		return nil, err
 	}
@@ -127,7 +129,7 @@ func ExtractSignature(s string) (*packet.Signature, error) {
 	}
 	p, err := packet.Read(r)
 	if err != nil {
-		return nil, errors.New("Failed to read signature packet")
+		return nil, fmt.Errorf("failed to read signature packet: %w", err)
 	}
 	sig, ok := p.(*packet.Signature)
 	if !ok {

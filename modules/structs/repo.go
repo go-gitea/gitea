@@ -43,11 +43,11 @@ type ExternalTracker struct {
 	// URL of external issue tracker.
 	ExternalTrackerURL string `json:"external_tracker_url"`
 	// External Issue Tracker URL Format. Use the placeholders {user}, {repo} and {index} for the username, repository name and issue index.
-	ExternalTrackerFormat string `json:"external_tracker_format"`
+	ExternalTrackerFormat string `json:"external_tracker_format" binding:"MaxSize(255)"`
 	// External Issue Tracker Number Format, either `numeric`, `alphanumeric`, or `regexp`
 	ExternalTrackerStyle string `json:"external_tracker_style"`
 	// External Issue Tracker issue regular expression
-	ExternalTrackerRegexpPattern string `json:"external_tracker_regexp_pattern"`
+	ExternalTrackerRegexpPattern string `json:"external_tracker_regexp_pattern" binding:"MaxSize(255)"`
 }
 
 // ExternalWiki represents setting for external wiki
@@ -68,6 +68,8 @@ type Repository struct {
 	Private     bool   `json:"private"`
 	Fork        bool   `json:"fork"`
 	Template    bool   `json:"template"`
+	// Whether newly published releases are immutable
+	ImmutableReleases bool `json:"immutable_releases"`
 	// the original repository if this repository is a fork, otherwise null
 	Parent              *Repository `json:"parent,omitempty"`
 	Mirror              bool        `json:"mirror"`
@@ -191,6 +193,8 @@ type EditRepoOption struct {
 	Private *bool `json:"private,omitempty"`
 	// either `true` to make this repository a template or `false` to make it a normal repository
 	Template *bool `json:"template,omitempty"`
+	// Whether newly published releases are immutable, existing ones lock when next saved as published
+	ImmutableReleases *bool `json:"immutable_releases,omitempty"`
 	// either `true` to enable code for this repository or `false` to disable it.
 	HasCode *bool `json:"has_code,omitempty"`
 	// either `true` to enable issues for this repository or `false` to disable them.

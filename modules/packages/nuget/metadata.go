@@ -11,6 +11,7 @@ import (
 	"io"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -30,6 +31,8 @@ var (
 	ErrNuspecInvalidID = util.NewInvalidArgumentErrorf("Nuspec file contains an invalid id")
 	// ErrNuspecInvalidVersion indicates an invalid version in the Nuspec file
 	ErrNuspecInvalidVersion = util.NewInvalidArgumentErrorf("Nuspec file contains an invalid version")
+
+	ErrNuspecTooManyDependencies = util.NewInvalidArgumentErrorf("Nuspec file contains too many dependencies")
 )
 
 // PackageType specifies the package type the metadata describes
@@ -48,7 +51,10 @@ var idmatch = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`\A\w+(?:[.-]\w+)*\z`)
 })
 
-const maxNuspecFileSize = 3 * 1024 * 1024
+const (
+	MaxNuspecFileSize     = 3 * 1024 * 1024
+	maxNuspecDependencies = 5000 // each one is a row on the package page
+)
 
 // Package represents a Nuget package
 type Package struct {
@@ -84,8 +90,12 @@ type Metadata struct {
 
 // Dependency represents a dependency of a Nuget package
 type Dependency struct {
-	ID      string `json:"id"`
-	Version string `json:"version"`
+	ID      string `json:"id" xml:"id,attr"`
+	Version string `json:"version" xml:"version,attr"`
+}
+
+func invalidDependency(dep Dependency) bool {
+	return dep.ID == "" || dep.Version == ""
 }
 
 // https://learn.microsoft.com/en-us/nuget/reference/nuspec
@@ -115,18 +125,10 @@ type nuspecPackage struct {
 		Title                    string `xml:"title"`
 
 		Dependencies struct {
-			Dependency []struct {
-				ID      string `xml:"id,attr"`
-				Version string `xml:"version,attr"`
-				Exclude string `xml:"exclude,attr"`
-			} `xml:"dependency"`
-			Group []struct {
-				TargetFramework string `xml:"targetFramework,attr"`
-				Dependency      []struct {
-					ID      string `xml:"id,attr"`
-					Version string `xml:"version,attr"`
-					Exclude string `xml:"exclude,attr"`
-				} `xml:"dependency"`
+			Dependency []Dependency `xml:"dependency"`
+			Group      []struct {
+				TargetFramework string       `xml:"targetFramework,attr"`
+				Dependency      []Dependency `xml:"dependency"`
 			} `xml:"group"`
 		} `xml:"dependencies"`
 		PackageTypes struct {
@@ -152,7 +154,7 @@ func ParsePackageMetaData(r io.ReaderAt, size int64) (*Package, error) {
 			continue
 		}
 		if strings.HasSuffix(strings.ToLower(file.Name), ".nuspec") {
-			if file.UncompressedSize64 > maxNuspecFileSize {
+			if file.UncompressedSize64 > MaxNuspecFileSize {
 				return nil, ErrNuspecFileTooLarge
 			}
 			f, err := file.Open()
@@ -229,31 +231,21 @@ func ParseNuspecMetaData(archive *zip.Reader, r io.Reader) (*Package, error) {
 		}
 	}
 
+	dependencyCount := len(p.Metadata.Dependencies.Dependency)
+	var frameworkOutputSize int64 // the package page and v2 feed repeat the target framework for every dependency of its group
+	for _, group := range p.Metadata.Dependencies.Group {
+		dependencyCount += len(group.Dependency)
+		frameworkOutputSize += int64(len(group.TargetFramework)) * int64(len(group.Dependency))
+	}
+	if dependencyCount > maxNuspecDependencies || frameworkOutputSize > MaxNuspecFileSize {
+		return nil, ErrNuspecTooManyDependencies
+	}
+
 	if len(p.Metadata.Dependencies.Dependency) > 0 {
-		deps := make([]Dependency, 0, len(p.Metadata.Dependencies.Dependency))
-		for _, dep := range p.Metadata.Dependencies.Dependency {
-			if dep.ID == "" || dep.Version == "" {
-				continue
-			}
-			deps = append(deps, Dependency{
-				ID:      dep.ID,
-				Version: dep.Version,
-			})
-		}
-		m.Dependencies[""] = deps
+		m.Dependencies[""] = slices.DeleteFunc(p.Metadata.Dependencies.Dependency, invalidDependency)
 	}
 	for _, group := range p.Metadata.Dependencies.Group {
-		deps := make([]Dependency, 0, len(group.Dependency))
-		for _, dep := range group.Dependency {
-			if dep.ID == "" || dep.Version == "" {
-				continue
-			}
-			deps = append(deps, Dependency{
-				ID:      dep.ID,
-				Version: dep.Version,
-			})
-		}
-		if len(deps) > 0 {
+		if deps := slices.DeleteFunc(group.Dependency, invalidDependency); len(deps) > 0 {
 			m.Dependencies[group.TargetFramework] = deps
 		}
 	}

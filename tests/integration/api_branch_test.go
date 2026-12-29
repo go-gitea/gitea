@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -182,6 +183,12 @@ func TestAPIRenameBranch(t *testing.T) {
 		t.Run("RenameBranchThatAlreadyExists", func(t *testing.T) {
 			resp := testAPIRenameBranch(t, "user2", "user2", "repo1", "master", "branch2", http.StatusUnprocessableEntity)
 			assert.Contains(t, resp.Body.String(), "Cannot rename a branch using the same name or rename to a branch that already exists.")
+		})
+		t.Run("RenameBranchNameConflict", func(t *testing.T) {
+			testAPIRenameBranch(t, "user2", "user2", "repo1", "branch2", "feature", http.StatusConflict)
+			testAPIRenameBranch(t, "user2", "user2", "repo1", "branch2", "feature/1/x", http.StatusConflict)
+			testAPIRenameBranch(t, "user2", "user2", "repo1", "feature/1", "feature", http.StatusNoContent)
+			testAPIRenameBranch(t, "user2", "user2", "repo1", "feature", "feature/1", http.StatusNoContent)
 		})
 		t.Run("RenameBranchWithNonExistentBranch", func(t *testing.T) {
 			resp := testAPIRenameBranch(t, "user2", "user2", "repo1", "i-dont-exist", "new-branch-name", http.StatusNotFound)
@@ -360,6 +367,7 @@ func testAPIBranchProtectionBasic(t *testing.T) {
 	testAPICreateBranchProtection(t, "master", 0, http.StatusForbidden)
 
 	testAPICreateBranchProtection(t, "other-branch", 2, http.StatusCreated)
+	testAPICreateBranchProtection(t, strings.Repeat("a", 256), 0, http.StatusUnprocessableEntity)
 
 	// Can't delete a protected branch
 	testAPIDeleteBranch(t, "master", http.StatusForbidden)

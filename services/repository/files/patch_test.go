@@ -5,7 +5,6 @@ package files
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
@@ -33,6 +32,8 @@ func TestGitPatchPrepare(t *testing.T) {
 	// * repo files might be written into current working tree when "applying the patch" then overwrite bare repo's git dir internal files.
 	// * see also "FIXME: GIT-DIR-ARGUMENT"
 	// While it is also questionable whether "--index" argument should really be used, need to figure out in the future.
-	_, err = os.Stat(filepath.Join(tmpRepo.basePath, ".git"))
+	entries, err := os.ReadDir(tmpRepo.basePath)
 	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, ".git", entries[0].Name())
 }

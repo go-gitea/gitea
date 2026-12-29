@@ -4,13 +4,16 @@
 package renderhelper
 
 import (
+	"path"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/markup/markdown"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
+	_ "gitea.dev/modules/markup/csv"
 	_ "gitea.dev/modules/markup/orgmode"
 
 	"github.com/stretchr/testify/assert"
@@ -133,5 +136,21 @@ int a = 1;
 </div>
 `, rendered)
 		})
+	})
+
+	t.Run("CSVViewRaw", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.UI.CSV.MaxRows, 1)()
+		for treePath, rawLink := range map[string]string{
+			"a.csv":           "/user2/repo1/raw/branch/main/a.csv",
+			"my dir/a #1.csv": "/user2/repo1/raw/branch/main/my%20dir/a%20%231.csv",
+		} {
+			rctx := NewRenderContextRepoFile(t.Context(), repo1, RepoFileOptions{
+				CurrentRefSubURL: "branch/main",
+				CurrentTreePath:  path.Dir(treePath),
+			}).WithRelativePath(treePath)
+			rendered, err := testRenderString(rctx, "1\n2\n")
+			assert.NoError(t, err)
+			assert.Contains(t, rendered, `<a href="`+rawLink+`" rel="nofollow">View Raw</a>`)
+		}
 	})
 }
