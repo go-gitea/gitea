@@ -226,5 +226,21 @@ func TestMirrorPullUpstreamDefaultBranchRenamed(t *testing.T) {
 
 		require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
 		assert.Equal(t, "main", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).DefaultBranch)
+
+		// An older mirror already synced the rename but kept the deleted branch as its default.
+		mirrorRepo.DefaultBranch = "master"
+		require.NoError(t, repo_model.UpdateRepositoryColsWithAutoTime(ctx, mirrorRepo, "default_branch"))
+		require.NoError(t, git.SetDefaultBranch(ctx, mirrorRepo, "master"))
+		require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
+		assert.Equal(t, "main", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).DefaultBranch)
+		gitDefault, err = git.GetDefaultBranch(ctx, mirrorRepo)
+		require.NoError(t, err)
+		assert.Equal(t, "main", gitDefault)
+
+		// Keep an existing default chosen locally even if it differs from upstream.
+		mirrorRepo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
+		require.NoError(t, repo_service.SetRepoDefaultBranch(ctx, mirrorRepo, "branch2"))
+		require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
+		assert.Equal(t, "branch2", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).DefaultBranch)
 	})
 }
