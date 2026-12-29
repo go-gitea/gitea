@@ -15,6 +15,10 @@ describe('Repo Find Files', () => {
 
     expect(strSubMatch('aabbcc', 'abc')).toEqual(['', 'a', 'a', 'b', 'b', 'c', 'c']);
     expect(strSubMatch('the/directory', 'hedir')).toEqual(['t', 'he', '/', 'dir', 'ectory']);
+
+    expect(strSubMatch('İstanbul.md', 'md')).toEqual(['İstanbul.', 'md']);
+    expect(strSubMatch('İstanbul.md', 'ist')).toEqual(['', 'İst', 'anbul.md']);
+    expect(strSubMatch('İş/README.md', 'readme')).toEqual(['İş/', 'README', '.md']);
   });
 
   test('calcMatchedWeight', () => {
@@ -30,5 +34,10 @@ describe('Repo Find Files', () => {
     res = filterRepoFilesWeighted(['we-got-result.dat', 'word.txt'], 'word');
     expect(res).toHaveLength(2);
     expect(res[0].matchResult).toEqual(['', 'word', '.txt']);
+
+    res = filterRepoFilesWeighted(['İstanbul.md'], 'md');
+    expect(res).toHaveLength(1);
+    expect(res[0].matchResult).toEqual(['İstanbul.', 'md']);
+    expect(res[0].matchResult.join('')).toBe('İstanbul.md');
   });
 });
