@@ -51,7 +51,6 @@ const onItemClick = (e: MouseEvent) => {
       'type-symlink': item.entryMode === 'symlink',
       'type-file': item.entryMode === 'blob' || item.entryMode === 'exec',
     }"
-    :title="item.entryName"
     :href="item.submoduleUrl ?? store.buildTreePathWebUrl(item.fullPath)"
     @click.stop="onItemClick"
   >
@@ -62,8 +61,8 @@ const onItemClick = (e: MouseEvent) => {
     <div class="item-content">
       <!-- eslint-disable-next-line vue/no-v-html -->
       <span class="tw-contents" v-html="(!collapsed && item.entryIconOpen) ? item.entryIconOpen : item.entryIcon"/>
-      <span class="gt-ellipsis">{{ item.entryName }}</span>
-      <span v-if="item.submoduleUrl?.startsWith('http')" class="tw-contents" :title="item.submoduleUrl"><SvgIcon name="octicon-link-external" :size="12"/></span>
+      <span class="gt-ellipsis" :title="item.entryName">{{ item.entryName }}</span>
+      <SvgIcon v-if="item.submoduleUrl?.startsWith('http')" name="octicon-link-external" :size="12" :data-tooltip-content="item.submoduleUrl"/>
     </div>
   </a>
 
