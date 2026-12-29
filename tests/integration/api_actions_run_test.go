@@ -467,7 +467,7 @@ func testAPIActionsForceCancelWorkflowRun(t *testing.T) {
 	assert.Equal(t, actions_model.StatusCancelling, cancellingTask.Status)
 
 	// the commit status describes the cancellation, not the job's pre-cancel state
-	statuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, commitSHA, db.ListOptionsAll)
+	statuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, commitSHA)
 	require.NoError(t, err)
 	require.Len(t, statuses, 1)
 	assert.Equal(t, "Canceling", statuses[0].Description)
@@ -486,7 +486,7 @@ func testAPIActionsForceCancelWorkflowRun(t *testing.T) {
 	assert.Equal(t, actions_model.StatusCancelled, gotRun.Status)
 
 	// the run is done, so its commit status must be final instead of pending
-	statuses, err = git_model.GetLatestCommitStatus(t.Context(), repo.ID, commitSHA, db.ListOptionsAll)
+	statuses, err = git_model.GetLatestCommitStatus(t.Context(), repo.ID, commitSHA)
 	require.NoError(t, err)
 	require.Len(t, statuses, 1)
 	assert.Equal(t, commitstatus.CommitStatusFailure, statuses[0].State)

@@ -287,7 +287,7 @@ func createWorkflowCommitStatus(ctx context.Context, repo *repo_model.Repository
 	// in-flight workflows at upgrade time.
 	legacyHash := git_model.HashCommitStatusContext(ctxName)
 
-	statuses, err := git_model.GetLatestCommitStatus(ctx, repo.ID, commitID, db.ListOptionsAll)
+	statuses, err := git_model.GetLatestCommitStatus(ctx, repo.ID, commitID)
 	if err != nil {
 		return fmt.Errorf("GetLatestCommitStatus: %w", err)
 	}

@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
-	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
@@ -160,7 +159,7 @@ func GetPullRequestCommitStatusState(ctx context.Context, pr *issues_model.PullR
 
 // GetLatestPullCommitStatuses returns a pull request head commit's latest statuses without workflow_dispatch runs', which don't count for pull requests
 func GetLatestPullCommitStatuses(ctx context.Context, repoID int64, sha string) ([]*git_model.CommitStatus, error) {
-	statuses, err := git_model.GetLatestCommitStatus(ctx, repoID, sha, db.ListOptionsAll)
+	statuses, err := git_model.GetLatestCommitStatus(ctx, repoID, sha)
 	return slices.DeleteFunc(statuses, func(status *git_model.CommitStatus) bool {
 		return status.CreatorID == user_model.ActionsUserID && strings.HasSuffix(status.Context, " (workflow_dispatch)")
 	}), err

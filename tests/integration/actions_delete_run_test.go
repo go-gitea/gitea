@@ -14,7 +14,6 @@ import (
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
-	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -132,7 +131,7 @@ jobs:
 		req = NewRequest(t, "POST", fmt.Sprintf("/%s/%s/actions/runs/%d/delete", user2.Name, apiRepo.Name, runID))
 		session.MakeRequest(t, req, http.StatusOK)
 
-		statuses, err := git_model.GetLatestCommitStatus(t.Context(), apiRepo.ID, commitID, db.ListOptionsAll)
+		statuses, err := git_model.GetLatestCommitStatus(t.Context(), apiRepo.ID, commitID)
 		assert.NoError(t, err)
 		assert.Len(t, statuses, 3)
 		for _, status := range statuses {

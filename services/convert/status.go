@@ -7,10 +7,12 @@ import (
 	"context"
 	"net/url"
 
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 )
 
 // ToCommitStatus converts git_model.CommitStatus to api.CommitStatus
@@ -42,22 +44,20 @@ func ToCommitStatuses(ctx context.Context, statuses []*git_model.CommitStatus) [
 	return apiStatuses
 }
 
-// ToCombinedStatus converts List of CommitStatus to a CombinedStatus
-func ToCombinedStatus(ctx context.Context, commitID string, statuses []*git_model.CommitStatus, repo *api.Repository) *api.CombinedStatus {
+// ToCombinedStatus combines all statuses of a commit, listOptions only limits the ones it lists
+func ToCombinedStatus(ctx context.Context, commitID string, statuses []*git_model.CommitStatus, listOptions db.ListOptions, repo *api.Repository) *api.CombinedStatus {
 	status := api.CombinedStatus{
+		State:      commitstatus.CommitStatusPending,
 		SHA:        commitID,
 		TotalCount: len(statuses),
+		Statuses:   ToCommitStatuses(ctx, util.PaginateSlice(statuses, listOptions.Page, listOptions.PageSize)),
 		Repository: repo,
 		CommitURL:  repo.URL + "/commits/" + url.PathEscape(commitID),
 		URL:        repo.URL + "/commits/" + url.PathEscape(commitID) + "/status",
 	}
 
-	combinedStatus := git_model.CalcCommitStatus(statuses)
-	if combinedStatus != nil {
-		status.Statuses = ToCommitStatuses(ctx, statuses)
+	if combinedStatus := git_model.CalcCommitStatus(statuses); combinedStatus != nil {
 		status.State = combinedStatus.State
-	} else {
-		status.State = commitstatus.CommitStatusPending
 	}
 	return &status
 }

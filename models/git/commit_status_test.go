@@ -54,21 +54,14 @@ func TestGetCommitStatuses(t *testing.T) {
 		assert.Empty(t, statuses)
 	})
 
-	t.Run("GetCountLatestCommitStatus", func(t *testing.T) {
-		commitStatuses, err := git_model.GetLatestCommitStatus(t.Context(), repo1.ID, sha1, db.ListOptions{
-			Page:     1,
-			PageSize: 2,
-		})
+	t.Run("GetLatestCommitStatus", func(t *testing.T) {
+		commitStatuses, err := git_model.GetLatestCommitStatus(t.Context(), repo1.ID, sha1)
 		assert.NoError(t, err)
-		assert.Len(t, commitStatuses, 2)
-		assert.Equal(t, commitstatus.CommitStatusFailure, commitStatuses[0].State)
-		assert.Equal(t, "ci/awesomeness", commitStatuses[0].Context)
-		assert.Equal(t, commitstatus.CommitStatusError, commitStatuses[1].State)
-		assert.Equal(t, "deploy/awesomeness", commitStatuses[1].Context)
-
-		count, err := git_model.CountLatestCommitStatus(t.Context(), repo1.ID, sha1)
-		assert.NoError(t, err)
-		assert.EqualValues(t, 3, count)
+		var indexes []int64
+		for _, status := range commitStatuses {
+			indexes = append(indexes, status.Index)
+		}
+		assert.Equal(t, []int64{3, 4, 5}, indexes)
 	})
 
 	t.Run("GetLatestCommitStatusForRepoCommitIDs", func(t *testing.T) {

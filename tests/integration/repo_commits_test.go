@@ -239,6 +239,23 @@ func TestRepoCommitsWithStatus(t *testing.T) {
 		assert.NotEmpty(t, statuses)
 		assert.NotEmpty(t, status.Statuses)
 	})
+	t.Run("CombinedPaging", func(t *testing.T) {
+		_ = db.TruncateBeans(t.Context(), &git_model.CommitStatus{})
+		doAPICreateCommitStatusTest(ctx, "master", commitstatus.CommitStatusSuccess, "first")(t)
+		doAPICreateCommitStatusTest(ctx, "master", commitstatus.CommitStatusFailure, "second")(t)
+		var contexts []string
+		for page := range 3 {
+			resp := MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/user2/repo1/commits/master/status?limit=1&page=%d", page+1), http.StatusOK)
+			status := DecodeJSON(t, resp, &api.CombinedStatus{})
+			assert.Equal(t, commitstatus.CommitStatusFailure, status.State)
+			assert.Equal(t, 2, status.TotalCount)
+			assert.Equal(t, "2", resp.Header().Get("X-Total-Count"))
+			for _, listed := range status.Statuses {
+				contexts = append(contexts, listed.Context)
+			}
+		}
+		assert.Equal(t, []string{"first", "second"}, contexts)
+	})
 	t.Run("TokenScopes", func(t *testing.T) {
 		commitIDs := map[string]string{"repo1": "65f1bf27bc3bf70f64657658635e66094edbcb4d", "repo2": "1032bbf17fbc0d9c95bb5418dabe8f8c99278700"}
 		for _, test := range []struct {
