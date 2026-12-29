@@ -6,46 +6,22 @@ package setting
 // Avatar settings
 
 var (
-	Avatar = struct {
-		Storage *Storage `ini:"-"`
-
-		// Max Width and Height of uploaded avatars.
-		// This is to limit the amount of RAM used when resizing the image.
-		MaxWidth  int `ini:"AVATAR_MAX_WIDTH"`
-		MaxHeight int `ini:"AVATAR_MAX_HEIGHT"`
-
-		// The multiplication factor for rendered avatar images.
-		// Larger values result in finer rendering on HiDPI devices.
-		RenderedSizeFactor int `ini:"AVATAR_RENDERED_SIZE_FACTOR"`
-
-		// Maximum allowed file size for uploaded avatars.
-		// This is to limit the amount of RAM used when resizing the image.
-		MaxFileSize int64 `ini:"AVATAR_MAX_FILE_SIZE"`
-
-		// If the uploaded file is not larger than this byte size, the image will be used as is, without resizing/converting.
-		MaxOriginSize int64 `ini:"AVATAR_MAX_ORIGIN_SIZE"`
-	}{
-		MaxWidth:           4096,
-		MaxHeight:          4096,
-		MaxFileSize:        1048576,
-		MaxOriginSize:      262144,
-		RenderedSizeFactor: 2,
-	}
+	Avatar = withDefaults(struct {
+		Storage            *Storage `ini:"-"`
+		MaxWidth           int      `ini:"AVATAR_MAX_WIDTH"`
+		MaxHeight          int      `ini:"AVATAR_MAX_HEIGHT"`
+		RenderedSizeFactor int      `ini:"AVATAR_RENDERED_SIZE_FACTOR"`
+		MaxFileSize        int64    `ini:"AVATAR_MAX_FILE_SIZE"`
+		MaxOriginSize      int64    `ini:"AVATAR_MAX_ORIGIN_SIZE"`
+	}{}, "picture")
 
 	GravatarSource string
 
-	RepoAvatar = struct {
-		Storage *Storage `ini:"-"`
-
-		// How Gitea deals with missing repository avatars
-		// none = no avatar will be displayed; random = random avatar will be displayed; image = default image will be used
-		Fallback string `ini:"REPOSITORY_AVATAR_FALLBACK" enum:"none,random,image"`
-
-		// Image URL for the "image" fallback, used as-is, defaults to Gitea's builtin repository avatar
-		FallbackImage string `ini:"REPOSITORY_AVATAR_FALLBACK_IMAGE" example:""`
-	}{
-		Fallback: "none",
-	}
+	RepoAvatar = withDefaults(struct {
+		Storage       *Storage `ini:"-"`
+		Fallback      string   `ini:"REPOSITORY_AVATAR_FALLBACK" enum:"none,random,image"`
+		FallbackImage string   `ini:"REPOSITORY_AVATAR_FALLBACK_IMAGE"`
+	}{}, "picture")
 )
 
 var defaultAvatar = Avatar
@@ -53,12 +29,10 @@ var defaultAvatar = Avatar
 func loadAvatarsFrom(rootCfg ConfigProvider) error {
 	Avatar = defaultAvatar
 	mustMapSetting(rootCfg, "picture", &Avatar)
-	opts := struct {
-		AvatarUploadPath string `example:"avatars"`
-
-		// "gravatar", "libravatar", or any other Gravatar-compatible source, like: https://cn.gravatar.com/avatar/
-		GravatarSource string
-	}{GravatarSource: "gravatar"}
+	opts := withDefaults(struct {
+		AvatarUploadPath string
+		GravatarSource   string
+	}{}, "picture")
 	mustMapSetting(rootCfg, "picture", &opts)
 
 	avatarSec := rootCfg.Section("avatar")
@@ -81,12 +55,7 @@ func loadAvatarsFrom(rootCfg ConfigProvider) error {
 	}
 
 	declareOptionsOf(rootCfg.Section("picture"), &struct {
-		// Deprecated, see Web UI Admin Panel -> Config -> Settings
-		DisableGravatar bool `ini:"DISABLE_GRAVATAR"`
-
-		// Federated avatar lookup uses DNS to discover avatar associated
-		// with emails, see https://www.libravatar.org
-		// Deprecated, see Web UI Admin Panel -> Config -> Settings
+		DisableGravatar       bool `ini:"DISABLE_GRAVATAR"`
 		EnableFederatedAvatar bool `ini:"ENABLE_FEDERATED_AVATAR"`
 	}{DisableGravatar: true}) // read by PictureStruct
 	deprecatedSettingDB(rootCfg, "picture", "DISABLE_GRAVATAR")
@@ -102,7 +71,7 @@ func loadRepoAvatarFrom(rootCfg ConfigProvider) error {
 	RepoAvatar.FallbackImage = AppSubURL + "/assets/img/repo_default.png"
 	mustMapSetting(rootCfg, "picture", &RepoAvatar)
 	var opts struct {
-		UploadPath string `ini:"REPOSITORY_AVATAR_UPLOAD_PATH" example:"repo-avatars"`
+		UploadPath string `ini:"REPOSITORY_AVATAR_UPLOAD_PATH"`
 	}
 	mustMapSetting(rootCfg, "picture", &opts)
 

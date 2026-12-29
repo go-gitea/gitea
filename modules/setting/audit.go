@@ -17,19 +17,10 @@ const (
 	AuditRecordOutputDatabase AuditRecordOutput = "database"
 )
 
-var Audit = struct {
-	// Where security relevant events are recorded: "disabled" or "database".
-	// With "database" the events are shown in the admin, organization, repository
-	// and user settings.
-	RecordOutput AuditRecordOutput `ini:"RECORD_OUTPUT"`
-
-	// Days to keep recorded events, 0 keeps them forever. Pruning is done by the
-	// "cron.delete_old_audit_events" task.
-	RetentionDays int64 `ini:"RETENTION_DAYS"`
-}{
-	RecordOutput:  AuditRecordOutputDisabled,
-	RetentionDays: 30,
-}
+var Audit = withDefaults(struct {
+	RecordOutput  AuditRecordOutput `ini:"RECORD_OUTPUT"`
+	RetentionDays int64             `ini:"RETENTION_DAYS"`
+}{}, "audit")
 
 var defaultAudit = Audit
 

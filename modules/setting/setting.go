@@ -171,22 +171,14 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 }
 
 type rootOptions struct {
-	// App name that shows in every page title
-	AppName string
-
-	// RUN_USER will automatically detect the current user - but you can set it here change it if you run locally
-	RunUser string
-
-	// Application run mode, affects performance and debugging: "dev" or "prod"
-	// Mode "dev" makes Gitea easier to develop and debug, values other than "dev" are treated as "prod" which is for production use.
-	RunMode string
-
-	// The working directory, see the comment of AppWorkPath above
+	AppName  string
+	RunUser  string
+	RunMode  string
 	WorkPath string // see InitWorkPathAndCfgProvider
 }
 
 func loadRunModeFrom(rootCfg ConfigProvider) {
-	opts := rootOptions{AppName: "Gitea: Git with a cup of tea", RunMode: "prod"}
+	opts := withDefaults(rootOptions{}, "")
 	mustMapSetting(rootCfg, "", &opts)
 	AppName = opts.AppName
 

@@ -10,28 +10,13 @@ import (
 )
 
 // Mirror settings
-var Mirror = struct {
-	// Enables the mirror functionality. Set to **false** to disable all mirrors. Pre-existing mirrors remain valid but won't be updated; may be converted to regular repo.
-	Enabled bool
-
-	// Disable the creation of **new** pull mirrors. Pre-existing mirrors remain valid. Will be ignored if `mirror.ENABLED` is `false`.
-	DisableNewPull bool
-
-	// Disable the creation of **new** push mirrors. Pre-existing mirrors remain valid. Will be ignored if `mirror.ENABLED` is `false`.
-	DisableNewPush bool
-
-	// Default interval as a duration between each check
+var Mirror = withDefaults(struct {
+	Enabled         bool
+	DisableNewPull  bool
+	DisableNewPush  bool
 	DefaultInterval time.Duration
-
-	// Min interval as a duration must be > 1m
-	MinInterval time.Duration
-}{
-	Enabled:         true,
-	DisableNewPull:  false,
-	DisableNewPush:  false,
-	MinInterval:     10 * time.Minute,
-	DefaultInterval: 8 * time.Hour,
-}
+	MinInterval     time.Duration
+}{}, "mirror")
 
 var defaultMirror = Mirror
 

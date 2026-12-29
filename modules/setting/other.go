@@ -4,29 +4,14 @@
 package setting
 
 type OtherConfig struct {
-	// Show version information about Gitea and Go in the footer
-	ShowFooterVersion bool
-
-	// Show template execution time in the footer
+	ShowFooterVersion          bool
 	ShowFooterTemplateLoadTime bool
-
-	// Show the "powered by" text in the footer
-	ShowFooterPoweredBy bool
-
-	// Generate sitemap.
-	EnableSitemap bool
-
-	// Enable/Disable RSS/Atom feed
-	EnableFeed bool
+	ShowFooterPoweredBy        bool
+	EnableSitemap              bool
+	EnableFeed                 bool
 }
 
-var Other = OtherConfig{
-	ShowFooterVersion:          true,
-	ShowFooterTemplateLoadTime: true,
-	ShowFooterPoweredBy:        true,
-	EnableSitemap:              true,
-	EnableFeed:                 true,
-}
+var Other = withDefaults(OtherConfig{}, "other")
 
 var defaultOther = Other
 

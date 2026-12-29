@@ -21,87 +21,49 @@ import (
 )
 
 func registerDeleteInactiveUsers() {
-	RegisterTaskFatal("delete_inactive_accounts", &OlderThanConfig{
-		BaseConfig: BaseConfig{
-			Enabled:    false,
-			RunAtStart: false,
-			Schedule:   "@annually",
-		},
-		OlderThan: time.Minute * time.Duration(setting.Service.ActiveCodeLives),
-	}, func(ctx context.Context, doer *user_model.User, config *OlderThanConfig) error {
+	RegisterTaskFatal("delete_inactive_accounts", &OlderThanConfig{OlderThan: time.Minute * time.Duration(setting.Service.ActiveCodeLives)}, func(ctx context.Context, doer *user_model.User, config *OlderThanConfig) error {
 		return user_service.DeleteInactiveUsers(audit.WithDoer(ctx, doer), config.OlderThan)
 	})
 }
 
 func registerRewriteAllPublicKeys() {
-	RegisterTaskFatal("resync_all_sshkeys", &BaseConfig{
-		Enabled:    false,
-		RunAtStart: false,
-		Schedule:   "@every 72h",
-	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+	RegisterTaskFatal("resync_all_sshkeys", &BaseConfig{}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 		return asymkey_service.RewriteAllPublicKeys(ctx)
 	})
 }
 
 func registerRewriteAllPrincipalKeys() {
-	RegisterTaskFatal("resync_all_sshprincipals", &BaseConfig{
-		Enabled:    false,
-		RunAtStart: false,
-		Schedule:   "@every 72h",
-	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+	RegisterTaskFatal("resync_all_sshprincipals", &BaseConfig{}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 		return asymkey_service.RewriteAllPrincipalKeys(ctx)
 	})
 }
 
 func registerRepositoryUpdateHook() {
-	RegisterTaskFatal("resync_all_hooks", &BaseConfig{
-		Enabled:    false,
-		RunAtStart: false,
-		Schedule:   "@every 72h",
-	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+	RegisterTaskFatal("resync_all_hooks", &BaseConfig{}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 		return repo_service.SyncRepositoryHooks(ctx)
 	})
 }
 
 func registerReinitMissingRepositories() {
-	RegisterTaskFatal("reinit_missing_repos", &BaseConfig{
-		Enabled:    false,
-		RunAtStart: false,
-		Schedule:   "@every 72h",
-	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+	RegisterTaskFatal("reinit_missing_repos", &BaseConfig{}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 		return repo_service.ReinitMissingRepositories(ctx)
 	})
 }
 
 func registerDeleteMissingRepositories() {
-	RegisterTaskFatal("delete_missing_repos", &BaseConfig{
-		Enabled:    false,
-		RunAtStart: false,
-		Schedule:   "@every 72h",
-	}, func(ctx context.Context, user *user_model.User, _ *BaseConfig) error {
+	RegisterTaskFatal("delete_missing_repos", &BaseConfig{}, func(ctx context.Context, user *user_model.User, _ *BaseConfig) error {
 		return repo_service.DeleteMissingRepositories(ctx, user)
 	})
 }
 
 func registerRemoveRandomAvatars() {
-	RegisterTaskFatal("delete_generated_repository_avatars", &BaseConfig{
-		Enabled:    false,
-		RunAtStart: false,
-		Schedule:   "@every 72h",
-	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+	RegisterTaskFatal("delete_generated_repository_avatars", &BaseConfig{}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 		return repo_service.RemoveRandomAvatars(ctx)
 	})
 }
 
 func registerDeleteOldActions() {
-	RegisterTaskFatal("delete_old_actions", &OlderThanConfig{
-		BaseConfig: BaseConfig{
-			Enabled:    false,
-			RunAtStart: false,
-			Schedule:   "@every 168h",
-		},
-		OlderThan: 365 * 24 * time.Hour,
-	}, func(ctx context.Context, _ *user_model.User, config *OlderThanConfig) error {
+	RegisterTaskFatal("delete_old_actions", &OlderThanConfig{}, func(ctx context.Context, _ *user_model.User, config *OlderThanConfig) error {
 		return activities_model.DeleteOldActions(ctx, config.OlderThan)
 	})
 }
@@ -111,14 +73,7 @@ func registerDeleteOldAuditEvents() {
 		return
 	}
 
-	RegisterTaskFatal("delete_old_audit_events", &OlderThanConfig{
-		BaseConfig: BaseConfig{
-			Enabled:    true,
-			RunAtStart: false,
-			Schedule:   "@every 24h",
-		},
-		OlderThan: setting.AuditRetentionPeriod(),
-	}, func(ctx context.Context, _ *user_model.User, config *OlderThanConfig) error {
+	RegisterTaskFatal("delete_old_audit_events", &OlderThanConfig{OlderThan: setting.AuditRetentionPeriod()}, func(ctx context.Context, _ *user_model.User, config *OlderThanConfig) error {
 		return audit_model.DeleteOldEvents(ctx, config.OlderThan)
 	})
 }
@@ -128,27 +83,13 @@ func registerUpdateGiteaChecker() {
 		BaseConfig
 		HTTPEndpoint string `ini:"HTTP_ENDPOINT"`
 	}
-	RegisterTaskFatal("update_checker", &UpdateCheckerConfig{
-		BaseConfig: BaseConfig{
-			Enabled:    true,
-			RunAtStart: false,
-			Schedule:   "@every 168h",
-		},
-		HTTPEndpoint: "https://dl.gitea.com/gitea/version.json",
-	}, func(ctx context.Context, _ *user_model.User, config *UpdateCheckerConfig) error {
+	RegisterTaskFatal("update_checker", &UpdateCheckerConfig{}, func(ctx context.Context, _ *user_model.User, config *UpdateCheckerConfig) error {
 		return updatechecker.GiteaUpdateChecker(config.HTTPEndpoint)
 	})
 }
 
 func registerDeleteOldSystemNotices() {
-	RegisterTaskFatal("delete_old_system_notices", &OlderThanConfig{
-		BaseConfig: BaseConfig{
-			Enabled:    false,
-			RunAtStart: false,
-			Schedule:   "@every 168h",
-		},
-		OlderThan: 365 * 24 * time.Hour,
-	}, func(ctx context.Context, _ *user_model.User, config *OlderThanConfig) error {
+	RegisterTaskFatal("delete_old_system_notices", &OlderThanConfig{}, func(ctx context.Context, _ *user_model.User, config *OlderThanConfig) error {
 		return system.DeleteOldSystemNotices(ctx, config.OlderThan)
 	})
 }
@@ -156,16 +97,12 @@ func registerDeleteOldSystemNotices() {
 type GCLFSConfig struct {
 	BaseConfig
 
-	// Only attempt to garbage collect LFSMetaObjects older than this
 	OlderThan time.Duration
 
-	// Only attempt to garbage collect LFSMetaObjects that have not been attempted to be garbage collected for this long
 	LastUpdatedMoreThanAgo time.Duration
 
-	// Minimum number of stale LFSMetaObjects to check per repo. Set to `0` to always check all.
 	NumberToCheckPerRepo int64
 
-	// Check at least this proportion of LFSMetaObjects per repo. (This may cause all stale LFSMetaObjects to be checked.)
 	ProportionToCheckPerRepo float64
 }
 
@@ -174,27 +111,7 @@ func registerGCLFS() {
 		return
 	}
 
-	RegisterTaskFatal("gc_lfs", &GCLFSConfig{
-		BaseConfig: BaseConfig{
-			Enabled:    false,
-			RunAtStart: false,
-			Schedule:   "@every 24h",
-		},
-		// Only attempt to garbage collect lfs meta objects older than a week as the order of git lfs upload
-		// and git object upload is not necessarily guaranteed. It's possible to imagine a situation whereby
-		// an LFS object is uploaded but the git branch is not uploaded immediately, or there are some rapid
-		// changes in new branches that might lead to lfs objects becoming temporarily unassociated with git
-		// objects.
-		//
-		// It is likely that a week is potentially excessive but it should definitely be enough that any
-		// unassociated LFS object is genuinely unassociated.
-		OlderThan: 24 * time.Hour * 7,
-
-		// Only GC things that haven't been looked at in the past 3 days
-		LastUpdatedMoreThanAgo:   24 * time.Hour * 3,
-		NumberToCheckPerRepo:     100,
-		ProportionToCheckPerRepo: 0.6,
-	}, func(ctx context.Context, _ *user_model.User, config *GCLFSConfig) error {
+	RegisterTaskFatal("gc_lfs", &GCLFSConfig{}, func(ctx context.Context, _ *user_model.User, config *GCLFSConfig) error {
 		return repo_service.GarbageCollectLFSMetaObjects(ctx, repo_service.GarbageCollectLFSMetaObjectsOptions{
 			AutoFix:                 true,
 			OlderThan:               time.Now().Add(-config.OlderThan),
@@ -204,11 +121,7 @@ func registerGCLFS() {
 }
 
 func registerRebuildIssueIndexer() {
-	RegisterTaskFatal("rebuild_issue_indexer", &BaseConfig{
-		Enabled:    false,
-		RunAtStart: false,
-		Schedule:   "@annually",
-	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+	RegisterTaskFatal("rebuild_issue_indexer", &BaseConfig{}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 		return issue_indexer.PopulateIssueIndexer(ctx)
 	})
 }

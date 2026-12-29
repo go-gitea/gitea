@@ -51,7 +51,7 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) {
 	}
 	var options []option
 	for tpField, field := range val.Fields() {
-		name := util.IfZero(tpField.Tag.Get("ini"), strings.ToUpper(util.ToSnakeCase(tpField.Name)))
+		name := optionNameOf(tpField)
 		if name == "-" || !field.CanSet() {
 			continue
 		}
@@ -70,7 +70,7 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) {
 			panic(fmt.Sprintf("[%s].%s: %v %s", s.name, name, err, field.Type())) // a mistake in the code, not in app.ini
 		}
 		def, hasDefault := formatConfigValue(field)
-		s.cfg.registerOption(s.name, name, &DeclaredOption{Section: s.name, Key: name, Default: def, Struct: val.Type(), Field: tpField})
+		s.cfg.registerOption(s.name, name, &DeclaredOption{Section: s.name, Key: name, Default: def})
 		if hasDefault && key.String() == "" && field.Kind() != reflect.Slice {
 			key.setReferenceDefault(def) // the options can refer to each other in any order
 		}

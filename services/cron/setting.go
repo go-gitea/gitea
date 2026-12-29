@@ -30,7 +30,6 @@ type BaseConfig struct {
 type OlderThanConfig struct {
 	BaseConfig
 
-	// Only what is older than this is processed
 	OlderThan time.Duration
 }
 
@@ -38,8 +37,6 @@ type OlderThanConfig struct {
 type UpdateExistingConfig struct {
 	BaseConfig
 
-	// Create new users, update existing user data and disable users that are not in external source anymore (default)
-	//   or only create new users if UPDATE_EXISTING is set to false
 	UpdateExisting bool
 }
 
@@ -47,13 +44,8 @@ type UpdateExistingConfig struct {
 type CleanupHookTaskConfig struct {
 	BaseConfig
 
-	// OlderThan or PerWebhook. How the records are removed, either by age (i.e. how long ago hook_task record was delivered) or by the number to keep per webhook (i.e. keep most recent x deliveries per webhook).
-	CleanupType string
-
-	// If CLEANUP_TYPE is set to OlderThan, then any delivered hook_task records older than this expression will be deleted.
-	OlderThan time.Duration
-
-	// If CLEANUP_TYPE is set to PerWebhook, this is number of hook_task records to keep for a webhook (i.e. keep the most recent x deliveries).
+	CleanupType  string
+	OlderThan    time.Duration
 	NumberToKeep int
 }
 

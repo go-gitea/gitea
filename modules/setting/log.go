@@ -17,56 +17,22 @@ import (
 )
 
 type LogGlobalConfig struct {
-	// Root path for the log files - defaults to "{AppWorkPath}/log"
-	RootPath string `example:""`
-
-	// Either "console", "file" or "conn"
-	// Use comma to separate multiple modes, e.g. "console, file"
-	Mode string
-
-	// Either "Trace", "Debug", "Info", "Warn", "Error" or "None"
-	Level log.Level
-
-	// Print Stacktrace with logs (rarely helpful, do not set) Either "Trace", "Debug", "Info", "Warn", "Error" or "None"
+	RootPath           string
+	Mode               string
+	Level              log.Level
 	StacktraceLogLevel log.Level `ini:"STACKTRACE_LEVEL"`
-
-	// Buffer length of the channel, keep it as it is if you don't know what it is.
-	BufferLen int
-
-	// Collect SSH logs (Creates log from ssh git request)
-	EnableSSHLog bool
-
-	// Print request id which parsed from request headers in access log, when access log is enabled.
-	// * E.g:
-	// * In request Header:         X-Request-ID: test-id-123
-	// * Configuration in app.ini:  REQUEST_ID_HEADERS = X-Request-ID
-	// * Print in log:              127.0.0.1:58384 - - [14/Feb/2023:16:33:51 +0800] "test-id-123"
-	//
-	// If you configure more than one in the .ini file, it will match in the order of configuration,
-	// and the first match will be finally printed in the log.
-	// * E.g:
-	// * In request Header:         X-Trace-ID: trace-id-1q2w3e4r
-	// * Configuration in app.ini:  REQUEST_ID_HEADERS = X-Request-ID, X-Trace-ID, X-Req-ID
-	// * Print in log:              127.0.0.1:58384 - - [14/Feb/2023:16:33:51 +0800] "trace-id-1q2w3e4r"
-	RequestIDHeaders []string
-
-	// Sets the template used to create the access log.
-	AccessLogTemplate string
+	BufferLen          int
+	EnableSSHLog       bool
+	RequestIDHeaders   []string
+	AccessLogTemplate  string
 }
 
 var Log LogGlobalConfig
 
-const accessLogTemplateDefault = `{{.Ctx.RemoteHost}} - {{.Identity}} {{.Start.Format "[02/Jan/2006:15:04:05 -0700]" }} "{{.Ctx.Req.Method}} {{.Ctx.Req.URL.RequestURI}} {{.Ctx.Req.Proto}}" {{.ResponseWriter.Status}} {{.ResponseWriter.Size}} "{{.Ctx.Req.Referer}}" "{{.Ctx.Req.UserAgent}}"`
-
 func loadLogGlobalFrom(rootCfg ConfigProvider) {
-	Log = LogGlobalConfig{
-		RootPath:           filepath.Join(AppWorkPath, "log"),
-		Mode:               "console",
-		Level:              log.INFO,
-		StacktraceLogLevel: log.NONE,
-		BufferLen:          10000,
-		AccessLogTemplate:  accessLogTemplateDefault,
-	}
+	Log = withDefaults(LogGlobalConfig{
+		RootPath: filepath.Join(AppWorkPath, "log"),
+	}, "log")
 	mustMapSetting(rootCfg, "log", &Log)
 	if !filepath.IsAbs(Log.RootPath) {
 		Log.RootPath = filepath.Join(AppWorkPath, Log.RootPath)
@@ -139,68 +105,32 @@ func LogPrepareFilenameForWriter(fileName string) string {
 }
 
 type logWriterOptions struct {
-	// Defaults to the LEVEL of [log]
-	Level log.Level `example:""`
-
-	// Defaults to the STACKTRACE_LEVEL of [log]
-	StacktraceLevel log.Level `example:""`
-	Prefix          string
-
-	// Only write messages which match this regular expression
-	Expression string
-	Flags      string
-	Stderr     bool
-	Colorize   optional.Option[bool]
-
-	// Set the file_name for the logger. If this is a relative path this will be relative to ROOT_PATH
-	FileName string `example:""`
-
-	// This enables automated log rotate(switch of following options)
-	LogRotate bool
-
-	// Max size shift of a single file, 28 means 1 << 28, 256MB
-	MaxSizeShift int
-
-	// Segment log daily
-	DailyRotate bool
-
-	// delete the log file after n days
-	MaxDays int
-
-	// compress logs with gzip
-	Compress bool
-
-	// compression level see godoc for compress/gzip
+	Level            log.Level
+	StacktraceLevel  log.Level
+	Prefix           string
+	Expression       string
+	Flags            string
+	Stderr           bool
+	Colorize         optional.Option[bool]
+	FileName         string
+	LogRotate        bool
+	MaxSizeShift     int
+	DailyRotate      bool
+	MaxDays          int
+	Compress         bool
 	CompressionLevel int
-
-	// Reconnect host for every single message
-	ReconnectOnMsg bool
-
-	// Try to reconnect when connection is lost
-	Reconnect bool
-
-	// Either "tcp", "unix" or "udp"
-	Protocol string `enum:"tcp,unix,udp"`
-
-	// Host address
-	Addr string
+	ReconnectOnMsg   bool
+	Reconnect        bool
+	Protocol         string `enum:"tcp,unix,udp"`
+	Addr             string
 }
 
 func defaultLogWriterOptions() logWriterOptions {
-	return logWriterOptions{
-		Level:            Log.Level,
-		StacktraceLevel:  Log.StacktraceLogLevel,
-		Flags:            "stdflags",
-		FileName:         "gitea.log",
-		LogRotate:        true,
-		MaxSizeShift:     28,
-		DailyRotate:      true,
-		MaxDays:          7,
-		Compress:         true,
-		CompressionLevel: -1,
-		Protocol:         "tcp",
-		Addr:             ":7020",
-	}
+	return withDefaults(logWriterOptions{
+		Level:           Log.Level,
+		StacktraceLevel: Log.StacktraceLogLevel,
+		FileName:        "gitea.log",
+	}, "log.%(WriterMode)", "log.console", "log.file", "log.conn")
 }
 
 func loadLogModeByName(rootCfg ConfigProvider, loggerName, modeName string) (writerName, writerType string, writerMode log.WriterMode, err error) {

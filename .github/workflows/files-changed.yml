@@ -56,7 +56,6 @@ jobs:
               - "**/*.go"
               - "templates/**/*.tmpl"
               - "public/assets/emoji.json"
-              - "build/app.example.ini.tmpl"
               - "custom/conf/app.example.ini"
               - "go.mod"
               - "go.sum"

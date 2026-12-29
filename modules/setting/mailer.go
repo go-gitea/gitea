@@ -19,85 +19,35 @@ import (
 
 // Mailer represents mail service.
 type Mailer struct {
-	// Name of the mail service on the config page of the admin panel, defaults to APP_NAME
-	Name string `ini:"NAME" example:""` // only shown on the admin config page
-
-	// Prefix displayed before subject in mail
-	SubjectPrefix  string              `ini:"SUBJECT_PREFIX"`
-	OverrideHeader map[string][]string `ini:"-"`
-
-	// Mail server protocol. One of "smtp", "smtps", "smtp+starttls", "smtp+unix", "sendmail", "dummy".
-	// - sendmail: use the operating system's `sendmail` command instead of SMTP. This is common on Linux systems.
-	// - dummy: send email messages to the log as a testing phase.
-	// If your provider does not explicitly say which protocol it uses but does provide a port,
-	// you can set SMTP_PORT instead and this will be inferred.
-	// (Before 1.18, see the notice, this was controlled via MAILER_TYPE and IS_TLS_ENABLED.)
-	Protocol string `ini:"PROTOCOL" enum:"smtp,smtps,smtp+starttls,smtp+unix,sendmail,dummy"`
-
-	// Mail server address, e.g. smtp.gmail.com.
-	// For smtp+unix, this should be a path to a unix socket instead.
-	// (Before 1.18, see the notice, this was combined with SMTP_PORT as HOST.)
-	SMTPAddr string `ini:"SMTP_ADDR"`
-
-	// Mail server port. Common ports are:
-	//   25:  insecure SMTP
-	//   465: SMTP Secure
-	//   587: StartTLS
-	// If no protocol is specified, it will be inferred by this setting.
-	// (Before 1.18, this was combined with SMTP_ADDR as HOST.)
-	SMTPPort string `ini:"SMTP_PORT"`
-
-	// Enable HELO operation.
-	EnableHelo bool `ini:"ENABLE_HELO"`
-
-	// Custom hostname for HELO operation.
-	// If no value is provided, one is retrieved from system.
-	HeloHostname string `ini:"HELO_HOSTNAME"`
-
-	// If set to `true`, completely ignores server certificate validation errors.
-	// This option is unsafe. Consider adding the certificate to the system trust store instead.
-	ForceTrustServerCert bool `ini:"FORCE_TRUST_SERVER_CERT"`
+	Name                 string              `ini:"NAME"` // only shown on the admin config page
+	SubjectPrefix        string              `ini:"SUBJECT_PREFIX"`
+	OverrideHeader       map[string][]string `ini:"-"`
+	Protocol             string              `ini:"PROTOCOL" enum:"smtp,smtps,smtp+starttls,smtp+unix,sendmail,dummy"`
+	SMTPAddr             string              `ini:"SMTP_ADDR"`
+	SMTPPort             string              `ini:"SMTP_PORT"`
+	EnableHelo           bool                `ini:"ENABLE_HELO"`
+	HeloHostname         string              `ini:"HELO_HOSTNAME"`
+	ForceTrustServerCert bool                `ini:"FORCE_TRUST_SERVER_CERT"`
 
 	// Use client certificate in connection.
-	UseClientCert  bool   `ini:"USE_CLIENT_CERT"`
-	ClientCertFile string `ini:"CLIENT_CERT_FILE" example:"custom/mailer/cert.pem"`
-	ClientKeyFile  string `ini:"CLIENT_KEY_FILE" example:"custom/mailer/key.pem"`
-
-	// Mail from address, RFC 5322. This can be just an email address, or the `"Name" <email@example.com>` format
-	From string `ini:"FROM"`
-
-	// Sometimes it is helpful to use a different address on the envelope. Set this to use ENVELOPE_FROM as the from on the envelope. Set to `<>` to send an empty address.
-	EnvelopeFrom         string `ini:"ENVELOPE_FROM"`
-	OverrideEnvelopeFrom bool   `ini:"-"`
-	FromName             string `ini:"-"`
-	FromEmail            string `ini:"-"`
-
-	// If gitea sends mails on behave of users, it will just use the name also displayed in the WebUI. If you want e.g. `Mister X (by CodeIt) <gitea@codeit.net>`,
-	// set it to `{{ .DisplayName }} (by {{ .AppName }})`. Available Variables: `.DisplayName`, `.AppName` and `.Domain`.
+	UseClientCert                 bool               `ini:"USE_CLIENT_CERT"`
+	ClientCertFile                string             `ini:"CLIENT_CERT_FILE"`
+	ClientKeyFile                 string             `ini:"CLIENT_KEY_FILE"`
+	From                          string             `ini:"FROM"`
+	EnvelopeFrom                  string             `ini:"ENVELOPE_FROM"`
+	OverrideEnvelopeFrom          bool               `ini:"-"`
+	FromName                      string             `ini:"-"`
+	FromEmail                     string             `ini:"-"`
 	FromDisplayNameFormat         string             `ini:"FROM_DISPLAY_NAME_FORMAT"`
 	FromDisplayNameFormatTemplate *template.Template `ini:"-"`
-
-	// Mailer user name and password, if required by provider.
-	User string `ini:"USER"`
-
-	// Use PASSWD = `your password` for quoting if you use special characters in the password.
-	Passwd string `ini:"PASSWD"`
-
-	// Send mails only in plain text, without HTML alternative
-	SendAsPlainText bool `ini:"SEND_AS_PLAIN_TEXT"`
-
-	// Specify an alternative sendmail binary
-	SendmailPath string   `ini:"SENDMAIL_PATH"`
-	SendmailArgs []string `ini:"-"`
-
-	// Timeout for Sendmail
-	SendmailTimeout time.Duration `ini:"SENDMAIL_TIMEOUT" zero:"allowed"`
-
-	// convert \r\n to \n for Sendmail
-	SendmailConvertCRLF bool `ini:"SENDMAIL_CONVERT_CRLF"`
-
-	// convert links of attached images to inline images. Only for images hosted in this gitea instance.
-	EmbedAttachmentImages bool
+	User                          string             `ini:"USER"`
+	Passwd                        string             `ini:"PASSWD"`
+	SendAsPlainText               bool               `ini:"SEND_AS_PLAIN_TEXT"`
+	SendmailPath                  string             `ini:"SENDMAIL_PATH"`
+	SendmailArgs                  []string           `ini:"-"`
+	SendmailTimeout               time.Duration      `ini:"SENDMAIL_TIMEOUT" zero:"allowed"`
+	SendmailConvertCRLF           bool               `ini:"SENDMAIL_CONVERT_CRLF"`
+	EmbedAttachmentImages         bool
 }
 
 // MailService the global mailer
@@ -110,27 +60,15 @@ func loadMailsFrom(rootCfg ConfigProvider) {
 	loadIncomingEmailFrom(rootCfg)
 }
 
-const defaultFromDisplayNameFormat = "{{ .DisplayName }}"
-
 func loadMailerFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("mailer")
-	mailService := &Mailer{
-		Name:                  AppName,
-		EnableHelo:            true,
-		FromDisplayNameFormat: defaultFromDisplayNameFormat,
-		SendmailPath:          "sendmail",
-		SendmailTimeout:       5 * time.Minute,
-		SendmailConvertCRLF:   true,
-	}
+	mailService := new(withDefaults(Mailer{Name: AppName}, "mailer"))
 	var opts struct {
-		// Enable the mail service
 		Enabled bool
 	}
 	mustMapSetting(rootCfg, "mailer", &opts)
 	declareOptionsOf(sec, mailService)
 	declareOptionsOf(sec, &struct {
-		// Specify any extra sendmail arguments
-		// WARNING: if your sendmail program interprets options you should set this to "--" or terminate these args with "--"
 		SendmailArgs string
 	}{})
 	declareOptions(sec, "HOST")
@@ -237,14 +175,11 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		LogStartupProblem(1, log.ERROR, "no mailer.FROM provided, email system may not work.")
 	}
 
-	MailService.FromDisplayNameFormatTemplate, _ = template.New("mailFrom").Parse(defaultFromDisplayNameFormat)
-	if MailService.FromDisplayNameFormat != defaultFromDisplayNameFormat {
-		template, err := template.New("mailFrom").Parse(MailService.FromDisplayNameFormat)
-		if err != nil {
-			LogStartupProblem(1, log.ERROR, "mailer.FROM_DISPLAY_NAME_FORMAT is no valid template: %v", err)
-		} else {
-			MailService.FromDisplayNameFormatTemplate = template
-		}
+	var err error
+	MailService.FromDisplayNameFormatTemplate, err = template.New("mailFrom").Parse(MailService.FromDisplayNameFormat)
+	if err != nil {
+		LogStartupProblem(1, log.ERROR, "mailer.FROM_DISPLAY_NAME_FORMAT is no valid template: %v", err)
+		MailService.FromDisplayNameFormatTemplate = template.Must(template.New("mailFrom").Parse(withDefaults(Mailer{}, "mailer").FromDisplayNameFormat))
 	}
 
 	switch MailService.EnvelopeFrom {

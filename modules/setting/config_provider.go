@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"gitea.dev/modules/ini" //nolint:depguard // wrapper for this package
 	"gitea.dev/modules/log"
@@ -63,12 +62,10 @@ type ConfigFile interface {
 }
 
 type iniConfigProvider struct {
-	file string
-	ini  *ini.File
-
+	file            string
+	ini             *ini.File
 	loadedFromEmpty bool     // whether the file has not existed previously
 	reported        sync.Map // names of the options which have been reported as invalid
-	declaredCount   atomic.Int64
 	options         sync.Map // optionName => *DeclaredOption (or nil) of the options Gitea knows
 }
 

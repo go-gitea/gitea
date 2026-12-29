@@ -14,8 +14,6 @@ var DefaultUILocation = time.Local
 
 func loadTimeFrom(rootCfg ConfigProvider) {
 	var opts struct {
-		// Location the UI time display i.e. Asia/Shanghai
-		// Empty means server's location setting
 		DefaultUILocation string `ini:"DEFAULT_UI_LOCATION"`
 	}
 	mustMapSetting(rootCfg, "time", &opts)

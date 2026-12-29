@@ -12,92 +12,27 @@ import (
 	"gitea.dev/modules/log"
 )
 
-const (
-	// some of the values are from GitHub defaults
-	defaultMaxRerunAttempts       = 50
-	defaultMaxConcurrentTaskPicks = 16
-	defaultArtifactRetentionDays  = 90
-	defaultLogRetentionDays       = 365
-	defaultRunRetentionDays       = 400
-)
-
 // Actions settings
 var (
-	Actions = struct {
-		// Enable/Disable actions capabilities
-		Enabled    bool
-		LogStorage *Storage `ini:"-"` // how the created logs should be stored
-
-		// Default platform to get action plugins, `github` for `https://github.com`, `self` for the current Gitea instance.
-		DefaultActionsURL defaultActionsURL `ini:"DEFAULT_ACTIONS_URL"`
-
-		// Log compression type, `none` for no compression, `zstd` for zstd compression.
-		// Other compression types like `gzip` are NOT supported, since seekable stream is required for log view.
-		// It's always recommended to use compression when using local disk as log storage if CPU or memory is not a bottleneck.
-		// And for object storage services like S3, which is billed for requests, it would cause extra 2 times of get requests for each log view.
-		// But it will save storage space and network bandwidth, so it's still recommended to use compression.
-		LogCompression  logCompression `ini:"LOG_COMPRESSION"`
-		ArtifactStorage *Storage       `ini:"-"` // how the created artifacts should be stored
-
-		// Days to keep logs. Old logs will be deleted after this period. 0 means keep forever.
-		LogRetentionDays int64 `ini:"LOG_RETENTION_DAYS"`
-
-		// Days to keep artifacts. Old artifacts will be deleted after this period. 0 means keep forever.
-		// Changes only apply to newly uploaded artifacts, existing ones keep the expiry stored when they were uploaded.
-		// Workflows can request a shorter retention period, down to 1 day.
-		ArtifactRetentionDays int64 `ini:"ARTIFACT_RETENTION_DAYS"`
-
-		// Max artifact size in bytes that can be browsed or previewed in the web UI. Set to 0 to disable artifact previews, or -1 for no limit.
-		ArtifactPreviewMaxSize int64 `ini:"ARTIFACT_PREVIEW_MAX_SIZE"`
-
-		// Days to keep completed runs. Old runs and everything under them will be deleted after this period. 0 means keep forever.
-		RunRetentionDays int64 `ini:"RUN_RETENTION_DAYS"`
-
-		// Timeout to stop the task which have running status, but haven't been updated for a long time
-		ZombieTaskTimeout time.Duration `ini:"ZOMBIE_TASK_TIMEOUT" zero:"allowed"`
-
-		// Timeout to stop the tasks which have running status and continuous updates, but don't end for a long time
-		EndlessTaskTimeout time.Duration `ini:"ENDLESS_TASK_TIMEOUT" zero:"allowed"`
-
-		// Timeout to cancel the jobs which haven't started and haven't been updated for a long time
-		AbandonedJobTimeout time.Duration `ini:"ABANDONED_JOB_TIMEOUT" zero:"allowed"`
-
-		// Strings committers can place inside a commit message or PR title to skip executing the corresponding actions workflow
-		SkipWorkflowStrings []string `ini:"SKIP_WORKFLOW_STRINGS"`
-
-		// Comma-separated list of workflow directories, the first one to exist
-		// in a repo is used to find Actions workflow files
-		WorkflowDirs []string `ini:"WORKFLOW_DIRS"`
-
-		// Comma-separated list of scoped workflow directories in a source repository, the first one to exist is used.
-		// Files here are picked up only when the repo is registered as a scoped-workflow source; in any other repo they neither run repo-level nor scope-level.
-		// Must not overlap with WORKFLOW_DIRS. Leave empty so no directory is scanned; no scoped workflows are found or run.
-		ScopedWorkflowDirs []string `ini:"SCOPED_WORKFLOW_DIRS"`
-
-		// Maximum number of attempts a single workflow run can have.
-		MaxRerunAttempts int64 `ini:"MAX_RERUN_ATTEMPTS"`
-
-		// Maximum number of runners that may run the task-assignment query concurrently, per Gitea instance.
-		// Caps this instance's DB load when many runners poll at once; excess runners retry on their next poll.
-		// In a multi-instance deployment the cluster-wide limit is this value times the number of instances.
-		MaxConcurrentTaskPicks int `ini:"MAX_CONCURRENT_TASK_PICKS"`
-	}{
-		Enabled:                true,
-		DefaultActionsURL:      defaultActionsURLGitHub,
-		LogCompression:         "zstd",
-		SkipWorkflowStrings:    []string{"[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]"},
-		WorkflowDirs:           []string{".gitea/workflows", ".github/workflows"},
-		ScopedWorkflowDirs:     []string{".gitea/scoped_workflows"},
-		MaxRerunAttempts:       defaultMaxRerunAttempts,
-		MaxConcurrentTaskPicks: defaultMaxConcurrentTaskPicks,
-		ArtifactPreviewMaxSize: 10 * 1024 * 1024,
-		LogRetentionDays:       defaultLogRetentionDays,
-		ArtifactRetentionDays:  defaultArtifactRetentionDays,
-		RunRetentionDays:       defaultRunRetentionDays,
-		ZombieTaskTimeout:      10 * time.Minute,
-		EndlessTaskTimeout:     3 * time.Hour,
-		AbandonedJobTimeout:    24 * time.Hour,
-	}
+	Actions = withDefaults(struct {
+		Enabled                bool
+		LogStorage             *Storage          `ini:"-"` // how the created logs should be stored
+		DefaultActionsURL      defaultActionsURL `ini:"DEFAULT_ACTIONS_URL"`
+		LogCompression         logCompression    `ini:"LOG_COMPRESSION"`
+		ArtifactStorage        *Storage          `ini:"-"` // how the created artifacts should be stored
+		LogRetentionDays       int64             `ini:"LOG_RETENTION_DAYS"`
+		ArtifactRetentionDays  int64             `ini:"ARTIFACT_RETENTION_DAYS"`
+		ArtifactPreviewMaxSize int64             `ini:"ARTIFACT_PREVIEW_MAX_SIZE"`
+		RunRetentionDays       int64             `ini:"RUN_RETENTION_DAYS"`
+		ZombieTaskTimeout      time.Duration     `ini:"ZOMBIE_TASK_TIMEOUT" zero:"allowed"`
+		EndlessTaskTimeout     time.Duration     `ini:"ENDLESS_TASK_TIMEOUT" zero:"allowed"`
+		AbandonedJobTimeout    time.Duration     `ini:"ABANDONED_JOB_TIMEOUT" zero:"allowed"`
+		SkipWorkflowStrings    []string          `ini:"SKIP_WORKFLOW_STRINGS"`
+		WorkflowDirs           []string          `ini:"WORKFLOW_DIRS"`
+		ScopedWorkflowDirs     []string          `ini:"SCOPED_WORKFLOW_DIRS"`
+		MaxRerunAttempts       int64             `ini:"MAX_RERUN_ATTEMPTS"`
+		MaxConcurrentTaskPicks int               `ini:"MAX_CONCURRENT_TASK_PICKS"`
+	}{}, "actions")
 )
 
 type defaultActionsURL string

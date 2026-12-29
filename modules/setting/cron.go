@@ -4,6 +4,7 @@
 package setting
 
 import (
+	"reflect"
 	"strings"
 
 	"gitea.dev/modules/log"
@@ -15,6 +16,7 @@ func GetCronSettings(name string, config any) {
 }
 
 func getCronSettings(rootCfg ConfigProvider, name string, config any) {
+	applyDefaults(reflect.ValueOf(config).Elem(), "cron."+name)
 	rootCfg.Section("cron." + name).MapTo(config)
 }
 

@@ -4,10 +4,8 @@
 package setting
 
 import (
-	"cmp"
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 
 	"gitea.dev/modules/ini" //nolint:depguard // wrapper for this package
@@ -19,28 +17,20 @@ type optionName [2]string
 
 func (n optionName) String() string { return fmt.Sprintf("[%s].%s", n[0], n[1]) }
 
-// DeclaredOption is an option which is declared by a struct field, the comment of the field documents it in app.example.ini
+// DeclaredOption is an option which is declared by a struct field
 type DeclaredOption struct {
 	Section, Key, Default string
-
-	Struct reflect.Type
-	Field  reflect.StructField
-
-	order int64
 }
 
 // registerOption remembers which options Gitea knows, to report the unknown ones in app.ini. An option is only declared if it is read by MapTo
 func (p *iniConfigProvider) registerOption(section, key string, declared *DeclaredOption) {
 	name := optionName{section, key}
-	if declared != nil {
-		declared.order = p.declaredCount.Add(1)
-	}
 	if old, loaded := p.options.LoadOrStore(name, declared); loaded && declared != nil && old.(*DeclaredOption) == nil { //nolint:forcetypeassert // the map has only this type
 		p.options.Store(name, declared)
 	}
 }
 
-// DeclaredOptions returns the options of all settings which have been loaded, in the order of their declaration
+// DeclaredOptions returns the options of all settings which have been loaded
 func DeclaredOptions() (options []*DeclaredOption) {
 	if p, ok := CfgProvider.(*iniConfigProvider); ok {
 		for _, v := range p.options.Range {
@@ -49,7 +39,6 @@ func DeclaredOptions() (options []*DeclaredOption) {
 			}
 		}
 	}
-	slices.SortFunc(options, func(a, b *DeclaredOption) int { return cmp.Compare(a.order, b.order) })
 	return options
 }
 

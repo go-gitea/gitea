@@ -113,129 +113,47 @@ var (
 	GracefulRestartable        bool
 	GracefulHammerTime         time.Duration
 	StartupTimeout             time.Duration
-	PerWriteTimeout            = 30 * time.Second
-	PerWritePerKbTimeout       = 10 * time.Second
+	PerWriteTimeout            time.Duration
+	PerWritePerKbTimeout       time.Duration
 	StaticURLPrefix            string // no trailing slash, defaults to AppSubURL, the URL can be relative or absolute
 )
 
 type serverOptions struct {
-	// The protocol the server listens on. One of "http", "https", "http+unix", "fcgi" or "fcgi+unix".
-	Protocol string
-
-	// The AppURL is used to generate public URL links, defaults to "{PROTOCOL}://localhost:{HTTP_PORT}/".
-	// Most users should set it to the real website URL of their Gitea instance when there is a reverse proxy.
-	RootURL string `ini:"ROOT_URL"`
-
-	// Controls how to detect the public URL. Most instances should use the "auto" behavior,
-	// especially when the Gitea instance needs to be accessed in a container network.
-	// * legacy: (default <= 1.25) detect the public URL from "Host" header if "X-Forwarded-Proto" header exists, otherwise use "ROOT_URL".
-	// * auto: (default >= 1.26) always use "Host" header, and also use "X-Forwarded-Proto" header if it exists. If no "Host" header, use "ROOT_URL".
-	// * never: always use "ROOT_URL", never detect from request headers.
-	PublicURLDetection string
-
-	// For development purpose only. It makes Gitea handle sub-path ("/sub-path/owner/repo/...") directly when debugging without a reverse proxy.
-	// DO NOT USE IT IN PRODUCTION!!!
-	UseSubURLPath bool
-
-	// when STATIC_URL_PREFIX is empty it will follow ROOT_URL
-	StaticURLPrefix string
-
-	// The address to listen on. Either a IPv4/IPv6 address or the path to a unix socket.
-	// If PROTOCOL is set to "http+unix" or "fcgi+unix", this should be the name of the Unix socket file to use.
-	// Relative paths will be made absolute against the _`AppWorkPath`_.
-	HTTPAddr string
-
-	// The port to listen on for "http" or "https" protocol. Leave empty when using a unix socket.
-	HTTPPort string
-
-	// Expect PROXY protocol headers on connections
-	UseProxyProtocol bool
-
-	// Use PROXY protocol in TLS Bridging mode
-	ProxyProtocolTLSBridging bool
-
-	// Timeout to wait for PROXY protocol header (set to 0 to have no timeout)
+	Protocol                   string
+	RootURL                    string `ini:"ROOT_URL"`
+	PublicURLDetection         string
+	UseSubURLPath              bool
+	StaticURLPrefix            string
+	HTTPAddr                   string
+	HTTPPort                   string
+	UseProxyProtocol           bool
+	ProxyProtocolTLSBridging   bool
 	ProxyProtocolHeaderTimeout time.Duration `zero:"allowed"`
-
-	// Accept PROXY protocol headers with UNKNOWN type
 	ProxyProtocolAcceptUnknown bool
-
-	// If REDIRECT_OTHER_PORT is true, and PROTOCOL is set to https an http server
-	// will be started on PORT_TO_REDIRECT and it will redirect plain, non-secure http requests to the main
-	// ROOT_URL.
-	RedirectOtherPort bool
-	PortToRedirect    string
-
-	// expect PROXY protocol header on connections to https redirector, defaults to USE_PROXY_PROTOCOL
+	RedirectOtherPort          bool
+	PortToRedirect             string
 	RedirectorUseProxyProtocol optional.Option[bool]
-
-	// Minimum supported TLS version, one of TLSv1.0, TLSv1.1, TLSv1.2, TLSv1.3. Unset uses Go's default.
-	SSLMinVersion string
-
-	// Maximum supported TLS version, one of TLSv1.0, TLSv1.1, TLSv1.2, TLSv1.3. Unset uses Go's default.
-	SSLMaxVersion string
-
-	// Comma-separated list of SSL curve preferences. Unset uses Go's default.
-	SSLCurvePreferences []string
-
-	// Comma-separated list of SSL cipher suites. Unset uses Go's default.
-	SSLCipherSuites []string
-
-	// Timeout for any write to the connection. (Set to -1 to disable all timeouts.)
-	PerWriteTimeout time.Duration `zero:"allowed"`
-
-	// Timeout per Kb written to connections.
-	PerWritePerKbTimeout time.Duration `zero:"allowed"`
-
-	// Permission for unix socket
-	UnixSocketPermission string
-
-	// Local (DMZ) URL for Gitea workers (such as SSH update) accessing web service. In
-	// most cases you do not need to change the default value. Alter it only if
-	// your SSH server node is not the same as HTTP node. For different protocol, the default
-	// values are different. If `PROTOCOL` is `http+unix`, the default value is `http://unix/`.
-	// If `PROTOCOL` is `fcgi` or `fcgi+unix`, the default value is `{PROTOCOL}://{HTTP_ADDR}:{HTTP_PORT}/`.
-	// If listen on `0.0.0.0`, the default value is `{PROTOCOL}://localhost:{HTTP_PORT}/`.
-	// Otherwise the default value is `{PROTOCOL}://{HTTP_ADDR}:{HTTP_PORT}/`.
-	// Most users don't need (and shouldn't) set this value.
-	LocalRootURL string `ini:"LOCAL_ROOT_URL"`
-
-	// When making local connections pass the PROXY protocol header, defaults to USE_PROXY_PROTOCOL
-	LocalUseProxyProtocol optional.Option[bool]
-
-	// TLS Settings: Either ACME or manual
-	// (Other common TLS configuration are found before)
-	EnableAcme bool
-
-	// ACME directory URL (e.g. LetsEncrypt's staging/testing URL: https://acme-staging-v02.api.letsencrypt.org/directory)
-	// Leave empty to default to LetsEncrypt's (production) URL
-	AcmeURL string
-
-	// Explicitly accept the ACME's TOS. The specific TOS cannot be retrieved at the moment.
-	AcmeAcceptTOS bool `ini:"ACME_ACCEPTTOS"`
-
-	// If the ACME CA is not in your system's CA trust chain, it can be manually added here
-	AcmeCARoot string
-
-	// Email used for the ACME registration service
-	// Can be left blank to initialize at first run and use the cached value
-	AcmeEmail string
-
-	// ACME profile to request from the CA (e.g. "shortlived" for raw-IP certificates)
-	AcmeProfile string
-
-	// External Account Binding (EAB) key ID, required by some CAs. Only used when registering a new ACME account.
-	AcmeEABKID string `ini:"ACME_EAB_KID"`
-
-	// EAB MAC key in base64url encoding. Must be set together with ACME_EAB_KID.
-	AcmeEABHMAC string `ini:"ACME_EAB_HMAC"` // see loadSecret
+	SSLMinVersion              string
+	SSLMaxVersion              string
+	SSLCurvePreferences        []string
+	SSLCipherSuites            []string
+	PerWriteTimeout            time.Duration `zero:"allowed"`
+	PerWritePerKbTimeout       time.Duration `zero:"allowed"`
+	UnixSocketPermission       string
+	LocalRootURL               string `ini:"LOCAL_ROOT_URL"`
+	LocalUseProxyProtocol      optional.Option[bool]
+	EnableAcme                 bool
+	AcmeURL                    string
+	AcmeAcceptTOS              bool `ini:"ACME_ACCEPTTOS"`
+	AcmeCARoot                 string
+	AcmeEmail                  string
+	AcmeProfile                string
+	AcmeEABKID                 string `ini:"ACME_EAB_KID"`
+	AcmeEABHMAC                string `ini:"ACME_EAB_HMAC"` // see loadSecret
 
 	// Alternative location to specify the EAB MAC key. You cannot specify both this and ACME_EAB_HMAC, and must pick one
-	AcmeEABHMACURI string `ini:"ACME_EAB_HMAC_URI" example:"file:/etc/gitea/acme_eab_hmac"`
-
-	// ACME live directory (not to be confused with ACME directory URL: ACME_URL)
-	// (Refer to caddy's ACME manager https://github.com/caddyserver/certmagic)
-	AcmeDirectory string
+	AcmeEABHMACURI string `ini:"ACME_EAB_HMAC_URI"`
+	AcmeDirectory  string
 
 	// Certificate and key for TLS without ACME (only applicable if ENABLE_ACME=false)
 	// Generate steps:
@@ -246,75 +164,27 @@ type serverOptions struct {
 	// $ openssl pkcs12 -in cert.pfx -out cert.pem -nokeys
 	// $ openssl pkcs12 -in cert.pfx -out key.pem -nocerts -nodes
 	// Paths are relative to CUSTOM_PATH
-	CertFile string `example:"https/cert.pem"`
-	KeyFile  string `example:"https/key.pem"`
-
-	// Root directory containing templates and static files.
-	// default is the path where Gitea is executed
-	// Will default to the built-in value _`StaticRootPath`_
-	StaticRootPath string `example:""`
-
-	// Default path for App data
-	// relative paths will be made absolute with _`AppWorkPath`_
-	AppDataPath string
-
-	// Base path for temp files, relative to APP_DATA_PATH, leave empty to use the default managed tmp directory.
-	// * For NFS instances: prefer an absolute local path for better writing performance.
-	// * For HA and load-balanced instances: use a shared directory for all instances.
-	AppTempPath string
-
-	// Enable gzip compression for runtime-generated content, static resources excluded
-	EnableGzip bool
-
-	// Application profiling (memory and cpu)
-	// For "web" command it listens on localhost:6060
-	// For "serve" command it dumps to disk at PPROF_DATA_PATH as (cpuprofile|memprofile)_<username>_<temporary id>
-	EnablePprof bool
-
-	// PPROF_DATA_PATH, use an absolute path when you start gitea as service
-	// Path is relative to _`AppWorkPath`_
-	PprofDataPath string
-
-	// Landing page, can be "home", "explore", "organizations", "login", or any URL such as "/org/repo" or even "https://anotherwebsite.com"
-	// The "login" choice is not a security measure but just a UI flow change, use REQUIRE_SIGNIN_VIEW to force users to log in.
-	LandingPage string
-
-	// Allow graceful restarts using SIGHUP to fork
+	CertFile              string
+	KeyFile               string
+	StaticRootPath        string
+	AppDataPath           string
+	AppTempPath           string
+	EnableGzip            bool
+	EnablePprof           bool
+	PprofDataPath         string
+	LandingPage           string
 	AllowGracefulRestarts bool
-
-	// After a restart the parent will finish ongoing requests before
-	// shutting down. Force shutdown if this process takes longer than this delay.
-	// set to a negative value to disable
-	GracefulHammerTime time.Duration `zero:"allowed"`
-
-	// Allows the setting of a startup timeout and waithint for Windows as SVC service
-	// 0 disables this.
-	StartupTimeout time.Duration `zero:"allowed"`
-
-	// Static resources, includes resources on custom/, public/ and all uploaded avatars web browser cache time. Note that this cache is disabled when RUN_MODE is "dev".
-	StaticCacheTime time.Duration `zero:"allowed"`
+	GracefulHammerTime    time.Duration `zero:"allowed"`
+	StartupTimeout        time.Duration `zero:"allowed"`
+	StaticCacheTime       time.Duration `zero:"allowed"`
 }
 
 func loadServerOptions(rootCfg ConfigProvider) serverOptions {
-	opts := serverOptions{
-		Protocol:                   "http",
-		HTTPAddr:                   "0.0.0.0",
-		HTTPPort:                   "3000",
-		PublicURLDetection:         PublicURLAuto,
-		ProxyProtocolHeaderTimeout: 5 * time.Second,
-		PortToRedirect:             "80",
-		UnixSocketPermission:       "666",
-		AcmeDirectory:              "https",
-		AllowGracefulRestarts:      true,
-		GracefulHammerTime:         60 * time.Second,
-		PerWriteTimeout:            30 * time.Second,
-		PerWritePerKbTimeout:       10 * time.Second,
-		StaticRootPath:             util.IfZero(StaticRootPath, AppWorkPath),
-		StaticCacheTime:            6 * time.Hour,
-		AppDataPath:                filepath.Join(AppWorkPath, "data"),
-		PprofDataPath:              filepath.Join(AppWorkPath, "data/tmp/pprof"),
-		LandingPage:                "home",
-	}
+	opts := withDefaults(serverOptions{
+		StaticRootPath: util.IfZero(StaticRootPath, AppWorkPath),
+		AppDataPath:    filepath.Join(AppWorkPath, "data"),
+		PprofDataPath:  filepath.Join(AppWorkPath, "data/tmp/pprof"),
+	}, "server")
 	mustMapSetting(rootCfg, "server", &opts)
 	declareOptions(rootCfg.Section("server"), "DOMAIN") // it is only used by references in other options
 	return opts

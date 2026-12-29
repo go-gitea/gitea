@@ -100,16 +100,17 @@ make swagger-check
 
 ## Creating new configuration options
 
-A configuration option is a field of a struct in `modules/setting` which is loaded by
-`mustMapSetting`. The struct is the only place where the option is maintained: its value
-before loading is the default value, and the comment of the field is the documentation
-for the users.
+To add an option:
 
-Run `make generate-config-example` to update
-[`custom/conf/app.example.ini`](../custom/conf/app.example.ini), don't edit that file.
-If the default value depends on the environment or other options, set the value to show
-with an `example:"..."` tag. New sections, their introductions and the order of the
-sections are in `build/app.example.ini.tmpl`.
+1. Add it with its description and default value to
+   [`custom/conf/app.example.ini`](../custom/conf/app.example.ini). Gitea reads the default
+   values from this file.
+2. Add a field to the struct of the section in `modules/setting`. The name of the option is
+   derived from the name of the field, or set by an `ini:"..."` tag. If only some values are
+   valid, list them in an `enum:"..."` tag.
+
+If the default value depends on the environment or on other options, leave the value empty
+in the file, describe the default value there and set it in the code.
 
 Also document new options in the
 [configuration cheat sheet](https://docs.gitea.com/administration/config-cheat-sheet),

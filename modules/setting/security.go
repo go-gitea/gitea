@@ -14,20 +14,11 @@ import (
 )
 
 // Security settings
-var Security = struct {
-	// The value of the X-Frame-Options HTTP header for all responses. Use "unset" to remove the header.
-	XFrameOptions string
-
-	// The value of the X-Content-Type-Options HTTP header for all responses. Use "unset" to remove the header.
-	XContentTypeOptions string
-
-	// The value of the general Content-Security-Policy for most web pages.
-	// Leave it empty to apply the default policy, or set it to "unset" to disable Content-Security-Policy.
+var Security = withDefaults(struct {
+	XFrameOptions                string
+	XContentTypeOptions          string
 	ContentSecurityPolicyGeneral string // it only supports empty (default policy) or "unset", maybe it can support more in the future
-}{
-	XFrameOptions:       "SAMEORIGIN",
-	XContentTypeOptions: "nosniff",
-}
+}{}, "security")
 
 // normalizePolicyMode validates a lax/strict egress policy EGRESS_MODE value, empty defaults to lax
 func normalizePolicyMode(mode string) string {
@@ -110,85 +101,28 @@ func loadSecret(sec ConfigSection, uriKey, verbatimKey string) string {
 }
 
 type securityOptions struct {
-	// How long to remember that a user is logged in before requiring relogin (in days)
-	LoginRememberDays int
-
-	// "Remember me" checkbox: checked, unchecked, always (hidden, always remember) or never (hidden, never remember).
-	LoginRememberMe string
-
-	// Name of cookie used to store authentication information.
-	CookieRememberName string
-
-	// URL or path that Gitea should redirect users to *after* performing its own logout.
-	// Use this, if needed, when authentication is handled by a reverse proxy or SSO.
-	// For example: "/my-sso/logout?return=/my-sso/home"
+	LoginRememberDays          int
+	LoginRememberMe            string
+	CookieRememberName         string
 	ReverseProxyLogoutRedirect string
-
-	// Reverse proxy authentication header name of user name, email, and full name
-	ReverseProxyAuthUser     string `ini:"REVERSE_PROXY_AUTHENTICATION_USER"`
-	ReverseProxyAuthEmail    string `ini:"REVERSE_PROXY_AUTHENTICATION_EMAIL"`
-	ReverseProxyAuthFullName string `ini:"REVERSE_PROXY_AUTHENTICATION_FULL_NAME"`
-
-	// Interpret the X-Real-IP, X-Forwarded-For or Forwarded header, in that order, and set this as the remote IP for the request.
-	// The client port is taken from the header value or, with X-Real-IP, from X-Real-Port.
-	ReverseProxyLimit int
-
-	// List of IP addresses and networks separated by comma of trusted proxy servers. Use `*` to trust all.
+	ReverseProxyAuthUser       string `ini:"REVERSE_PROXY_AUTHENTICATION_USER"`
+	ReverseProxyAuthEmail      string `ini:"REVERSE_PROXY_AUTHENTICATION_EMAIL"`
+	ReverseProxyAuthFullName   string `ini:"REVERSE_PROXY_AUTHENTICATION_FULL_NAME"`
+	ReverseProxyLimit          int
 	ReverseProxyTrustedProxies []string
-
-	// The minimum password length for new Users
-	MinPasswordLength int
-
-	// Set to false to allow users with git hook privileges to create custom git hooks.
-	// Custom git hooks can be used to perform arbitrary code execution on the host operating system.
-	// This enables the users to access and modify this config file and the Gitea database and interrupt the Gitea service.
-	// By modifying the Gitea database, users can gain Gitea administrator privileges.
-	// It also enables them to access other resources available to the user on the operating system that is running the Gitea instance and perform arbitrary actions in the name of the Gitea OS user.
-	// WARNING: This maybe harmful to you website or your operating system.
-	// WARNING: Setting this to true does not change existing hooks in git repos; adjust it before if necessary.
-	DisableGitHooks bool
-
-	// Set to true to disable webhooks feature.
-	DisableWebhooks bool
-
-	// Comma separated list of character classes required to pass minimum complexity.
-	// If left empty or no valid values are specified, there is no checking
-	// Classes include "lower,upper,digit,spec"
-	PasswordComplexity []string
-
-	// Password Hash algorithm, either "argon2", "pbkdf2", "scrypt" or "bcrypt"
-	PasswordHashAlgo string
-
-	// Validate against https://haveibeenpwned.com/Passwords to see if a password has been exposed
-	PasswordCheckPwn bool
-
-	// Ignore access tokens sent in the "token" or "access_token" URL query parameter. Setting it to false is deprecated.
-	DisableQueryAuthToken bool
-
-	// On user registration, record the IP address and user agent of the user to help identify potential abuse.
-	RecordUserSignupMetadata bool
-
-	// Set the two-factor auth behavior.
-	// Set to "enforced", to force users to enroll into Two-Factor Authentication, users without 2FA have no access to repositories via API or web.
-	TwoFactorAuth string
+	MinPasswordLength          int
+	DisableGitHooks            bool
+	DisableWebhooks            bool
+	PasswordComplexity         []string
+	PasswordHashAlgo           string
+	PasswordCheckPwn           bool
+	DisableQueryAuthToken      bool
+	RecordUserSignupMetadata   bool
+	TwoFactorAuth              string
 }
 
 func loadSecurityOptions(rootCfg ConfigProvider) securityOptions {
-	opts := securityOptions{
-		LoginRememberDays:          31,
-		LoginRememberMe:            "checked",
-		CookieRememberName:         "gitea_remember",
-		ReverseProxyAuthUser:       "X-WEBAUTH-USER",
-		ReverseProxyAuthEmail:      "X-WEBAUTH-EMAIL",
-		ReverseProxyAuthFullName:   "X-WEBAUTH-FULLNAME",
-		ReverseProxyLimit:          1,
-		ReverseProxyTrustedProxies: []string{"127.0.0.0/8", "::1/128"},
-		MinPasswordLength:          8,
-		PasswordHashAlgo:           hash.DefaultHashAlgorithmName,
-		PasswordComplexity:         []string{"off"},
-		DisableGitHooks:            true,
-		DisableQueryAuthToken:      true,
-	}
+	opts := withDefaults(securityOptions{}, "security")
 	mustMapSetting(rootCfg, "security", &opts)
 	return opts
 }
@@ -199,22 +133,13 @@ func loadSecurityFrom(rootCfg ConfigProvider) {
 	Security = defaultSecurity
 	sec := rootCfg.Section("security")
 	declareOptionsOf(sec, &struct {
-		// Whether the installer is disabled (set to true to disable the installer)
-		InstallLock bool // see HasInstallLock
-
-		// Global secret key that will be used
-		// This key is VERY IMPORTANT. If you lose it, the data encrypted by it (like 2FA secret) can't be decrypted anymore.
-		SecretKey string
-
-		// Alternative location to specify secret key, instead of this file; you cannot specify both this and SECRET_KEY, and must pick one
-		// This key is VERY IMPORTANT. If you lose it, the data encrypted by it (like 2FA secret) can't be decrypted anymore.
-		SecretKeyURI string `ini:"SECRET_KEY_URI" example:"file:/etc/gitea/secret_key"`
-
-		// Secret used to validate communication within Gitea binary.
+		InstallLock   bool // see HasInstallLock
+		SecretKey     string
+		SecretKeyURI  string `ini:"SECRET_KEY_URI"`
 		InternalToken string
 
 		// Alternative location to specify internal token, instead of this file; you cannot specify both this and INTERNAL_TOKEN, and must pick one
-		InternalTokenURI string `ini:"INTERNAL_TOKEN_URI" example:"file:/etc/gitea/internal_token"`
+		InternalTokenURI string `ini:"INTERNAL_TOKEN_URI"`
 	}{})
 	opts := loadSecurityOptions(rootCfg)
 	LogInRememberDays = opts.LoginRememberDays

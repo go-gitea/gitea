@@ -14,55 +14,22 @@ import (
 )
 
 // Git settings
-var Git = struct {
-	// The path of git executable. If empty, Gitea searches through the PATH environment.
-	Path string
-
-	// The HOME directory for Git, defaults to "{APP_DATA_PATH}/home"
-	HomePath string `example:""`
-
-	// Disables highlight of added and removed changes
-	DisableDiffHighlight bool
-
-	// Max number of lines allowed in a single file in diff view
-	MaxGitDiffLines int
-
-	// Max number of allowed characters in a line in diff view
-	MaxGitDiffLineCharacters int
-
-	// Max number of files shown in diff view
-	MaxGitDiffFiles int
-
-	// Default number of commits per page and maximum value of ?limit= on the commits page
-	CommitsRangeSize int // CommitsRangeSize the default commits range size
-
-	// Set the default branches range size
-	BranchesRangeSize int // BranchesRangeSize the default branches range size
-
-	// Arguments for command 'git gc', e.g. "--aggressive"
-	// see more on http://git-scm.com/docs/git-gc/
-	GCArgs []string `ini:"GC_ARGS" delim:" "`
-
-	// Respond to pushes to a non-default branch with a URL for creating a Pull Request (if the repository has them enabled)
-	PullRequestPushMessage bool
-
-	// Print the progress of processing the references of a push
-	VerbosePush bool
-
-	// Only print the progress if processing takes longer than this
-	VerbosePushDelay time.Duration
-
-	// Set to true to forcibly set core.protectNTFS=false
-	DisableCoreProtectNTFS bool
-
-	// Disable the usage of using partial clones for git.
-	DisablePartialClone bool
-
-	// Allow the "sparse:oid" partial clone filter, which is CPU-intensive.
-	EnablePartialCloneSparseOid bool
-
-	// Set the similarity threshold passed to git commands via `--find-renames=<threshold>`.
-	// Must be a integer percentage between 0% and 100%.
+var Git = withDefaults(struct {
+	Path                          string
+	HomePath                      string
+	DisableDiffHighlight          bool
+	MaxGitDiffLines               int
+	MaxGitDiffLineCharacters      int
+	MaxGitDiffFiles               int
+	CommitsRangeSize              int      // CommitsRangeSize the default commits range size
+	BranchesRangeSize             int      // BranchesRangeSize the default branches range size
+	GCArgs                        []string `ini:"GC_ARGS" delim:" "`
+	PullRequestPushMessage        bool
+	VerbosePush                   bool
+	VerbosePushDelay              time.Duration
+	DisableCoreProtectNTFS        bool
+	DisablePartialClone           bool
+	EnablePartialCloneSparseOid   bool
 	DiffRenameSimilarityThreshold string
 	Timeout                       struct {
 		Migrate int
@@ -70,29 +37,9 @@ var Git = struct {
 		GC      int `ini:"GC"`
 	} `ini:"git.timeout"`
 }{
-	HomePath:                      "home",
-	DisableDiffHighlight:          false,
-	MaxGitDiffLines:               1000,
-	MaxGitDiffLineCharacters:      5000,
-	MaxGitDiffFiles:               100,
-	CommitsRangeSize:              50,
-	BranchesRangeSize:             20,
-	VerbosePush:                   true,
-	VerbosePushDelay:              5 * time.Second,
-	GCArgs:                        []string{},
-	PullRequestPushMessage:        true,
-	DisablePartialClone:           false,
-	DiffRenameSimilarityThreshold: "50%",
-	Timeout: struct {
-		Migrate int
-		Mirror  int
-		GC      int `ini:"GC"`
-	}{
-		Migrate: 600,
-		Mirror:  300,
-		GC:      60,
-	},
-}
+	HomePath: "home",
+	GCArgs:   []string{},
+}, "git")
 
 type GitConfigType struct {
 	Options         map[string]string // git config key is case-insensitive, always use lower-case

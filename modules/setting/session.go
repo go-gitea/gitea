@@ -13,43 +13,24 @@ import (
 )
 
 // SessionConfig defines Session settings
-var SessionConfig = struct {
-	// Either "memory", "file", "redis" or "db". "db" will reuse the configuration in [database]
-	Provider string
-
-	// Provider config options
-	// memory: doesn't have any config yet
-	// file: session file path, e.g. `data/sessions`, relative paths will be made absolute against _`AppWorkPath`_.
-	// redis: default to [redis] CONN_STR
+var SessionConfig = withDefaults(struct {
+	Provider       string
 	ProviderConfig string
-
-	// Session cookie name
-	CookieName string
+	CookieName     string
 
 	// Cookie path to store. Default is "/".
-	CookiePath string `ini:"-"`
-
-	// If you use session in https only: true or false. If not set, it defaults to `true` if the ROOT_URL is an HTTPS URL.
-	Secure bool `ini:"COOKIE_SECURE" example:""`
-
-	// Session GC time interval in seconds
-	Gclifetime int64 `ini:"GC_INTERVAL_TIME"`
-
-	// Session life time in seconds
-	Maxlifetime int64 `ini:"SESSION_LIFE_TIME"`
-
-	// Domain of the session cookie, empty limits it to the host of the request
-	Domain string
+	CookiePath  string `ini:"-"`
+	Secure      bool   `ini:"COOKIE_SECURE"`
+	Gclifetime  int64  `ini:"GC_INTERVAL_TIME"`
+	Maxlifetime int64  `ini:"SESSION_LIFE_TIME"`
+	Domain      string
 
 	// SameSite declares if your cookie should be restricted to a first-party or same-site context. Valid strings are "none", "lax", "strict". Default is "lax"
 	SameSite http.SameSite `ini:"-"`
 }{
-	Provider:    "memory", // the "Install" page doesn't load the [session] config
-	CookieName:  "gitea_session",
-	Gclifetime:  86400,
-	Maxlifetime: 86400,
-	SameSite:    http.SameSiteLaxMode,
-}
+	Provider: "memory", // the "Install" page doesn't load the [session] config
+	SameSite: http.SameSiteLaxMode,
+}, "session")
 
 var defaultSessionConfig = SessionConfig
 
@@ -78,7 +59,6 @@ func loadSessionFrom(rootCfg ConfigProvider) {
 	SessionConfig.Maxlifetime = cmp.Or(max(SessionConfig.Maxlifetime, 0), SessionConfig.Gclifetime)
 
 	cookie := struct {
-		// SameSite settings. Either "none", "lax", or "strict"
 		SameSite string `enum:"none,lax,strict"`
 	}{"lax"}
 	mustMapSetting(rootCfg, "session", &cookie)

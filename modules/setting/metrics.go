@@ -4,24 +4,12 @@
 package setting
 
 // Metrics settings
-var Metrics = struct {
-	// Enables metrics endpoint.
-	Enabled bool
-
-	// If you want to add authorization, specify a token here
-	Token string
-
-	// Enable issue by label metrics
-	EnabledIssueByLabel bool
-
-	// Enable issue by repository metrics
+var Metrics = withDefaults(struct {
+	Enabled                  bool
+	Token                    string
+	EnabledIssueByLabel      bool
 	EnabledIssueByRepository bool
-}{
-	Enabled:                  false,
-	Token:                    "",
-	EnabledIssueByLabel:      false,
-	EnabledIssueByRepository: false,
-}
+}{}, "metrics")
 
 var defaultMetrics = Metrics
 

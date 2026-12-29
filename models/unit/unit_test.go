@@ -4,9 +4,7 @@
 package unit
 
 import (
-	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"gitea.dev/modules/setting"
@@ -59,16 +57,18 @@ func TestLoadUnitConfig(t *testing.T) {
 	})
 }
 
-func TestDocumentedDefaultUnits(t *testing.T) {
-	for name, units := range map[string][]Type{
-		"DefaultRepoUnits":         DefaultRepoUnits,
-		"DefaultForkRepoUnits":     DefaultForkRepoUnits,
-		"DefaultMirrorRepoUnits":   DefaultMirrorRepoUnits,
-		"DefaultTemplateRepoUnits": DefaultTemplateRepoUnits,
+func TestDefaultUnitsOfConfig(t *testing.T) {
+	for _, tc := range []struct {
+		units  []Type
+		config []string
+	}{
+		{DefaultRepoUnits, setting.Repository.DefaultRepoUnits},
+		{DefaultForkRepoUnits, setting.Repository.DefaultForkRepoUnits},
+		{DefaultMirrorRepoUnits, setting.Repository.DefaultMirrorRepoUnits},
+		{DefaultTemplateRepoUnits, setting.Repository.DefaultTemplateRepoUnits},
 	} {
-		field, _ := reflect.TypeOf(setting.Repository).FieldByName(name)
-		documented, invalid := FindUnitTypes(strings.Split(field.Tag.Get("example"), ",")...)
+		units, invalid := FindUnitTypes(tc.config...)
 		assert.Empty(t, invalid)
-		assert.ElementsMatch(t, units, documented, name)
+		assert.Equal(t, tc.units, units)
 	}
 }

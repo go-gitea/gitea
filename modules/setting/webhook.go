@@ -10,34 +10,18 @@ import (
 )
 
 // Webhook settings
-var Webhook = struct {
-	// Hook task queue length, increase if webhook shooting starts hanging
-	QueueLength int
-
-	// Deliver timeout in seconds
+var Webhook = withDefaults(struct {
+	QueueLength    int
 	DeliverTimeout int
-
-	// Allow insecure certification
-	SkipTLSVerify bool
-	Types         []string `ini:"-"`
-
-	// Number of history information in each page
-	PagingNum int
-
-	// Proxy server URL, support http://, https://, socks5://, blank will follow environment http_proxy/https_proxy
-	ProxyURL      string
-	ProxyURLFixed *url.URL `ini:"-"`
-
-	// Comma separated list of host names requiring proxy. Glob patterns (*) are accepted; use ** to match all hosts.
-	ProxyHosts []string
+	SkipTLSVerify  bool
+	Types          []string `ini:"-"`
+	PagingNum      int
+	ProxyURL       string
+	ProxyURLFixed  *url.URL `ini:"-"`
+	ProxyHosts     []string
 }{
-	QueueLength:    1000,
-	DeliverTimeout: 5,
-	SkipTLSVerify:  false,
-	PagingNum:      10,
-	ProxyURL:       "",
-	ProxyHosts:     []string{},
-}
+	ProxyHosts: []string{},
+}, "webhook")
 
 var defaultWebhook = Webhook
 

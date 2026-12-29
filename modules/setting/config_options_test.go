@@ -4,29 +4,24 @@
 package setting
 
 import (
-	"os"
-	"regexp"
 	"testing"
 
+	"gitea.dev/custom/conf"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestExampleConfig checks the example values and the sections which are not generated
+// TestExampleConfig checks that all options in app.example.ini exist and have a valid value
 func TestExampleConfig(t *testing.T) {
 	defer test.MockVariableValue(&CfgProvider)()
 	defer test.MockVariableValue(&StartupProblems, nil)()
 	defer test.MockVariableValue(&AppWorkPath, t.TempDir())()
 	defer test.MockVariableValue(&StaticRootPath, "")()
 
-	content, err := os.ReadFile("../../custom/conf/app.example.ini")
-	require.NoError(t, err)
-	example := regexp.MustCompile(`(?m)^; ?(\[[\w.-]+\]|[A-Za-z][\w.-]* *=)`).ReplaceAllString(string(content), "$1")
-	example = regexp.MustCompile(`(?m)^\w+_URI *= *file:.*$`).ReplaceAllString(example, "") // the files don't exist
-
-	CfgProvider, err = NewConfigProviderFromData(example)
+	var err error
+	CfgProvider, err = NewConfigProviderFromData(exampleOptionPattern.ReplaceAllString(conf.ExampleINI, "$1"))
 	require.NoError(t, err)
 	require.NoError(t, loadCommonSettingsFrom(CfgProvider))
 	validateLogSettings(CfgProvider)
