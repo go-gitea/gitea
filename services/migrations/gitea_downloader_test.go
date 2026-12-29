@@ -289,7 +289,6 @@ func TestGiteaDownloadRepo(t *testing.T) {
 					CommitID:   "187ece0cb6631e2858a6872e5733433bb3ca3b03",
 					PosterID:   689,
 					PosterName: "6543",
-					Resolved:   true,
 					Reactions:  nil,
 					CreatedAt:  time.Date(2020, 9, 1, 16, 12, 58, 0, time.UTC),
 					UpdatedAt:  time.Date(2024, 6, 3, 1, 18, 36, 0, time.UTC),
