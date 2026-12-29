@@ -294,7 +294,7 @@ func testUserSettingsSecurity(t *testing.T) {
 
 			assertNavbar(t, doc)
 
-			AssertHTMLElement(t, doc, "#register-webauthn", testCase.register)
+			AssertHTMLElement(t, doc, ".register-webauthn", testCase.register)
 		})
 	}
 

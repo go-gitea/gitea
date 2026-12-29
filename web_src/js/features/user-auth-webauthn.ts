@@ -218,26 +218,23 @@ function detectWebAuthnSupport(): ErrorType | null {
 }
 
 export function initUserAuthWebAuthnRegister() {
-  const elRegister = document.querySelector<HTMLInputElement>('#register-webauthn');
-  if (!elRegister) return;
+  const registerButtons = document.querySelectorAll<HTMLButtonElement>('.register-webauthn');
+  if (!registerButtons.length) return;
 
   const errorType = detectWebAuthnSupport();
-  if (errorType) {
-    webAuthnError(errorType);
-    elRegister.disabled = true;
-    return;
+  if (errorType) webAuthnError(errorType);
+  for (const button of registerButtons) {
+    button.disabled = Boolean(errorType);
+    button.addEventListener('click', () => webAuthnRegisterRequest(button.value));
   }
-  elRegister.addEventListener('click', async (e) => {
-    e.preventDefault();
-    await webAuthnRegisterRequest();
-  });
 }
 
-async function webAuthnRegisterRequest() {
+async function webAuthnRegisterRequest(passkey: string) {
   const elNickname = document.querySelector<HTMLInputElement>('#nickname')!;
 
   const formData = new FormData();
   formData.append('name', elNickname.value);
+  formData.append('passkey', passkey);
 
   const res = await POST(`${appSubUrl}/user/settings/security/webauthn/request_register`, {
     data: formData,

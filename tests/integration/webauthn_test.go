@@ -26,16 +26,18 @@ func TestWebAuthnUserVerification(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	session := loginUser(t, "user2")
-	req := NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key"})
-	creation := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
-	assert.Equal(t, protocol.VerificationRequired, creation.Response.AuthenticatorSelection.UserVerification)
-	// "required" rejects security keys that cannot store discoverable credentials
-	assert.Equal(t, protocol.ResidentKeyRequirementPreferred, creation.Response.AuthenticatorSelection.ResidentKey)
-	assert.Nil(t, creation.Response.AuthenticatorSelection.RequireResidentKey)
-	assert.Equal(t, webauthn.CredentialParametersPQCRecommendedL3(), creation.Response.Parameters)
+	for passkey, selection := range map[string]protocol.AuthenticatorSelection{
+		"false": {ResidentKey: protocol.ResidentKeyRequirementDiscouraged, UserVerification: protocol.VerificationPreferred},
+		"true":  {ResidentKey: protocol.ResidentKeyRequirementRequired, UserVerification: protocol.VerificationRequired},
+	} {
+		req := NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key", "passkey": passkey})
+		creation := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
+		assert.Equal(t, selection, creation.Response.AuthenticatorSelection)
+		assert.Equal(t, webauthn.CredentialParametersPQCRecommendedL3(), creation.Response.Parameters)
+	}
 
 	session = loginUserWithPassword(t, "user32", "notpassword") // user32 has a webauthn credential
-	req = NewRequest(t, "GET", "/user/webauthn/assertion")
+	req := NewRequest(t, "GET", "/user/webauthn/assertion")
 	secondFactor := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialAssertion{})
 	assert.Equal(t, protocol.VerificationPreferred, secondFactor.Response.UserVerification)
 
