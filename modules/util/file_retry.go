@@ -65,3 +65,15 @@ func RenameWithRetry(oldpath, newpath string) error {
 		return os.Rename(oldpath, newpath)
 	})
 }
+
+func RootRemoveWithRetry(root *os.Root, name string) error {
+	return retryWhenFileBusy(func() error {
+		return root.Remove(name)
+	})
+}
+
+func RootRenameWithRetry(root *os.Root, oldname, newname string) error {
+	return retryWhenFileBusy(func() error {
+		return root.Rename(oldname, newname)
+	})
+}

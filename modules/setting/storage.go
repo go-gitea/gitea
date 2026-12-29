@@ -120,7 +120,6 @@ func (cfg *AzureBlobStorageConfig) ToShadow() {
 type Storage struct {
 	Type            StorageType            // local or s3 or azureblob
 	Path            string                 `json:",omitempty"` // for local type
-	TemporaryPath   string                 `json:",omitempty"`
 	S3Config        S3StorageConfig        // for s3 type
 	AzureBlobConfig AzureBlobStorageConfig // for azureblob type
 }

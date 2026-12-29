@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 
 	"gitea.dev/modules/log"
@@ -22,9 +23,8 @@ var _ ObjectStorage = &LocalStorage{}
 
 // LocalStorage represents a local files storage
 type LocalStorage struct {
-	ctx    context.Context
-	dir    string
-	tmpdir string
+	ctx context.Context
+	dir string
 }
 
 // NewLocalStorage returns a local files
@@ -35,16 +35,6 @@ func NewLocalStorage(ctx context.Context, config *setting.Storage) (ObjectStorag
 	}
 	storageRoot := util.FilePathJoinAbs(config.Path)
 
-	// prepare storage temporary path
-	storageTmp := config.TemporaryPath
-	if storageTmp == "" {
-		storageTmp = filepath.Join(storageRoot, "tmp")
-	}
-	if !filepath.IsAbs(storageTmp) {
-		return nil, fmt.Errorf("LocalStorage config.TemporaryPath should be an absolute path, but not: %q", config.TemporaryPath)
-	}
-	storageTmp = util.FilePathJoinAbs(storageTmp)
-
 	// create the storage root if not exist
 	log.Info("Creating new Local Storage at %s", storageRoot)
 	if err := os.MkdirAll(storageRoot, os.ModePerm); err != nil {
@@ -52,33 +42,64 @@ func NewLocalStorage(ctx context.Context, config *setting.Storage) (ObjectStorag
 	}
 
 	return &LocalStorage{
-		ctx:    ctx,
-		dir:    storageRoot,
-		tmpdir: storageTmp,
+		ctx: ctx,
+		dir: storageRoot,
 	}, nil
 }
 
+// localStorageTempDir is the directory for unfinished uploads, it is inside the storage root because "rename" needs the same filesystem
+const localStorageTempDir = "tmp"
+
+// openRoot opens the storage root. All files must be accessed by it, then neither a path nor a symlink can lead to a file outside.
+// It is opened for each operation because the directory might be replaced when Gitea is running, for example: by a new mount.
+func (l *LocalStorage) openRoot() (*os.Root, error) {
+	return os.OpenRoot(l.dir)
+}
+
+// buildLocalPath returns the path relative to the storage root, or "." for the storage root itself
 func (l *LocalStorage) buildLocalPath(p string) string {
-	return util.FilePathJoinAbs(l.dir, p)
+	return util.IfZero(util.PathJoinRelX(p), ".")
 }
 
 // Open a file
 func (l *LocalStorage) Open(path string) (Object, error) {
-	return os.Open(l.buildLocalPath(path))
+	root, err := l.openRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+
+	f, err := root.Open(l.buildLocalPath(path))
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+func (l *LocalStorage) createTemp(root *os.Root) (*os.File, string, error) {
+	if err := root.MkdirAll(localStorageTempDir, os.ModePerm); err != nil {
+		return nil, "", err
+	}
+	name := localStorageTempDir + "/upload-" + util.CryptoRandomString(16)
+	f, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666) // it follows the umask
+	return f, name, err
 }
 
 // Save a file
 func (l *LocalStorage) Save(path string, r io.Reader, size int64) (int64, error) {
+	root, err := l.openRoot()
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+
 	p := l.buildLocalPath(path)
-	if err := os.MkdirAll(filepath.Dir(p), os.ModePerm); err != nil {
+	if err := root.MkdirAll(pathpkg.Dir(p), os.ModePerm); err != nil {
 		return 0, err
 	}
 
 	// Create a temporary file to save to
-	if err := os.MkdirAll(l.tmpdir, os.ModePerm); err != nil {
-		return 0, err
-	}
-	tmp, err := os.CreateTemp(l.tmpdir, "upload-*")
+	tmp, tmpName, err := l.createTemp(root)
 	if err != nil {
 		return 0, err
 	}
@@ -86,7 +107,7 @@ func (l *LocalStorage) Save(path string, r io.Reader, size int64) (int64, error)
 	defer func() {
 		if !tmpRemoved {
 			_ = tmp.Close()
-			_ = util.RemoveWithRetry(tmp.Name())
+			_ = util.RootRemoveWithRetry(root, tmpName)
 		}
 	}()
 
@@ -99,12 +120,7 @@ func (l *LocalStorage) Save(path string, r io.Reader, size int64) (int64, error)
 		return 0, err
 	}
 
-	if err := util.RenameWithRetry(tmp.Name(), p); err != nil {
-		return 0, err
-	}
-	// Golang's tmp file (os.CreateTemp) always have 0o600 mode, so we need to change the file to follow the umask (as what Create/MkDir does)
-	// but we don't want to make these files executable - so ensure that we mask out the executable bits
-	if err := util.ApplyUmask(p, os.ModePerm&0o666); err != nil {
+	if err := util.RootRenameWithRetry(root, tmpName, p); err != nil {
 		return 0, err
 	}
 
@@ -115,12 +131,17 @@ func (l *LocalStorage) Save(path string, r io.Reader, size int64) (int64, error)
 
 // Stat returns the info of the file
 func (l *LocalStorage) Stat(path string) (os.FileInfo, error) {
-	return os.Stat(l.buildLocalPath(path))
+	root, err := l.openRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.Stat(l.buildLocalPath(path))
 }
 
-func (l *LocalStorage) deleteEmptyParentDirs(localFullPath string) {
-	for parent := filepath.Dir(localFullPath); len(parent) > len(l.dir); parent = filepath.Dir(parent) {
-		if err := os.Remove(parent); err != nil && !os.IsNotExist(err) {
+func (l *LocalStorage) deleteEmptyParentDirs(root *os.Root, localPath string) {
+	for parent := pathpkg.Dir(localPath); parent != "."; parent = pathpkg.Dir(parent) {
+		if err := root.Remove(parent); err != nil && !os.IsNotExist(err) {
 			// since the target file has been deleted, parent dir error is not related to the file deletion itself.
 			break
 		}
@@ -129,9 +150,15 @@ func (l *LocalStorage) deleteEmptyParentDirs(localFullPath string) {
 
 // Delete deletes the file in storage and removes the empty parent directories (if possible)
 func (l *LocalStorage) Delete(path string) error {
-	localFullPath := l.buildLocalPath(path)
-	err := util.RemoveWithRetry(localFullPath)
-	l.deleteEmptyParentDirs(localFullPath)
+	root, err := l.openRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	localPath := l.buildLocalPath(path)
+	err = util.RootRemoveWithRetry(root, localPath)
+	l.deleteEmptyParentDirs(root, localPath)
 	return err
 }
 
@@ -149,28 +176,29 @@ func (l *LocalStorage) normalizeWalkError(err error) error {
 
 // IterateObjects iterates across the objects in the local storage
 func (l *LocalStorage) IterateObjects(dirName string, fn func(path string, obj Object) error) error {
-	dir := l.buildLocalPath(dirName)
-	return filepath.WalkDir(dir, func(path string, d os.DirEntry, errWalk error) error {
+	root, err := l.openRoot()
+	if err != nil {
+		return l.normalizeWalkError(err)
+	}
+	defer root.Close()
+
+	return fs.WalkDir(root.FS(), l.buildLocalPath(dirName), func(path string, d fs.DirEntry, errWalk error) error {
 		if err := l.ctx.Err(); err != nil {
 			return err
 		}
 		if errWalk != nil {
 			return l.normalizeWalkError(errWalk)
 		}
-		if path == l.dir || d.IsDir() {
+		if d.IsDir() {
 			return nil
 		}
 
-		relPath, err := filepath.Rel(l.dir, path)
-		if err != nil {
-			return l.normalizeWalkError(err)
-		}
-		obj, err := os.Open(path)
+		obj, err := root.Open(path)
 		if err != nil {
 			return l.normalizeWalkError(err)
 		}
 		defer obj.Close()
-		return fn(filepath.ToSlash(relPath), obj)
+		return fn(path, obj)
 	})
 }
 
