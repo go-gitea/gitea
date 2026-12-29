@@ -63,6 +63,7 @@ const onItemClick = (e: MouseEvent) => {
       <!-- eslint-disable-next-line vue/no-v-html -->
       <span class="tw-contents" v-html="(!collapsed && item.entryIconOpen) ? item.entryIconOpen : item.entryIcon"/>
       <span class="gt-ellipsis">{{ item.entryName }}</span>
+      <span v-if="item.submoduleUrl?.startsWith('http')" class="tw-contents" :title="item.submoduleUrl"><SvgIcon name="octicon-link-external" :size="12"/></span>
     </div>
   </a>
 
