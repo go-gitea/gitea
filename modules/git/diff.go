@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 )
@@ -64,6 +63,9 @@ func parseFileDiffHunk(header string) FileDiffHunk {
 		return value
 	}
 	fields := globalVars().hunkRegex.FindStringSubmatch(header)
+	if fields == nil {
+		return FileDiffHunk{}
+	}
 	return FileDiffHunk{OldStart: number(fields[1]), OldCount: number(fields[2]), NewStart: number(fields[3]), NewCount: number(fields[4])}
 }
 
@@ -142,30 +144,9 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 
 // ParseDiffHunkString parse the diff hunk content and return
 func ParseDiffHunkString(diffHunk string) (leftLine, leftHunk, rightLine, rightHunk int) {
-	ss := strings.Split(diffHunk, "@@")
-	ranges := strings.Split(ss[1][1:], " ")
-	leftRange := strings.Split(ranges[0], ",")
-	leftLine, _ = strconv.Atoi(leftRange[0][1:])
-	if len(leftRange) > 1 {
-		leftHunk, _ = strconv.Atoi(leftRange[1])
-	}
-	if len(ranges) > 1 {
-		rightRange := strings.Split(ranges[1], ",")
-		rightLine, _ = strconv.Atoi(rightRange[0])
-		if len(rightRange) > 1 {
-			rightHunk, _ = strconv.Atoi(rightRange[1])
-		}
-	} else {
-		log.Debug("Parse line number failed: %v", diffHunk)
-		rightLine = leftLine
-		rightHunk = leftHunk
-	}
-	if rightLine == 0 {
-		// FIXME: GIT-DIFF-CUT-BUG search this tag to see details
-		// this is only a hacky patch, the rightLine&rightHunk might still be incorrect in some cases.
-		rightLine++
-	}
-	return leftLine, leftHunk, rightLine, rightHunk
+	hunk := parseFileDiffHunk(diffHunk)
+	// patches stored before 28.3 can start at right line 0
+	return int(hunk.OldStart), int(hunk.OldCount), max(int(hunk.NewStart), 1), int(hunk.NewCount)
 }
 
 const cmdDiffHead = "diff --git "
@@ -317,11 +298,6 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 		}
 		count++
 	}
-
-	// "git diff" outputs "@@ -1 +1,3 @@" for "OLD" => "A\nB\nC"
-	// FIXME: GIT-DIFF-CUT-BUG But there is a bug in CutDiffAroundLine, then the "Patch" stored in the comment model becomes "@@ -1,1 +0,4 @@"
-	// It may generate incorrect results for difference cases, for example: delete 2 line add 1 line, delete 2 line add 2 line etc, need to double check.
-	// For example: "L1\nL2" => "A\nB", then the patch shows "L2" as line 1 on the left (deleted part)
 
 	// construct the new hunk header
 	hunk[headerLines] = fmt.Sprintf("@@ -%d,%d +%d,%d @@",
