@@ -9,7 +9,6 @@ import (
 	"slices"
 	"time"
 
-	"gitea.dev/modules/container"
 	base "gitea.dev/modules/migration"
 )
 
@@ -20,14 +19,10 @@ var graphQLPRDiscussion = fmt.Sprintf(`
           databaseId state body createdAt submittedAt author{%[2]s} commit{oid}
           comments(first:50){%[1]s nodes{databaseId body path diffHunk position commit{oid} author{%[2]s} createdAt updatedAt replyTo{databaseId}}}
         }}
-        reviewRequests(first:%[3]d){%[1]s nodes{requestedReviewer{%[4]s}}}
-        reviewThreads(first:%[5]d){%[1]s nodes{%[6]s}}`,
-	gqlPageInfoFields, gqlActorFields, graphQLReviewRequestPageSize, gqlReviewerFields, graphQLReviewThreadPageSize, gqlReviewThreadFields)
+        reviewRequests(first:%[3]d){%[1]s nodes{requestedReviewer{%[4]s}}}`,
+	gqlPageInfoFields, gqlActorFields, graphQLReviewRequestPageSize, gqlReviewerFields)
 
-var (
-	graphQLReviewRequestsSweepQuery = nodeConnQuery("PullRequest", "reviewRequests", "requestedReviewer{"+gqlReviewerFields+"}")
-	graphQLReviewThreadsSweepQuery  = nodeConnQuery("PullRequest", "reviewThreads", gqlReviewThreadFields)
-)
+var graphQLReviewRequestsSweepQuery = nodeConnQuery("PullRequest", "reviewRequests", "requestedReviewer{"+gqlReviewerFields+"}")
 
 func (g *GithubGraphQLDownloader) graphQLPullRequestsQuery() string {
 	return g.graphQLContentQuery("pullRequests", graphQLPRFields, graphQLPRDiscussion)
@@ -69,11 +64,6 @@ type gqlReviewRequest struct {
 	RequestedReviewer *gqlActor `json:"requestedReviewer"`
 }
 
-type gqlReviewThread struct {
-	IsResolved bool                      `json:"isResolved"`
-	Comments   gqlConn[gqlReviewComment] `json:"comments"`
-}
-
 type gqlPullRequest struct {
 	gqlIssue
 	MergedAt       *time.Time                `json:"mergedAt"`
@@ -88,7 +78,6 @@ type gqlPullRequest struct {
 	BaseRepo       *gqlRepoRef               `json:"baseRepository"`
 	Reviews        gqlConn[gqlReview]        `json:"reviews"`
 	ReviewRequests gqlConn[gqlReviewRequest] `json:"reviewRequests"`
-	ReviewThreads  gqlConn[gqlReviewThread]  `json:"reviewThreads"`
 }
 
 type gqlPullRequestsResponse struct {
@@ -130,9 +119,6 @@ func (g *GithubGraphQLDownloader) convertGraphQLPullRequest(ctx context.Context,
 	}
 	if prefetched, ok := issue.Context.(*gqlPrefetched); ok {
 		if prefetched.reviews, err = g.prefetchReviews(ctx, node); err != nil {
-			return nil, err
-		}
-		if err = g.markResolvedThreads(ctx, node, prefetched.reviews); err != nil {
 			return nil, err
 		}
 	}
@@ -189,26 +175,6 @@ func (g *GithubGraphQLDownloader) prefetchReviews(ctx context.Context, node *gql
 		return nil, err
 	}
 	return convertGraphQLReviews(node, requests), nil
-}
-
-// markResolvedThreads also serves the reviews prefetchReviews gets over REST, which has no resolved state
-func (g *GithubGraphQLDownloader) markResolvedThreads(ctx context.Context, node *gqlPullRequest, reviews []*base.Review) error {
-	threads, err := allNodes(ctx, g, graphQLReviewThreadsSweepQuery, node.ID, node.ReviewThreads)
-	if err != nil {
-		return err
-	}
-	resolved := container.Set[int64]{}
-	for _, thread := range threads {
-		if thread.IsResolved && len(thread.Comments.Nodes) > 0 {
-			resolved.Add(thread.Comments.Nodes[0].DatabaseID)
-		}
-	}
-	for _, review := range reviews {
-		for _, comment := range review.Comments {
-			comment.Resolved = resolved.Contains(comment.ID) || resolved.Contains(comment.InReplyTo) // a reply is a review of its own
-		}
-	}
-	return nil
 }
 
 func convertGraphQLReviews(node *gqlPullRequest, requests []gqlReviewRequest) []*base.Review {

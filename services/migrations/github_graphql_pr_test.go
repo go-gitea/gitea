@@ -34,11 +34,8 @@ func TestGraphQLPullRequestParsing(t *testing.T) {
 			"createdAt":"2023-05-03T00:00:00Z","submittedAt":"2023-05-03T01:00:00Z",
 			"author":{"login":"reviewer","databaseId":77},"commit":{"oid":"sha1sha"},
 			"comments":{"nodes":[{"databaseId":950,"body":"nit here","path":"main.go","diffHunk":"@@ -1 +1 @@",
-				"position":3,"commit":{"oid":"sha1sha"},"author":{"databaseId":77},"replyTo":{"databaseId":949}},
-				{"databaseId":951,"body":"resolved"},{"databaseId":952,"body":"reply","replyTo":{"databaseId":951}}]}
+				"position":3,"commit":{"oid":"sha1sha"},"author":{"databaseId":77},"replyTo":{"databaseId":949}}]}
 		}]},
-		"reviewThreads":{"nodes":[{"isResolved":false,"comments":{"nodes":[{"databaseId":949}]}},
-			{"isResolved":true,"comments":{"nodes":[{"databaseId":951}]}}]},
 		"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"Bot","login":"pending-rev","databaseId":88}},
 			{"requestedReviewer":{"__typename":"Team"}},{"requestedReviewer":null}]}
 	}]}}}`), &response))
@@ -60,11 +57,7 @@ func TestGraphQLPullRequestParsing(t *testing.T) {
 		{
 			ID: 900, IssueIndex: 7, ReviewerID: 77, ReviewerName: "reviewer", Content: "please fix", State: "CHANGES_REQUESTED", CommitID: "sha1sha",
 			CreatedAt: time.Date(2023, 5, 3, 1, 0, 0, 0, time.UTC),
-			Comments: []*base.ReviewComment{
-				{ID: 950, InReplyTo: 949, Content: "nit here", TreePath: "main.go", DiffHunk: "@@ -1 +1 @@", Position: 3, CommitID: "sha1sha", PosterID: 77},
-				{ID: 951, Content: "resolved", Resolved: true},
-				{ID: 952, InReplyTo: 951, Content: "reply", Resolved: true},
-			},
+			Comments:  []*base.ReviewComment{{ID: 950, InReplyTo: 949, Content: "nit here", TreePath: "main.go", DiffHunk: "@@ -1 +1 @@", Position: 3, CommitID: "sha1sha", PosterID: 77}},
 		},
 		{IssueIndex: 7, ReviewerID: 88, ReviewerName: "pending-rev[bot]", State: base.ReviewStateRequestReview},
 	}, reviews)
@@ -79,8 +72,6 @@ func TestGraphQLDiscussionOverflowFallsBackToREST(t *testing.T) {
 					_, _ = io.WriteString(writer, `[{"id":500,"body":"REST comment"}]`)
 				case strings.HasSuffix(request.URL.Path, "/pulls/7/reviews"):
 					_, _ = io.WriteString(writer, `[{"id":900,"body":"REST review","state":"APPROVED"}]`)
-				case strings.HasSuffix(request.URL.Path, "/pulls/7/reviews/900/comments"):
-					_, _ = io.WriteString(writer, `[{"id":950,"body":"REST review comment"}]`)
 				case strings.HasSuffix(request.URL.Path, "/requested_reviewers"):
 					_, _ = io.WriteString(writer, `{}`)
 				default:
@@ -89,7 +80,6 @@ func TestGraphQLDiscussionOverflowFallsBackToREST(t *testing.T) {
 			})
 			downloader.SkipReactions = true
 			node := &gqlPullRequest{gqlIssue: gqlIssue{Number: 7}}
-			node.ReviewThreads.Nodes = []gqlReviewThread{{IsResolved: true, Comments: gqlConn[gqlReviewComment]{Nodes: []gqlReviewComment{{DatabaseID: 950}}}}}
 			switch connection {
 			case "comments":
 				node.Comments.PageInfo.HasNextPage = true
@@ -107,7 +97,7 @@ func TestGraphQLDiscussionOverflowFallsBackToREST(t *testing.T) {
 			} else {
 				reviews, err := downloader.GetReviews(t.Context(), pr)
 				require.NoError(t, err)
-				assert.Equal(t, []*base.Review{{IssueIndex: 7, ID: 900, Content: "REST review", State: "APPROVED", Comments: []*base.ReviewComment{{ID: 950, Content: "REST review comment", Resolved: true}}}}, reviews)
+				assert.Equal(t, []*base.Review{{IssueIndex: 7, ID: 900, Content: "REST review", State: "APPROVED"}}, reviews)
 			}
 		})
 	}

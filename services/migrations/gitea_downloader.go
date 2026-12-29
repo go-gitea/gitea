@@ -565,24 +565,15 @@ func (g *GiteaDownloader) getTimelineEvents(ctx context.Context, commentable bas
 		return nil
 	}
 
+	shortPageIsLast := g.client.CheckServerVersionConstraint(ctx, ">=29") == nil // older instances filter a page after loading it
 	var events []*base.Comment
-	for i := 1; ; i++ {
-		// make sure gitea can shutdown gracefully
-		select {
-		case <-ctx.Done():
-			return nil
-		default:
-		}
-
+	for page := 1; ; page++ {
 		items, _, err := g.client.Issues.ListIssueTimeline(ctx, g.repoOwner, g.repoName, commentable.GetForeignIndex(), gitea_sdk.ListIssueCommentOptions{ListOptions: gitea_sdk.ListOptions{
 			PageSize: g.maxPerPage,
-			Page:     i,
+			Page:     page,
 		}})
 		if err != nil {
 			WarnAndNotice("Unable to load timeline events during migrating issue #%d in %s. Error: %v", commentable.GetForeignIndex(), g, err)
-			return events
-		}
-		if len(items) == 0 { // older instances filter a page after loading it, so a short page is not always the last one
 			return events
 		}
 		for _, item := range items {
@@ -590,6 +581,9 @@ func (g *GiteaDownloader) getTimelineEvents(ctx context.Context, commentable bas
 				event.IssueIndex = commentable.GetLocalIndex()
 				events = append(events, event)
 			}
+		}
+		if len(items) == 0 || shortPageIsLast && len(items) < g.maxPerPage {
+			return events
 		}
 	}
 }
@@ -811,7 +805,6 @@ func (g *GiteaDownloader) GetReviews(ctx context.Context, reviewable base.Review
 					Line:      line,
 					CommitID:  rcl[i].CommitID,
 					PosterID:  rcl[i].Reviewer.ID,
-					Resolved:  rcl[i].Resolver != nil,
 					CreatedAt: rcl[i].Created,
 					UpdatedAt: rcl[i].Updated,
 				})
