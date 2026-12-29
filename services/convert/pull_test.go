@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/structs"
+	"gitea.dev/services/gitdiff"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -69,4 +70,11 @@ func TestPullRequest_APIFormat(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, expected, apiPullRequests[0].AutoMerge)
 	assert.Equal(t, "refs/pull/100000/head", apiPullRequests[0].Head.Ref)
+}
+
+func TestToChangedBinaryFile(t *testing.T) {
+	assert.Equal(t, "changed", ToChangedFile(&gitdiff.DiffFile{
+		Type:  gitdiff.DiffFileChange,
+		IsBin: true,
+	}, &repo_model.Repository{}, "").Status)
 }

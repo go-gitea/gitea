@@ -539,7 +539,7 @@ func ToChangedFile(f *gitdiff.DiffFile, repo *repo_model.Repository, commit stri
 	} else if f.IsRenamed && f.Type == gitdiff.DiffFileRename {
 		status = "renamed"
 		previousFilename = f.OldName
-	} else if f.Addition == 0 && f.Deletion == 0 {
+	} else if f.Addition == 0 && f.Deletion == 0 && !f.IsBin {
 		status = "unchanged"
 	}
 
