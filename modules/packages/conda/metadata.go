@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/util"
@@ -59,9 +60,10 @@ type FileMetadata struct {
 	BuildNumber    int64    `json:"build_number,omitempty"`
 	Dependencies   []string `json:"dependencies,omitempty"`
 	Constrains     []string `json:"constrains,omitempty"`
-	TrackFeatures  string   `json:"track_features,omitempty"`
 	Platform       string   `json:"platform,omitempty"`
 	Timestamp      int64    `json:"timestamp,omitempty"`
+
+	TrackFeatures json.Value `json:"track_features,omitempty"`
 }
 
 type index struct {
@@ -73,12 +75,13 @@ type index struct {
 	BuildNumber   int64    `json:"build_number"`
 	Dependencies  []string `json:"depends"`
 	Constrains    []string `json:"constrains"`
-	TrackFeatures string   `json:"track_features"`
 	License       string   `json:"license"`
 	LicenseFamily string   `json:"license_family"`
 	Platform      string   `json:"platform"`
 	Subdir        string   `json:"subdir"`
 	Timestamp     int64    `json:"timestamp"`
+
+	TrackFeatures json.Value `json:"track_features"`
 }
 
 type about struct {
@@ -200,15 +203,16 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			DocumentationURL: a.DocumentationURL,
 		},
 		FileMetadata: &FileMetadata{
-			Architecture:  i.Architecture,
-			NoArch:        i.NoArch,
-			Build:         i.Build,
-			BuildNumber:   i.BuildNumber,
-			Dependencies:  i.Dependencies,
-			Constrains:    i.Constrains,
+			Architecture: i.Architecture,
+			NoArch:       i.NoArch,
+			Build:        i.Build,
+			BuildNumber:  i.BuildNumber,
+			Dependencies: i.Dependencies,
+			Constrains:   i.Constrains,
+			Platform:     i.Platform,
+			Timestamp:    i.Timestamp,
+
 			TrackFeatures: i.TrackFeatures,
-			Platform:      i.Platform,
-			Timestamp:     i.Timestamp,
 		},
 	}, nil
 }

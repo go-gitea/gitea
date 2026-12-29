@@ -104,7 +104,7 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, repositoryURL, p.VersionMetadata.RepositoryURL)
 		assert.Equal(t, documentationURL, p.VersionMetadata.DocumentationURL)
 		assert.Equal(t, []string{"python >=3.8"}, p.FileMetadata.Constrains)
-		assert.Equal(t, "feature1 feature2", p.FileMetadata.TrackFeatures)
+		assert.Equal(t, `"feature1 feature2"`, string(p.FileMetadata.TrackFeatures))
 	})
 
 	t.Run("DecompressionLimit", func(t *testing.T) {
