@@ -23,7 +23,7 @@ type htmlEscaper struct {
 
 	inTagMath bool // MathML operators like U+2212 are intended and wrapping them breaks the math layout
 
-	detectResults []detectResult
+	detectResults *[]detectResult
 	written       int // content before this offset has been written to out
 	out           strings.Builder
 }
@@ -228,7 +228,7 @@ const (
 )
 
 func (e *htmlEscaper) detectRunes(data string) []detectResult {
-	results := slices.Grow(e.detectResults[:0], min(len(data), detectWindowRunes))
+	results := slices.Grow((*e.detectResults)[:0], min(len(data), detectWindowRunes))
 	invisibleRangeTable := globalVars().invisibleRangeTable
 	safeBytes := asciiSafeBytes()
 	for pos := 0; pos < len(data) && len(results) < detectWindowRunes; {
@@ -260,6 +260,6 @@ func (e *htmlEscaper) detectRunes(data string) []detectResult {
 		}
 		results = append(results, res)
 	}
-	e.detectResults = results
+	*e.detectResults = results
 	return results
 }

@@ -48,17 +48,13 @@ func EscapeControlHTML(html template.HTML, locale translation.Locale, opts ...Es
 	if !setting.UI.AmbiguousUnicodeDetection || isStringAsciiSafe(string(html)) {
 		return &EscapeStatus{}, html
 	}
-	escaper := &htmlEscaper{escaped: &EscapeStatus{}, locale: locale, ambiguousTables: AmbiguousTablesForLocale(locale)}
+	detectResults, _ := detectResultsPool.Get().(*[]detectResult)
+	defer detectResultsPool.Put(detectResults)
+	escaper := &htmlEscaper{escaped: &EscapeStatus{}, locale: locale, ambiguousTables: AmbiguousTablesForLocale(locale), detectResults: detectResults}
 	if len(opts) > 0 {
 		escaper.allowed = opts[0].Allowed
 	}
-	// views call this for each line, so reuse the detection results buffer
-	detectResults, _ := detectResultsPool.Get().(*[]detectResult)
-	escaper.detectResults = *detectResults
-	output = template.HTML(escaper.escape(string(html)))
-	*detectResults = escaper.detectResults[:0]
-	detectResultsPool.Put(detectResults)
-	return escaper.escaped, output
+	return escaper.escaped, template.HTML(escaper.escape(string(html)))
 }
 
 var detectResultsPool = sync.Pool{New: func() any { return new([]detectResult) }}
