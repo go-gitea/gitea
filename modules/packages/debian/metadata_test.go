@@ -159,12 +159,6 @@ func TestParseControlFile(t *testing.T) {
 		assert.Equal(t, full, p.Control)
 	})
 
-	t.Run("WithoutDependencies", func(t *testing.T) {
-		p, err := ParseControlFile(strings.NewReader("Package: gitea\nVersion: 1.0.0\nArchitecture: all\n"))
-		assert.NoError(t, err)
-		assert.Empty(t, p.Metadata.Dependencies)
-	})
-
 	t.Run("ValidVersions", func(t *testing.T) {
 		for _, version := range []string{"1.0", "0:1.2", "9:1.0", "10:1.0", "900:1a.2b-x-y_z~1+2"} {
 			p, err := ParseControlFile(buildContent("testpkg", version, "amd64"))
@@ -231,4 +225,5 @@ func TestParseControlFileMultilineDescription(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, p)
 	assert.Equal(t, "short summary more details even more", p.Metadata.Description)
+	assert.Empty(t, p.Metadata.Dependencies)
 }
