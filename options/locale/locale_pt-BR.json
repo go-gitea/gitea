@@ -1958,7 +1958,6 @@
   "repo.settings.transfer_in_progress": "Há uma transferência em andamento. Por favor, cancele se você gostaria de transferir este repositório para outro usuário.",
   "repo.settings.transfer_notices_1": "- Você perderá o acesso ao repositório se transferir para um usuário individual.",
   "repo.settings.transfer_notices_2": "- Você manterá acesso ao repositório se transferi-lo para uma organização que você também é proprietário.",
-  "repo.settings.transfer_notices_3": "- Se o repositório for privado e for transferido para um usuário individual, esta ação certifica que o usuário tem pelo menos permissão de leitura (e altera as permissões se necessário).",
   "repo.settings.transfer_owner": "Novo Proprietário",
   "repo.settings.transfer_perform": "Executar Transferência",
   "repo.settings.transfer_started": "Este repositório foi marcado para transferência e aguarda a confirmação de \"%s\"",
