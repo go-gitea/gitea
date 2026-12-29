@@ -992,6 +992,15 @@ func MergePullRequest(ctx *context.APIContext) {
 		mergeCheckType = pull_service.MergeCheckTypeManually
 	}
 
+	if form.HeadCommitID == "" { // only merge the commit that is checked below
+		headCommitID, err := pull_service.ResolveHeadCommitID(ctx, pr, "")
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		form.HeadCommitID = headCommitID
+	}
+
 	// start with merging by checking
 	if !checkPullMergeable(ctx, pr, mergeCheckType, repo_model.MergeStyle(form.Do), form.ForceMerge) {
 		return
