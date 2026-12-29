@@ -3,22 +3,9 @@ import {html, htmlRaw} from '../utils/html.ts';
 
 const {assetUrlPrefix, customEmojis} = window.config;
 
-const tempMap = {...customEmojis};
-for (const {emoji, aliases} of emojis) {
-  for (const alias of aliases || []) {
-    tempMap[alias] = emoji;
-  }
-}
-
-export const emojiKeys = Object.keys(tempMap).sort((a, b) => {
-  if (a === '+1' || a === '-1') return -1;
-  if (b === '+1' || b === '-1') return 1;
-  return a.localeCompare(b);
-});
-
 const emojiMap: Record<string, string> = {};
-for (const key of emojiKeys) {
-  emojiMap[key] = tempMap[key];
+for (const {emoji, aliases} of emojis) {
+  for (const alias of aliases) emojiMap[alias] = emoji;
 }
 
 // retrieve HTML for given emoji name

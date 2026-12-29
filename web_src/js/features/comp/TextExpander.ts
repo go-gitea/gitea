@@ -76,14 +76,12 @@ export function initTextExpander(expander: TextExpanderElement) {
       const matches = matchEmoji(text);
       if (!matches.length) return provide({matched: false});
 
-      const ul = document.createElement('ul');
-      ul.classList.add('suggestions');
+      const ul = createElementFromAttrs('ul', {class: 'suggestions'});
       for (const name of matches) {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'option');
-        li.setAttribute('data-value', emojiString(name));
-        li.append(createElementFromHTML(emojiHTML(name)), name);
-        ul.append(li);
+        ul.append(createElementFromAttrs(
+          'li', {role: 'option', 'data-value': emojiString(name)},
+          createElementFromHTML(emojiHTML(name)), name,
+        ));
       }
 
       provide({matched: true, fragment: ul});
