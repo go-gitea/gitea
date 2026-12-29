@@ -59,8 +59,13 @@ func respondIssueCandidates(ctx *context.Context, opts issue_indexer.SearchOptio
 
 // IssueDuplicateCandidates searches the issues that the issue can be closed as a duplicate of
 func IssueDuplicateCandidates(ctx *context.Context) {
-	issue := GetActionIssue(ctx)
-	if ctx.Written() {
+	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if !ctx.Repo.Permission.CanReadIssuesOrPulls(issue.IsPull) {
+		ctx.NotFound()
 		return
 	}
 	isPull := optional.Some(false)

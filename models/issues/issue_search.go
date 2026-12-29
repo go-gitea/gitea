@@ -74,6 +74,9 @@ func (o *IssuesOptions) Copy(edit ...func(options *IssuesOptions)) *IssuesOption
 // applySorts sort an issues-related session based on the provided
 // sortType string
 func applySorts(sess db.Session, sortType string, priorityRepoID int64) {
+	if priorityRepoID != 0 {
+		sess.OrderBy("CASE WHEN issue.repo_id = ? THEN 1 ELSE 2 END ASC", priorityRepoID)
+	}
 	// Since this sortType is dynamically created, it has to be treated specially.
 	if after, ok := strings.CutPrefix(sortType, ScopeSortPrefix); ok {
 		scope := after
@@ -116,12 +119,6 @@ func applySorts(sess db.Session, sortType string, priorityRepoID int64) {
 				"WHEN milestone.deadline_unix = 0 OR milestone.deadline_unix IS NULL THEN issue.deadline_unix " +
 				"WHEN milestone.deadline_unix < issue.deadline_unix OR issue.deadline_unix = 0 THEN milestone.deadline_unix " +
 				"ELSE issue.deadline_unix END DESC").
-			Desc("issue.created_unix").
-			Desc("issue.id")
-	case "priorityrepo":
-		sess.OrderBy("CASE "+
-			"WHEN issue.repo_id = ? THEN 1 "+
-			"ELSE 2 END ASC", priorityRepoID).
 			Desc("issue.created_unix").
 			Desc("issue.id")
 	case "project-column-sorting":

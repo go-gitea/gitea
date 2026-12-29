@@ -5,8 +5,6 @@ package issues
 
 import (
 	"context"
-	"maps"
-	"slices"
 
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
@@ -14,6 +12,7 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
 
 // CommentList defines a list of comments
@@ -271,7 +270,7 @@ func (comments CommentList) LoadDependentIssues(ctx context.Context) error {
 			comment.DependentIssue = issues[comment.DependentIssueID]
 		}
 	}
-	_, err = IssueList(slices.Collect(maps.Values(issues))).LoadRepositories(ctx)
+	_, err = IssueList(util.ValuesOfMap(issues)).LoadRepositories(ctx)
 	return err
 }
 

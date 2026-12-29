@@ -260,26 +260,14 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		// Either it did search with the keyword, and found some issues, then keywordMatchedIssueIDs is not null, it needs to use db indexer.
 		// Or the keyword is empty, it also needs to usd db indexer.
 		// In either case, no need to use keyword anymore
-		searchResult, err := db_indexer.GetIndexer().FindWithIssueOptions(ctx, &issues_model.IssuesOptions{
-			Paginator: &db.ListOptions{
+		searchResult, err := db_indexer.GetIndexer().FindWithIssueOptions(ctx, statsOpts.Copy(func(opts *issues_model.IssuesOptions) {
+			opts.Paginator = &db.ListOptions{
 				Page:     pager.Paginator.Current(),
 				PageSize: setting.UI.IssuePagingNum,
-			},
-			RepoIDs:           []int64{repo.ID},
-			AssigneeID:        assigneeID,
-			PosterID:          posterUserID,
-			MentionedID:       mentionedID,
-			ReviewRequestedID: reviewRequestedID,
-			ReviewedID:        reviewedID,
-			MilestoneIDs:      mileIDs,
-			ProjectIDs:        projectIDs,
-			IsClosed:          isShowClosed,
-			StateReason:       statsOpts.StateReason,
-			IsPull:            isPullOption,
-			LabelIDs:          preparedLabelFilter.SelectedLabelIDs,
-			SortType:          sortType,
-			IssueIDs:          keywordMatchedIssueIDs,
-		})
+			}
+			opts.IsClosed = isShowClosed
+			opts.SortType = sortType
+		}))
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

@@ -326,9 +326,9 @@
 
 #status-menu .item + .item {
   background-image: linear-gradient(var(--color-secondary), var(--color-secondary));
-  background-position: 66px top; /* align with the item text */
+  background-position: 56px top; /* align with the item text */
   background-repeat: no-repeat;
-  background-size: calc(100% - 80px) 1px;
+  background-size: calc(100% - 64px) 1px;
 }
 
 .issue-search-result {

@@ -43,10 +43,6 @@ func ToDBOptions(ctx context.Context, options *internal.SearchOptions) (*issue_m
 		}
 	}
 
-	if options.PriorityRepoID != 0 {
-		sortType = "priorityrepo"
-	}
-
 	// See the comment of issues_model.SearchOptions for the reason why we need to convert
 	convertID := func(id optional.Option[int64]) int64 {
 		if !id.Has() {

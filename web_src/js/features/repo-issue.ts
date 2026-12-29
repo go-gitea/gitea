@@ -1,5 +1,5 @@
 import {errorMessage} from '../modules/errors.ts';
-import {createTippy} from '../modules/tippy.ts';
+import {createSplitButtonMenu, createTippy} from '../modules/tippy.ts';
 import {
   addDelegatedEventListener,
   createElementFromAttrs,
@@ -18,6 +18,7 @@ import {hideModal, showModal} from '../modules/modal.ts';
 import {ignoreAreYouSure} from '../modules/are-you-sure.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
+import {trString} from '../modules/i18n.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
 import {initCommentEditor} from './repo-code-suggestion.ts';
 import {initIssueSearchDropdown} from './repo-issue-sidebar.ts';
@@ -381,16 +382,7 @@ function initIssueStatusMenu(form: HTMLElement, statusButton: HTMLButtonElement,
   const modal = form.querySelector<HTMLDialogElement>('#duplicate-issue-modal')!;
   const dropdown = initIssueSearchDropdown(modal.querySelector('.ui.dropdown')!);
 
-  const popup = createTippy(trigger, {
-    content: menu,
-    getReferenceClientRect: () => trigger.parentElement!.getBoundingClientRect(),
-    theme: 'menu',
-    arrow: false,
-    placement: 'bottom-end',
-    trigger: 'click',
-    interactive: true,
-    hideOnClick: true,
-  });
+  const popup = createSplitButtonMenu(trigger, menu);
   const choose = (item: HTMLButtonElement, duplicateId = '', duplicateText?: string) => {
     menu.querySelector('[aria-checked="true"]')?.setAttribute('aria-checked', 'false');
     item.setAttribute('aria-checked', 'true');
@@ -416,7 +408,7 @@ function initIssueStatusMenu(form: HTMLElement, statusButton: HTMLButtonElement,
   });
   dropdown.input!.addEventListener('change', () => {
     const id = dropdown.input!.value;
-    const text = modal.getAttribute('data-button-text')!.replace('{issue}', () => dropdown.findItem(id)!.getAttribute('data-reference')!);
+    const text = trString(modal.getAttribute('data-button-text')!, dropdown.findItem(id)!.getAttribute('data-reference')!);
     choose(menu.querySelector<HTMLButtonElement>('[value="duplicate"]')!, id, text);
     hideModal(modal);
   });

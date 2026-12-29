@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import {computed, nextTick, shallowRef, useTemplateRef, watch} from 'vue';
 import SvgIcon from './SvgIcon.vue';
-import {createTippy, getAttachedTippyInstance} from '../modules/tippy.ts';
+import {createSplitButtonMenu, getAttachedTippyInstance} from '../modules/tippy.ts';
 import {trSlots} from '../modules/i18n.ts';
 
 type MergeStyle = {
@@ -78,18 +78,7 @@ watch(mergeStyle, (val) => {
 
 watch(menuTrigger, (trigger, _oldTrigger, onCleanup) => {
   if (!trigger) return;
-  const menuTippy = createTippy(trigger, {
-    content: menuPanel.value!,
-    getReferenceClientRect: () => trigger.parentElement!.getBoundingClientRect(),
-    theme: 'menu',
-    arrow: false,
-    maxWidth: 400,
-    limitSizeToViewport: {vertical: true},
-    placement: 'bottom-start',
-    trigger: 'click',
-    interactive: true,
-    hideOnClick: true,
-  });
+  const menuTippy = createSplitButtonMenu(trigger, menuPanel.value!, {maxWidth: 400, limitSizeToViewport: {vertical: true}, placement: 'bottom-start'});
   onCleanup(() => menuTippy.destroy());
 }, {flush: 'post'});
 

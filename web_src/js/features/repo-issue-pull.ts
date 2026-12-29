@@ -1,7 +1,7 @@
 import {createApp, type App, type Component} from 'vue';
 import {GET} from '../modules/fetch.ts';
 import {shouldTriggerAreYouSure} from '../modules/are-you-sure.ts';
-import {createTippy, getAttachedTippyInstance} from '../modules/tippy.ts';
+import {createSplitButtonMenu, getAttachedTippyInstance} from '../modules/tippy.ts';
 import {addDelegatedEventListener, createElementFromHTML, activePageTimerRefresh} from '../utils/dom.ts';
 
 const reloadingIntervalAttr = 'data-pull-merge-box-reloading-interval';
@@ -47,17 +47,7 @@ class PullMergeBox {
     if (!elButtons) return;
     const [elButton, elTrigger] = elButtons.querySelectorAll<HTMLButtonElement>(':scope > button');
     const menu = this.el.querySelector('[data-pull-update-menu]')!;
-    const menuTippy = createTippy(elTrigger, {
-      content: menu,
-      getReferenceClientRect: () => elButtons.getBoundingClientRect(),
-      theme: 'menu',
-      arrow: false,
-      maxWidth: 400,
-      placement: 'bottom-end',
-      trigger: 'click',
-      interactive: true,
-      hideOnClick: true,
-    });
+    const menuTippy = createSplitButtonMenu(elTrigger, menu, {maxWidth: 400});
     const choose = (choice: Element) => {
       this.chosenUpdateUrl = choice.getAttribute('data-update-url')!;
       for (const item of menu.querySelectorAll('.item')) item.setAttribute('aria-checked', String(item === choice));
