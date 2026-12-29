@@ -41,6 +41,7 @@ import (
 	"gitea.dev/services/issue"
 	"gitea.dev/services/migrations"
 	mirror_service "gitea.dev/services/mirror"
+	notify_service "gitea.dev/services/notify"
 	repo_service "gitea.dev/services/repository"
 )
 
@@ -700,7 +701,7 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 
 	if oldDefaultBranch != "" {
 		actions_service.SwitchSchedulesToDefaultBranch(ctx, repo, oldDefaultBranch)
-		audit.Record(ctx, audit_model.RepositoryBranchDefault, repo, "default_branch", repo.DefaultBranch)
+		notify_service.ChangeDefaultBranch(ctx, repo)
 	}
 
 	if visibilityChanged {

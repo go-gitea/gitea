@@ -17,7 +17,51 @@ import (
 	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestHeatmapCommitDates(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	const monday = 1767607200 // 2026-01-05 10:00 UTC
+	const friday = monday + 4*86400
+	require.NoError(t, db.Insert(ctx, []repo_model.CommitContribution{
+		{UserID: 2, RepoID: 1, CommitID: "a", AuthorUnix: monday + 5},
+		{UserID: 2, RepoID: 2, CommitID: "a", AuthorUnix: monday + 5},
+		{UserID: 2, RepoID: 2, CommitID: "b", AuthorUnix: monday + 10},
+		{UserID: 2, RepoID: 3, CommitID: "c", AuthorUnix: monday + 86400},
+		{UserID: 2, RepoID: 1, CommitID: "d", AuthorUnix: monday - 30*86400},
+		{UserID: 10, RepoID: 1, CommitID: "e", AuthorUnix: monday},
+		{UserID: 2, RepoID: 4, CommitID: "unrelated", AuthorUnix: monday},
+		{UserID: 2, RepoID: 5, CommitID: "mirror", AuthorUnix: monday},
+	}))
+	_, err := db.GetEngine(ctx).NoAutoTime().Insert([]activities_model.Action{
+		{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionCommitRepo, CreatedUnix: friday},
+		{UserID: 2, ActUserID: 2, RepoID: 1, OpType: activities_model.ActionCreateIssue, CreatedUnix: monday + 60},
+	})
+	require.NoError(t, err)
+
+	data, err := activities_model.GetUserHeatmapDataByUser(ctx, user, user, 2026)
+	require.NoError(t, err)
+	assert.Equal(t, []*activities_model.UserHeatmapData{
+		{Timestamp: monday, Contributions: 3},
+		{Timestamp: monday + 86400, Contributions: 1},
+	}, data)
+	data, err = activities_model.GetUserHeatmapDataByUser(ctx, user, nil, 2026)
+	require.NoError(t, err)
+	assert.Equal(t, []*activities_model.UserHeatmapData{{Timestamp: monday, Contributions: 2}}, data)
+	publicOnly := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: user.ID})
+	publicOnly.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, "public-only,read:repository")
+	publicData, err := activities_model.GetUserHeatmapDataByUser(ctx, user, publicOnly, 2026)
+	require.NoError(t, err)
+	assert.Equal(t, data, publicData)
+
+	user.KeepActivityPrivate = true
+	data, err = activities_model.GetUserHeatmapDataByUser(ctx, user, nil, 2026)
+	require.NoError(t, err)
+	assert.Empty(t, data)
+}
 
 func TestGetUserHeatmapDataByUser(t *testing.T) {
 	testCases := []struct {
