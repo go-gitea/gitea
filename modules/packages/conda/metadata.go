@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/util"
@@ -61,6 +62,8 @@ type FileMetadata struct {
 	Constrains     []string `json:"constrains,omitempty"`
 	Platform       string   `json:"platform,omitempty"`
 	Timestamp      int64    `json:"timestamp,omitempty"`
+
+	TrackFeatures json.Value `json:"track_features,omitempty"`
 }
 
 type index struct {
@@ -77,6 +80,8 @@ type index struct {
 	Platform      string   `json:"platform"`
 	Subdir        string   `json:"subdir"`
 	Timestamp     int64    `json:"timestamp"`
+
+	TrackFeatures json.Value `json:"track_features"`
 }
 
 type about struct {
@@ -112,7 +117,8 @@ func ParsePackageConda(r io.ReaderAt, size int64) (*Package, error) {
 			}
 			defer f.Close()
 
-			dec, err := zstd.NewReader(f)
+			// zstd blocks without content take time but produce no output for the limit below
+			dec, err := zstd.NewReader(packages.NewLimitedReader(f, 2*size+64*1024))
 			if err != nil {
 				return nil, err
 			}
@@ -205,6 +211,8 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			Constrains:   i.Constrains,
 			Platform:     i.Platform,
 			Timestamp:    i.Timestamp,
+
+			TrackFeatures: i.TrackFeatures,
 		},
 	}, nil
 }

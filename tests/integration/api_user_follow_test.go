@@ -101,6 +101,30 @@ func TestAPIFollow(t *testing.T) {
 		MakeRequest(t, req, http.StatusNotFound)
 	})
 
+	t.Run("HiddenUser", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+		token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteUser)
+		request := func(method, name string, status int) string {
+			return MakeRequest(t, NewRequest(t, method, "/api/v1/user/following/"+name).AddTokenAuth(token), status).Body.String()
+		}
+		for _, method := range []string{"GET", "PUT", "DELETE"} {
+			for _, hidden := range []string{"user31", "privated_org"} {
+				assert.Equal(t, request(method, "nonexistent-user", http.StatusNotFound), request(method, hidden, http.StatusNotFound), "%s %s", method, hidden)
+			}
+		}
+
+		require.NoError(t, db.Insert(t.Context(), &user_model.Follow{UserID: 4, FollowID: 31}))
+		assert.Equal(t,
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user4/following/nonexistent-user").AddTokenAuth(token), http.StatusNotFound).Body.String(),
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user4/following/user31").AddTokenAuth(token), http.StatusNotFound).Body.String(),
+		)
+
+		require.NoError(t, db.Insert(t.Context(), &user_model.Follow{UserID: 2, FollowID: 31}))
+		request("GET", "user31", http.StatusNoContent)
+		request("DELETE", "user31", http.StatusNoContent)
+		request("GET", "user31", http.StatusNotFound)
+	})
+
 	t.Run("Unfollow", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 

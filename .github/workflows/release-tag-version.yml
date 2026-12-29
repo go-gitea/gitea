@@ -81,12 +81,13 @@ jobs:
           args: --tag ${{ github.ref_name }} ${{ steps.range.outputs.range }}
       - name: create github release
         env:
-          GH_CLI_VERSION: 2.106.1 # renovate: datasource=github-releases depName=cli/cli extractVersion=^v(?<version>.+)$
+          GH_CLI_VERSION: 2.108.0 # renovate: datasource=github-releases depName=cli/cli extractVersion=^v(?<version>.+)$
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
           curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_CLI_VERSION}/gh_${GH_CLI_VERSION}_linux_amd64.tar.gz" | tar xz --strip-components=2 "gh_${GH_CLI_VERSION}_linux_amd64/bin/gh"
-          ./gh release create "$TAG" --title "$TAG" --notes-file git-cliff/CHANGELOG.md dist/release/*
+          highest=$(git tag --list --sort=-v:refname | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          ./gh release create "$TAG" --title "$TAG" --latest="$([[ "$TAG" == "$highest" ]] && echo true || echo false)" --notes-file git-cliff/CHANGELOG.md dist/release/*
 
   container:
     runs-on: namespace-profile-gitea-release-docker
@@ -102,12 +103,18 @@ jobs:
         with:
           cache-image: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: latest # patch releases of older lines must not move the "latest" tag
+        run: |
+          highest=$(git tag --list --sort=-v:refname | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          echo "latest=$([[ "$GITHUB_REF_NAME" == "$highest" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
           images: |-
             gitea/gitea
             ghcr.io/go-gitea/gitea
+          flavor: |
+            latest=${{ steps.latest.outputs.latest }}
           # this will generate tags in the following format:
           # latest
           # 1
@@ -127,6 +134,7 @@ jobs:
             ghcr.io/go-gitea/gitea
           # each tag below will have the suffix of -rootless
           flavor: |
+            latest=${{ steps.latest.outputs.latest }}
             suffix=-rootless,onlatest=true
           # this will generate tags in the following format (with -rootless suffix added):
           # latest

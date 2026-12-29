@@ -240,27 +240,15 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 			}
 		}
 
-		// Store old commit ID for review staleness checking
-		oldHeadCommitID := pr.HeadCommitID
-
 		if err := pull_service.DisableAutoMergeIfNotWriter(ctx, pusher, pr, "pushed_by_non_writer"); err != nil {
 			return nil, fmt.Errorf("ProcReceive: %w", err)
 		}
 		pr.HeadCommitID = opts.NewCommitIDs[i]
-		if err = pull_service.UpdateRefForAgit(ctx, pr); err != nil {
+		if err = pull_service.SyncAgitPullHead(ctx, pusher, pr, oldCommitID, opts.NewCommitIDs[i]); pull_service.IsErrSHADoesNotMatch(err) {
+			reject(i, "the pull request has been updated meanwhile")
+			continue
+		} else if err != nil {
 			return nil, fmt.Errorf("failed to update pull ref. Error: %w", err)
-		}
-
-		// Mark existing reviews as stale when PR content changes (same as regular GitHub flow)
-		if oldHeadCommitID != opts.NewCommitIDs[i] {
-			if err := pull_service.MarkReviewsAsStale(ctx, pusher, pr); err != nil {
-				log.Error("MarkReviewsAsStale: %v", err)
-			}
-
-			// Mark reviews for the new commit as not stale
-			if err := issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, opts.NewCommitIDs[i]); err != nil {
-				log.Error("MarkReviewsAsNotStale: %v", err)
-			}
 		}
 
 		pull_service.StartPullRequestCheckImmediately(ctx, pr)

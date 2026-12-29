@@ -156,6 +156,9 @@ Here are some links to the most important topics. You can find the full list of 
 	testRenderMarkup(t, "file", false, "path/test.unknown", "## Test", "unable to find a render\n", http.StatusUnprocessableEntity)
 	testRenderMarkup(t, "unknown", false, "", "## Test", "unsupported render mode: unknown\n", http.StatusUnprocessableEntity)
 	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
+	text := strings.Repeat("x", 100)
+	testRenderMarkup(t, "comment", false, "", text, "<p>"+text+"</p>\n", http.StatusOK)
+	testRenderMarkup(t, "markdown", false, "", text+"x", "rendered content is too large\n", http.StatusUnprocessableEntity)
 	for _, mode := range []string{"", "markdown", "gfm"} {
 		testRenderMarkup(t, mode, false, "", strings.Repeat("[](a)", 10), "rendered content is too large\n", http.StatusUnprocessableEntity)
 	}

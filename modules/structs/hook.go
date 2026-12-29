@@ -431,6 +431,7 @@ const (
 	HookIssueReviewRequested HookIssueAction = "review_requested"
 	// HookIssueReviewRequestRemoved is an issue action for removing a review request to someone on a pull request.
 	HookIssueReviewRequestRemoved HookIssueAction = "review_request_removed"
+	HookIssueReviewDismissed      HookIssueAction = "dismissed"
 	HookIssueEnqueued             HookIssueAction = "enqueued"
 	HookIssueDequeued             HookIssueAction = "dequeued"
 )
@@ -535,9 +536,10 @@ func (p *PullRequestPayload) JSONPayload() ([]byte, error) {
 
 // ReviewPayload FIXME
 type ReviewPayload struct {
-	// The review event type: pull_request_review_approved, pull_request_review_rejected or pull_request_review_comment
+	// The review event type: pull_request_review_approved, pull_request_review_rejected or pull_request_review_comment,
+	// for the dismissed action the type of the dismissed review
 	Type string `json:"type"`
-	// The content/body of the review
+	// The content/body of the review, for the dismissed action the dismissal message
 	Content string `json:"content"`
 }
 

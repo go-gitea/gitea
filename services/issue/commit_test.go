@@ -5,6 +5,7 @@ package issue
 
 import (
 	"testing"
+	"time"
 
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/db"
@@ -16,6 +17,7 @@ import (
 	"gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -362,4 +364,29 @@ func TestUpdateIssuesCommit_SelfReference(t *testing.T) {
 	assert.NoError(t, UpdateIssuesCommit(t.Context(), user, repo, pushCommits2, repo.DefaultBranch))
 	unittest.AssertExistsAndLoadBean(t, otherRefCommentBean)
 	unittest.CheckConsistencyFor(t, &activities_model.Action{})
+}
+
+func TestUpdateIssuesCommit_PosterWithoutWrite(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	poster := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 6})
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
+	issue.PosterID = poster.ID
+
+	for _, locked := range []bool{true, false} {
+		issue.IsLocked = locked
+		require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue, "poster_id", "is_locked"))
+		commit := &repository.PushCommit{Sha1: "abcdef5", Message: "close user2/repo1#1 @1h", Timestamp: time.Now()}
+		require.NoError(t, UpdateIssuesCommit(t.Context(), poster, repo, []*repository.PushCommit{commit}, repo.DefaultBranch))
+		assert.Equal(t, !locked, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
+		unittest.AssertCount(t, &issues_model.TrackedTime{IssueID: issue.ID, UserID: poster.ID}, util.Iif(locked, 0, 1))
+	}
+
+	hidden := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 6})
+	hidden.PosterID = poster.ID
+	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), hidden, "poster_id"))
+	commit := &repository.PushCommit{Sha1: "abcdef6", Message: "close org3/repo3#1", Timestamp: time.Now()}
+	require.NoError(t, UpdateIssuesCommit(t.Context(), poster, repo, []*repository.PushCommit{commit}, repo.DefaultBranch))
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: hidden.ID}).IsClosed)
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: hidden.ID, CommitSHA: commit.Sha1})
 }

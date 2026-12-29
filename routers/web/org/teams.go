@@ -182,8 +182,7 @@ func TeamsAction(ctx *context.Context) {
 						} else if org_model.IsErrUserEmailAlreadyAdded(err) {
 							ctx.Flash.Error(ctx.Tr("org.teams.add_duplicate_users"))
 						} else {
-							ctx.ServerErrorAuto(err)
-							return
+							ctx.FlashErrorAuto(err)
 						}
 					}
 				} else {

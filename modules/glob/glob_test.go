@@ -183,6 +183,9 @@ func TestGlob(t *testing.T) {
 
 		glob(true, pattern_prefix_suffix, fixture_prefix_suffix_match),
 		glob(false, pattern_prefix_suffix, fixture_prefix_suffix_mismatch),
+
+		glob(true, ".gitea/**", ".gitea/workflows/a\nb.yml", '.', '/'),
+		glob(true, "a*c?e", "a\nc\ne"),
 	} {
 		g, err := Compile(test.pattern, test.delimiters...)
 		require.NoError(t, err)
@@ -229,6 +232,8 @@ func TestCompileWorkflowDoubleStar(t *testing.T) {
 		{"**/docs", "docs", true},
 		{"**/docs", "a/b/docs", true},
 		{"**/docs", "mydocs", false},
+		{"!**/docs/**", "docs/a.md", false},
+		{"!**/docs/**", "mydocs/a.md", true},
 		{"**/README.md", "NOT-README.md", false},
 		{"release/**/stable", "release/stable", true},
 		{"release/**/stable", "release/1/2/stable", true},

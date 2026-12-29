@@ -1,6 +1,6 @@
 {{- $isHeadForkedRepo := and .Issue.PullRequest .Issue.PullRequest.HeadRepo (ne .Issue.PullRequest.HeadRepo.FullName .Issue.PullRequest.BaseRepo.FullName) -}}
 {{if $isHeadForkedRepo}}
-	{{- $isPullPoster := and .Issue.IsPull .IsIssuePoster -}}
+	{{- $isPullPoster := and .Issue.IsPull .IsIssuePoster .CanEditIssue -}}
 	{{- $isPullEditable := and .Issue.PullRequest (not .Issue.IsClosed) (not .Repository.IsArchived) -}}
 	{{- $allowToChange := and $isPullPoster $isPullEditable -}}
 	<div class="divider"></div>

@@ -19,6 +19,7 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
@@ -157,7 +158,8 @@ func TestMirrorPull(t *testing.T) {
 			assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID), "a local path remote must be refused")
 			require.NoError(t, mirror_service.UpdateAddress(ctx, user, mirror, server.URL+"/repo.git"))
 
-			defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
+			defer test.MockVariableValue(&setting.Egress, setting.Egress)()
+			setting.Egress.Migrations = setting.EgressPolicy{Mode: policy.Lax}
 			assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID))
 			assert.EqualValues(t, 1, requests.Load(), "the disallowed internal remote must not be reached")
 		})
@@ -177,6 +179,21 @@ func TestMirrorPull(t *testing.T) {
 			assert.Equal(t, "https://example.com/repo.git", html.GetInputValueByName("mirror_address"))
 			assert.Equal(t, "(Unchanged)", html.Find("#mirror_username").AttrOr("placeholder", ""), "stored credentials are only indicated")
 			assert.Equal(t, "https://lfs.example.com/store", html.GetInputValueByName("mirror_lfs_endpoint"))
+		})
+
+		t.Run("ConvertToNormal", func(t *testing.T) {
+			ctx := t.Context()
+			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{ID: mirrorRepo.ID, Description: "updated concurrently"}, "description"))
+			require.NoError(t, repo_service.ConvertMirrorToNormalRepository(ctx, mirrorRepo))
+
+			converted := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
+			assert.False(t, converted.IsMirror)
+			assert.Equal(t, "updated concurrently", converted.Description)
+			unittest.AssertNotExistsBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
+			unittest.AssertCount(t, &audit_model.Event{Action: audit_model.RepositoryConvertMirror}, 1)
+
+			_, err := git.GetRemoteAddress(ctx, converted, "origin")
+			assert.True(t, git.IsRemoteNotExistError(err))
 		})
 	})
 }

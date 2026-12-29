@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html/template"
 	"maps"
 	"strconv"
 	"strings"
@@ -20,8 +21,8 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/templates"
 	"gitea.dev/modules/translation"
-	"gitea.dev/modules/util"
 	incoming_payload "gitea.dev/services/mailer/incoming/payload"
 	sender_service "gitea.dev/services/mailer/sender"
 	"gitea.dev/services/mailer/token"
@@ -67,9 +68,11 @@ func composeIssueCommentMessages(ctx context.Context, comment *mailComment, lang
 		reviewType = comment.Comment.Review.Type
 	}
 
+	renderContent := func(content string) (template.HTML, error) {
+		return markdown.RenderString(renderhelper.NewRenderContextRepoComment(ctx, comment.Issue.Repo).WithUseAbsoluteLink(true), content)
+	}
 	// This is the body of the new issue or comment, not the mail body
-	rctx := renderhelper.NewRenderContextRepoComment(ctx, comment.Issue.Repo).WithUseAbsoluteLink(true)
-	body, err := markdown.RenderString(rctx, comment.Content)
+	body, err := renderContent(comment.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +97,12 @@ func composeIssueCommentMessages(ctx context.Context, comment *mailComment, lang
 		reviewComments = make([]*issues_model.Comment, 0, 10)
 		for _, lines := range comment.Comment.Review.CodeComments {
 			for _, comments := range lines {
-				reviewComments = append(reviewComments, comments...)
+				for _, codeComment := range comments {
+					if codeComment.RenderedContent, err = renderContent(codeComment.Content); err != nil {
+						return nil, err
+					}
+					reviewComments = append(reviewComments, codeComment)
+				}
 			}
 		}
 	}
@@ -103,35 +111,25 @@ func composeIssueCommentMessages(ctx context.Context, comment *mailComment, lang
 		locale = &translation.MockLocale{}
 	}
 	mailMeta := map[string]any{
-		"locale":          locale,
-		"FallbackSubject": fallback,
-		"Body":            body,
-		"Link":            link,
-		"Issue":           comment.Issue,
-		"Comment":         comment.Comment,
-		"IsPull":          comment.Issue.IsPull,
-		"User":            comment.Issue.Repo.MustOwner(ctx),
-		"Repo":            comment.Issue.Repo.FullName(),
-		"Doer":            comment.Doer,
-		"IsMention":       fromMention,
-		"SubjectPrefix":   prefix,
-		"ActionType":      actType,
-		"ActionName":      actName,
-		"ReviewComments":  reviewComments,
-		"Language":        locale.Language(),
-		"CanReply":        setting.IncomingEmail.Enabled && commentType != issues_model.CommentTypePullRequestPush,
+		"locale":         locale,
+		"Body":           body,
+		"Link":           link,
+		"Issue":          comment.Issue,
+		"Comment":        comment.Comment,
+		"IsPull":         comment.Issue.IsPull,
+		"User":           comment.Issue.Repo.MustOwner(ctx),
+		"Repo":           comment.Issue.Repo.FullName(),
+		"Doer":           comment.Doer,
+		"IsMention":      fromMention,
+		"SubjectPrefix":  prefix,
+		"ActionType":     actType,
+		"ActionName":     actName,
+		"ReviewComments": reviewComments,
+		"Language":       locale.Language(),
+		"CanReply":       setting.IncomingEmail.Enabled && commentType != issues_model.CommentTypePullRequestPush,
 	}
 
-	var mailSubject bytes.Buffer
-	if err := LoadedTemplates().SubjectTemplates.ExecuteTemplate(&mailSubject, tplName, mailMeta); err == nil {
-		subject = sanitizeSubject(mailSubject.String())
-		subject = util.IfZero(subject, fallback)
-	} else {
-		log.Error("ExecuteTemplate [%s]: %v", tplName+"/subject", err)
-	}
-
-	subject = emoji.ReplaceAliases(subject)
-
+	subject = emoji.ReplaceAliases(renderMailSubject(templates.TplName(tplName), mailMeta, fallback))
 	mailMeta["Subject"] = subject
 
 	var mailBody bytes.Buffer

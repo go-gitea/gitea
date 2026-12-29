@@ -24,6 +24,7 @@ export type DiffTreeEntry = {
 
 export type DiffFileTreeData = {
   TreeRoot: DiffTreeEntry,
+  IsTruncated?: boolean,
 };
 
 // activeExtensions: 'all' = no filter (every extension passes); string[] = exact set of extensions allowed (empty = nothing passes).
@@ -56,6 +57,7 @@ export type DiffExtensionFilterLocale = {
 export type DiffFileTreeLocale = DiffExtensionFilterLocale & {
   filterFiles: string,
   filterFilesClear: string,
+  fileTreeTruncated: string,
 };
 
 let diffTreeStoreReactive: Reactive<DiffFileTree>;
@@ -182,18 +184,10 @@ export function countMatchingFiles(store: Reactive<DiffFileTree>): number {
   return totalMatchingFilesCount;
 }
 
-function countEveryFileInDiff(store: Reactive<DiffFileTree>): number {
-  let totalFilesCount = 0;
-  for (const entry of Object.values(store.fullNameMap)) {
-    if (entry.EntryMode !== 'tree' && entry.FullName) totalFilesCount++;
-  }
-  return totalFilesCount;
-}
-
-function updateLoadProgress(loadedFiles: number, totalFiles: number) {
+function updateLoadProgress(loadedFiles: number) {
   const el = document.querySelector('#diff-load-progress');
   if (!el) return;
-  el.textContent = trString(el.getAttribute('data-text-too-many-files')!, loadedFiles, totalFiles);
+  el.textContent = trString(el.getAttribute('data-text-too-many-files')!, loadedFiles, el.getAttribute('data-total-files')!);
 }
 
 function updateShowMoreButton(matchingBelow: number) {
@@ -208,12 +202,12 @@ function updateShowMoreButton(matchingBelow: number) {
 
 export function applyFiltersToFileBoxes(store: Reactive<DiffFileTree>) {
   const boxes = document.querySelectorAll<HTMLElement>('#diff-file-boxes .diff-file-box[data-new-filename]');
+  updateLoadProgress(boxes.length);
   const matches = buildFilter(store);
   if (!matches) {
     for (const box of boxes) toggleElem(box, true);
     toggleElem('#diff-no-matches', false);
     updateShowMoreButton(0);
-    updateLoadProgress(boxes.length, countEveryFileInDiff(store));
     return;
   }
   let visibleCount = 0;
@@ -223,9 +217,9 @@ export function applyFiltersToFileBoxes(store: Reactive<DiffFileTree>) {
     toggleElem(box, matched);
   }
   const matchingCount = countMatchingFiles(store);
-  updateShowMoreButton(matchingCount - visibleCount);
-  updateLoadProgress(boxes.length, countEveryFileInDiff(store));
-  toggleElem('#diff-no-matches', matchingCount === 0);
+  updateShowMoreButton(store.diffFileTree.IsTruncated ? 0 : matchingCount - visibleCount);
+  const mayMatchUnlistedFile = store.diffFileTree.IsTruncated && document.querySelector('#diff-show-more-files');
+  toggleElem('#diff-no-matches', visibleCount === 0 && matchingCount === 0 && !mayMatchUnlistedFile);
 }
 
 function isEntryViewed(entry: DiffTreeEntry): boolean {

@@ -4,7 +4,7 @@
 		{{$notificationUnreadCount := call .PageGlobalData.GetNotificationUnreadCount}}
 		{{$pageTypeIsRead := eq $.PageType "read"}}
 		<div class="flex-left-right tw-mb-[--page-spacing]">
-			<div class="small-menu-items ui compact tiny menu">
+			<div class="small-menu-items ui compact menu">
 				<a class="{{if not $pageTypeIsRead}}active{{end}} item" href="{{AppSubUrl}}/notifications?type=unread">
 					{{ctx.Locale.Tr "notification.unread"}}
 					<div class="notifications-unread-count ui label {{if not $notificationUnreadCount}}tw-hidden{{end}}">{{$notificationUnreadCount}}</div>
@@ -16,11 +16,11 @@
 			{{if and (not $pageTypeIsRead) $notificationUnreadCount}}
 				<div class="flex-text-block">
 					{{if .CurUnreadNotificationIDs}}
-						<button type="button" class="ui mini button link-action" data-tooltip-content="{{ctx.Locale.Tr "notification.mark_page_as_read"}}"
+						<button type="button" class="ui tiny icon button link-action" data-tooltip-content="{{ctx.Locale.Tr "notification.mark_page_as_read"}}"
 							data-url="{{AppSubUrl}}/notifications/purge-page?ids={{.CurUnreadNotificationIDs}}"
 						>{{svg "octicon-check"}}</button>
 					{{end}}
-					<button type="button" class="ui mini button primary link-action" data-tooltip-content="{{ctx.Locale.Tr "notification.mark_all_as_read"}}"
+					<button type="button" class="ui tiny primary icon button link-action" data-tooltip-content="{{ctx.Locale.Tr "notification.mark_all_as_read"}}"
 						data-url="{{AppSubUrl}}/notifications/purge"
 					>{{svg "octicon-checklist"}}</button>
 				</div>

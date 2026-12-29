@@ -1,10 +1,9 @@
-import './globals.ts';
-
 window.config = {
   appUrl: `${window.location.origin}/`,
   appSubUrl: '',
   assetUrlPrefix: '/assets',
   sharedWorkerUri: '',
+  mermaidFrameUri: '',
   runModeIsProd: true,
   customEmojis: {},
   pageData: {},
