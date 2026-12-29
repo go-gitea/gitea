@@ -244,7 +244,7 @@ func TestGiteaDownloadRepo(t *testing.T) {
 		Created:     time.Unix(1598982759, 0),
 		Updated:     time.Unix(1599023425, 0),
 		Closed:      new(time.Unix(1598982933, 0)),
-		Assignees:   []string{"techknowlogick"},
+		Assignees:   []*base.Assignee{{UserID: 9, UserName: "techknowlogick"}},
 		Base: base.PullRequestBranch{
 			CloneURL:  "",
 			Ref:       "master",

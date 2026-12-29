@@ -204,10 +204,21 @@ func TestGiteaUploadRemapLocalUser(t *testing.T) {
 		assert.Equal(t, tc.expectedUserID, target.GetUserID())
 	}
 
-	assignees, err := uploader.remapAssignees(ctx, []string{"username", user.Name})
-	require.NoError(t, err)
-	require.Len(t, assignees, 1)
-	assert.Equal(t, user.ID, assignees[0].ID)
+	// the assignee must match by ID and name too: a name can be taken by someone else after a rename, and older dumps have only names
+	for _, tc := range []struct {
+		assignee base.Assignee
+		expected int
+	}{
+		{base.Assignee{UserID: user.ID, UserName: user.Name}, 1},
+		{base.Assignee{UserID: 1234567, UserName: user.Name}, 0},
+		{base.Assignee{UserID: user.ID, UserName: "username"}, 0},
+		{base.Assignee{UserName: user.Name}, 0},
+	} {
+		uploader.userMap = make(map[int64]int64)
+		assignees, err := uploader.remapAssignees(ctx, []*base.Assignee{&tc.assignee})
+		require.NoError(t, err)
+		assert.Len(t, assignees, tc.expected, "%+v", tc.assignee)
+	}
 
 	t.Run("TimelineLabelAndMilestoneComments", func(t *testing.T) {
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
@@ -291,9 +302,10 @@ func TestGiteaUploadRemapExternalUser(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, linkedUser.ID, target.GetUserID())
 
-	assignees, err := uploader.remapAssignees(ctx, []string{linkedUser.Name})
+	assignees, err := uploader.remapAssignees(ctx, []*base.Assignee{{UserID: externalID, UserName: externalName}, {UserID: linkedUser.ID, UserName: linkedUser.Name}})
 	require.NoError(t, err)
-	assert.Empty(t, assignees)
+	require.Len(t, assignees, 1)
+	assert.Equal(t, linkedUser.ID, assignees[0].ID)
 }
 
 func TestGiteaUploadReviewCommentResolved(t *testing.T) {

@@ -12,3 +12,7 @@
     - name: scope/label_a
       exclusive: true
       archived: true
+  assignees:
+    - user_id: 2
+      user_name: name_b
+    - name_c # older dumps have only the name

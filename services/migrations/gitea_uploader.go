@@ -1008,13 +1008,7 @@ func (g *GiteaLocalUploader) Finish(ctx context.Context) error {
 }
 
 func (g *GiteaLocalUploader) remapUser(ctx context.Context, source user_model.ExternalUserMigrated, target user_model.ExternalUserRemappable) error {
-	var userID int64
-	var err error
-	if g.sameApp {
-		userID, err = g.remapLocalUser(ctx, source)
-	} else {
-		userID, err = g.remapExternalUser(ctx, source)
-	}
+	userID, err := g.remapUserID(ctx, source)
 	if err != nil {
 		return err
 	}
@@ -1025,15 +1019,26 @@ func (g *GiteaLocalUploader) remapUser(ctx context.Context, source user_model.Ex
 	return target.RemapExternalUser(source.GetExternalName(), source.GetExternalID(), g.doer.ID)
 }
 
-func (g *GiteaLocalUploader) remapAssignees(ctx context.Context, names []string) ([]*user_model.User, error) {
-	if !g.sameApp || len(names) == 0 { // the same name on another site can be a different person
-		return nil, nil
+// remapAssignees returns only the assignees with a local user, there is no place to keep the others
+func (g *GiteaLocalUploader) remapAssignees(ctx context.Context, assignees []*base.Assignee) ([]*user_model.User, error) {
+	var userIDs []int64
+	for _, assignee := range assignees {
+		userID, err := g.remapUserID(ctx, assignee)
+		if err != nil {
+			return nil, err
+		}
+		if userID > 0 {
+			userIDs = append(userIDs, userID)
+		}
 	}
-	users, err := user_model.GetRealDoerUsersByNames(ctx, names)
-	if err != nil && !errors.Is(err, util.ErrNotExist) {
-		return nil, err
+	return user_model.GetUsersByIDs(ctx, userIDs)
+}
+
+func (g *GiteaLocalUploader) remapUserID(ctx context.Context, source user_model.ExternalUserMigrated) (int64, error) {
+	if g.sameApp {
+		return g.remapLocalUser(ctx, source)
 	}
-	return users, nil
+	return g.remapExternalUser(ctx, source)
 }
 
 func (g *GiteaLocalUploader) remapLocalUser(ctx context.Context, source user_model.ExternalUserMigrated) (int64, error) {

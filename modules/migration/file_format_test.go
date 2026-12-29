@@ -17,6 +17,7 @@ func TestMigrationJSON_IssueOK(t *testing.T) {
 	assert.NoError(t, err)
 	err = Load("file_format_testdata/issue_a.yml", &issues, true)
 	assert.NoError(t, err)
+	assert.Equal(t, []*Assignee{{UserID: 2, UserName: "name_b"}, {UserName: "name_c"}}, issues[0].Assignees)
 }
 
 func TestMigrationJSON_IssueFail(t *testing.T) {
