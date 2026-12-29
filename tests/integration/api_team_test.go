@@ -315,8 +315,8 @@ func TestAPITeam(t *testing.T) {
 		limitedTeam := insertTestTeam(t, 3, "limited-team", structs.VisibleTypeLimited)
 
 		// Org member who can read a limited team must not mutate its repos without membership.
-		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
-		token := getUserToken(t, user4.Name, auth_model.AccessTokenScopeWriteOrganization)
+		memberSession := loginUser(t, "user4")
+		token := getTokenForLoggedInUser(t, memberSession, auth_model.AccessTokenScopeWriteOrganization)
 		req := NewRequestf(t, "PUT", "/api/v1/teams/%d/repos/org3/repo3", limitedTeam.ID).
 			AddTokenAuth(token)
 		MakeRequest(t, req, http.StatusForbidden)
@@ -353,6 +353,13 @@ func TestAPITeam(t *testing.T) {
 		// The single-repo lookup must not confirm an inaccessible repo's existence.
 		req = NewRequestf(t, "GET", "/api/v1/teams/%d/repos/org3/repo3", limitedTeam.ID).AddTokenAuth(token28)
 		MakeRequest(t, req, http.StatusNotFound)
+
+		defer test.MockVariableValue(&setting.API.DefaultPagingNum, 1)()
+		resp = memberSession.MakeRequest(t, NewRequest(t, "GET", "/org/org3/teams"), http.StatusOK)
+		teamsPage := NewHTMLParser(t, resp.Body)
+		AssertHTMLElement(t, teamsPage, `.team-item-header a[href$="/teams/limited-team"] strong`, true)
+		AssertHTMLElement(t, teamsPage, `.team-item-header a[href$="/teams/team1"] strong`, true)
+		memberSession.MakeRequest(t, NewRequest(t, "GET", "/org/org3/teams/team1"), http.StatusOK)
 	})
 
 	t.Run("AddPrivateMember", func(t *testing.T) {
