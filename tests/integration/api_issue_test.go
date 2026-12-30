@@ -751,6 +751,8 @@ func TestAPIArchivedRepoMutations(t *testing.T) {
 		"POST /issues/1/reactions":  http.StatusLocked,
 		"DELETE /issues/comments/1": http.StatusLocked,
 		"DELETE /labels/1":          http.StatusLocked,
+		"GET /pulls/2":              http.StatusOK,
+		"PATCH /pulls/2":            http.StatusLocked,
 		"GET /releases/1":           http.StatusOK,
 		"DELETE /releases/1":        http.StatusLocked,
 	} {
