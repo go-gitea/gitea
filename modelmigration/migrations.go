@@ -472,12 +472,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(393, "Recreate oauth2_authorization_code with code_hash", v29.DropOAuth2AuthorizationCode),
 		newMigration(394, "Recreate session with hashed keys", v29.DropSession),
 		newMigration(395, "Add sign_in_method to auth_token table", v29.AddSignInMethodToAuthToken),
-		newMigration(396, "Add repository and organization badges and colors", func(ctx context.Context, x base.EngineMigration) error {
-			if err := v29.AddRepositoryAndOrganizationBadges(ctx, x); err != nil {
-				return err
-			}
-			return v29.AddColorToBadges(ctx, x)
-		}),
+		newMigration(396, "Add repository and organization badge tables", v29.AddRepositoryAndOrganizationBadges),
 	}
 	return preparedMigrations
 }
