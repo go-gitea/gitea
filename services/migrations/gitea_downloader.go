@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
@@ -482,6 +483,7 @@ func (g *GiteaDownloader) GetIssues(ctx context.Context, page, perPage int) ([]*
 			PosterName:   issue.Poster.UserName,
 			PosterEmail:  issue.Poster.Email,
 			Content:      issue.Body,
+			Ref:          issue.Ref,
 			Milestone:    milestone,
 			State:        string(issue.State),
 			Created:      issue.Created,
@@ -506,7 +508,7 @@ func (g *GiteaDownloader) GetIssues(ctx context.Context, page, perPage int) ([]*
 // GetComments returns comments according issueNumber
 func (g *GiteaDownloader) GetComments(ctx context.Context, commentable base.Commentable) ([]*base.Comment, bool, error) {
 	if commentable.GetContext() == 0 {
-		return nil, true, nil
+		return g.getTimelineEvents(ctx, commentable), true, nil
 	}
 	allComments := make([]*base.Comment, 0, g.maxPerPage)
 	seenIDs := container.Set[int64]{}
@@ -554,7 +556,76 @@ func (g *GiteaDownloader) GetComments(ctx context.Context, commentable base.Comm
 			break
 		}
 	}
-	return allComments, true, nil
+	return append(allComments, g.getTimelineEvents(ctx, commentable)...), true, nil
+}
+
+func (g *GiteaDownloader) getTimelineEvents(ctx context.Context, commentable base.Commentable) []*base.Comment {
+	if err := g.client.CheckServerVersionConstraint(ctx, ">=1.16"); err != nil {
+		log.Info("GiteaDownloader: instance too old, skip timeline events")
+		return nil
+	}
+
+	shortPageIsLast := g.client.CheckServerVersionConstraint(ctx, ">=29") == nil // older instances filter a page after loading it
+	var events []*base.Comment
+	for page := 1; ; page++ {
+		items, _, err := g.client.Issues.ListIssueTimeline(ctx, g.repoOwner, g.repoName, commentable.GetForeignIndex(), gitea_sdk.ListIssueCommentOptions{ListOptions: gitea_sdk.ListOptions{
+			PageSize: g.maxPerPage,
+			Page:     page,
+		}})
+		if err != nil {
+			WarnAndNotice("Unable to load timeline events during migrating issue #%d in %s. Error: %v", commentable.GetForeignIndex(), g, err)
+			return events
+		}
+		for _, item := range items {
+			if event := convertGiteaTimelineEvent(item); event != nil {
+				event.IssueIndex = commentable.GetLocalIndex()
+				events = append(events, event)
+			}
+		}
+		if len(items) == 0 || shortPageIsLast && len(items) < g.maxPerPage {
+			return events
+		}
+	}
+}
+
+func convertGiteaTimelineEvent(item *gitea_sdk.TimelineComment) *base.Comment {
+	if item == nil { // the source could not load what the event refers to
+		return nil
+	}
+	event := &base.Comment{
+		CommentType: item.Type,
+		PosterID:    item.Poster.ID,
+		PosterName:  item.Poster.UserName,
+		PosterEmail: item.Poster.Email,
+		Content:     item.Body,
+		Created:     item.Created,
+		Updated:     item.Updated,
+	}
+	switch issues_model.AsCommentType(item.Type) {
+	case issues_model.CommentTypeClose, issues_model.CommentTypeReopen,
+		issues_model.CommentTypeLock, issues_model.CommentTypeUnlock,
+		issues_model.CommentTypePin, issues_model.CommentTypeUnpin,
+		issues_model.CommentTypeMergePull,
+		issues_model.CommentTypePRScheduledToAutoMerge, issues_model.CommentTypePRUnScheduledToAutoMerge:
+	case issues_model.CommentTypeChangeTitle:
+		event.Meta = map[string]any{"OldTitle": item.OldTitle, "NewTitle": item.NewTitle}
+	case issues_model.CommentTypeLabel:
+		if item.Label == nil {
+			return nil
+		}
+		event.Meta = map[string]any{"LabelName": item.Label.Name}
+	case issues_model.CommentTypeMilestone:
+		event.Meta = map[string]any{}
+		if item.OldMilestone != nil {
+			event.Meta["OldMilestoneTitle"] = item.OldMilestone.Title
+		}
+		if item.NewMilestone != nil {
+			event.Meta["MilestoneTitle"] = item.NewMilestone.Title
+		}
+	default:
+		return nil
+	}
+	return event
 }
 
 // GetPullRequests returns pull requests according page and perPage
