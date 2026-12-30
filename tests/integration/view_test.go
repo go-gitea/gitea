@@ -50,6 +50,10 @@ func testRenderFileSVGIsInImgTag(t *testing.T) {
 	src, exists := doc.doc.Find(".file-view img").Attr("src")
 	assert.True(t, exists, "The SVG image should be in an <img> tag so that scripts in the SVG are not run")
 	assert.Equal(t, "/user2/repo2/raw/branch/master/line.svg", src)
+
+	defer test.MockVariableValue(&setting.UI.SVG.Enabled, false)()
+	resp = session.MakeRequest(t, req, http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), ".file-view.code-view", true)
 }
 
 func testCommitListActions(t *testing.T) {

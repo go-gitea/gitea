@@ -255,11 +255,7 @@ func ParseControlFile(r io.Reader) (*Package, error) {
 
 	p.Metadata.Description = description.String()
 
-	dependencies := strings.Split(depends.String(), ",")
-	for i := range dependencies {
-		dependencies[i] = strings.TrimSpace(dependencies[i])
-	}
-	p.Metadata.Dependencies = dependencies
+	p.Metadata.Dependencies = util.SplitTrimSpace(depends.String(), ",")
 
 	p.Control = strings.TrimSpace(control.String())
 

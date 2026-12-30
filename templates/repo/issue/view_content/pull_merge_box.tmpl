@@ -3,6 +3,7 @@
 {{$queued := $mergeBoxData.IsQueued}}
 <div class="timeline-item comment pull-merge-box"
 	data-global-init="initRepoPullMergeBox"
+	data-favicon-status="{{$mergeBoxData.FaviconStatus}}"
 	data-pull-merge-schedule="{{if $queued}}queued{{else if $mergeBoxData.AutoMerge}}auto-merge{{end}}"
 	{{if $mergeBoxData.ReloadingInterval}}
 		data-pull-merge-box-reloading-interval="{{$mergeBoxData.ReloadingInterval}}"
