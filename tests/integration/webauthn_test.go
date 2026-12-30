@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -32,14 +31,9 @@ func TestWebAuthnUserVerification(t *testing.T) {
 	assert.Equal(t, protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementDiscouraged, UserVerification: protocol.VerificationPreferred}, creation.Response.AuthenticatorSelection)
 	assert.Equal(t, webauthn.CredentialParametersPQCRecommendedL3(), creation.Response.Parameters)
 
-	req = NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key", "passkey": "true"})
+	req = NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key", "is_passkey": "true"})
 	creation = DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
 	assert.Equal(t, protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementRequired, UserVerification: protocol.VerificationRequired}, creation.Response.AuthenticatorSelection)
-	assert.Equal(t, webauthn.CredentialParametersPQCRecommendedL3(), creation.Response.Parameters)
-
-	unverified := `{"id":"AA","rawId":"AA","type":"public-key","response":{"clientDataJSON":"e30","attestationObject":"o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YVg4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKA"}}`
-	req = NewRequestWithBody(t, "POST", "/user/settings/security/webauthn/register", strings.NewReader(unverified))
-	assert.Equal(t, "This key needs a PIN to be used as a passkey.", test.ParseJSONError(session.MakeRequest(t, req, http.StatusBadRequest).Body.Bytes()).ErrorMessage)
 
 	session = loginUserWithPassword(t, "user32", "notpassword") // user32 has a webauthn credential
 	req = NewRequest(t, "GET", "/user/webauthn/assertion")

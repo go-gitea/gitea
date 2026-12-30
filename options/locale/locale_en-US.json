@@ -922,7 +922,6 @@
   "settings.webauthn_register_key": "Add Security Key",
   "settings.webauthn_passkey": "Use as a passkey",
   "settings.webauthn_passkey_desc": "Sign in without a password. Requires a PIN or biometrics.",
-  "settings.webauthn_passkey_unverified": "This key needs a PIN to be used as a passkey.",
   "settings.webauthn_nickname": "Nickname",
   "settings.webauthn_nickname_been_used": "A security key with the same nickname already exists.",
   "settings.webauthn_delete_key": "Remove Security Key",
