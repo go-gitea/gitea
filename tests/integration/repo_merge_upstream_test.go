@@ -174,7 +174,7 @@ func TestRepoMergeUpstream(t *testing.T) {
 			}()
 
 			req = NewRequest(t, "POST", fmt.Sprintf("/%s/test-repo-fork/branches/merge-upstream?branch=fork-branch", forkUser.Name))
-			resp := session.MakeRequest(t, req, http.StatusBadRequest)
+			resp := session.MakeRequest(t, req, http.StatusForbidden)
 			assert.Contains(t, resp.Body.String(), "Not allowed to push to protected branch fork-branch")
 
 			req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/test-repo-fork/merge-upstream", forkUser.Name), &api.MergeUpstreamRequest{

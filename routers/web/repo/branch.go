@@ -247,20 +247,14 @@ func MergeUpstream(ctx *context.Context) {
 	branchName := ctx.FormString("branch")
 	_, err := repo_service.MergeUpstream(ctx, ctx.Doer, ctx.Repo.Repository, branchName, false)
 	if err != nil {
-		if git.IsErrPushRejected(err) {
-			editorHandleFileOperationError(ctx, branchName, err)
-			return
-		} else if errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrPermissionDenied) {
-			ctx.JSONErrorNotFound()
-			return
-		} else if pull_service.IsErrMergeConflicts(err) {
+		if pull_service.IsErrMergeConflicts(err) {
 			ctx.JSONError(ctx.Tr("repo.pulls.merge_conflict"))
 			return
 		} else if pull_service.IsErrMergeUnrelatedHistories(err) {
 			ctx.JSONError(ctx.Tr("repo.pulls.unrelated_histories"))
 			return
 		}
-		ctx.ServerErrorAuto(err)
+		ctx.JSONErrorAuto(err)
 		return
 	}
 	ctx.JSONRedirect("")

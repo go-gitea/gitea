@@ -101,7 +101,6 @@ func testPreReceiveActionsBranch(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		protection    *git_model.ProtectedBranchConfig
-		pullRequestID int64
 		forcePush     bool
 		deleteBranch  bool
 		targetBranch  bool
@@ -113,8 +112,6 @@ func testPreReceiveActionsBranch(t *testing.T) {
 		{name: "push allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, EnableWhitelist: true}},
 		{name: "merge queue requires bypass", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireMergeQueue: true}, errorMessage: "Changes must be made through the merge queue"},
 		{name: "merge queue bypass allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireMergeQueue: true, EnableBypassAllowlist: true, BypassAllowlistUserIDs: []int64{user_model.ActionsUserID}}, allowed: true},
-		{name: "fork sync requires merge queue bypass", pullRequestID: -1, protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireMergeQueue: true}, errorMessage: "Changes must be made through the merge queue"},
-		{name: "fork sync of unprotected file", pullRequestID: -1, protection: &git_model.ProtectedBranchConfig{UnprotectedFilePatterns: "test.xml"}, allowed: true},
 		{name: "unsigned commit", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireSignedCommits: true}, errorMessage: "Branch probe is protected from unverified commit 1032bbf17fbc0d9c95bb5418dabe8f8c99278700"},
 		{name: "force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true}, forcePush: true, allowed: true},
 		{name: "unprotected file force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true, UnprotectedFilePatterns: "test.xml"}, forcePush: true, errorMessage: "Not allowed to force-push"},
@@ -127,7 +124,7 @@ func testPreReceiveActionsBranch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "repo2"})
-			ctx := newTestPreReceiveContext(t, repo, user_model.NewActionsUserWithTaskID(53), private.HookOptions{UserID: user_model.ActionsUserID, PullRequestID: tc.pullRequestID})
+			ctx := newTestPreReceiveContext(t, repo, user_model.NewActionsUserWithTaskID(53), private.HookOptions{UserID: user_model.ActionsUserID})
 
 			if tc.protection != nil {
 				protection := git_model.ProtectedBranch{ProtectedBranchConfig: *tc.protection}
