@@ -6,7 +6,6 @@ package setting
 import (
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -72,19 +71,16 @@ func SetupGiteaTestEnv() {
 	}
 
 	initGiteaConf := func() string {
-		// giteaConf (GITEA_CONF) must be relative because it is used in the git hooks as "$GITEA_ROOT/$GITEA_CONF"
 		giteaConf := os.Getenv("GITEA_TEST_CONF")
 		if giteaConf == "" {
 			// if no GITEA_TEST_CONF, then it is in unit test, use a temp (non-existing / empty) config file
 			// do not really use such config file, the test can run concurrently, using the same config file will cause data-race between tests
-			giteaConf = "custom/conf/app-test-tmp.ini"
-			customConfBuiltin = filepath.Join(AppWorkPath, giteaConf)
+			giteaConf = filepath.Join(AppWorkPath, "custom/conf/app-test-tmp.ini")
+			customConfBuiltin = giteaConf
 			CustomConf = customConfBuiltin
 			_ = os.Remove(CustomConf)
 		} else {
-			// CustomConf must be absolute path to make tests pass.
-			// At the moment, GITEA_TEST_CONF is always in Gitea's source root
-			CustomConf = filepath.Join(giteaRoot, giteaConf)
+			CustomConf = giteaConf
 		}
 		return giteaConf
 	}
@@ -127,11 +123,11 @@ func SetupGiteaTestEnv() {
 
 	// TODO: some git repo hooks (test fixtures) still use these env variables, need to be refactored in the future
 	_ = os.Setenv("GITEA_ROOT", giteaRoot)
-	_ = os.Setenv("GITEA_CONF", giteaConf) // test fixture git hooks use "$GITEA_ROOT/$GITEA_CONF" in their scripts
+	_ = os.Setenv("GITEA_CONF", giteaConf) // test fixture git hooks use it in their scripts
 }
 
 // PrepareIntegrationTestConfig isolates each process for parallel runs
-func PrepareIntegrationTestConfig() (workPath string, err error) {
+func PrepareIntegrationTestConfig(httpPort, sshPort string) (workPath string, err error) {
 	giteaTestRoot := detectGiteaTestRoot()
 	isInCI := os.Getenv("CI") != ""
 	testDatabase := os.Getenv("GITEA_TEST_DATABASE")
@@ -144,17 +140,13 @@ func PrepareIntegrationTestConfig() (workPath string, err error) {
 		_, _ = fmt.Fprintf(os.Stderr, "Environment variable GITEA_TEST_DATABASE not set - defaulting to %s\n", testDatabase)
 	}
 
-	workPath, err = os.MkdirTemp(filepath.Join(giteaTestRoot, "tests/integration"), "gitea-integration-"+testDatabase+"-")
+	workPath, err = os.MkdirTemp("", "gitea-integration-"+testDatabase+"-")
 	if err != nil {
 		return "", err
 	}
 	confFile := filepath.Join(workPath, "app.ini")
-	giteaConf, err := filepath.Rel(giteaTestRoot, confFile)
-	if err != nil {
-		return "", err
-	}
 	_ = os.Setenv("GITEA_TEST_ROOT", giteaTestRoot)
-	_ = os.Setenv("GITEA_TEST_CONF", giteaConf)
+	_ = os.Setenv("GITEA_TEST_CONF", confFile)
 
 	tmplBuf, err := os.ReadFile(filepath.Join(giteaTestRoot, "tests", testDatabase+".ini.tmpl"))
 	if err != nil {
@@ -165,23 +157,12 @@ func PrepareIntegrationTestConfig() (workPath string, err error) {
 	if err != nil {
 		return "", err
 	}
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", err
-	}
-	defer httpListener.Close()
-	sshListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", err
-	}
-	defer sshListener.Close()
-	_, httpPort, _ := net.SplitHostPort(httpListener.Addr().String())
-	_, sshPort, _ := net.SplitHostPort(sshListener.Addr().String())
 	envVarMap := map[string]string{
 		"TEST_WORK_PATH": workPath,
 		"TEST_LOGGER":    "test,file",
 		"TEST_HTTP_PORT": httpPort,
 		"TEST_SSH_PORT":  sshPort,
+		"TEST_DB_SUFFIX": "",
 	}
 	for _, env := range append(os.Environ(), envVars...) {
 		k, v, _ := strings.Cut(env, "=")

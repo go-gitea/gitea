@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -191,11 +192,14 @@ jobs:
     steps:
       - run: echo hi
 `)}
-	require.EqualError(t, insertCallerChildren(ctx, run, attempt, caller, "read", called, nil, nil),
+	require.EqualError(t, insertCallerChildren(ctx, run, attempt, caller, "read", called, nil, nil, nil),
 		"cache-mode: The nested job 'build' is requesting 'write-only', but is only allowed 'read'")
-	require.EqualError(t, insertCallerChildren(ctx, run, attempt, caller, "write-only", called, nil, nil),
+	require.EqualError(t, insertCallerChildren(ctx, run, attempt, caller, "write-only", called, nil, nil, nil),
 		"cache-mode: The workflow is requesting 'read', but is only allowed 'write-only'")
-	require.NoError(t, insertCallerChildren(ctx, run, attempt, caller, "", called, nil, nil))
+	tooManyJobs := &reusableWorkflowSource{content: []byte("on: workflow_call\njobs: {a: {runs-on: x}, b: {runs-on: x, strategy: {matrix: {v: [0" + strings.Repeat(", 0", actions_model.MaxJobNumPerRun-1) + "]}}}}")}
+	_, translated := util.ErrorTranslateHTML(insertCallerChildren(ctx, run, attempt, caller, "", tooManyJobs, nil, nil, nil), translation.MockLocale{})
+	assert.True(t, translated)
+	require.NoError(t, insertCallerChildren(ctx, run, attempt, caller, "", called, nil, nil, nil))
 
 	children := 0
 	for _, job := range runJobs(t, run.ID, attempt.ID) {

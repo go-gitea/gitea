@@ -54,6 +54,9 @@ type swaggerParameterBodies struct {
 	CreateKeyOption api.CreateKeyOption
 
 	// in:body
+	CreateDeployKeyOption api.CreateDeployKeyOption
+
+	// in:body
 	CreateDeployKeyTokenOption api.CreateDeployKeyTokenOption
 
 	// in:body
@@ -85,6 +88,9 @@ type swaggerParameterBodies struct {
 	EditPullRequestOption api.EditPullRequestOption
 	// in:body
 	MergePullRequestOption forms.MergePullRequestForm
+
+	// in:body
+	AddToMergeQueueOption api.AddToMergeQueueOption
 
 	// in:body
 	CreateReleaseOption api.CreateReleaseOption
@@ -129,6 +135,9 @@ type swaggerParameterBodies struct {
 
 	// in:body
 	ApplyDiffPatchFileOptions api.ApplyDiffPatchFileOptions
+
+	// in:body
+	CherryPickOptions api.CherryPickOptions
 
 	// in:body
 	ChangeFilesOptions api.ChangeFilesOptions
@@ -181,6 +190,9 @@ type swaggerParameterBodies struct {
 	SubmitPullReviewOptions api.SubmitPullReviewOptions
 
 	// in:body
+	UpdatePullReviewOptions api.UpdatePullReviewOptions
+
+	// in:body
 	DismissPullReviewOptions api.DismissPullReviewOptions
 
 	// in:body
@@ -206,6 +218,9 @@ type swaggerParameterBodies struct {
 
 	// in:body
 	CreateWikiPageOptions api.CreateWikiPageOptions
+
+	// in:body
+	EditWikiPageOptions api.EditWikiPageOptions
 
 	// in:body
 	CreatePushMirrorOption api.CreatePushMirrorOption
@@ -236,6 +251,15 @@ type swaggerParameterBodies struct {
 
 	// in:body
 	EditActionRunnerOption api.EditActionRunnerOption
+
+	// in:body
+	CreateActionRunnerGroupOption api.CreateActionRunnerGroupOption
+	// in:body
+	EditActionRunnerGroupOption api.EditActionRunnerGroupOption
+	// in:body
+	SetActionRunnerGroupRepositoriesOption api.SetActionRunnerGroupRepositoriesOption
+	// in:body
+	SetActionRunnerGroupRunnersOption api.SetActionRunnerGroupRunnersOption
 
 	// in:body
 	LockIssueOption api.LockIssueOption

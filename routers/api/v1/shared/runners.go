@@ -50,6 +50,10 @@ func ListRunners(ctx *context.APIContext, ownerID, repoID int64) {
 		ListOptions: utils.GetListOptions(ctx),
 	}
 	opts.IsDisabled = ctx.FormOptionalBool("disabled")
+	listRunners(ctx, opts)
+}
+
+func listRunners(ctx *context.APIContext, opts *actions_model.FindRunnerOptions) {
 	runners, total, err := db.FindAndCount[actions_model.ActionRunner](ctx, opts)
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -58,6 +62,7 @@ func ListRunners(ctx *context.APIContext, ownerID, repoID int64) {
 
 	res := new(api.ActionRunnersResponse)
 	res.TotalCount = total
+	ctx.SetTotalCountHeader(total)
 
 	res.Entries = make([]*api.ActionRunner, len(runners))
 	for i, runner := range runners {
@@ -118,7 +123,7 @@ func DeleteRunner(ctx *context.APIContext, ownerID, repoID, runnerID int64) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name)
+	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name, "runner_id", runner.ID)
 	ctx.Status(http.StatusNoContent)
 }
 
@@ -134,11 +139,14 @@ func UpdateRunner(ctx *context.APIContext, ownerID, repoID, runnerID int64) {
 		return
 	}
 
-	if err := actions_model.SetRunnerDisabled(ctx, runner, *form.Disabled); err != nil {
+	changed, err := actions_model.SetRunnerDisabled(ctx, runner, *form.Disabled)
+	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerUpdate, "runner", runner.Name, "disabled", *form.Disabled)
+	if changed {
+		audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerToggle(*form.Disabled), "runner", runner.Name, "runner_id", runner.ID)
+	}
 
 	GetRunner(ctx, ownerID, repoID, runnerID)
 }

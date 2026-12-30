@@ -97,7 +97,7 @@ type GitlabDownloader struct {
 //	Use either a username/password, personal token entered into the username field, or anonymous/public access
 //	Note: Public access only allows very basic access
 func NewGitlabDownloader(ctx context.Context, baseURL, repoPath, token string) (*GitlabDownloader, error) {
-	transport := authTransport(getMigrationTransport(), baseURL, util.Iif(token != "", "Bearer "+token, "")) // not retrying, the SDK retries rate limits itself
+	transport := limitJSON(authTransport(getMigrationTransport(), baseURL, util.Iif(token != "", "Bearer "+token, ""))) // not retrying, the SDK retries rate limits itself
 	gitlabClient, err := gitlab.NewAuthSourceClient(gitlab.Unauthenticated{}, gitlab.WithBaseURL(baseURL), gitlab.WithHTTPClient(&http.Client{Transport: transport}))
 	if err != nil {
 		log.Trace("Error logging into gitlab: %v", err)
@@ -713,10 +713,11 @@ func (g *GitlabDownloader) GetPullRequests(ctx context.Context, page, perPage in
 				RepoName:  g.repoName,
 				OwnerName: pr.Author.Username,
 			},
-			PatchURL:     pr.WebURL + ".patch",
-			ForeignIndex: pr.IID,
-			Context:      gitlabIssueContext{IsMergeRequest: true},
-			IsDraft:      pr.Draft,
+			PatchURL:      pr.WebURL + ".patch",
+			ForeignIndex:  pr.IID,
+			Context:       gitlabIssueContext{IsMergeRequest: true},
+			IsDraft:       pr.Draft,
+			HeadUntrusted: pr.SourceProjectID != pr.TargetProjectID,
 		})
 
 		// SECURITY: Ensure that the PR is safe

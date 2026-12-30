@@ -96,7 +96,7 @@ func TestSyncBranchesToDBDefaultBranch(t *testing.T) {
 			})
 			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: repo.ID, IsEmpty: tc.dbEmpty, DefaultBranch: tc.dbDefault}, "is_empty", "default_branch"))
 			require.NoError(t, git.SetDefaultBranch(t.Context(), repo, tc.dbDefault))
-			commits := make([]git.FastImportCommit, len(tc.branches))
+			commits := make([]git.FastImportCommand, len(tc.branches))
 			for i, branch := range tc.branches {
 				commits[i].Ref = git.BranchPrefix + branch
 			}

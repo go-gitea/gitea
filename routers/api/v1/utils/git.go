@@ -61,7 +61,7 @@ func ResolveRefCommit(ctx reqctx.RequestContext, repo *repo_model.Repository, in
 		return nil, git.ErrNotExist{ID: inputRef}
 	}
 
-	gitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, repo)
+	gitRepo, err := git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
 		return nil, err
 	}

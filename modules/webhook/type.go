@@ -32,6 +32,9 @@ const (
 	HookEventRelease                   HookEventType = "release"
 	HookEventPackage                   HookEventType = "package"
 	HookEventStatus                    HookEventType = "status"
+	HookEventMergeGroup                HookEventType = "merge_group"
+
+	HookEventPullRequestReviewDismissed HookEventType = "pull_request_review_dismissed"
 	// once a new event added here, please also added to AllEvents() function
 
 	// FIXME: This event should be a group of pull_request_review_xxx events
@@ -62,6 +65,7 @@ func AllEvents() []HookEventType {
 		HookEventPullRequestReviewApproved,
 		HookEventPullRequestReviewRejected,
 		HookEventPullRequestReviewComment,
+		HookEventPullRequestReviewDismissed,
 		HookEventPullRequestSync,
 		HookEventPullRequestReviewRequest,
 		HookEventWiki,
@@ -71,6 +75,7 @@ func AllEvents() []HookEventType {
 		HookEventStatus,
 		HookEventWorkflowRun,
 		HookEventWorkflowJob,
+		HookEventMergeGroup,
 	}
 }
 
@@ -90,6 +95,8 @@ func (h HookEventType) Event() string {
 		return "pull_request_rejected"
 	case HookEventPullRequestReviewComment:
 		return "pull_request_comment"
+	case HookEventPullRequestReviewDismissed:
+		return "pull_request_review" // GitHub's name, the older review events keep theirs for existing consumers
 	default:
 		return string(h)
 	}

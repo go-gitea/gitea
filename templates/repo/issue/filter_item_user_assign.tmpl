@@ -8,7 +8,7 @@
 * TextFilterMatchAny: the text for "issues with any assignee"
 */}}
 {{$queryLink := .QueryLink}}
-<div class="item ui dropdown jump {{if not .UserSearchList}}disabled{{end}}">
+<div class="item ui dropdown {{if not .UserSearchList}}disabled{{end}}">
 	{{$.TextFilterTitle}} {{svg "octicon-triangle-down" 14 "dropdown icon"}}
 	<div class="menu flex-items-menu">
 		<div class="ui icon search input">

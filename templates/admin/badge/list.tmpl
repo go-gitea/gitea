@@ -14,7 +14,7 @@
 				<!-- Right Menu -->
 				<div class="ui secondary menu tw-m-0">
 					<!-- Sort Menu Item -->
-					<div class="ui dropdown type jump item">
+					<div class="ui dropdown type item">
 						<span class="text">
 							{{ctx.Locale.Tr "repo.issues.filter_sort"}}
 						</span>
@@ -30,7 +30,7 @@
 			</form>
 		</div>
 		<div class="ui attached table segment">
-			<table class="ui very basic striped table unstackable">
+			<table class="ui very basic table unstackable">
 				<thead>
 					<tr>
 						<th data-sortt-asc="oldest" data-sortt-desc="newest" data-sortt-default="true">ID{{SortArrow "oldest" "newest" .SortType false}}</th>

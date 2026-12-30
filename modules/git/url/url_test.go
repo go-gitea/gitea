@@ -137,6 +137,7 @@ func TestMakeRepositoryBaseLink(t *testing.T) {
 	}{
 		{"https://localhost:3000/subpath/user/repo.git", "/subpath/user/repo"},
 		{"https://github.com/owner/repo.git", "https://github.com/owner/repo"},
+		{"https://user:token@bitbucket.org/owner/repo.git", "https://bitbucket.org/owner/repo"},
 		{"git@github.com:owner/repo.git", "https://github.com/owner/repo"},
 		{"git+ssh://other:123/owner/repo.git", "https://other/owner/repo"},
 		{"git+ssh://[::1]/owner/repo.git", "https://[::1]/owner/repo"},
@@ -145,5 +146,27 @@ func TestMakeRepositoryBaseLink(t *testing.T) {
 		u, err := ParseRepositoryURL(t.Context(), kase.input)
 		assert.NoError(t, err)
 		assert.Equal(t, kase.expected, MakeRepositoryWebLink(u))
+		assert.Equal(t, kase.input, u.GitURL.String())
+	}
+}
+
+func TestIsSSH(t *testing.T) {
+	cases := []struct {
+		remote string
+		isSSH  bool
+	}{
+		{"ssh://git@github.com/user/repo.git", true},
+		{"ssh://git@example.com:2222/user/repo.git", true},
+		{"git@github.com:user/repo.git", true},
+		{"https://github.com/user/repo.git", false},
+		{"http://github.com/user/repo.git", false},
+		{"git://github.com/user/repo.git", false},
+		{"/srv/git/repo.git", false},
+		{"a:b@c", false},
+		{`C:\repos\me@corp\x`, false},
+		{"", false},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.isSSH, IsSSH(c.remote), "remote %q", c.remote)
 	}
 }

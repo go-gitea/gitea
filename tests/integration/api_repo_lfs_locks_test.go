@@ -48,7 +48,7 @@ func TestAPILFSLocks(t *testing.T) {
 		req.Header.Set("Accept", lfs.MediaType)
 		resp := MakeRequest(t, req, http.StatusUnauthorized)
 		lfsLockError := DecodeJSON(t, resp, &api.LFSLockError{})
-		assert.Equal(t, "You must have pull access to list locks", lfsLockError.Message)
+		assert.Equal(t, "Unauthorized", lfsLockError.Message)
 	})
 
 	t.Run("Logged", func(t *testing.T) {
@@ -71,8 +71,8 @@ func TestAPILFSLocks(t *testing.T) {
 			{user: user2, repo: repo1, path: "path/test", httpResult: http.StatusConflict},
 			{user: user2, repo: repo1, path: "Foo/BaR.zip", httpResult: http.StatusConflict},
 			{user: user2, repo: repo1, path: "Foo/Test/../subFOlder/../Relative/../BaR.zip", httpResult: http.StatusConflict},
-			{user: user4, repo: repo1, path: "FoO/BaR.zip", httpResult: http.StatusUnauthorized},
-			{user: user4, repo: repo1, path: "path/test-user4", httpResult: http.StatusUnauthorized},
+			{user: user4, repo: repo1, path: "FoO/BaR.zip", httpResult: http.StatusForbidden},
+			{user: user4, repo: repo1, path: "path/test-user4", httpResult: http.StatusForbidden},
 			{user: user2, repo: repo1, path: "patH/Test-user4", httpResult: http.StatusCreated, addTime: []int{0}},
 			{user: user2, repo: repo1, path: "some/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/path", httpResult: http.StatusCreated, addTime: []int{0}},
 

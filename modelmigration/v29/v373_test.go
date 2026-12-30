@@ -4,52 +4,44 @@
 package v29
 
 import (
+	"math/big"
+	"strings"
 	"testing"
 
 	"gitea.dev/modelmigration/migrationtest"
 
+	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestAddRepositoryAndOrganizationBadges(t *testing.T) {
-	// Prepare without org_badge/repo_badge so the migration's Sync actually creates them.
-	x, deferable := migrationtest.PrepareTestEnv(t, 0)
-	defer deferable()
+func TestRepairPackageSigningKeys(t *testing.T) {
+	type UserSetting struct {
+		ID           int64 `xorm:"pk autoincr"`
+		UserID       int64
+		SettingKey   string
+		SettingValue string `xorm:"TEXT"`
+	}
+	x, deferrable := migrationtest.PrepareTestEnv(t, 0, new(UserSetting))
+	defer deferrable()
 	if x == nil || t.Failed() {
 		return
 	}
 
-	assert.NoError(t, AddRepositoryAndOrganizationBadges(t.Context(), x))
+	require.NoError(t, RepairPackageSigningKeys(t.Context(), x))
 
-	_, err := x.Insert(&OrgBadge{BadgeID: 1, OrgID: 1})
-	assert.NoError(t, err)
-	_, err = x.Insert(&OrgBadge{BadgeID: 1, OrgID: 1})
-	assert.Error(t, err)
-	_, err = x.Insert(&RepoBadge{BadgeID: 1, RepoID: 1})
-	assert.NoError(t, err)
-	_, err = x.Insert(&RepoBadge{BadgeID: 1, RepoID: 1})
-	assert.Error(t, err)
-}
+	settings := map[int64]*UserSetting{}
+	require.NoError(t, x.Find(&settings))
+	assert.Equal(t, "valid", settings[4].SettingValue)
+	assert.Equal(t, "untouched", settings[6].SettingValue)
 
-type BadgeBeforeColor struct {
-	ID          int64  `xorm:"pk autoincr"`
-	Slug        string `xorm:"UNIQUE"`
-	Description string
-}
-
-func (BadgeBeforeColor) TableName() string {
-	return "badge"
-}
-
-func TestAddColorToBadges(t *testing.T) {
-	x, deferable := migrationtest.PrepareTestEnv(t, 0, new(BadgeBeforeColor))
-	defer deferable()
-	if x == nil || t.Failed() {
-		return
+	readIdentity := func(armored string) *openpgp.Identity {
+		entities, err := openpgp.ReadArmoredKeyRing(strings.NewReader(armored))
+		require.NoError(t, err)
+		return entities[0].PrimaryIdentity()
 	}
-
-	assert.NoError(t, AddColorToBadges(t.Context(), x))
-
-	_, err := x.Exec("INSERT INTO badge (slug, description, color) VALUES (?, ?, ?)", "trusted-project", "Trusted project", "#6e7781")
-	assert.NoError(t, err)
+	identity := readIdentity(settings[2].SettingValue)
+	assert.Equal(t, readIdentity(settings[1].SettingValue).SelfSignature.CreationTime, identity.SelfSignature.CreationTime)
+	signature := identity.SelfSignature.RSASignature
+	assert.Equal(t, new(big.Int).SetBytes(signature.Bytes()).BitLen(), int(signature.BitLength()))
 }

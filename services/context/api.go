@@ -15,7 +15,6 @@ import (
 
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/cache"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/httpcache"
 	"gitea.dev/modules/httplib"
@@ -34,8 +33,6 @@ import (
 // If it is abused, it would cause strange bugs like panic/resource-leak.
 type APIContext struct {
 	*Base
-
-	Cache cache.StringCache
 
 	Doer        *user_model.User // current signed-in user
 	IsSigned    bool
@@ -60,7 +57,6 @@ func init() {
 // * url:     the swagger document URL
 
 // APIError is error format response
-// swagger:response error
 type APIError struct {
 	Message string `json:"message"`
 	URL     string `json:"url"`
@@ -131,7 +127,7 @@ func GetAPIContext(req *http.Request) *APIContext {
 }
 
 func genAPILinks(curURL *url.URL, total int64, pageSize, curPage int) []string {
-	p := paginator.New(int(total), pageSize, curPage, 0)
+	p := paginator.New(int(total), pageSize, curPage)
 	links := make([]string, 0, 4)
 
 	if p.HasNext() {
@@ -186,21 +182,12 @@ func APIContexter() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			base := NewBaseContext(w, req)
 			ctx := &APIContext{
-				Base:  base,
-				Cache: cache.GetCache(),
-				Repo:  &Repository{},
-				Org:   &APIOrganization{},
+				Base: base,
+				Repo: &Repository{},
+				Org:  &APIOrganization{},
 			}
 			ctx.SetContextValue(apiContextKey, ctx)
 			httplib.MarkRequestSupportPublicURL(ctx)
-
-			// FIXME: GLOBAL-PARSE-FORM: see more details in another FIXME comment
-			if ctx.Req.Method == http.MethodPost && strings.Contains(ctx.Req.Header.Get("Content-Type"), "multipart/form-data") {
-				if !ctx.ParseMultipartForm() {
-					return
-				}
-			}
-
 			httpcache.SetCacheControlInHeader(ctx.Resp.Header(), &httpcache.CacheControlOptions{})
 			next.ServeHTTP(ctx.Resp, ctx.Req)
 		})
@@ -219,7 +206,7 @@ func ReferencesGitRepo(allowEmpty ...bool) func(ctx *APIContext) {
 		// For API calls.
 		if ctx.Repo.GitRepo == nil {
 			var err error
-			ctx.Repo.GitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, ctx.Repo.Repository)
+			ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, ctx.Repo.Repository)
 			if err != nil {
 				ctx.APIErrorInternal(err)
 				return

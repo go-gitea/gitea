@@ -5,96 +5,75 @@ package actions
 
 import (
 	stdctx "context"
-	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	"gitea.dev/models/shared/types"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/setting"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
-	shared_user "gitea.dev/routers/web/shared/user"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
 )
 
-const (
-	// TODO: Separate secrets from runners when layout is ready
-	tplRepoRunners     templates.TplName = "repo/settings/actions"
-	tplOrgRunners      templates.TplName = "org/settings/actions"
-	tplAdminRunners    templates.TplName = "admin/actions"
-	tplUserRunners     templates.TplName = "user/settings/actions"
-	tplRepoRunnerEdit  templates.TplName = "repo/settings/runner_edit"
-	tplOrgRunnerEdit   templates.TplName = "org/settings/runners_edit"
-	tplAdminRunnerEdit templates.TplName = "admin/runners/edit"
-	tplUserRunnerEdit  templates.TplName = "user/settings/runner_edit"
-)
+var runnerEditTemplates = map[settingsScopeKind]templates.TplName{
+	settingsScopeRepo:  "repo/settings/actions/runner_edit",
+	settingsScopeOrg:   "org/settings/runners_edit",
+	settingsScopeUser:  "user/settings/runner_edit",
+	settingsScopeAdmin: "admin/runners/edit",
+}
 
 type runnersCtx struct {
-	OwnerID            int64
-	RepoID             int64
-	IsRepo             bool
-	IsOrg              bool
-	IsAdmin            bool
-	IsUser             bool
-	RunnersTemplate    templates.TplName
-	RunnerEditTemplate templates.TplName
-	RedirectLink       string
+	*settingsScope
+	RedirectLink string
 }
 
 func getRunnersCtx(ctx *context.Context) (*runnersCtx, error) {
-	if ctx.Data["PageIsRepoSettings"] == true {
-		return &runnersCtx{
-			RepoID:             ctx.Repo.Repository.ID,
-			OwnerID:            0,
-			IsRepo:             true,
-			RunnersTemplate:    tplRepoRunners,
-			RunnerEditTemplate: tplRepoRunnerEdit,
-			RedirectLink:       ctx.Repo.RepoLink + "/settings/actions/runners/",
-		}, nil
+	scope, err := getSettingsScope(ctx)
+	if err != nil {
+		return nil, err
 	}
+	return &runnersCtx{settingsScope: scope, RedirectLink: scope.LinkPrefix + "/runners/"}, nil
+}
 
-	if ctx.Data["PageIsOrgSettings"] == true {
-		if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-			return nil, fmt.Errorf("RenderUserOrgHeader: %w", err)
+type runnerFilterOption struct {
+	Value, Label string
+}
+
+type runnerFilter struct {
+	runnerFilterOption // the selected option, empty if not filtered
+	Param, Title       string
+	Options            []runnerFilterOption
+}
+
+func newRunnerFilter(ctx *context.Context, param, titleKey string, values []string, label func(string) string) *runnerFilter {
+	filter := &runnerFilter{Param: param, Title: ctx.Locale.TrString(titleKey), Options: []runnerFilterOption{{Label: ctx.Locale.TrString("all")}}}
+	for _, value := range values {
+		option := runnerFilterOption{value, label(value)}
+		filter.Options = append(filter.Options, option)
+		if option.Value == ctx.FormString(param) {
+			filter.runnerFilterOption = option
 		}
-		return &runnersCtx{
-			RepoID:             0,
-			OwnerID:            ctx.Org.Organization.ID,
-			IsOrg:              true,
-			RunnersTemplate:    tplOrgRunners,
-			RunnerEditTemplate: tplOrgRunnerEdit,
-			RedirectLink:       ctx.Org.OrgLink + "/settings/actions/runners/",
-		}, nil
 	}
+	return filter
+}
 
-	if ctx.Data["PageIsAdmin"] == true {
-		return &runnersCtx{
-			RepoID:             0,
-			OwnerID:            0,
-			IsAdmin:            true,
-			RunnersTemplate:    tplAdminRunners,
-			RunnerEditTemplate: tplAdminRunnerEdit,
-			RedirectLink:       setting.AppSubURL + "/-/admin/actions/runners/",
-		}, nil
+func runnerOwnerTypes(ctx *context.Context, kind settingsScopeKind) []string {
+	switch kind {
+	case settingsScopeOrg:
+		return []string{types.OwnerTypeSystemGlobal, types.OwnerTypeOrganization}
+	case settingsScopeUser:
+		return []string{types.OwnerTypeSystemGlobal, types.OwnerTypeIndividual}
+	case settingsScopeRepo:
+		return []string{types.OwnerTypeSystemGlobal, util.Iif(ctx.Repo.Owner.IsOrganization(), types.OwnerTypeOrganization, types.OwnerTypeIndividual), types.OwnerTypeRepository}
+	default:
+		return []string{types.OwnerTypeSystemGlobal, types.OwnerTypeOrganization, types.OwnerTypeIndividual, types.OwnerTypeRepository}
 	}
-
-	if ctx.Data["PageIsUserSettings"] == true {
-		return &runnersCtx{
-			OwnerID:            ctx.Doer.ID,
-			RepoID:             0,
-			IsUser:             true,
-			RunnersTemplate:    tplUserRunners,
-			RunnerEditTemplate: tplUserRunnerEdit,
-			RedirectLink:       setting.AppSubURL + "/user/settings/actions/runners/",
-		}, nil
-	}
-
-	return nil, errors.New("unable to set Runners context")
 }
 
 // Runners render settings/actions/runners page for repo level
@@ -109,25 +88,35 @@ func Runners(ctx *context.Context) {
 		return
 	}
 
-	page := max(ctx.FormInt("page"), 1)
+	statusFilter := newRunnerFilter(ctx, "status", "actions.runners.status", actions_model.RunnerStatusNames,
+		func(name string) string { return ctx.Locale.TrString("actions.runners.status." + name) })
+	typeFilter := newRunnerFilter(ctx, "type", "actions.runners.owner_type", runnerOwnerTypes(ctx, rCtx.Kind),
+		func(ownerType string) string { return types.OwnerType(ownerType).LocaleString(ctx.Locale) })
+	disabledFilter := newRunnerFilter(ctx, "disabled", "actions.runners.availability", []string{"false", "true"},
+		func(disabled string) string {
+			return ctx.Locale.TrString(util.Iif(disabled == "true", "disabled", "enabled"))
+		})
 
 	opts := actions_model.FindRunnerOptions{
 		ListOptions: db.ListOptions{
-			Page:     page,
+			Page:     max(ctx.FormInt("page"), 1),
 			PageSize: 100,
 		},
-		Sort:   ctx.Req.URL.Query().Get("sort"),
-		Filter: ctx.Req.URL.Query().Get("q"),
-	}
-	if rCtx.IsRepo {
-		opts.RepoID = rCtx.RepoID
-		opts.WithAvailable = true
-	} else if rCtx.IsOrg || rCtx.IsUser {
-		opts.OwnerID = rCtx.OwnerID
-		opts.WithAvailable = true
+		Sort:          ctx.FormString("sort", "online"),
+		Filter:        ctx.FormString("q"),
+		OwnerID:       rCtx.OwnerID,
+		RepoID:        rCtx.RepoID,
+		WithAvailable: !rCtx.IsAdmin(),
+		IsDisabled:    optional.ParseBool(disabledFilter.Value),
+		StatusName:    statusFilter.Value,
+		OwnerType:     types.OwnerType(typeFilter.Value),
 	}
 
-	runners, count, err := db.FindAndCount[actions_model.ActionRunner](ctx, opts)
+	runners, count, err := actions_model.FindAndCountRunners(ctx, opts)
+	if err == nil && len(runners) == 0 && count > 0 { // toggling or deleting runners can empty the last page
+		opts.Page = 1
+		runners, count, err = actions_model.FindAndCountRunners(ctx, opts)
+	}
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -146,19 +135,21 @@ func Runners(ctx *context.Context) {
 	}
 
 	ctx.Data["Keyword"] = opts.Filter
+	ctx.Data["RunnerFilters"] = []*runnerFilter{statusFilter, typeFilter, disabledFilter}
+	ctx.Data["RunnerListFiltered"] = opts.Filter+statusFilter.Value+typeFilter.Value+disabledFilter.Value != ""
 	ctx.Data["Runners"] = runners
 	ctx.Data["Total"] = count
 	ctx.Data["RegistrationToken"] = token.Token
 	ctx.Data["RunnerOwnerID"] = opts.OwnerID
 	ctx.Data["RunnerRepoID"] = opts.RepoID
 	ctx.Data["SortType"] = opts.Sort
-	ctx.Data["AllowBulkActions"] = rCtx.IsAdmin
+	ctx.Data["AllowBulkActions"] = rCtx.IsAdmin()
 
 	pager := context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(opts.PageSize).CurPage(opts.Page).Build()
 
 	ctx.Data["Page"] = pager
 
-	ctx.HTML(http.StatusOK, rCtx.RunnersTemplate)
+	ctx.HTML(http.StatusOK, rCtx.Template)
 }
 
 // RunnersEdit renders runner edit page for repository level
@@ -217,7 +208,7 @@ func RunnersEdit(ctx *context.Context) {
 	pager := context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(opts.PageSize).CurPage(opts.Page).Build()
 	ctx.Data["Page"] = pager
 
-	ctx.HTML(http.StatusOK, rCtx.RunnerEditTemplate)
+	ctx.HTML(http.StatusOK, runnerEditTemplates[rCtx.Kind])
 }
 
 func RunnersEditPost(ctx *context.Context) {
@@ -230,7 +221,6 @@ func RunnersEditPost(ctx *context.Context) {
 	runnerID := ctx.PathParamInt64("runnerid")
 	ownerID := rCtx.OwnerID
 	repoID := rCtx.RepoID
-	redirectTo := rCtx.RedirectLink
 
 	runner, err := actions_model.GetRunnerByID(ctx, runnerID)
 	if err != nil {
@@ -244,20 +234,24 @@ func RunnersEditPost(ctx *context.Context) {
 	}
 
 	form := web.GetForm[*forms.EditRunnerForm](ctx)
+	descriptionChanged := runner.Description != form.Description
 	runner.Description = form.Description
 
 	err = actions_model.UpdateRunner(ctx, runner, "description")
 	if err != nil {
 		log.Warn("RunnerDetailsEditPost.UpdateRunner failed: %v, url: %s", err, ctx.Req.URL)
 		ctx.Flash.Warning(ctx.Tr("actions.runners.update_runner_failed"))
-		ctx.Redirect(redirectTo)
+		ctx.Redirect(ctx.Link)
 		return
+	}
+	if descriptionChanged {
+		audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerUpdate, "runner", runner.Name, "runner_id", runner.ID)
 	}
 
 	log.Debug("RunnerDetailsEditPost success: %s", ctx.Req.URL)
 
 	ctx.Flash.Success(ctx.Tr("actions.runners.update_runner_success"))
-	ctx.Redirect(redirectTo)
+	ctx.Redirect(ctx.Link)
 }
 
 func ResetRunnerRegistrationToken(ctx *context.Context) {
@@ -293,28 +287,20 @@ func RunnerDeletePost(ctx *context.Context) {
 		return
 	}
 
-	if !runner.EditableInContext(rCtx.OwnerID, rCtx.RepoID) {
-		ctx.NotFound()
-		return
-	}
-
-	successRedirectTo := rCtx.RedirectLink
-	failedRedirectTo := rCtx.RedirectLink + url.PathEscape(ctx.PathParam("runnerid"))
-
 	if err := actions_model.DeleteRunner(ctx, runner.ID); err != nil {
 		log.Warn("DeleteRunnerPost.UpdateRunner failed: %v, url: %s", err, ctx.Req.URL)
 		ctx.Flash.Warning(ctx.Tr("actions.runners.delete_runner_failed"))
 
-		ctx.JSONRedirect(failedRedirectTo)
+		ctx.JSONRedirect(rCtx.RedirectLink + url.PathEscape(ctx.PathParam("runnerid")))
 		return
 	}
 
-	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name)
+	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name, "runner_id", runner.ID)
 	log.Info("DeleteRunnerPost success: %s", ctx.Req.URL)
 
 	ctx.Flash.Success(ctx.Tr("actions.runners.delete_runner_success"))
 
-	ctx.JSONRedirect(successRedirectTo)
+	ctx.JSONRedirect(rCtx.RedirectLink)
 }
 
 func RunnerUpdatePost(ctx *context.Context) {
@@ -326,11 +312,6 @@ func RunnerUpdatePost(ctx *context.Context) {
 
 	runner := findActionsRunner(ctx, rCtx)
 	if ctx.Written() {
-		return
-	}
-
-	if !runner.EditableInContext(rCtx.OwnerID, rCtx.RepoID) {
-		ctx.NotFound()
 		return
 	}
 
@@ -347,13 +328,16 @@ func RunnerUpdatePost(ctx *context.Context) {
 		failedKey = "actions.runners.disable_runner_failed"
 	}
 
-	if err := actions_model.SetRunnerDisabled(ctx, runner, isDisabled.Value()); err != nil {
+	changed, err := actions_model.SetRunnerDisabled(ctx, runner, isDisabled.Value())
+	if err != nil {
 		log.Warn("RunnerUpdatePost.SetRunnerDisabled failed: %v, url: %s", err, ctx.Req.URL)
 		ctx.Flash.Error(ctx.Tr(failedKey))
 		ctx.JSONRedirect("")
 		return
 	}
-	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerUpdate, "runner", runner.Name, "disabled", isDisabled.Value())
+	if changed {
+		audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerToggle(isDisabled.Value()), "runner", runner.Name, "runner_id", runner.ID)
+	}
 
 	ctx.Flash.Success(ctx.Tr(successKey))
 	ctx.JSONRedirect("")
@@ -368,7 +352,7 @@ func RunnerBulkActionPost(ctx *context.Context) {
 		return
 	}
 
-	if !rCtx.IsAdmin {
+	if !rCtx.IsAdmin() {
 		ctx.HTTPError(http.StatusForbidden, "bulk actions are admin-only")
 		return
 	}
@@ -385,11 +369,11 @@ func RunnerBulkActionPost(ctx *context.Context) {
 	var successKey, failedKey string
 	switch action {
 	case "delete":
-		successKey, failedKey = "actions.runners.delete_runner_success", "actions.runners.delete_runner_failed"
+		successKey, failedKey = "actions.runners.bulk_delete_success", "actions.runners.delete_runner_failed"
 	case "disable":
-		successKey, failedKey = "actions.runners.disable_runner_success", "actions.runners.disable_runner_failed"
+		successKey, failedKey = "actions.runners.bulk_disable_success", "actions.runners.disable_runner_failed"
 	case "enable":
-		successKey, failedKey = "actions.runners.enable_runner_success", "actions.runners.enable_runner_failed"
+		successKey, failedKey = "actions.runners.bulk_enable_success", "actions.runners.enable_runner_failed"
 	default:
 		ctx.HTTPError(http.StatusBadRequest, "invalid action")
 		return
@@ -401,62 +385,54 @@ func RunnerBulkActionPost(ctx *context.Context) {
 		return
 	}
 
-	err = db.WithTx(ctx, func(txCtx stdctx.Context) error {
-		for _, r := range runners {
-			switch action {
-			case "delete":
-				if err := actions_model.DeleteRunner(txCtx, r.ID); err != nil {
-					return err
-				}
-				audit.RecordScopedByID(txCtx, r.OwnerID, r.RepoID, audit.RunnerRemove, "runner", r.Name)
-			case "disable", "enable":
-				disabled := action == "disable"
-				if err := actions_model.SetRunnerDisabled(txCtx, r, disabled); err != nil {
-					return err
-				}
-				audit.RecordScopedByID(txCtx, r.OwnerID, r.RepoID, audit.RunnerUpdate, "runner", r.Name, "disabled", disabled)
+	deleting, disabled := action == "delete", action == "disable"
+	var changedRunners []*actions_model.ActionRunner
+	if err := db.WithTx(ctx, func(txCtx stdctx.Context) error {
+		for _, runner := range runners {
+			changed := true
+			var err error
+			if deleting {
+				err = actions_model.DeleteRunner(txCtx, runner.ID)
+			} else {
+				changed, err = actions_model.SetRunnerDisabled(txCtx, runner, disabled)
+			}
+			if err != nil {
+				return err
+			}
+			if changed {
+				changedRunners = append(changedRunners, runner)
 			}
 		}
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		log.Warn("RunnerBulkActionPost.%s failed: %v, url: %s", action, err, ctx.Req.URL)
 		ctx.Flash.Error(ctx.Tr(failedKey))
-		ctx.JSONRedirect(rCtx.RedirectLink)
+		ctx.JSONRedirect("")
 		return
 	}
 
+	for _, runner := range changedRunners {
+		if deleting {
+			audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name, "runner_id", runner.ID)
+		} else {
+			audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerToggle(disabled), "runner", runner.Name, "runner_id", runner.ID)
+		}
+	}
+
 	ctx.Flash.Success(ctx.Tr(successKey))
-	ctx.JSONRedirect(rCtx.RedirectLink)
+	ctx.JSONRedirect("")
 }
 
 func findActionsRunner(ctx *context.Context, rCtx *runnersCtx) *actions_model.ActionRunner {
-	runnerID := ctx.PathParamInt64("runnerid")
-	opts := &actions_model.FindRunnerOptions{
-		IDs: []int64{runnerID},
-	}
-	switch {
-	case rCtx.IsRepo:
-		opts.RepoID = rCtx.RepoID
-		if opts.RepoID == 0 {
-			panic("repoID is 0")
-		}
-	case rCtx.IsOrg, rCtx.IsUser:
-		opts.OwnerID = rCtx.OwnerID
-		if opts.OwnerID == 0 {
-			panic("ownerID is 0")
-		}
-	case rCtx.IsAdmin:
-		// do nothing
-	default:
-		panic("invalid actions runner context")
-	}
-
-	got, err := db.Find[actions_model.ActionRunner](ctx, opts)
+	got, err := db.Find[actions_model.ActionRunner](ctx, &actions_model.FindRunnerOptions{
+		IDs:     []int64{ctx.PathParamInt64("runnerid")},
+		OwnerID: rCtx.OwnerID,
+		RepoID:  rCtx.RepoID,
+	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return nil
-	} else if len(got) == 0 {
+	} else if len(got) == 0 || !got[0].EditableInContext(rCtx.OwnerID, rCtx.RepoID) {
 		ctx.NotFound()
 		return nil
 	}

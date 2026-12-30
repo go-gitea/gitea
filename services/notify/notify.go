@@ -11,19 +11,20 @@ import (
 	issues_model "gitea.dev/models/issues"
 	packages_model "gitea.dev/models/packages"
 	project_model "gitea.dev/models/project"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/repository"
+	api "gitea.dev/modules/structs"
 )
 
 var notifiers []Notifier
 
 func recoverPanic() {
-	if err := recover(); err != nil {
-		log.Error("PANIC while notifying: %v\n%s", err, log.Stack(2))
-	}
+	_ = panicx.GuardRecovered(recover(), "panic when notifying")
 }
 
 // RegisterNotifier providers method to receive notify messages
@@ -118,6 +119,22 @@ func MergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_mod
 
 	for _, notifier := range notifiers {
 		notifier.MergePullRequest(ctx, doer, pr)
+	}
+}
+
+func PullRequestMergeQueueChanged(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, action api.HookIssueAction, reason issues_model.MergeQueueRemovalReason) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.PullRequestMergeQueueChanged(ctx, doer, pr, action, reason)
+	}
+}
+
+func MergeGroupChanged(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, action api.HookMergeGroupAction, reason string) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.MergeGroupChanged(ctx, doer, repo, entry, action, reason)
 	}
 }
 

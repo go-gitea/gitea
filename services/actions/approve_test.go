@@ -12,6 +12,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,9 +50,30 @@ func TestApproveRuns(t *testing.T) {
 		return job
 	}
 
-	t.Run("approve unblocks a job with no dependencies", func(t *testing.T) {
-		run := insertRun(1001, actions_model.StatusBlocked, true, 0)
-		job := insertJob(run, actions_model.StatusBlocked)
+	t.Run("approve unblocks a job with no dependencies that a newer job in its group did not replace", func(t *testing.T) {
+		content := []byte("on: [pull_request, push]\njobs:\n  job1:\n    runs-on: ubuntu-latest\n    concurrency: ci-${{ github.base_ref || github.ref_name }}\n    steps:\n      - run: echo hi\n")
+		const pushCommit, pullCommit = "65f1bf27bc3bf70f64657658635e66094edbcb4d", "985f0301dba5e7b34be866819cd15ad3d8f508ee"
+		push := actions_model.ActionRun{
+			RepoID: repo.ID, OwnerID: repo.OwnerID, WorkflowID: "test.yaml", TriggerUserID: doer.ID,
+			Ref: "refs/heads/master", CommitSHA: pushCommit, WorkflowRepoID: repo.ID, WorkflowCommitSHA: pushCommit,
+			Event: "push", TriggerEvent: "push", EventPayload: `{"head_commit":{"id":"` + pushCommit + `"}}`,
+		}
+		run := push
+		run.Ref, run.CommitSHA, run.WorkflowCommitSHA, run.TriggerUserID = "refs/pull/1/head", pullCommit, pullCommit, 4
+		run.Event, run.TriggerEvent, run.IsForkPullRequest, run.NeedApproval = "pull_request", "pull_request", true, true
+		run.EventPayload = `{"pull_request":{"base":{"ref":"master"},"head":{"ref":"branch2","sha":"` + pullCommit + `"}}}`
+		require.NoError(t, PrepareRunAndInsert(t.Context(), content, &run, nil))
+		require.NoError(t, PrepareRunAndInsert(t.Context(), content, &push, nil))
+		job := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RunID: run.ID})
+		pushJob := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RunID: push.ID})
+		require.Equal(t, "ci-master", pushJob.ConcurrencyGroup)
+		require.Equal(t, pushJob.ConcurrencyGroup, job.ConcurrencyGroup)
+		require.Equal(t, actions_model.StatusWaiting, pushJob.Status)
+		require.Equal(t, actions_model.StatusBlocked, job.Status)
+
+		pushJob.Status = actions_model.StatusCancelled
+		_, err := actions_model.UpdateRunJob(t.Context(), pushJob, nil, "status")
+		require.NoError(t, err)
 
 		approved, err := ApproveRuns(t.Context(), repo, doer, []int64{run.ID})
 		require.NoError(t, err)
@@ -60,6 +82,16 @@ func TestApproveRuns(t *testing.T) {
 		assert.Equal(t, doer.ID, approved[0].ApprovedBy)
 
 		assert.Equal(t, actions_model.StatusWaiting, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: job.ID}).Status)
+	})
+
+	t.Run("a job token can't approve", func(t *testing.T) {
+		run := insertRun(1020, actions_model.StatusCancelled, true, 0)
+		jobDoer := user_model.NewActionsUserWithTaskID(1)
+
+		_, err := ApproveRuns(t.Context(), repo, jobDoer, []int64{run.ID})
+		require.ErrorIs(t, err, util.ErrPermissionDenied)
+		_, err = RerunWorkflowRunJobs(t.Context(), repo, run, jobDoer, nil)
+		require.ErrorIs(t, err, util.ErrPermissionDenied)
 	})
 
 	t.Run("approve skips a job whose if is false", func(t *testing.T) {

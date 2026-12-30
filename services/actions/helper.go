@@ -12,8 +12,10 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/modules/actions/jobparser"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
 )
@@ -56,19 +58,29 @@ func dispatchInputsForRunJobs(run *actions_model.ActionRun, jobs []*actions_mode
 //   - For top-level jobs, it falls back to the run's dispatch inputs (empty for non-dispatch events)
 //   - For reusable workflow children (and nested callers), this is calledWorkflowInputs of the direct parent caller
 func getInputsForJob(ctx context.Context, run *actions_model.ActionRun, job *actions_model.ActionRunJob) (map[string]any, error) {
+	return getInputsForJobWithAncestors(ctx, run, job, nil)
+}
+
+func getInputsForJobWithAncestors(ctx context.Context, run *actions_model.ActionRun, job *actions_model.ActionRunJob, ancestors []*actions_model.ActionRunJob) (map[string]any, error) {
 	if job.ParentJobID == 0 {
 		return dispatchInputsForJob(run, job)
 	}
 
-	caller, err := actions_model.GetRunJobByRunAndID(ctx, run.ID, job.ParentJobID)
-	if err != nil {
-		return nil, fmt.Errorf("load caller job %d: %w", job.ParentJobID, err)
+	var caller *actions_model.ActionRunJob
+	if len(ancestors) > 0 {
+		caller, ancestors = ancestors[0], ancestors[1:]
+	} else {
+		var err error
+		caller, err = actions_model.GetRunJobByRunAndID(ctx, run.ID, job.ParentJobID)
+		if err != nil {
+			return nil, fmt.Errorf("getInputsForJobWithAncestors: load caller job %d: %w", job.ParentJobID, err)
+		}
 	}
 	workflowCallInputs, err := decodeWorkflowCallInputs(caller)
 	if err != nil {
 		return nil, err
 	}
-	return calledWorkflowInputs(ctx, run, caller, workflowCallInputs)
+	return calledWorkflowInputs(ctx, run, caller, ancestors, workflowCallInputs)
 }
 
 func decodeWorkflowCallInputs(caller *actions_model.ActionRunJob) (map[string]any, error) {
@@ -82,29 +94,34 @@ func decodeWorkflowCallInputs(caller *actions_model.ActionRunJob) (map[string]an
 }
 
 // calledWorkflowInputs overlays the run's dispatch inputs with `workflowCallInputs`, as GitHub does.
-func calledWorkflowInputs(ctx context.Context, run *actions_model.ActionRun, caller *actions_model.ActionRunJob, workflowCallInputs map[string]any) (map[string]any, error) {
-	top := caller
-	for run.Event == webhook_module.HookEventWorkflowDispatch && top.ParentJobID != 0 {
-		parent, err := actions_model.GetRunJobByRunAndID(ctx, run.ID, top.ParentJobID)
+func calledWorkflowInputs(ctx context.Context, run *actions_model.ActionRun, caller *actions_model.ActionRunJob, ancestors []*actions_model.ActionRunJob, workflowCallInputs map[string]any) (map[string]any, error) {
+	if run.Event == webhook_module.HookEventWorkflowDispatch && len(ancestors) == 0 {
+		var err error
+		ancestors, err = actions_model.GetAncestorCallers(ctx, caller)
 		if err != nil {
-			return nil, fmt.Errorf("load caller job %d: %w", top.ParentJobID, err)
+			return nil, err
 		}
-		top = parent
+	}
+	top := caller
+	if len(ancestors) > 0 {
+		top = ancestors[len(ancestors)-1]
 	}
 	inputs, err := dispatchInputsForJob(run, top)
 	if err != nil {
 		return nil, err
 	}
-	for name, value := range workflowCallInputs {
-		maps.DeleteFunc(inputs, func(key string, _ any) bool { return strings.EqualFold(key, name) }) // input names are case-insensitive
-		inputs[name] = value
+	overlaid := make(container.Set[string], len(workflowCallInputs)) // input names are case-insensitive
+	for name := range workflowCallInputs {
+		overlaid.Add(strings.ToLower(name))
 	}
+	maps.DeleteFunc(inputs, func(key string, _ any) bool { return overlaid.Contains(strings.ToLower(key)) })
+	maps.Copy(inputs, workflowCallInputs)
 	return inputs, nil
 }
 
 // evaluateJobIf evaluates a job's `if:`. An invalid `if:` skips the job and is reported in its summary.
-func evaluateJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, job *actions_model.ActionRunJob, vars map[string]string, allNeedsSucceed bool) (bool, error) {
-	shouldStart, err := resolveJobIf(ctx, run, attempt, job, vars, allNeedsSucceed)
+func evaluateJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, job *actions_model.ActionRunJob, jobResults map[string]*jobparser.JobResult, vars map[string]string, allNeedsSucceed bool) (bool, error) {
+	shouldStart, err := resolveJobIf(ctx, run, attempt, job, jobResults, vars, allNeedsSucceed)
 	if errors.Is(err, util.ErrInvalidArgument) {
 		return false, upsertJobErrorSummary(ctx, job, "if", err)
 	}
@@ -116,7 +133,7 @@ func decideJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *act
 	if job.Status != actions_model.StatusWaiting {
 		return nil, nil
 	}
-	shouldStart, err := resolveJobIf(ctx, run, attempt, job, vars, true)
+	shouldStart, err := resolveJobIf(ctx, run, attempt, job, nil, vars, true)
 	if errors.Is(err, util.ErrInvalidArgument) {
 		invalidIf, err = err, nil
 	}
@@ -127,7 +144,7 @@ func decideJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *act
 }
 
 // resolveJobIf evaluates a job's `if:` and returns an invalid `if:` as util.ErrInvalidArgument.
-func resolveJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, job *actions_model.ActionRunJob, vars map[string]string, allNeedsSucceed bool) (bool, error) {
+func resolveJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, job *actions_model.ActionRunJob, jobResults map[string]*jobparser.JobResult, vars map[string]string, allNeedsSucceed bool) (bool, error) {
 	parsedJob, err := job.ParseJob()
 	if err != nil {
 		return false, util.NewInvalidArgumentErrorf("%v", err)
@@ -135,10 +152,6 @@ func resolveJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *ac
 	// Empty `if:` reduces to implicit `success()` - true iff every need finished as Success.
 	if len(parsedJob.If.Value) == 0 {
 		return allNeedsSucceed, nil
-	}
-	jobResults, err := findJobNeedsAndFillJobResults(ctx, job)
-	if err != nil {
-		return false, err
 	}
 	inputs, err := getInputsForJob(ctx, run, job)
 	if err != nil {
@@ -162,7 +175,7 @@ func resolveJobIf(ctx context.Context, run *actions_model.ActionRun, attempt *ac
 }
 
 func upsertJobErrorSummary(ctx context.Context, job *actions_model.ActionRunJob, key string, err error) error {
-	content := fmt.Sprintf("Error when evaluating `%s` for job `%s`.\n\n```\n%v\n```\n", key, job.JobID, err)
+	content := fmt.Sprintf("Error when evaluating `%s` for job `%s`.\n\n```\n%v\n```\n", key, job.JobID, util.TruncateStringBytes(err.Error(), 64*1024))
 	return actions_model.UpsertActionRunJobSummary(ctx, job.RepoID, job.RunID, job.RunAttemptID, job.ID, 0, actions_model.JobSummaryContentTypeMarkdown, []byte(content))
 }
 
@@ -176,6 +189,31 @@ func invalidRunsOn(job *actions_model.ActionRunJob) error {
 		return errors.New(problem)
 	}
 	return nil
+}
+
+// admitJob gates a job whose `if:` passed, a slot-starved job stays blocked without checking runs-on or cancelling its group peers.
+func admitJob(ctx context.Context, job *actions_model.ActionRunJob, slots maxParallelSlots, checkRunsOn, evaluateConcurrency func() error) (cancelled []*actions_model.ActionRunJob, runsOnErr, err error) {
+	if !slots.available(job) {
+		applyMaxParallel(job, slots)
+		return nil, nil, nil
+	}
+	if checkRunsOn != nil {
+		if runsOnErr = checkRunsOn(); runsOnErr != nil {
+			job.Status, job.Stopped = actions_model.StatusFailure, timeutil.TimeStampNow()
+			return nil, runsOnErr, nil
+		}
+	}
+	if evaluateConcurrency != nil && job.RawConcurrency != "" {
+		if err := evaluateConcurrency(); err != nil {
+			return nil, nil, fmt.Errorf("evaluate job concurrency: %w", err)
+		}
+	}
+	job.Status, cancelled, err = PrepareToStartJobWithConcurrency(ctx, job)
+	if err != nil {
+		return nil, nil, fmt.Errorf("prepare to start job with concurrency: %w", err)
+	}
+	applyMaxParallel(job, slots)
+	return cancelled, nil, nil
 }
 
 func findJobNeedsAndFillJobResults(ctx context.Context, job *actions_model.ActionRunJob) (map[string]*jobparser.JobResult, error) {

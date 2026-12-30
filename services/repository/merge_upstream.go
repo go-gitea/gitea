@@ -5,7 +5,6 @@ package repository
 
 import (
 	"errors"
-	"fmt"
 
 	issue_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
@@ -34,8 +33,9 @@ func MergeUpstream(ctx reqctx.RequestContext, doer *user_model.User, repo *repo_
 	}
 
 	err = git.PushManaged(ctx, repo.BaseRepo, repo, git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s", divergingInfo.BaseBranchName, branch),
-		Env:    repo_module.PushingEnvironment(doer, repo),
+		FromCommit: git.BranchPrefix + divergingInfo.BaseBranchName,
+		ToRefName:  git.BranchPrefix + branch,
+		Env:        repo_module.PushingEnvironment(doer, repo),
 	})
 	if err == nil {
 		return "fast-forward", nil

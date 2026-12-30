@@ -693,21 +693,21 @@ gpgkey=%sapi/packages/%s/rpm/repository.key`,
 
 				noarchPackageName := "gitea-noarch-test"
 				noarchPackageVersion := "1.0.0-1"
-				noarchPackageGzipBase64 := `H4sICKC05mkAA2dpdGVhLW5vYXJjaC10ZXN0LTEuMC4wLTEubm9hcmNoLnJwbQDtmLtrFEEcx+dy` +
-					`p0ZROYliFMUTLJJiz53HPgbBBwZR0Jgiglo5sztzLt6Lu0uIYmEhFhFUsBUJahd8gHZWKvgnpLES` +
-					`VIwYo43a6Dm7+zvfhbXsF+ZmP/N7zM5y03wXZt89yyOjbiXqKGHVG6IVnLQ6qt2xcNku2xZG/6wc` +
-					`WvL70qXbr3PwuAyh4gMz74TnW2YumqJVZl76vQPKrQEeTjn/2swFM6rAb9N61Ezr84sQPwfx9xA/` +
-					`b8Il6nEpWSgwVz7lrqOZ9oWjqKZSShIQT/k4cHWIAtcJHNsR1OGKSp8w5QcMM+4SiSV1OSY293wi` +
-					`TAMmmBauL1XoeJ7mXAqhafL6BXzzSd+N2eFP9x8/nHt25u7CBbN49t8/YKZMmTJlypQpU6ZMmTJl` +
-					`ypTpP1biiXS73Sso8TR+8U1KCOU+mHkXSnyN3HPICc3oh5yeTxL7Jn3A88Brgd8Ab0Q/fJTlZmwC` +
-					`XgC2gd+h1FfZDbwI9SPAHyB+EPgjxMeAP0O/ceAvED8B/BVYp1xYC1wDXg/nuww8CPvFvlHePG6A` +
-					`+D3gjcBd4KG0X24d1B9N63Nw3sKxND9XApaQPwQcAm8HVsAMWANz4CrwjpQHrsJ+8D0GnkIcvsfA` +
-					`C9j/OPBLyL8GPA/xmZj3oj/8OZT4cwij0WStFK+VmiI4JSoKjf8EZdMgevVgRjbqqg1/mEMHxtGR` +
-					`erupgkhHKkTVqD4xhdLuf27VswLL7VZQbjVrf3mZ9KVX9IZJqkZyaG+j1mypdluF+6KqGhU11R5G` +
-					`EItXRqKKKf6xNiZOVxsiSW7vF5NqrKV0NDWMqNmfWRixsptYkgx+iV1O/Mn+nldpHSYlq4KCZtRA` +
-					`lTNRE3E4lDWp6mGjZaUHTWomOtrykdCUKxxgLjTzfKG0J2wqFfeVFjyMzT1CfC255lRRn5HQDT2J` +
-					`mcDMdQRzeNqL0NBmhEimlTDpnoeV7xGPYSmpZ3vcljQIbYf6SmjJXEwoVT6xpc+k4wkS/7fSC97t` +
-					`xvcCFbdcTO92X57apoHNSquLs6s3b3s0uHXPpes77+yZnp5eaa7m3PxbJ3YYvwFme3wbyRUAAA==`
+				noarchPackageGzipBase64 := `H4sIAAAAAAACA+2YzYscRRjGa3ZWs36FDRsxBsURNewKM9ZXT1UjRENCUNC4hxXMaa3qqpq0mdkZ` +
+					`ZyYSPwKCHmSFKHjwJggehKh4EPXqxbMnL4Inhazk86Dkso7V3c8ajQr+Af1ATdWv3rfeqi56+vBc` +
+					`PHfphyaJmvXyqTftjaEZZyfaUz+ZtlmHdmibkf+tBrnpxqmzn55vYLiLkMUvYn8Q449ivxgX3RH7` +
+					`m/+sQBp7wCsVN8/Hfj62PvhCtZ6MqvXNy4i/jvgVxN+M4ZaljFmnmOBKSuuZ8UExnSRSSMNToZlz` +
+					`jnetJCpLmA6uy4W1psutTD1PGPVKcZUxQ5OEe5Y6TW0qEhoyo7VOlEuNYZprHcrjz7/48YEzvx54` +
+					`/8O3rq38eFvv6PbDcfI1UqtWrVq1atWqVatWrVq1atWqBU9kNpu9S0pP42++yQOEzBXjx0jpazSu` +
+					`IsfFtoCcHZ+k8E3mwFvgveBfwPvJdR/lltjuAV8EU/AlUvkqj4MvY/0R8FXEnwL/hvgq+BrqrYG3` +
+					`EX8e/Ds4VDy/FzwA34Xnewe8D/sVvlEzDu9G/HPwfvAMvFzVa9yJ9c9V6xt43vnjVX6jBbbIXwY7` +
+					`8CNgD5bgAE7BffCjFS+9h/1wH0tfYj/cx9JX4HXw18jH/Sx9i3oO/BPyXwD/jPxPwFuIF/fROEz+` +
+					`4eeR0s8jjBwr51rFXGtkspOm58naX6ATC5xsvVFVwAv29JNr5NmNychneci9I/1849RpUlUn/2kd` +
+					`dibjrDMeDf7lMNWhb91pMamf2+XDw8Fo7CcT747mfX/MDPxkhSBWzBzJe3Hx9blV83J/aMrkyRPm` +
+					`Jb869iE/vUJE3F+2GZGdbmlhSvxy2in9zIUdb7P9DG+1eyQb5UPSeyUfkZQ89Or61Ix7fro+6ptp` +
+					`GI4HZ8orWKgeYuf0hJyahrYmJojUs4ylJkilC3/RUGF9qn0wqUutMZzrYNOQCi+05K7rlGXSMNlN` +
+					`jEzSqjYXjkrOrQzexHSlmNeKK8msFYqqlFqROZoI7U2wssu4EF5zarW0iTK8eDerD8Rstv1d8YG4` +
+					`7+3q2zDXFDQWoLK1e/Hc7nsf/Gbf/YfOfnDws0Obm5u3x7/291sXksKh/AOVB5g3CRYAAA==`
 				noarchRpmPackageContent := rpmContentFromGzipBase64(t, noarchPackageGzipBase64)
 				// Upload the noarch RPM
 				req := NewRequestWithBody(t, "PUT", groupURL+"/upload", bytes.NewReader(noarchRpmPackageContent)).AddBasicAuth(user.Name)
@@ -719,8 +719,9 @@ gpgkey=%sapi/packages/%s/rpm/repository.key`,
 				resp := MakeRequest(t, req, http.StatusOK)
 
 				type PackageSummary struct {
-					Name         string `xml:"name"`
-					Architecture string `xml:"arch"`
+					Name         string              `xml:"name"`
+					Architecture string              `xml:"arch"`
+					Recommends   []*rpm_module.Entry `xml:"format>recommends>entry"`
 				}
 				type PrimaryMetadata struct {
 					XMLName      xml.Name         `xml:"metadata"`
@@ -738,6 +739,9 @@ gpgkey=%sapi/packages/%s/rpm/repository.key`,
 				archNames := make([]string, 0, len(primary.Packages))
 				for _, p := range primary.Packages {
 					archNames = append(archNames, p.Architecture)
+					if p.Name == noarchPackageName {
+						assert.Equal(t, []*rpm_module.Entry{{Name: packageName}}, p.Recommends)
+					}
 				}
 				assert.Contains(t, archNames, packageArchitecture) // x86_64 from the Upload subtest
 				assert.Contains(t, archNames, "noarch")

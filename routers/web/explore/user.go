@@ -4,7 +4,6 @@
 package explore
 
 import (
-	"bytes"
 	"net/http"
 
 	"gitea.dev/models/badges"
@@ -27,12 +26,6 @@ const (
 	tplExploreUsers templates.TplName = "explore/users"
 )
 
-var nullByte = []byte{0x00}
-
-func isKeywordValid(keyword string) bool {
-	return !bytes.Contains([]byte(keyword), nullByte)
-}
-
 // RenderUserSearch render user search page
 func RenderUserSearch(ctx *context.Context, opts user_model.SearchUserOptions, tplName templates.TplName) {
 	// Sitemap index for sitemap paths
@@ -49,12 +42,7 @@ func RenderUserSearch(ctx *context.Context, opts user_model.SearchUserOptions, t
 		opts.PageSize = setting.UI.SitemapPagingNum
 	}
 
-	var (
-		users   []*user_model.User
-		count   int64
-		err     error
-		orderBy db.SearchOrderBy
-	)
+	var orderBy db.SearchOrderBy
 
 	// we can not set orderBy to `models.SearchOrderByXxx`, because there may be a JOIN in the statement, different tables may have the same name columns
 	sortOrder := util.IfZero(string(opts.OrderBy), ctx.FormString("sort", setting.UI.ExploreDefaultSort))
@@ -102,27 +90,25 @@ func RenderUserSearch(ctx *context.Context, opts user_model.SearchUserOptions, t
 		ctx.Data["Badges"] = availableBadges
 	}
 	opts.OrderBy = orderBy
-	if len(opts.Keyword) == 0 || isKeywordValid(opts.Keyword) {
-		users, count, err = user_model.SearchUsers(ctx, opts)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
+	users, count, err := user_model.SearchUsers(ctx, opts)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	individuals := make(user_model.UserList, 0, len(users))
+	organizations := make([]*user_model.User, 0, len(users))
+	for _, user := range users {
+		if user.IsOrganization() {
+			organizations = append(organizations, user)
+		} else {
+			individuals = append(individuals, user)
 		}
-		individuals := make(user_model.UserList, 0, len(users))
-		organizations := make([]*user_model.User, 0, len(users))
-		for _, user := range users {
-			if user.IsOrganization() {
-				organizations = append(organizations, user)
-			} else {
-				individuals = append(individuals, user)
-			}
-		}
-		if err := individuals.LoadBadges(ctx); err != nil {
-			log.Error("Failed loading user badges: %v", err)
-		}
-		if err := org_model.LoadBadges(ctx, organizations); err != nil {
-			log.Error("Failed loading organization badges: %v", err)
-		}
+	}
+	if err := individuals.LoadBadges(ctx); err != nil {
+		log.Error("Failed loading user badges: %v", err)
+	}
+	if err := org_model.LoadBadges(ctx, organizations); err != nil {
+		log.Error("Failed loading organization badges: %v", err)
 	}
 	if isSitemap {
 		m := sitemap.NewSitemap()

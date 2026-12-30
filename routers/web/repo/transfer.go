@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"gitea.dev/modules/setting"
 	"gitea.dev/services/context"
 	repo_service "gitea.dev/services/repository"
 )
@@ -22,7 +23,7 @@ func rejectTransfer(ctx *context.Context) {
 	err := repo_service.RejectRepositoryTransfer(ctx, ctx.Repo.Repository, ctx.Doer)
 	if err == nil {
 		ctx.Flash.Success(ctx.Tr("repo.settings.transfer.rejected"))
-		ctx.JSONRedirect(ctx.Repo.Repository.Link())
+		ctx.JSONRedirect(setting.AppSubURL + "/") // the repository can be inaccessible now
 		return
 	}
 	handleRepoActionError(ctx, err)

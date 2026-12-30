@@ -28,6 +28,10 @@ test('matchFilename — language detection covers extended rules', async () => {
   expect(match('Dockerfile.dev')).toBe('Dockerfile');
   expect(match('Makefile.am')).toBe('Makefile');
   expect(match('foo.mk')).toBe('Makefile');
+  expect(match('.just')).toBe('Just');
+  expect(match('foo.just')).toBe('Just');
+  expect(match('Justfile')).toBe('Just');
+  expect(match('.justfile')).toBe('Just');
   expect(match('.env.local')).toBe('Dotenv');
   expect(match('foo.json5')).toBe('JSON5');
   expect(match('foo.mdown')).toBe('Markdown');

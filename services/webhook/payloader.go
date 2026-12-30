@@ -5,6 +5,7 @@ package webhook
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -31,6 +32,7 @@ type payloadConvertor[T any] interface {
 	Status(*api.CommitStatusPayload) (T, error)
 	WorkflowRun(*api.WorkflowRunPayload) (T, error)
 	WorkflowJob(*api.WorkflowJobPayload) (T, error)
+	MergeGroup(*api.MergeGroupPayload) (T, error)
 }
 
 func convertUnmarshalledJSON[T, P any](convert func(P) (T, error), data []byte) (t T, err error) {
@@ -39,6 +41,15 @@ func convertUnmarshalledJSON[T, P any](convert func(P) (T, error), data []byte) 
 		return t, fmt.Errorf("could not unmarshal payload: %w", err)
 	}
 	return convert(p)
+}
+
+func convertPullRequestJSON[T any](convert func(*api.PullRequestPayload) (T, error), data []byte) (T, error) {
+	return convertUnmarshalledJSON(func(p *api.PullRequestPayload) (t T, err error) {
+		if p.PullRequest == nil {
+			return t, errors.New("payload has no pull request")
+		}
+		return convert(p)
+	}, data)
 }
 
 func newPayload[T any](rc payloadConvertor[T], data []byte, event webhook_module.HookEventType) (t T, err error) {
@@ -67,9 +78,10 @@ func newPayload[T any](rc payloadConvertor[T], data []byte, event webhook_module
 		return convertUnmarshalledJSON(rc.Push, data)
 	case webhook_module.HookEventPullRequest, webhook_module.HookEventPullRequestAssign, webhook_module.HookEventPullRequestLabel,
 		webhook_module.HookEventPullRequestMilestone, webhook_module.HookEventPullRequestSync, webhook_module.HookEventPullRequestReviewRequest:
-		return convertUnmarshalledJSON(rc.PullRequest, data)
-	case webhook_module.HookEventPullRequestReviewApproved, webhook_module.HookEventPullRequestReviewRejected, webhook_module.HookEventPullRequestReviewComment:
-		return convertUnmarshalledJSON(func(p *api.PullRequestPayload) (T, error) {
+		return convertPullRequestJSON(rc.PullRequest, data)
+	case webhook_module.HookEventPullRequestReviewApproved, webhook_module.HookEventPullRequestReviewRejected, webhook_module.HookEventPullRequestReviewComment,
+		webhook_module.HookEventPullRequestReviewDismissed:
+		return convertPullRequestJSON(func(p *api.PullRequestPayload) (T, error) {
 			return rc.Review(p, event)
 		}, data)
 	case webhook_module.HookEventRepository:
@@ -86,6 +98,8 @@ func newPayload[T any](rc payloadConvertor[T], data []byte, event webhook_module
 		return convertUnmarshalledJSON(rc.WorkflowRun, data)
 	case webhook_module.HookEventWorkflowJob:
 		return convertUnmarshalledJSON(rc.WorkflowJob, data)
+	case webhook_module.HookEventMergeGroup:
+		return convertUnmarshalledJSON(rc.MergeGroup, data)
 	}
 	return t, fmt.Errorf("newPayload unsupported event: %s", event)
 }

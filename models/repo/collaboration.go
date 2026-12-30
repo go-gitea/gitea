@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 
 	"xorm.io/builder"
@@ -41,6 +42,7 @@ type FindCollaborationOptions struct {
 	RepoID         int64
 	RepoOwnerID    int64
 	CollaboratorID int64
+	Doer           *user_model.User // optional, a public-only token of the doer limits the result to public users
 }
 
 func (opts *FindCollaborationOptions) ToOrders() string {
@@ -57,6 +59,9 @@ func (opts *FindCollaborationOptions) ToConds() builder.Cond {
 	}
 	if opts.CollaboratorID != 0 {
 		cond = cond.And(builder.Eq{"collaboration.user_id": opts.CollaboratorID})
+	}
+	if user_model.IsPublicOnlyDoer(opts.Doer) {
+		cond = cond.And(builder.In("collaboration.user_id", builder.Select("id").From("`user`").Where(builder.Eq{"visibility": structs.VisibleTypePublic})))
 	}
 	return cond
 }

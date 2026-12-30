@@ -50,8 +50,8 @@ class GlobCompiler {
         if (this.pos >= this.globPattern.length) {
           throw new Error('Unterminated character class escape');
         }
-        this.pos++;
         result += `\\${this.globPattern[this.pos]}`;
+        this.pos++;
       } else {
         result += c;
       }
@@ -110,7 +110,7 @@ class GlobCompiler {
     this.nonSeparatorChars = escapedSeparators ? `[^${escapedSeparators}]` : '.';
     this.globPattern = pattern;
     this.regexpPattern = `^${this.#compile()}$`;
-    this.regexp = new RegExp(`^${this.regexpPattern}$`);
+    this.regexp = new RegExp(`^${this.regexpPattern}$`, 's');
   }
 }
 

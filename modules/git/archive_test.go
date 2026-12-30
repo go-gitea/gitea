@@ -5,6 +5,7 @@ package git
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 
@@ -13,6 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCreateArchiveLiteralPath(t *testing.T) {
+	assert.Error(t, CreateArchive(t.Context(), mockRepository("repo1_bare"), "repo1", "tar", io.Discard, "ce064814f4a0d337b333e646ece456cd39fab612", []string{":(glob)**/hello"}))
+}
 
 func TestCreateBundle(t *testing.T) {
 	setting.AppDataPath = t.TempDir()

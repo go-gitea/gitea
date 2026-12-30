@@ -98,7 +98,7 @@ func TestSearchRepo(t *testing.T) {
 	for i := range gitgrep.MaxResultLimit + 1 {
 		files = append(files, git.FastImportFile{Path: "cap" + strconv.Itoa(i) + ".txt", Content: "capped"})
 	}
-	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommit{{Ref: "refs/heads/master", Files: files}}))
+	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommand{{Ref: "refs/heads/master", Files: files}}))
 	code_indexer.UpdateRepoIndexer(repo)
 
 	testSearch(t, "/user2/glob/search?q=loren&page=1", []string{"a.txt"})
@@ -160,6 +160,7 @@ func TestWebSearchRepoCommitStatus(t *testing.T) {
       "archived_at": "0001-01-01T00:00:00Z",
       "has_code": false, "has_issues": false, "has_wiki": false, "has_pull_requests": false, "has_projects": false,
       "has_releases": false, "has_packages": false, "has_actions": false,
+      "immutable_releases": false,
       "projects_mode": "",
       "ignore_whitespace_conflicts": false,
       "allow_merge_commits": false, "allow_rebase": false, "allow_rebase_explicit": false, "allow_squash_merge": false,

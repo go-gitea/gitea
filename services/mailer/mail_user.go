@@ -35,6 +35,7 @@ func sendUserMail(language string, u *user_model.User, tpl templates.TplName, co
 		"Language":          locale.Language(),
 	}
 
+	subject = renderMailSubject(tpl, data, subject)
 	var content bytes.Buffer
 
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&content, string(tpl), data); err != nil {
@@ -86,6 +87,7 @@ func SendActivateEmailMail(u *user_model.User, email string) {
 		"Language":        locale.Language(),
 	}
 
+	subject := renderMailSubject(mailAuthActivateEmail, data, locale.TrString("mail.activate_email"))
 	var content bytes.Buffer
 
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&content, string(mailAuthActivateEmail), data); err != nil {
@@ -93,7 +95,7 @@ func SendActivateEmailMail(u *user_model.User, email string) {
 		return
 	}
 
-	msg := sender_service.NewMessage(email, locale.TrString("mail.activate_email"), content.String())
+	msg := sender_service.NewMessage(email, subject, content.String())
 	msg.Info = fmt.Sprintf("UID: %d, activate email", u.ID)
 
 	SendAsync(msg)
@@ -113,6 +115,7 @@ func SendRegisterNotifyMail(u *user_model.User) {
 		"Language":    locale.Language(),
 	}
 
+	subject := renderMailSubject(mailAuthRegisterNotify, data, locale.TrString("mail.register_notify", setting.AppName))
 	var content bytes.Buffer
 
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&content, string(mailAuthRegisterNotify), data); err != nil {
@@ -120,7 +123,7 @@ func SendRegisterNotifyMail(u *user_model.User) {
 		return
 	}
 
-	msg := sender_service.NewMessage(u.EmailTo(), locale.TrString("mail.register_notify", setting.AppName), content.String())
+	msg := sender_service.NewMessage(u.EmailTo(), subject, content.String())
 	msg.Info = fmt.Sprintf("UID: %d, registration notify", u.ID)
 
 	SendAsync(msg)

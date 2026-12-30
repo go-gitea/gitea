@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"unicode"
 
@@ -20,7 +19,6 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
-	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/charset"
 	csv_module "gitea.dev/modules/csv"
@@ -39,7 +37,6 @@ import (
 	"gitea.dev/services/context/upload"
 	git_service "gitea.dev/services/git"
 	"gitea.dev/services/gitdiff"
-	user_service "gitea.dev/services/user"
 )
 
 const (
@@ -181,7 +178,7 @@ func (cpi *comparePageInfoType) parseCompareInfo(ctx *context.Context, comparePa
 	isSameRepo := baseRepo.ID == headRepo.ID
 	if !isSameRepo {
 		// Assert ctx.Doer has permission to read headRepo's codes
-		permHead, err := access_model.GetDoerRepoPermission(ctx, headRepo, ctx.Doer)
+		permHead, err := ctx.DoerRepoPermission(headRepo)
 		if err != nil {
 			return err
 		}
@@ -199,7 +196,7 @@ func (cpi *comparePageInfoType) parseCompareInfo(ctx *context.Context, comparePa
 	if err != nil {
 		return err
 	}
-	headGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, headRepo)
+	headGitRepo, err := git.RepositoryFromRequestContext(ctx, headRepo)
 	if err != nil {
 		return err
 	}
@@ -447,6 +444,7 @@ func (cpi *comparePageInfoType) prepareCompareDiff(ctx *context.Context, whitesp
 			MaxLines:          maxLines,
 			MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
 			MaxFiles:          maxFiles,
+			EnableRichDiff:    true,
 		}, ctx.FormStrings("files")...)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -684,28 +682,6 @@ func (cpi *comparePageInfoType) prepareCreatePullRequestPage(ctx *context.Contex
 	ctx.Data["AllowMaintainerEdit"] = prConfig.DefaultAllowMaintainerEdit
 }
 
-// attachCommentsToLines attaches comments to their corresponding diff lines
-func attachCommentsToLines(section *gitdiff.DiffSection, lineComments map[int64][]*issues_model.Comment) {
-	for _, line := range section.Lines {
-		if comments, ok := lineComments[int64(line.LeftIdx*-1)]; ok {
-			line.Comments = append(line.Comments, comments...)
-		}
-		if comments, ok := lineComments[int64(line.RightIdx)]; ok {
-			line.Comments = append(line.Comments, comments...)
-		}
-		sort.SliceStable(line.Comments, func(i, j int) bool {
-			return line.Comments[i].CreatedUnix < line.Comments[j].CreatedUnix
-		})
-	}
-}
-
-// attachHiddenCommentIDs calculates and attaches hidden comment IDs to expand buttons
-func attachHiddenCommentIDs(section *gitdiff.DiffSection, lineComments map[int64][]*issues_model.Comment) {
-	for _, line := range section.Lines {
-		gitdiff.FillHiddenCommentIDsForDiffLine(line, lineComments)
-	}
-}
-
 // ExcerptBlob render blob excerpt contents
 func ExcerptBlob(ctx *context.Context) {
 	commitID := ctx.PathParam("sha")
@@ -730,7 +706,7 @@ func ExcerptBlob(ctx *context.Context) {
 
 	if ctx.Data["PageIsWiki"] == true {
 		var err error
-		gitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, ctx.Repo.Repository.WikiStorageRepo())
+		gitRepo, err = git.RepositoryFromRequestContext(ctx, ctx.Repo.Repository.WikiStorageRepo())
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -774,21 +750,16 @@ func ExcerptBlob(ctx *context.Context) {
 		} else if issue.IsPull {
 			// FIXME: DIFF-CONVERSATION-DATA: the following data assignment is fragile
 			ctx.Data["Issue"] = issue
-			ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
-				return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
-			}
+			prepareConvContentPermissions(ctx, issue)
 			// and "diff/comment_form.tmpl" (reply comment) needs them
-			ctx.Data["PageIsPullFiles"] = true
-			ctx.Data["AfterCommitID"] = diffBlobExcerptData.AfterCommitID
+			view := restorePullFilesView(ctx)
+			diffBlobExcerptData.PullFilesQuery = view.Query
 
-			allComments, err := issues_model.FetchCodeComments(ctx, issue, ctx.Doer, ctx.FormBool("show_outdated"))
-			if err != nil {
-				log.Error("FetchCodeComments error: %v", err)
-			} else {
-				if lineComments, ok := allComments[filePath]; ok {
-					attachCommentsToLines(section, lineComments)
-					attachHiddenCommentIDs(section, lineComments)
-				}
+			diff := &gitdiff.Diff{Files: []*gitdiff.DiffFile{{Name: filePath, Sections: []*gitdiff.DiffSection{section}}}}
+			if comments, err := diff.LoadComments(ctx, gitRepo, view.BeforeCommitID, view.AfterCommitID, !view.IsCommitView, issue, ctx.Doer, false); err != nil {
+				log.Error("LoadComments error: %v", err)
+			} else if err := renderCodeComments(ctx, issue, comments, view.IsCommitView); err != nil {
+				log.Error("renderCodeComments error: %v", err)
 			}
 		}
 	}

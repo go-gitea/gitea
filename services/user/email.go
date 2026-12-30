@@ -59,7 +59,7 @@ func ReplacePrimaryEmailAddress(ctx context.Context, u *user_model.User, emailSt
 		newEmail = &user_model.EmailAddress{
 			UID:         u.ID,
 			Email:       emailStr,
-			IsActivated: true,
+			IsActivated: u.IsActive || primary.IsActivated, // an account pending activation stays pending until the new address is confirmed
 			IsPrimary:   true,
 		}
 		if _, err := user_model.InsertEmailAddress(ctx, newEmail); err != nil {

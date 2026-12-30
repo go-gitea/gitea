@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 
-	"gitea.dev/actionslib/pkg/expreval"
 	"gitea.dev/actionslib/pkg/exprparser"
 	"gitea.dev/actionslib/pkg/model"
 	actions_model "gitea.dev/models/actions"
@@ -25,6 +24,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
 
 type GiteaContext map[string]any
@@ -282,18 +282,24 @@ func computeReusableCallerOutputs(ctx context.Context, caller *actions_model.Act
 		return nil, err
 	}
 
-	inputs, err := calledWorkflowInputs(ctx, caller.Run, caller, workflowCallInputs)
+	inputs, err := calledWorkflowInputs(ctx, caller.Run, caller, nil, workflowCallInputs)
 	if err != nil {
 		return nil, err
 	}
 
 	// See `on.workflow_call.outputs.<output_id>.value` in https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability
-	return expreval.New(exprparser.NewInterpeter(&exprparser.EvaluationEnvironment{
+	outputs, err := jobparser.NewEvaluator(exprparser.NewInterpeter(&exprparser.EvaluationEnvironment{
 		Github: gitCtx.ToGitHubContext(),
 		Jobs:   &jobOutputs,
 		Vars:   vars,
 		Inputs: inputs,
-	}, exprparser.Config{}).Evaluate).EvaluateWorkflowCallOutputs(wcSpec)
+	}, exprparser.Config{})).EvaluateWorkflowCallOutputs(wcSpec)
+	if err != nil && !caller.Status.IsSuccess() {
+		return map[string]string{}, nil // the jobs that set them may not have run
+	} else if err != nil {
+		return nil, util.NewInvalidArgumentErrorf("outputs of job %q: %v", caller.JobID, err)
+	}
+	return outputs, nil
 }
 
 func sortJobsByCompletion(jobs []*actions_model.ActionRunJob) {

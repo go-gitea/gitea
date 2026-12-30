@@ -191,10 +191,31 @@ func TestAuditLogAdministrationEvents(t *testing.T) {
 	}
 
 	t.Run("ActionsRunners", func(t *testing.T) {
-		MakeRequest(t, NewRequest(t, "POST", repoAPI+"/actions/runners/registration-token").AddTokenAuth(token), http.StatusOK)
-		MakeRequest(t, NewRequestWithJSON(t, "PATCH", repoAPI+"/actions/runners/34348", &api.EditActionRunnerOption{Disabled: new(true)}).AddTokenAuth(token), http.StatusOK)
+		resp := MakeRequest(t, NewRequest(t, "POST", repoAPI+"/actions/runners/registration-token").AddTokenAuth(token), http.StatusOK)
+		regToken := DecodeJSON(t, resp, &struct{ Token string }{}).Token
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/actions/runner.v1.RunnerService/Register", map[string]string{"token": regToken, "name": "audit-runner"}), http.StatusOK)
+		registered := unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.RepositoryRunnerRegister, ScopeID: 1})
+		assert.Equal(t, user_model.ActionsUserID, registered.ActorID)
+		assert.Equal(t, audit_model.OriginAPI, registered.Origin)
+		assert.NotEmpty(t, registered.IPAddress)
+		assert.Equal(t, "audit-runner", audit_model.DecodeMetadata(registered.Metadata)["runner"])
+
+		session := loginUser(t, "user2")
+		for range 2 { // unchanged state must not be recorded again
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", repoAPI+"/actions/runners/34348", &api.EditActionRunnerOption{Disabled: new(true)}).AddTokenAuth(token), http.StatusOK)
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/settings/actions/runners/34348", map[string]string{"description": "audited"}), http.StatusSeeOther)
+		}
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", repoAPI+"/actions/runners/34348", &api.EditActionRunnerOption{Disabled: new(false)}).AddTokenAuth(token), http.StatusOK)
 		MakeRequest(t, NewRequest(t, "DELETE", repoAPI+"/actions/runners/34348").AddTokenAuth(token), http.StatusNoContent)
-		for _, action := range []audit_model.Action{audit_model.RepositoryRunnerToken, audit_model.RepositoryRunnerUpdate, audit_model.RepositoryRunnerRemove} {
+		removed := unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.RepositoryRunnerRemove, ScopeID: 1})
+		assert.EqualValues(t, 34348, audit_model.DecodeMetadata(removed.Metadata)["runner_id"])
+		for _, action := range []audit_model.Action{
+			audit_model.RepositoryRunnerToken,
+			audit_model.RepositoryRunnerDisable,
+			audit_model.RepositoryRunnerEnable,
+			audit_model.RepositoryRunnerUpdate,
+			audit_model.RepositoryRunnerRemove,
+		} {
 			assertEvent(t, action, audit_model.ScopeRepository, 1)
 		}
 	})
@@ -252,7 +273,7 @@ func TestAuditLogUserEvents(t *testing.T) {
 		loginUser(t, "user2").MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/account/email", map[string]string{
 			"_method": "PRIMARY",
 			"id":      strconv.FormatInt(email.ID, 10),
-		}), http.StatusSeeOther)
+		}), http.StatusOK)
 
 		assert.Equal(t, email.Email, audit_model.DecodeMetadata(findEvent(t, audit_model.UserEmailPrimaryChange, 2).Metadata)["email"])
 
@@ -274,7 +295,7 @@ func TestAuditLogUserEvents(t *testing.T) {
 	t.Run("TwoFactorFailOnSignInAndPasswordReset", func(t *testing.T) {
 		loginUser(t, "user24").MakeRequest(t, NewRequestWithValues(t, "POST", "/user/two_factor/scratch", map[string]string{
 			"token": "wrong-token",
-		}), http.StatusOK)
+		}), http.StatusBadRequest)
 		findEvent(t, audit_model.UserAuthenticationFailTwoFactor, 24)
 
 		code := user_model.GenerateUserTimeLimitCode(&user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeResetPassword}, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 24}))
@@ -307,7 +328,7 @@ func TestAuditLogUserEvents(t *testing.T) {
 				"email":      "user24@example.com",
 				"active":     "on",
 				"reset_2fa":  "on",
-			}), http.StatusSeeOther)
+			}), http.StatusOK)
 		}
 		assert.Equal(t, int64(1), findEvent(t, audit_model.UserTwoFactorDisable, 24).ActorID)
 	})

@@ -39,7 +39,7 @@ func ManagedRemoteAdd(ctx context.Context, repo RepositoryFacade, remoteName, re
 
 func ManagedRemoteRemove(ctx context.Context, repo RepositoryFacade, remoteName string) error {
 	return LockConfigAndDo(ctx, repo, func(ctx context.Context) error {
-		cmd := gitcmd.NewCommand("remote", "rm").AddDynamicArguments(remoteName)
+		cmd := gitcmd.NewCommand("remote", "remove").AddDynamicArguments(remoteName)
 		_, _, err := cmd.WithRepo(repo).RunStdString(ctx)
 		return err
 	})

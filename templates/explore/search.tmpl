@@ -1,8 +1,8 @@
-<div class="ui small secondary filter menu tw-items-center tw-mx-0">
-	<form class="ui form ignore-dirty tw-flex-1" method="get">
-		{{if $.PageIsExploreOrganizations}}
-			{{if $.BadgeSlug}}<input type="hidden" name="badge" value="{{QueryEscape $.BadgeSlug}}">{{end}}
-			{{if $.SortType}}<input type="hidden" name="sort" value="{{$.SortType}}">{{end}}
+<div class="ui secondary filter menu tw-items-center">
+	<form class="ui form ignore-dirty tw-flex-1">
+		{{if .PageIsExploreOrganizations}}
+			{{if .BadgeSlug}}<input type="hidden" name="badge" value="{{QueryEscape .BadgeSlug}}">{{end}}
+			{{if .SortType}}<input type="hidden" name="sort" value="{{.SortType}}">{{end}}
 		{{end}}
 		{{if .PageIsExploreUsers}}
 			{{template "shared/search/combo" dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "search.user_kind")}}
@@ -11,7 +11,7 @@
 		{{end}}
 	</form>
 	{{if .PageIsExploreOrganizations}}
-	<form class="ui form tw-flex tw-items-center" method="get" data-global-init="initExploreOrganizationSearch">
+	<form class="ui form tw-flex tw-items-center" data-global-init="initExploreOrganizationSearch">
 		<input type="hidden" name="q" value="{{.Keyword}}">
 		<input type="hidden" name="sort" value="{{.SortType}}">
 		<label for="explore-reputation-label">{{ctx.Locale.Tr "explore.reputation_label"}}</label>
@@ -24,7 +24,7 @@
 	</form>
 	{{end}}
 	<!-- Sort -->
-	<div class="ui small dropdown type jump item tw-mr-0">
+	<div class="ui dropdown type item">
 		<span class="text">
 			{{ctx.Locale.Tr "repo.issues.filter_sort"}}
 		</span>

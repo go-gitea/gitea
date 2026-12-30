@@ -11,12 +11,12 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strconv"
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
 	pull_model "gitea.dev/models/pull"
@@ -31,7 +31,6 @@ import (
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/templates/vars"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web/middleware"
 	asymkey_service "gitea.dev/services/asymkey"
@@ -117,36 +116,19 @@ func roleDescriptor(ctx *context.Context, repo *repo_model.Repository, poster *u
 	return roleDesc, nil
 }
 
-// checkBlockedByIssues return canRead and notPermitted
-func checkBlockedByIssues(ctx *context.Context, blockers []*issues_model.DependencyInfo) (canRead, notPermitted []*issues_model.DependencyInfo) {
-	repoPerms := make(map[int64]access_model.Permission)
-	repoPerms[ctx.Repo.Repository.ID] = ctx.Repo.Permission
+func checkBlockedByIssues(ctx *context.Context, blockers []*issues_model.DependencyInfo) (canRead []*issues_model.DependencyInfo, notPermittedCount int) {
 	for _, blocker := range blockers {
-		// Get the permissions for this repository
-		// If the repo ID exists in the map, return the exist permissions
-		// else get the permission and add it to the map
-		var perm access_model.Permission
-		existPerm, ok := repoPerms[blocker.RepoID]
-		if ok {
-			perm = existPerm
-		} else {
-			var err error
-			perm, err = access_model.GetDoerRepoPermission(ctx, &blocker.Repository, ctx.Doer)
-			if err != nil {
-				ctx.ServerErrorAuto(err)
-				return nil, nil
-			}
-			repoPerms[blocker.RepoID] = perm
+		perm, err := ctx.DoerRepoPermission(&blocker.Repository)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return nil, 0
 		}
 		if perm.CanReadIssuesOrPulls(blocker.Issue.IsPull) {
 			canRead = append(canRead, blocker)
-		} else {
-			notPermitted = append(notPermitted, blocker)
 		}
 	}
 	sortDependencyInfo(canRead)
-	sortDependencyInfo(notPermitted)
-	return canRead, notPermitted
+	return canRead, len(blockers) - len(canRead)
 }
 
 func sortDependencyInfo(blockers []*issues_model.DependencyInfo) {
@@ -288,11 +270,10 @@ func handleViewIssueRedirectExternal(ctx *context.Context) {
 		extIssueUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit.TypeExternalTracker)
 		if err == nil && extIssueUnit != nil {
 			if extIssueUnit.ExternalTrackerConfig().ExternalTrackerStyle == markup.IssueNameStyleNumeric || extIssueUnit.ExternalTrackerConfig().ExternalTrackerStyle == "" {
-				metas := ctx.Repo.Repository.ComposeCommentMetas(ctx)
-				metas["index"] = ctx.PathParam("index")
-				res, err := vars.ExpandCurlyBrace(extIssueUnit.ExternalTrackerConfig().ExternalTrackerFormat, metas)
+				index := ctx.PathParam("index")
+				res, err := markup.ExpandExternalTrackerLinkFormat(extIssueUnit.ExternalTrackerConfig().ExternalTrackerFormat, ctx.Repo.Repository.OwnerName, ctx.Repo.Repository.Name, index)
 				if err != nil {
-					log.Error("unable to expand template vars for issue url. issue: %s, err: %v", metas["index"], err)
+					log.Error("unable to expand template vars for issue url. issue: %s, err: %v", index, err)
 					ctx.ServerErrorAuto(err)
 					return
 				}
@@ -409,22 +390,23 @@ func ViewIssue(ctx *context.Context) {
 	ctx.Data["Reference"] = issue.Ref
 	ctx.Data["SignInLink"] = middleware.RedirectLinkUserLogin(ctx.Req)
 	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
+	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
 	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
 	ctx.Data["HasProjectsWritePermission"] = ctx.Repo.Permission.CanWrite(unit.TypeProjects)
 	ctx.Data["IsRepoAdmin"] = ctx.Repo.Permission.IsAdmin()
 	ctx.Data["LockReasons"] = setting.Repository.Issue.LockReasons
 	ctx.Data["RefEndName"] = git.RefName(issue.Ref).ShortName()
 
-	tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["Tags"] = tags
 	}
-	ctx.Data["Tags"] = tags
 
-	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
-		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
-	}
+	prepareConvContentPermissions(ctx, issue)
 
 	if !setting.IsProd && issue.PullRequest != nil && prViewInfo.MergeBoxData != nil && prViewInfo.MergeBoxData.ReloadingInterval == 0 {
 		prViewInfo.MergeBoxData.ReloadingInterval = 1 // in dev env, force using the reloading logic to make sure it won't break
@@ -453,25 +435,23 @@ func ViewPullMergeBox(ctx *context.Context) {
 	}
 
 	// TODO: it should use a dedicated struct to render the pull merge box, to make sure all data is prepared correctly
-	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
-	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
+	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
 	ctx.HTML(http.StatusOK, tplPullMergeBox)
 }
 
-func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model.Issue) {
-	if issue.IsPull && !ctx.Repo.Permission.CanRead(unit.TypeIssues) {
-		ctx.Data["IssueDependencySearchType"] = "pulls"
-	} else if !issue.IsPull && !ctx.Repo.Permission.CanRead(unit.TypePullRequests) {
-		ctx.Data["IssueDependencySearchType"] = "issues"
-	} else {
-		ctx.Data["IssueDependencySearchType"] = "all"
+// prepareConvContentPermissions prepares the permission checks of the comment templates, every handler that renders comments needs it
+func prepareConvContentPermissions(ctx *context.Context, issue *issues_model.Issue) {
+	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
+		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
 	}
+	ctx.Data["CanEditComment"] = func(comment *issues_model.Comment) bool {
+		return issue_service.CanSelfChangeOrAccessContent(ctx.Doer, ctx.Repo.Permission, issue, comment.PosterID, perm.AccessModeWrite)
+	}
+}
 
+func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model.Issue) {
 	// Check if the user can use the dependencies
 	ctx.Data["CanCreateIssueDependencies"] = ctx.Repo.CanCreateIssueDependencies(ctx, ctx.Doer, issue.IsPull)
-
-	// check if dependencies can be created across repositories
-	ctx.Data["AllowCrossRepositoryDependencies"] = setting.Service.AllowCrossRepositoryDependencies
 
 	// Get Dependencies
 	blockedBy, _, err := issue.BlockedByDependencies(ctx, db.ListOptions{})
@@ -479,7 +459,7 @@ func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["BlockedByDependencies"], ctx.Data["BlockedByDependenciesNotPermitted"] = checkBlockedByIssues(ctx, blockedBy)
+	ctx.Data["BlockedByDependencies"], ctx.Data["BlockedByNotPermittedCount"] = checkBlockedByIssues(ctx, blockedBy)
 	if ctx.Written() {
 		return
 	}
@@ -490,7 +470,7 @@ func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model
 		return
 	}
 
-	ctx.Data["BlockingDependencies"], ctx.Data["BlockingDependenciesNotPermitted"] = checkBlockedByIssues(ctx, blocking)
+	ctx.Data["BlockingDependencies"], ctx.Data["BlockingNotPermittedCount"] = checkBlockedByIssues(ctx, blocking)
 }
 
 func (prInfo *pullRequestViewInfo) prepareMergeBoxCommitSigning(ctx *context.Context) {
@@ -607,6 +587,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		comment              *issues_model.Comment
 		participants         = make([]*user_model.User, 1, 10)
 		latestCloseCommentID int64
+		reviewComments       issues_model.CommentList
 		err                  error
 	)
 
@@ -630,11 +611,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		comment.Issue = issue
 
 		if comment.Type == issues_model.CommentTypeComment || comment.Type == issues_model.CommentTypeReview {
-			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
-				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-			})
-			comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
-			if err != nil {
+			if err = comment.RenderContent(ctx, issue.Repo); err != nil {
 				ctx.ServerErrorAuto(err)
 				return
 			}
@@ -701,11 +678,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 				return
 			}
 		} else if comment.Type.HasContentSupport() {
-			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
-				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-			})
-			comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
-			if err != nil {
+			if err = comment.RenderContent(ctx, issue.Repo); err != nil {
 				ctx.ServerErrorAuto(err)
 				return
 			}
@@ -714,7 +687,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 				return
 			}
 			participants = addParticipant(comment.Poster, participants)
-			if comment.Review == nil {
+			if comment.Review == nil || comment.Review.CodeComments != nil { // shared by all comments of a review
 				continue
 			}
 			if comment.Poster.ID == comment.Review.ReviewerID {
@@ -730,6 +703,7 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 			}
 			for _, codeComments := range comment.Review.CodeComments {
 				for _, lineComments := range codeComments {
+					reviewComments = append(reviewComments, lineComments...)
 					for _, c := range lineComments {
 						// Check tag.
 						role, ok = marked[c.PosterID]
@@ -789,6 +763,10 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		}
 	}
 
+	if err = renderCodeComments(ctx, issue, reviewComments, false); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	ctx.Data["LatestCloseCommentID"] = latestCloseCommentID
 
 	// Combine multiple label assignments into a single comment
@@ -834,19 +812,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 
 	pull_service.StartPullRequestCheckOnView(ctx, pull)
 
-	if !prInfo.IsPullRequestBroken {
-		data.ShowUpdatePullInfo = pull.CommitsBehind > 0 && !issue.IsClosed && !pull.IsChecking() && !pull.IsFilesConflicted() && !prInfo.IsPullRequestBroken
-		prInfo.preparePullUpdateActions(ctx)
-		if ctx.Written() {
-			return
-		}
-	}
-
 	if ctx.IsSigned {
-		if err := pull.LoadHeadRepo(ctx); err != nil {
-			log.Error("LoadHeadRepo: %v", err)
-		} else if pull.HeadRepo != nil && issue.IsClosed {
-			perm, err := access_model.GetDoerRepoPermission(ctx, pull.HeadRepo, ctx.Doer)
+		if pull.HeadRepo != nil && issue.IsClosed {
+			perm, err := ctx.DoerRepoPermission(pull.HeadRepo)
 			if err != nil {
 				ctx.ServerErrorAuto(err)
 				return
@@ -873,24 +841,17 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 			}
 		}
 
-		if err := pull.LoadBaseRepo(ctx); err != nil {
-			log.Error("LoadBaseRepo: %v", err)
-		}
-		perm, err := access_model.GetDoerRepoPermission(ctx, pull.BaseRepo, ctx.Doer)
+		var err error
+		data.hasPermToMerge, err = pull_service.IsUserAllowedToMerge(ctx, pull, ctx.Repo.Permission, ctx.Doer)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
-		data.hasPermToMerge, err = pull_service.IsUserAllowedToMerge(ctx, pull, perm, ctx.Doer)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if !data.hasPermToMerge && perm.CanWrite(unit.TypeCode) {
+		if !data.hasPermToMerge && ctx.Repo.Permission.CanWrite(unit.TypeCode) {
 			data.mergeBlockers = append(data.mergeBlockers, ctx.Locale.Tr("repo.pulls.no_merge_access"))
 		}
 
-		if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, issue, ctx.Doer); err != nil {
+		if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, issue, ctx.Doer, ctx.Repo.Permission); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
@@ -906,15 +867,31 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 		return
 	}
 
-	prInfo.prepareMergeBoxProtectionChecks(ctx)
-	if ctx.Written() {
+	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, ctx.Repo.Repository.ID, pull.BaseBranch)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	data.ShowPullCommands = pull.HeadRepo != nil
-	data.ShowMergeInstructions = data.ShowPullCommands && ctx.Repo.Permission.CanWrite(unit.TypeCode) &&
-		(prInfo.ProtectedBranchRule == nil || prInfo.ProtectedBranchRule.CanUserPush(ctx, ctx.Doer, ctx.Repo.Permission))
-
+	prInfo.ProtectedBranchRule = rule
+	if rule != nil {
+		rule.Repo = pull.BaseRepo
+	}
+	if rule != nil && rule.RequireMergeQueue && !pull.HasMerged {
+		data.MergeQueueLink = ctx.Repo.RepoLink + "/queue/" + util.PathEscapeSegments(pull.BaseBranch)
+		if prInfo.queueEntry != nil {
+			prInfo.prepareQueuedMergeBox(ctx)
+			return
+		}
+	}
+	if pull.CommitsBehind > 0 && !prInfo.IsPullRequestBroken && !pull.IsChecking() && !pull.IsFilesConflicted() {
+		data.ShowUpdatePullInfo = true
+		prInfo.preparePullUpdateActions(ctx)
+		if ctx.Written() {
+			return
+		}
+	}
+	prInfo.prepareMergeBoxStatusCheckData(ctx)
+	prInfo.prepareMergeBoxProtectedRules(ctx)
 	prInfo.prepareMergeBoxCommitSigning(ctx)
 
 	prConfig := issue.Repo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()
@@ -935,9 +912,12 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 	// admin can merge without checks, writer can merge when checks succeed
 	// admin and writer both can make an auto merge schedule (not affected by overridable blockers)
 	data.canBypassProtection = isRepoAdmin
-	if ctx.IsSigned && prInfo.ProtectedBranchRule != nil {
-		data.canBypassProtection = git_model.CanBypassBranchProtection(ctx, prInfo.ProtectedBranchRule, ctx.Doer, isRepoAdmin)
+	if ctx.IsSigned && rule != nil {
+		data.canBypassProtection = git_model.CanBypassBranchProtection(ctx, rule, ctx.Doer, isRepoAdmin)
 	}
+	data.ShowPullCommands = pull.HeadRepo != nil
+	data.ShowMergeInstructions = data.ShowPullCommands && ctx.Repo.Permission.CanWrite(unit.TypeCode) &&
+		(data.MergeQueueLink == "" || data.canBypassProtection) && (rule == nil || rule.CanUserPush(ctx, ctx.Doer, ctx.Repo.Permission))
 
 	if _, data.AutoMerge, err = pull_model.GetScheduledMergeByPullID(ctx, pull.ID); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -960,7 +940,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 func (prInfo *pullRequestViewInfo) preparePullUpdateActions(ctx *context.Context) {
 	pull := prInfo.issue.PullRequest
 	data := prInfo.MergeBoxData
-	userUpdateStyles, err := pull_service.CheckUserAllowedToUpdate(ctx, pull, ctx.Doer)
+	userUpdateStyles, err := pull_service.CheckUserAllowedToUpdate(ctx, pull, ctx.Doer, ctx.Repo.Permission)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -998,28 +978,6 @@ func (prInfo *pullRequestViewInfo) preparePullUpdateActions(ctx *context.Context
 		data.UpdatePrimaryAction = data.UpdateStyleOptions[0]
 	}
 	data.UpdatePrimaryAction.Selected = true
-}
-
-func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectionChecks(ctx *context.Context) {
-	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, ctx.Repo.Repository.ID, prInfo.issue.PullRequest.BaseBranch)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	if pb != nil {
-		pb.Repo = prInfo.issue.PullRequest.BaseRepo
-		prInfo.ProtectedBranchRule = pb
-	}
-
-	prInfo.prepareMergeBoxStatusCheckData(ctx)
-	if ctx.Written() {
-		return
-	}
-
-	prInfo.prepareMergeBoxProtectedRules(ctx)
-	if ctx.Written() {
-		return
-	}
 }
 
 func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Context) {

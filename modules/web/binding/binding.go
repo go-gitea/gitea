@@ -46,7 +46,7 @@ const (
 	ErrHexColor     = "HexColorError"
 )
 
-const multipartMaxMemory = 10 * 1024 * 1024
+var ParseMultipartFormMaxMemory int64 = 10 * 1024 * 1024
 
 var hexColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
@@ -227,7 +227,7 @@ func (b *Binder) bindForm(req *http.Request, formStruct any) (errs Errors) {
 }
 
 func (b *Binder) bindMultipartForm(req *http.Request, formStruct any) (errs Errors) {
-	if err := req.ParseMultipartForm(multipartMaxMemory); err != nil {
+	if err := req.ParseMultipartForm(ParseMultipartFormMaxMemory); err != nil {
 		errs.addDeserializationError(err)
 	}
 	if req.MultipartForm != nil {

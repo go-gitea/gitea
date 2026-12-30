@@ -24,6 +24,8 @@ type AccessToken struct {
 	Created time.Time `json:"created_at"`
 	// The timestamp when the token was last used
 	Updated time.Time `json:"last_used_at"`
+	// The timestamp when the token expires, null if it never expires
+	ExpiresAt *time.Time `json:"expires_at"`
 }
 
 // AccessTokenList represents a list of API access token.
@@ -35,8 +37,10 @@ type AccessTokenList []*AccessToken
 type CreateAccessTokenOption struct {
 	// required: true
 	Name string `json:"name" binding:"Required"`
-	// example: ["all", "read:activitypub", "write:commitstatus", "read:issue", "write:misc", "read:notification", "read:organization", "read:package", "read:repository", "read:user"]
+	// example: ["all", "write:commitstatus", "read:issue", "write:misc", "read:notification", "read:organization", "read:package", "read:repository", "read:user"]
 	Scopes []string `json:"scopes"`
+	// When the token expires, defaults to never or to the expiry of the authenticating access token, which it cannot exceed
+	ExpiresAt *time.Time `json:"expires_at"`
 }
 
 // CreateOAuth2ApplicationOptions holds options to create an oauth2 application
@@ -47,6 +51,8 @@ type CreateOAuth2ApplicationOptions struct {
 	ConfidentialClient bool `json:"confidential_client"`
 	// Whether to skip secondary authorization
 	SkipSecondaryAuthorization bool `json:"skip_secondary_authorization"`
+	// Whether the client may use the device authorization flow (RFC 8628). Only public clients can.
+	EnableDeviceFlow bool `json:"enable_device_flow"`
 	// The list of allowed redirect URIs
 	RedirectURIs []string `json:"redirect_uris" binding:"Required"`
 }
@@ -65,6 +71,8 @@ type OAuth2Application struct {
 	ConfidentialClient bool `json:"confidential_client"`
 	// Whether to skip secondary authorization
 	SkipSecondaryAuthorization bool `json:"skip_secondary_authorization"`
+	// Whether the client may use the device authorization flow (RFC 8628)
+	EnableDeviceFlow bool `json:"enable_device_flow"`
 	// The list of allowed redirect URIs
 	RedirectURIs []string `json:"redirect_uris"`
 	// The timestamp when the application was created

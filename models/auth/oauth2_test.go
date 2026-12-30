@@ -33,7 +33,7 @@ func TestOAuth2AuthorizationCode(t *testing.T) {
 
 		code2, err := auth_model.GetOAuth2AuthorizationByCode(t.Context(), code.Code)
 		require.NoError(t, err)
-		assert.Equal(t, code.Code, code2.Code)
+		assert.Equal(t, code.ID, code2.ID)
 
 		assert.NoError(t, code.Invalidate(t.Context()))
 
@@ -55,7 +55,7 @@ func TestOAuth2AuthorizationCode(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, code)
 		require.NoError(t, code.Invalidate(t.Context()))
-		unittest.AssertNotExistsBean(t, &auth_model.OAuth2AuthorizationCode{Code: code.Code})
+		unittest.AssertNotExistsBean(t, &auth_model.OAuth2AuthorizationCode{ID: code.ID})
 		assert.ErrorIs(t, code.Invalidate(t.Context()), auth_model.ErrOAuth2AuthorizationCodeInvalidated)
 	})
 }
@@ -140,6 +140,8 @@ func TestOAuth2ApplicationAndGrant(t *testing.T) {
 		unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ID: 1, Counter: 2})
 		err := stale.IncreaseCounter(t.Context())
 		assert.ErrorIs(t, err, auth_model.ErrOAuth2GrantStaleCounter)
+		assert.NoError(t, stale.RevokeRefreshTokens(t.Context()))
+		unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ID: 1, Counter: 3})
 	})
 
 	t.Run("OAuth2Application_GenerateClientSecret", func(t *testing.T) {

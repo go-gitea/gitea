@@ -147,3 +147,39 @@ func cprintf(c *cli.Command, format string, args ...any) {
 func cprintln(c *cli.Command, args ...any) {
 	_, _ = fmt.Fprintln(c.Writer, args...)
 }
+
+func cliReadSecret(c *cli.Command, argFile, argInline string) (ret string, has bool, err error) {
+	if argInline != "" {
+		if c.IsSet(argFile) && c.IsSet(argInline) {
+			return "", false, fmt.Errorf("only one of --%s or --%s can be set", argFile, argInline)
+		}
+		if c.IsSet(argInline) {
+			return c.String(argInline), true, nil
+		}
+	}
+	if c.IsSet(argFile) {
+		fn := c.String(argFile)
+		if fn == "-" {
+			var line []byte
+			var b [1]byte
+			for { // can't use bufio (the Stdin Reader should keep its own data); can't use fmt.Fscanln (it removes surrounding spaces)
+				if n, err := c.Reader.Read(b[:]); n > 0 && b[0] != '\n' {
+					line = append(line, b[0])
+				} else if errors.Is(err, io.EOF) || b[0] == '\n' {
+					break
+				} else if err != nil {
+					return "", false, err
+				}
+			}
+			if len(line) == 0 && b[0] != '\n' {
+				return "", false, errors.New("no input on stdin")
+			}
+			return strings.TrimRight(string(line), "\r"), true, nil
+		}
+		data, err := os.ReadFile(fn)
+		firstLine, _, _ := strings.Cut(string(data), "\n")
+		ret = strings.TrimRight(firstLine, "\r")
+		return ret, true, err
+	}
+	return "", false, nil
+}

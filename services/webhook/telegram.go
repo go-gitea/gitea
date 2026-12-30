@@ -131,7 +131,7 @@ func (t telegramConvertor) PullRequest(p *api.PullRequestPayload) (TelegramPaylo
 func (t telegramConvertor) Review(p *api.PullRequestPayload, event webhook_module.HookEventType) (TelegramPayload, error) {
 	var text, extraMarkdown string
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return TelegramPayload{}, err
@@ -190,6 +190,11 @@ func (t telegramConvertor) Status(p *api.CommitStatusPayload) (TelegramPayload, 
 func (telegramConvertor) WorkflowRun(p *api.WorkflowRunPayload) (TelegramPayload, error) {
 	text, _ := getWorkflowRunPayloadInfo(p, htmlLinkFormatter, true)
 
+	return createTelegramPayloadHTML(text), nil
+}
+
+func (telegramConvertor) MergeGroup(payload *api.MergeGroupPayload) (TelegramPayload, error) {
+	text, _, _ := getMergeGroupPayloadInfo(payload, htmlLinkFormatter, true)
 	return createTelegramPayloadHTML(text), nil
 }
 

@@ -45,7 +45,7 @@ type ActionTask struct {
 
 	Token          string `xorm:"-"`
 	TokenHash      string `xorm:"UNIQUE"` // sha256 of token
-	TokenSalt      string
+	TokenSalt      string // only set for legacy pbkdf2 hashes
 	TokenLastEight string `xorm:"index token_last_eight"`
 
 	LogFilename  string     // file name of log
@@ -67,6 +67,10 @@ const taskReportTimeout = time.Minute
 
 func init() {
 	db.RegisterModel(new(ActionTask))
+}
+
+func (task *ActionTask) Duration() time.Duration {
+	return calculateDuration(task.Started, task.Stopped, task.Status, task.Updated)
 }
 
 func (task *ActionTask) IsStopped() bool {
@@ -138,7 +142,7 @@ func (task *ActionTask) LoadAttributes(ctx context.Context) error {
 }
 
 func (task *ActionTask) GenerateAndFillToken() {
-	task.Token, task.TokenSalt, task.TokenHash, task.TokenLastEight = generateSaltedToken()
+	task.Token, task.TokenHash, task.TokenLastEight = auth_model.GenerateToken()
 }
 
 func GetTaskByID(ctx context.Context, id int64) (*ActionTask, error) {
@@ -186,11 +190,7 @@ func GetTaskRunnerNames(ctx context.Context, taskIDs []int64) (map[int64]string,
 }
 
 func GetRunningTaskByToken(ctx context.Context, token string) (*ActionTask, error) {
-	errNotExist := fmt.Errorf("task with token %q: %w", token, util.ErrNotExist)
-	if token == "" {
-		return nil, errNotExist
-	}
-	// A token is defined as being SHA1 sum these are 40 hexadecimal bytes long
+	errNotExist := util.NewNotExistErrorf("task token not found")
 	if len(token) != 40 {
 		return nil, errNotExist
 	}
@@ -200,36 +200,14 @@ func GetRunningTaskByToken(ctx context.Context, token string) (*ActionTask, erro
 		}
 	}
 
-	cacheKey := "actions:" + token
-	lastEight := token[len(token)-8:]
-	if cached, _ := auth_model.TokenCache().Get(cacheKey); cached != nil {
-		task := &ActionTask{
-			TokenLastEight: lastEight,
-		}
-		// Re-get the task from the db in case it has been deleted in the intervening period
-		has, err := db.GetEngine(ctx).ID(cached.TokenID).Get(task)
-		if err != nil {
-			return nil, err
-		}
-		if has && util.CryptoConstTimeEqual(task.TokenHash, cached.TokenHash) {
-			return task, nil
-		}
-		auth_model.TokenCache().Remove(cacheKey)
-	}
-
 	var tasks []*ActionTask
 	// Cancelling tasks are still authenticating — post-run cleanup steps need API access (artifact uploads, cache saves, etc.) before the runner finalizes the task.
-	err := db.GetEngine(ctx).Where("token_last_eight = ? AND status IN (?, ?)", lastEight, StatusRunning, StatusCancelling).Find(&tasks)
+	err := db.GetEngine(ctx).Where("token_last_eight = ? AND status IN (?, ?)", token[len(token)-8:], StatusRunning, StatusCancelling).Find(&tasks)
 	if err != nil {
 		return nil, err
-	} else if len(tasks) == 0 {
-		return nil, errNotExist
 	}
-
 	for _, t := range tasks {
-		tempHash := auth_model.HashToken(token, t.TokenSalt)
-		if util.CryptoConstTimeEqual(t.TokenHash, tempHash) {
-			auth_model.TokenCache().Add(cacheKey, &auth_model.TokenCacheItem{TokenID: t.ID, TokenHash: t.TokenHash})
+		if auth_model.VerifyToken(ctx, t, token, t.TokenSalt, t.TokenHash) {
 			return t, nil
 		}
 	}
@@ -262,37 +240,40 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 	if db.InTransaction(ctx) {
 		return nil, nil, errors.New("CreateTaskForRunner must not be called within a database transaction")
 	}
+	if err := (RunnerList{runner}).LoadGroups(ctx); err != nil {
+		return nil, nil, err
+	}
+	var runsOnGroupCond builder.Cond = builder.Eq{"`action_run_job`.runs_on_group": ""}
+	accessCond := builder.NewCond()
+	if runner.GroupID != 0 {
+		if runner.Group != nil {
+			runsOnGroupCond = runsOnGroupCond.Or(runner.Group.runsOnGroupCond())
+		}
+		accessCond = builder.Exists(builder.Select("1").From("action_runner_group").
+			Where(builder.Eq{"id": runner.GroupID, "includes_all_repositories": true})).
+			Or(builder.In("repo_id", builder.Select("repo_id").From("action_runner_access").
+				Where(builder.Eq{"group_id": runner.GroupID})))
+	}
+	groupCond := runsOnGroupCond.And(accessCond)
 
 	// TODO: a more efficient way to filter labels
 	log.Trace("runner labels: %v", runner.AgentLabels)
 
-	// Page through the waiting jobs oldest-first instead of loading the whole backlog into memory on every poll.
-	// Keyset pagination on (updated, id) is safe under concurrent claims:
-	// updated only moves forward, so the advancing cursor never skips a still-waiting job even as claimed jobs drop out.
-	var cursorUpdated timeutil.TimeStamp
-	var cursorID int64
+	// Page through the waiting jobs in run attempt order, so jobs inserted once their parent got ready keep their run's place.
+	// A job that turns waiting behind the cursor bumps the tasks version so the next poll finds it.
+	var cursorAttemptID, cursorID int64
 	for {
-		sess := JobQueueOptions{RepoID: runner.RepoID, OwnerID: runner.OwnerID, Status: StatusWaiting}.session(ctx)
+		sess := JobQueueOptions{RepoID: runner.RepoID, OwnerID: runner.OwnerID, Status: StatusWaiting}.session(ctx).And(groupCond)
 		if cursorID > 0 {
-			sess.And(builder.Or(
-				builder.Gt{"updated": cursorUpdated},
-				builder.And(builder.Eq{"updated": cursorUpdated}, builder.Gt{"id": cursorID}),
-			))
+			sess.And(builder.Gte{"run_attempt_id": cursorAttemptID}, builder.Or(builder.Gt{"run_attempt_id": cursorAttemptID}, builder.Gt{"id": cursorID}))
 		}
-
 		var jobs []*ActionRunJob
-		if err := sess.Asc("updated", "id").Limit(pickTaskBatchSize).Find(&jobs); err != nil {
+		if err := sess.Asc("run_attempt_id", "id").Limit(pickTaskBatchSize).Find(&jobs); err != nil {
 			return nil, cancelledJobs, err
-		}
-		// A short page means no waiting jobs remain beyond it.
-		isLastPage := len(jobs) < pickTaskBatchSize
-		if !isLastPage {
-			last := jobs[len(jobs)-1] // read before a lost claim bumps Updated
-			cursorUpdated, cursorID = last.Updated, last.ID
 		}
 
 		for _, v := range jobs {
-			if !runner.CanMatchLabels(v.RunsOn) {
+			if !runner.matchesRunsOnLabels(v.RunsOnGroup, v.RunsOn) { // groupCond already matched the group
 				continue
 			}
 			task, cancelled, err := claimJobForRunner(ctx, runner, v)
@@ -305,16 +286,19 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 			// Another runner claimed this job concurrently, or it was cancelled. Try the next one.
 		}
 
-		if isLastPage {
+		// A short page means no waiting jobs remain beyond it.
+		if len(jobs) < pickTaskBatchSize {
 			return nil, cancelledJobs, nil
 		}
+		last := jobs[len(jobs)-1]
+		cursorAttemptID, cursorID = last.RunAttemptID, last.ID
 	}
 }
 
 // claimJobForRunner attempts to atomically claim job for runner inside its own
 // transaction. Returns the task on success, cancelled when the job's repository
 // has Actions disabled, or neither when another runner wins the optimistic-lock
-// race (the caller should try the next candidate job).
+// race or the runner stopped serving the job (the caller should try the next candidate job).
 func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRunJob) (*ActionTask, bool, error) {
 	var resultTask *ActionTask
 	var cancelled bool
@@ -333,6 +317,11 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 			affected, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": 0, "status": StatusWaiting}, "status", "stopped")
 			cancelled = err == nil && affected == 1
 			return err
+		}
+		if serves, err := runnerStillServes(ctx, runner, job); err != nil {
+			return err
+		} else if !serves {
+			return errJobAlreadyClaimed
 		}
 
 		now := timeutil.TimeStampNow()
@@ -406,39 +395,52 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 	return resultTask, cancelled, nil
 }
 
+// runnerStillServes is a plain read, the same conditions in the claim UPDATE would make MySQL lock the rows they read until commit
+func runnerStillServes(ctx context.Context, runner *ActionRunner, job *ActionRunJob) (bool, error) {
+	if runner.OwnerID != 0 && runner.OwnerID != job.Run.Repo.OwnerID {
+		return false, nil
+	}
+	cond := builder.And(builder.Eq{"id": runner.ID, "group_id": runner.GroupID, "is_disabled": false})
+	if runner.GroupID != 0 {
+		cond = cond.And(runnerGroupGrantsCond(builder.Eq{"repo_id": job.RepoID}))
+	}
+	return db.Exist[ActionRunner](ctx, cond)
+}
+
 // ReleaseTaskForRunner reverts a freshly-claimed but undelivered task: it deletes
-// the task together with its steps and returns the job to the waiting queue. It is
+// the task together with its steps and moves the job to nextStatus. It is
 // used when assembling the runner response fails after the job was already claimed,
 // so the job is not stranded in running state with no runner ever executing it.
-func ReleaseTaskForRunner(ctx context.Context, task *ActionTask) error {
-	return db.WithTx(ctx, func(ctx context.Context) error {
+func ReleaseTaskForRunner(ctx context.Context, task *ActionTask, nextStatus Status) (*ActionRunJob, error) {
+	return db.WithTx2(ctx, func(ctx context.Context) (*ActionRunJob, error) {
 		e := db.GetEngine(ctx)
 
 		job, err := GetRunJobByRepoAndID(ctx, task.RepoID, task.JobID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
-		job.Status = StatusWaiting
+		job.Status = nextStatus
 		job.Started = 0
+		job.Stopped = util.Iif(nextStatus.IsDone(), timeutil.TimeStampNow(), 0)
 		job.TaskID = 0
 		// Guard on task_id and status so we only release while the job still
 		// references this task and has not progressed past running.
-		n, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": task.ID, "status": StatusRunning}, "status", "started", "task_id")
+		n, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": task.ID, "status": StatusRunning}, "status", "started", "stopped", "task_id")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if n != 1 {
-			return fmt.Errorf("release task %d: job %d no longer references it", task.ID, task.JobID)
+			return nil, fmt.Errorf("release task %d: job %d no longer references it", task.ID, task.JobID)
 		}
 
 		if _, err := e.Delete(&ActionTaskStep{TaskID: task.ID}); err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := e.ID(task.ID).Delete(&ActionTask{}); err != nil {
-			return err
+			return nil, err
 		}
-		return nil
+		return job, nil
 	})
 }
 
@@ -456,11 +458,11 @@ func UpdateTask(ctx context.Context, task *ActionTask, cols ...string) error {
 	return err
 }
 
-func getRunIDByTaskID(ctx context.Context, taskID int64) (runID int64, _ error) {
+func getRunIDByRunnerTask(ctx context.Context, runnerID, taskID int64) (runID int64, _ error) {
 	if has, err := db.GetEngine(ctx).Cols("action_run_job.run_id").
 		Table("action_task").
 		Join("INNER", "action_run_job", "action_run_job.id = action_task.job_id").
-		Where(builder.Eq{"action_task.id": taskID}).Get(&runID); err != nil {
+		Where(builder.Eq{"action_task.id": taskID, "action_task.runner_id": runnerID}).Get(&runID); err != nil {
 		return runID, err
 	} else if !has {
 		return runID, util.ErrNotExist
@@ -468,10 +470,10 @@ func getRunIDByTaskID(ctx context.Context, taskID int64) (runID int64, _ error) 
 	return runID, nil
 }
 
-// UpdateTaskByState updates the task by the state.
+// UpdateTaskByState stores the outputs and then updates the task by the state, so that no dependent job starts without them.
 // It will always update the task if the state is not final, even there is no change.
 // So it will update ActionTask.Updated to avoid the task being judged as a zombie task.
-func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.TaskState) (*ActionTask, error) {
+func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.TaskState, outputs map[string]string) (*ActionTask, error) {
 	stepStates := map[int64]*runnerv1.StepState{}
 	for _, v := range state.Steps {
 		stepStates[v.Id] = v
@@ -485,7 +487,7 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 	// Only one request can update the task because the final state needs to be calculated with all job states.
 	// Otherwise, concurrent requests with transaction will make the SQL read stale job state and result in wrong final state.
 	taskID := state.Id
-	runID, err := getRunIDByTaskID(ctx, taskID)
+	runID, err := getRunIDByRunnerTask(ctx, runnerID, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -495,8 +497,6 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 			return err
 		} else if !has {
 			return util.ErrNotExist
-		} else if runnerID != task.RunnerID {
-			return errors.New("invalid runner for task")
 		}
 
 		if task.Status.IsDone() {
@@ -552,6 +552,7 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 		return nil
 	}
 	err = globallock.LockAndDo(ctx, fmt.Sprintf("UpdateTaskByState-run-%d", runID), func(ctx context.Context) error {
+		insertTaskOutputs(ctx, taskID, outputs) // not in the transaction, an output the database refuses must not undo the state
 		// A half-written report leaves the task done with a running job, which no retry repairs.
 		return db.WithTx(ctx, applyState)
 	})

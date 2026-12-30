@@ -88,7 +88,7 @@ func (graph *Graph) AddCommit(row, column int, flowID int64, data []byte) error 
 func (graph *Graph) LoadAndProcessCommits(ctx context.Context, repository *repo_model.Repository, gitRepo *git.Repository) error {
 	var err error
 	emailSet := make(container.Set[string])
-	keyMap := map[string]bool{}
+	memberCache := map[int64]bool{}
 
 	for _, c := range graph.Commits {
 		if len(c.Rev) == 0 {
@@ -123,7 +123,7 @@ func (graph *Graph) LoadAndProcessCommits(ctx context.Context, repository *repo_
 
 		_ = asymkey_model.CalculateTrustStatus(c.Verification, repository.GetTrustModel(), func(user *user_model.User) (bool, error) {
 			return repo_model.HasAccessToRepoCodeUnit(ctx, repository, user.ID)
-		}, &keyMap)
+		}, memberCache)
 
 		statuses, err := git_model.GetLatestCommitStatus(ctx, repository.ID, c.Commit.ID.String(), db.ListOptionsAll)
 		if err != nil {

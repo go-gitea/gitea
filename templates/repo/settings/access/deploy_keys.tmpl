@@ -1,0 +1,41 @@
+{{template "repo/settings/layout_head" (dict "pageClass" "repository settings")}}
+<div class="repo-setting-content">
+	<h4 class="ui top attached header">
+		{{ctx.Locale.Tr "repo.settings.deploy_keys"}}
+		<div class="ui right">
+			{{if not .DisableSSH}}
+			<button type="button" class="ui primary tiny button show-panel toggle" data-panel="#add-deploy-key-ssh-panel" data-panel-hide="#add-deploy-key-token-panel">{{ctx.Locale.Tr "repo.settings.add_deploy_key_ssh"}}</button>
+			{{else}}
+			<button type="button" class="ui primary tiny button disabled">{{ctx.Locale.Tr "settings.ssh_disabled"}}</button>
+			{{end}}
+			<button type="button" class="ui primary tiny button show-panel toggle" data-panel="#add-deploy-key-token-panel" data-panel-hide="#add-deploy-key-ssh-panel">{{ctx.Locale.Tr "repo.settings.generate_deploy_token"}}</button>
+		</div>
+	</h4>
+	<div class="ui attached segment">
+		{{template "repo/settings/access/deploy_key_form" dict
+			"PanelID" "add-deploy-key-ssh-panel"
+			"Link" .Link
+			"Description" (ctx.Locale.Tr "repo.settings.deploy_key_ssh_desc")
+			"SubmitText" (ctx.Locale.Tr "repo.settings.add_deploy_key_ssh")
+			"IsSSH" true
+		}}
+		{{template "repo/settings/access/deploy_key_form" dict
+			"PanelID" "add-deploy-key-token-panel"
+			"Link" (print .Link "/generate-token")
+			"Description" (ctx.Locale.Tr "repo.settings.deploy_key_token_desc")
+			"SubmitText" (ctx.Locale.Tr "repo.settings.generate_deploy_token")
+		}}
+
+		{{template "repo/settings/deploy_key_list" dict "RepoDeployKeys" .RepoDeployKeys}}
+	</div>
+</div>
+
+<dialog class="modal-dialog" id="repo-deploy-key-delete-modal">
+	<div class="header">{{svg "octicon-trash"}} {{ctx.Locale.Tr "remove"}}</div>
+	<div class="content"><p>{{ctx.Locale.Tr "repo.settings.deploy_key_deletion_desc"}}</p></div>
+	{{template "base/modal_actions_confirm" .}}
+</dialog>
+
+{{template "shared/regenerate_token_modal"}}
+
+{{template "repo/settings/layout_footer" .}}

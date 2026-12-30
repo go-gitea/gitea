@@ -18,10 +18,22 @@ const (
 
 	SettingsKeyCodeViewShowFileTree = "code_view.show_file_tree"
 
+	SettingsKeyDashboardTab        = "dashboard.tab" // last viewed tab
+	SettingsKeyDashboardDefaultTab = "dashboard.default_tab"
+	DashboardTabOverview           = "overview"
+	DashboardTabActivity           = "activity"
+
 	SettingsKeyEmailNotificationGiteaActions        = "email_notification.gitea_actions"
 	SettingEmailNotificationGiteaActionsAll         = "all"
 	SettingEmailNotificationGiteaActionsFailureOnly = "failure-only" // Default for actions email preference
 	SettingEmailNotificationGiteaActionsDisabled    = "disabled"
 
+	SettingsKeyManagedSSHKey = "managed_ssh.key"
+
 	SettingsKeyActionsConfig = "actions.config"
+
+	// SettingsKeyAccountDeactivated is set while an account is deactivated, unlike for a registration that waits for its confirmation
+	SettingsKeyAccountDeactivated = "account.deactivated"
+	SettingAccountDeactivated     = "true"
+	SettingAccountDeactivatedSync = "sync" // by the sync of an authentication source, which can activate it again
 )

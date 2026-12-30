@@ -48,8 +48,8 @@ Run a single integration test with the `#` selector:
 make test-integration#TestName
 ```
 
-Each run gets its own work directory under `tests/integration/` and random ports, so SQLite runs
-can execute in parallel. Runs against other databases still share the database and object storage.
+Each run gets its own work directory in the system's temp directory and random ports, so SQLite
+runs can execute in parallel. Runs against other databases still share the database and object storage.
 The work directory is removed after a passing run and kept after a failure.
 
 If you hit errors such as a mismatched database version or SSH push failures, try a
@@ -91,7 +91,7 @@ GITEA_TEST_DATABASE=pgsql TEST_S3_ENDPOINT=localhost:9000 TEST_PGSQL_HOST=localh
 #### MSSQL
 
 ```bash
-docker run -e "ACCEPT_EULA=Y" -e "MSSQL_PID=Standard" -e "SA_PASSWORD=MwantsaSecurePassword1" -p 1433:1433 --rm --name mssql microsoft/mssql-server-linux:latest
+docker run -e "ACCEPT_EULA=Y" -e "MSSQL_PID=Standard" -e "SA_PASSWORD=MwantsaSecurePassword1" -p 1433:1433 --rm --name mssql mcr.microsoft.com/mssql/server:2019-latest
 ```
 
 ```bash

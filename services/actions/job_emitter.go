@@ -11,6 +11,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
@@ -195,16 +196,6 @@ func checkRunConcurrency(ctx context.Context, run *actions_model.ActionRun) (*jo
 		if concurrentRunID == 0 {
 			return nil
 		}
-
-		concurrentRun, err := actions_model.GetRunByRepoAndID(ctx, run.RepoID, concurrentRunID)
-		if err != nil {
-			return fmt.Errorf("get concurrent run %d: %w", concurrentRunID, err)
-		}
-		// A run awaiting approval is not advanced by concurrency; ApproveRuns emits it once approved.
-		if concurrentRun.NeedApproval {
-			return nil
-		}
-
 		result.RunIDsToReEmit = append(result.RunIDsToReEmit, concurrentRunID)
 		return nil
 	}
@@ -399,7 +390,7 @@ func reloadCallersFinishedByChildren(ctx context.Context, runID int64, jobMap ma
 func cancelFailedMatrixSiblings(ctx context.Context, jobs actions_model.ActionJobList) ([]*actions_model.ActionRunJob, error) {
 	var toCancel []*actions_model.ActionRunJob
 	for _, failed := range jobs {
-		if failed.Status != actions_model.StatusFailure || failed.ContinueOnError {
+		if failed.Status != actions_model.StatusFailure || failed.ContinueOnError || failed.SourceTaskID != 0 { // fail-fast only reacts to failures of this attempt
 			continue
 		}
 		siblings := slices.DeleteFunc(slices.Clone(jobs), func(sibling *actions_model.ActionRunJob) bool {
@@ -529,7 +520,12 @@ func (r *jobStatusResolver) resolveCheckNeeds(id int64) (allDone, allSucceed boo
 
 func updateBlockedJobStatus(ctx context.Context, job *actions_model.ActionRunJob, status actions_model.Status) error {
 	job.Status = status
-	if n, err := actions_model.UpdateRunJob(ctx, job, builder.Eq{"status": actions_model.StatusBlocked}, "status"); err != nil {
+	columns := []string{"status"}
+	if status.IsFailure() {
+		job.Stopped = timeutil.TimeStampNow()
+		columns = append(columns, "stopped")
+	}
+	if n, err := actions_model.UpdateRunJob(ctx, job, builder.Eq{"status": actions_model.StatusBlocked}, columns...); err != nil {
 		return err
 	} else if n != 1 {
 		return fmt.Errorf("no affected for updating blocked job %v", job.ID)
@@ -559,6 +555,8 @@ func (r *jobStatusResolver) resolve(ctx context.Context) (map[int64]actions_mode
 		slots.hold(r.jobMap[id], status)
 	}
 
+	var needsJob *actions_model.ActionRunJob
+	var jobResults map[string]*jobparser.JobResult // kept for the next job only, the outputs can be large
 	for _, id := range r.sortedIDs {
 		status := r.statuses[id]
 		actionRunJob := r.jobMap[id]
@@ -591,8 +589,24 @@ func (r *jobStatusResolver) resolve(ctx context.Context) (map[int64]actions_mode
 			continue
 		}
 
+		if jobResults == nil || needsJob.ParentJobID != actionRunJob.ParentJobID || !slices.Equal(needsJob.Needs, actionRunJob.Needs) {
+			needsJob = actionRunJob
+			jobResults, err = findJobNeedsAndFillJobResults(ctx, actionRunJob)
+		} else {
+			jobResults[actionRunJob.JobID] = &jobparser.JobResult{Needs: actionRunJob.Needs}
+		}
+		if errors.Is(err, util.ErrInvalidArgument) {
+			if err := upsertJobErrorSummary(ctx, actionRunJob, "needs", err); err != nil {
+				return nil, err
+			}
+			ret[id] = actions_model.StatusFailure
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("resolve needs of job %d: %w", id, err)
+		}
+
 		// decide before expanding, so failed needs skip the job instead of failing its matrix
-		shouldStartJob, err := evaluateJobIf(ctx, actionRunJob.Run, nil, actionRunJob, r.vars, allSucceed)
+		shouldStartJob, err := evaluateJobIf(ctx, actionRunJob.Run, nil, actionRunJob, jobResults, r.vars, allSucceed)
 		if err != nil {
 			log.Error("evaluateJobIf failed, job will stay blocked: job: %d, err: %v", id, err)
 			continue
@@ -603,7 +617,7 @@ func (r *jobStatusResolver) resolve(ctx context.Context) (map[int64]actions_mode
 		}
 
 		// Expand a needs-dependent matrix now that its needs are done and the job is going to run.
-		siblings, err := expandDeferredMatrix(ctx, actionRunJob, r.vars)
+		siblings, err := expandDeferredMatrix(ctx, actionRunJob, jobResults, r.vars)
 		if err != nil {
 			// Aborting the pass is required: once the placeholder is claimed as the first combination,
 			// committing here would drop the remaining ones for good. Before the claim it is what gets
@@ -639,7 +653,7 @@ func (r *jobStatusResolver) resolve(ctx context.Context) (map[int64]actions_mode
 		}
 
 		// update concurrency and check whether the job can run now
-		if err := updateConcurrencyEvaluationForJobWithNeeds(ctx, actionRunJob, r.vars); errors.Is(err, util.ErrInvalidArgument) {
+		if err := updateConcurrencyEvaluationForJobWithNeeds(ctx, actionRunJob, jobResults, r.vars); errors.Is(err, util.ErrInvalidArgument) {
 			if err := upsertJobErrorSummary(ctx, actionRunJob, "concurrency", err); err != nil {
 				return nil, err
 			}
@@ -679,7 +693,7 @@ func (r *jobStatusResolver) resolve(ctx context.Context) (map[int64]actions_mode
 	return ret, nil
 }
 
-func updateConcurrencyEvaluationForJobWithNeeds(ctx context.Context, actionRunJob *actions_model.ActionRunJob, vars map[string]string) error {
+func updateConcurrencyEvaluationForJobWithNeeds(ctx context.Context, actionRunJob *actions_model.ActionRunJob, jobResults map[string]*jobparser.JobResult, vars map[string]string) error {
 	if setting.IsInTesting && actionRunJob.RepoID == 0 {
 		return nil // for testing purpose only, no repo, no evaluation
 	}
@@ -693,7 +707,7 @@ func updateConcurrencyEvaluationForJobWithNeeds(ctx context.Context, actionRunJo
 			return fmt.Errorf("GetRunAttemptByRepoAndID: %w", err)
 		}
 	}
-	if err := EvaluateJobConcurrencyFillModel(ctx, actionRunJob.Run, attempt, actionRunJob, vars, nil); err != nil {
+	if err := EvaluateJobConcurrencyFillModel(ctx, actionRunJob.Run, attempt, actionRunJob, jobResults, vars, nil); err != nil {
 		return err
 	}
 

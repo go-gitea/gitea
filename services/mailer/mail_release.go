@@ -91,15 +91,14 @@ func mailNewRelease(ctx context.Context, lang string, tos []*user_model.User, re
 		return
 	}
 
-	subject := locale.TrString("mail.release.new.subject", rel.TagName, rel.Repo.FullName())
 	mailMeta := map[string]any{
 		"locale":   locale,
 		"Release":  rel,
-		"Subject":  subject,
 		"Language": locale.Language(),
 		"Link":     rel.HTMLURL(),
 	}
 
+	subject := renderMailSubject(tplNewReleaseMail, mailMeta, locale.TrString("mail.release.new.subject", rel.TagName, rel.Repo.FullName()))
 	var mailBody bytes.Buffer
 
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&mailBody, string(tplNewReleaseMail), mailMeta); err != nil {

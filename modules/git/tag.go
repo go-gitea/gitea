@@ -56,6 +56,20 @@ func parsePayloadSignature(data []byte, messageStart int) (payload, msg, sign st
 	return string(data), string(data[messageStart:]), ""
 }
 
+// cutTruncatedSignature cuts a tag message at the start of its last signature.
+// It is for a message whose end was not read: parsePayloadSignature keeps a signature that has no end line.
+func cutTruncatedSignature(msg []byte) []byte {
+	msgEnd, pos := len(msg), 0
+	for line := range bytes.Lines(msg) {
+		signLine := bytes.TrimSuffix(line, []byte("\n"))
+		if bytes.HasPrefix(signLine, []byte("-----BEGIN ")) && bytes.HasSuffix(signLine, []byte(" SIGNATURE-----")) {
+			msgEnd = max(0, pos-1)
+		}
+		pos += len(line)
+	}
+	return msg[:msgEnd]
+}
+
 // Parse commit information from the (uncompressed) raw
 // data from the commit object.
 // \n\n separate headers from message

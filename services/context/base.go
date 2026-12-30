@@ -4,7 +4,6 @@
 package context
 
 import (
-	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -42,22 +41,6 @@ type Base struct {
 
 	// Locale is mainly for Web context, although the API context also uses it in some cases: message response, form validation
 	Locale translation.Locale
-}
-
-var ParseMultipartFormMaxMemory = int64(32 << 20)
-
-func (b *Base) ParseMultipartForm() bool {
-	err := b.Req.ParseMultipartForm(ParseMultipartFormMaxMemory)
-	if err != nil {
-		// TODO: all errors caused by client side should be ignored (connection closed).
-		if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-			// Errors caused by server side (disk full) should be logged.
-			log.Error("Failed to parse request multipart form for %s: %v", b.Req.RequestURI, err)
-		}
-		b.HTTPError(http.StatusInternalServerError, "failed to parse request multipart form")
-		return false
-	}
-	return true
 }
 
 // AppendAccessControlExposeHeaders append headers by name to "Access-Control-Expose-Headers" header
@@ -163,7 +146,7 @@ func (b *Base) RedirectForLogin(location string) {
 		// let fetch-action handles the redirect automatically
 		b.JSON(http.StatusUnauthorized, map[string]any{"redirect": location})
 	} else {
-		// keep the old behaivor, use 303 to redirect to login page
+		// keep the old behavior, use 303 to redirect to login page
 		http.Redirect(b.Resp, b.Req, location, http.StatusSeeOther)
 	}
 }

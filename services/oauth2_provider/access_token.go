@@ -41,6 +41,12 @@ const (
 	AccessTokenErrorCodeUnsupportedGrantType = "unsupported_grant_type"
 	// AccessTokenErrorCodeInvalidScope represents an error code specified in RFC 6749
 	AccessTokenErrorCodeInvalidScope = "invalid_scope"
+	// the following four are specified in RFC 8628 section 3.5
+	AccessTokenErrorCodeAccessDenied         = "access_denied"
+	AccessTokenErrorCodeAuthorizationPending = "authorization_pending"
+	AccessTokenErrorCodeSlowDown             = "slow_down"
+	AccessTokenErrorCodeExpiredToken         = "expired_token"
+	AccessTokenErrorCodeServerError          = "server_error" // not in RFC 6749 section 5.2, but the conventional code for internal failures
 )
 
 // AccessTokenError represents an error response specified in RFC 6749
@@ -74,6 +80,15 @@ type AccessTokenResponse struct {
 	RefreshToken string    `json:"refresh_token"`
 	IDToken      string    `json:"id_token,omitempty"`
 	Scope        string    `json:"scope,omitempty"`
+}
+
+type DeviceAuthorizationResponse struct {
+	DeviceCode              string `json:"device_code"`
+	UserCode                string `json:"user_code"`
+	VerificationURI         string `json:"verification_uri"`
+	VerificationURIComplete string `json:"verification_uri_complete"`
+	ExpiresIn               int64  `json:"expires_in"`
+	Interval                int64  `json:"interval"`
 }
 
 func GeneralScopesSupported() []string {
@@ -134,18 +149,21 @@ func GrantAdditionalScopes(grantScopes string) auth.AccessTokenScope {
 	return accessScope
 }
 
-func NewJwtRegisteredClaimsFromUser(clientID string, grantUserID int64, exp *jwt.NumericDate) jwt.RegisteredClaims {
+func OIDCIssuer() string {
 	// https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig
 	// The issuer value returned MUST be identical to the Issuer URL that was used as the prefix to /.well-known/openid-configuration
 	// to retrieve the configuration information. This MUST also be identical to the "iss" Claim value in ID Tokens issued from this Issuer.
 	// * https://accounts.google.com/.well-known/openid-configuration
 	// * https://github.com/login/oauth/.well-known/openid-configuration
-	issuer := setting.OAuth2.JWTClaimIssuer
-	if issuer == "" {
-		issuer = strings.TrimSuffix(setting.AppURL, "/")
+	if setting.OAuth2.JWTClaimIssuer != "" {
+		return setting.OAuth2.JWTClaimIssuer
 	}
+	return strings.TrimSuffix(setting.AppURL, "/")
+}
+
+func NewJwtRegisteredClaimsFromUser(clientID string, grantUserID int64, exp *jwt.NumericDate) jwt.RegisteredClaims {
 	return jwt.RegisteredClaims{
-		Issuer:    issuer,
+		Issuer:    OIDCIssuer(),
 		Audience:  []string{clientID},
 		Subject:   strconv.FormatInt(grantUserID, 10),
 		ExpiresAt: exp,

@@ -4,21 +4,27 @@ import {initRepoIssueContentHistory} from './repo-issue-content.ts';
 import {validateTextareaNonEmpty} from './comp/ComboMarkdownEditor.ts';
 import {initExpandAndCollapseFilesButton, initDiffFileViewedForm} from './pull-view-file.ts';
 import {showErrorToast} from '../modules/toast.ts';
-import {queryElemSiblings, hideElem, showElem, animateOnce, addDelegatedEventListener, createElementFromHTML, queryElems} from '../utils/dom.ts';
+import {
+  queryElemSiblings, hideElem, showElem, toggleElem, animateOnce, addDelegatedEventListener, createElementFromHTML, queryElems,
+} from '../utils/dom.ts';
 import {errorMessage} from '../modules/errors.ts';
 import {POST, GET} from '../modules/fetch.ts';
 import {createTippy} from '../modules/tippy.ts';
-import {invertFileFolding} from './file-fold.ts';
+import {invertFileFolding, setFileFolding} from './file-fold.ts';
 import {parseDom} from '../utils.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
-import {performFetchActionRequest, performFetchActionTrigger} from '../modules/fetch-action.ts';
+import {performFetchAction, performFetchActionRequest, performFetchActionTrigger} from '../modules/fetch-action.ts';
 import {applyFiltersToFileBoxes, type DiffFileTreeLocale, diffTreeStore} from '../modules/diff-file.ts';
 import {initImageDiff} from './imagediff.ts';
 import DiffCommitSelector from '../components/DiffCommitSelector.vue';
 import {registerAsyncHashChangeListener} from '../modules/hashchange.ts';
+import {initRepoCodeSuggestion} from './repo-code-suggestion.ts';
+import {initRepoDiffReview, isDiffLineSelected, parseDiffLineHash, setDiffLineSelection, showDiffLines} from './repo-diff-review.ts';
+import {initRichDiffContext} from './rich-diff-context.ts';
+import {subscribeUserEvent} from '../modules/worker.ts';
 
 function initDiffFileViewToggle(el: HTMLElement) {
-  // switch between "rendered" and "source", for image and CSV files
+  // switch between "rendered" and "source", for image, CSV and markup files
   queryElems(el, '.file-view-toggle', (btn) => btn.addEventListener('click', () => {
     queryElemSiblings(btn, '.file-view-toggle', (el) => el.classList.remove('active'));
     btn.classList.add('active');
@@ -28,7 +34,13 @@ function initDiffFileViewToggle(el: HTMLElement) {
 
     hideElem(queryElemSiblings(target));
     showElem(target);
+    const elRichDiff = target.querySelector<HTMLElement>('[data-rich-diff-link]'); // replaced once loaded, kept to retry on failure
+    if (elRichDiff) performFetchAction(elRichDiff, {method: 'GET', url: elRichDiff.getAttribute('data-rich-diff-link')!, successSync: '$this'});
   }));
+}
+
+function getConversationCommentId(el: Element) { // the comment that started it can be deleted without a reload
+  return el.closest('.conversation-holder')!.querySelector('.comment')!.id.replace('issuecomment-', '');
 }
 
 function initRepoDiffConversationForm() {
@@ -50,33 +62,12 @@ function initRepoDiffConversationForm() {
       if (isSubmittedByButton && submitter.name) {
         formData.append(submitter.name, submitter.value);
       }
+      if (formData.has('reply')) formData.set('reply', getConversationCommentId(form));
 
-      // on the diff page, the form is inside a "tr" and need to get the line-type ahead
-      // but on the conversation page, there is no parent "tr"
-      const trLineType = form.closest('tr')?.getAttribute('data-line-type');
       const response = await performFetchActionRequest(form, {method: 'POST', url: form.getAttribute('action')!, data: formData});
       if (!response) return;
-      const newConversationHolder = createElementFromHTML(await response.text());
-      const path = newConversationHolder.getAttribute('data-path');
-      const side = newConversationHolder.getAttribute('data-side');
-      const idx = newConversationHolder.getAttribute('data-idx');
-
-      form.closest('.conversation-holder')!.replaceWith(newConversationHolder);
+      form.closest('.conversation-holder')!.replaceWith(createElementFromHTML(await response.text()));
       (form as any) = null; // prevent further usage of the form because it should have been replaced
-
-      if (trLineType) {
-        // if there is a line-type for the "tr", it means the form is on the diff page
-        // then hide the "add-code-comment" [+] button for current code line by adding "tw-invisible" because the conversation has been added
-        let selector;
-        if (trLineType === 'same') {
-          selector = `[data-path="${path}"] .add-code-comment[data-idx="${idx}"]`;
-        } else {
-          selector = `[data-path="${path}"] .add-code-comment[data-side="${side}"][data-idx="${idx}"]`;
-        }
-        for (const el of document.querySelectorAll(selector)) {
-          el.classList.add('tw-invisible');
-        }
-      }
 
       // the default behavior is to add a pending review, so if no submitter, it also means "pending_review"
       if (!submitter || submitter?.matches('button[name="pending_review"]')) {
@@ -98,22 +89,14 @@ function initRepoDiffConversationForm() {
 
   addDelegatedEventListener(document, 'click', '.resolve-conversation', async (el, e) => {
     e.preventDefault();
-    const comment_id = el.getAttribute('data-comment-id')!;
+    const comment_id = getConversationCommentId(el);
     const origin = el.getAttribute('data-origin')!;
     const action = el.getAttribute('data-action')!;
     const url = el.getAttribute('data-update-url')!;
 
     try {
       const response = await POST(url, {data: new URLSearchParams({origin, action, comment_id})});
-      const data = await response.text();
-
-      const elConversationHolder = el.closest('.conversation-holder');
-      if (elConversationHolder) {
-        const elNewConversation = createElementFromHTML(data);
-        elConversationHolder.replaceWith(elNewConversation);
-      } else {
-        window.location.reload();
-      }
+      el.closest('.conversation-holder')!.replaceWith(createElementFromHTML(await response.text()));
     } catch (error) {
       console.error('Error:', error);
     }
@@ -140,6 +123,7 @@ function initRepoDiffConversationNav() {
 function initDiffHeaderPopupMenu(btn: HTMLElement) {
   const popup = btn.nextElementSibling;
   if (!popup?.matches('.tippy-target')) throw new Error('Popup element not found');
+  const fileCode = btn.closest('.diff-file-box')!.querySelector('.file-code')!;
   createTippy(btn, {
     content: popup,
     theme: 'menu',
@@ -147,6 +131,12 @@ function initDiffHeaderPopupMenu(btn: HTMLElement) {
     trigger: 'click',
     interactive: true,
     hideOnClick: true,
+    onShow: () => {
+      const hasEscaped = Boolean(fileCode.querySelector('.has-escaped'));
+      const isEscaped = fileCode.classList.contains('unicode-escaped');
+      toggleElem(popup.querySelector('.unescape-button')!, hasEscaped && isEscaped);
+      toggleElem(popup.querySelector('.escape-button')!, hasEscaped && !isEscaped);
+    },
   });
 }
 
@@ -198,24 +188,46 @@ async function diffLoadFileBody(el: Element) {
   }
 }
 
+function showSourceView(el: Element) {
+  const hiddenView = el.closest('.file-body.tw-hidden'); // e.g. a comment in the source view while rendered is shown
+  if (hiddenView) document.querySelector<HTMLElement>(`.file-view-toggle[data-toggle-selector="#${CSS.escape(hiddenView.id)}"]`)!.click();
+}
+
+async function scrollToDiffLines(box: HTMLElement, hash: string) {
+  const loadButton = box.querySelector('[data-global-click="diffLoadFileBody"]');
+  if (loadButton) await diffLoadFileBody(loadButton);
+  const table = box.querySelector('.diff-review-table');
+  if (!table) return;
+  showSourceView(table);
+  await showDiffLines(table, hash);
+}
+
 async function onLocationHashChange() {
   // try to scroll to the target element by the current hash
   const currentHash = window.location.hash;
+  const lines = parseDiffLineHash(currentHash);
+  const targetElementId = lines?.fileId ?? currentHash.substring(1);
+  diffTreeStore().selectedItem = `#${targetElementId}`;
+  if (isDiffLineSelected(currentHash)) return;
+  setDiffLineSelection();
   if (!currentHash.startsWith('#diff-') && !currentHash.startsWith('#issuecomment-')) return;
 
   // avoid reentrance when we are changing the hash to scroll and trigger ":target" selection
   const attrAutoScrollRunning = 'data-auto-scroll-running';
   if (document.body.hasAttribute(attrAutoScrollRunning)) return;
 
-  const targetElementId = currentHash.substring(1);
   while (currentHash === window.location.hash) {
     const targetElement = document.querySelector<HTMLElement>(`#${CSS.escape(targetElementId)}`);
     if (targetElement) {
+      if (targetElement.getAttribute('data-folded') === 'true') setFileFolding(targetElement, targetElement.querySelector('.fold-file')!, false);
+      if (lines) return scrollToDiffLines(targetElement, currentHash);
+      showSourceView(targetElement);
       // need to change hash to re-trigger ":target" CSS selector, let's manually scroll to it
       targetElement.scrollIntoView();
       document.body.setAttribute(attrAutoScrollRunning, 'true');
-      window.location.hash = '';
-      window.location.hash = currentHash;
+      // replace the current history entry rather than add two, or "Back" lands on "#" and then loops here
+      window.location.replace('#');
+      window.location.replace(currentHash);
       setTimeout(() => document.body.removeAttribute(attrAutoScrollRunning), 0);
       return;
     }
@@ -248,6 +260,13 @@ async function onLocationHashChange() {
   }
 }
 
+function initDiffRefresh(el: HTMLElement) {
+  const pullID = Number(el.getAttribute('data-pull-id'));
+  subscribeUserEvent('pull-head', {pullID}, ({eventData}) => {
+    if (eventData.pullID === pullID) toggleElem(el, eventData.head !== el.getAttribute('data-head'));
+  });
+}
+
 function initDiffFileTree(el: HTMLElement) {
   const locale = JSON.parse(el.getAttribute('data-locale')!) as DiffFileTreeLocale;
   createApp(DiffFileTree, {locale}).mount(el);
@@ -258,6 +277,8 @@ function initDiffCommitSelect(el: HTMLElement) {
 }
 
 export function initRepoDiffView() {
+  initRepoDiffReview();
+  initRepoCodeSuggestion();
   initRepoDiffConversationForm(); // such form appears on the "conversation" page and "diff" page
   registerGlobalEventFunc('click', 'diffLoadMoreFiles', (el) => { diffLoadMoreFiles(el) });
   registerGlobalEventFunc('click', 'diffLoadFileBody', diffLoadFileBody);
@@ -266,6 +287,8 @@ export function initRepoDiffView() {
   registerGlobalInitFunc('initDiffFileViewedForm', initDiffFileViewedForm);
   registerGlobalInitFunc('initDiffFileImageDiff', initImageDiff);
   registerGlobalInitFunc('initDiffFileViewToggle', initDiffFileViewToggle);
+  registerGlobalInitFunc('initRichDiffContext', initRichDiffContext);
+  registerGlobalInitFunc('initDiffRefresh', initDiffRefresh);
   registerGlobalInitFunc('initDiffFileTree', initDiffFileTree);
   registerGlobalInitFunc('initDiffCommitSelect', initDiffCommitSelect);
 

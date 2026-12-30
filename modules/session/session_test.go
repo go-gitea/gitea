@@ -15,6 +15,7 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
@@ -120,7 +121,7 @@ func TestSession(t *testing.T) {
 				switch sessionBackend := backend.backend.(type) {
 				case *dbBackend:
 					now := timeutil.TimeStampNow()
-					_, err := db.GetEngine(t.Context()).ID(sid).Cols(auth_model.DbSessionLastAccessTime).Update(&auth_model.Session{LastAccessTime: now - 60})
+					_, err := db.GetEngine(t.Context()).ID(base.EncodeSha256(sid)).Cols(auth_model.DbSessionLastAccessTime).Update(&auth_model.Session{LastAccessTime: now - 60})
 					require.NoError(t, err)
 					_, err = sessionBackend.load(sid)
 					require.NoError(t, err)
