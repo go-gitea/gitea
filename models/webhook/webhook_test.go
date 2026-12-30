@@ -133,7 +133,7 @@ func TestWebhook_EventsArray(t *testing.T) {
 		"issues", "issue_assign", "issue_label", "issue_milestone", "issue_comment",
 		"pull_request", "pull_request_assign", "pull_request_label", "pull_request_milestone",
 		"pull_request_comment", "pull_request_review_approved", "pull_request_review_rejected",
-		"pull_request_review_comment", "pull_request_sync", "pull_request_review_request", "wiki", "repository", "release",
+		"pull_request_review_comment", "pull_request_review_dismissed", "pull_request_sync", "pull_request_review_request", "wiki", "repository", "release",
 		"package", "status", "workflow_run", "workflow_job", "merge_group",
 	},
 		(&Webhook{

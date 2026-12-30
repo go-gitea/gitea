@@ -129,7 +129,7 @@ func ExtractSignature(s string) (*packet.Signature, error) {
 	}
 	p, err := packet.Read(r)
 	if err != nil {
-		return nil, errors.New("Failed to read signature packet")
+		return nil, fmt.Errorf("failed to read signature packet: %w", err)
 	}
 	sig, ok := p.(*packet.Signature)
 	if !ok {

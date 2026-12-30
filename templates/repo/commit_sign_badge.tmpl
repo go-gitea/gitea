@@ -50,6 +50,8 @@ so this template should be kept as small as possible, DO NOT put large component
 
 	{{- if $verification.SigningSSHKey -}}
 		{{- $msgSigningKey = print (ctx.Locale.Tr "repo.commits.ssh_key_fingerprint") ": " $verification.SigningSSHKey.Fingerprint -}}
+	{{- else if $verification.SigningX509Cert -}}
+		{{- $msgSigningKey = print (ctx.Locale.Tr "repo.commits.x509_cert_fingerprint") ": " $verification.SigningX509Cert.Fingerprint ", " (ctx.Locale.Tr "repo.commits.x509_cert_issuer") ": " $verification.SigningX509Cert.Issuer -}}
 	{{- else if $verification.SigningKey -}}{{- /* asymkey.GPGKey */ -}}
 		{{- $msgSigningKey = print (ctx.Locale.Tr "repo.commits.gpg_key_id") ": " $verification.SigningKey.PaddedKeyID -}}
 	{{- end -}}

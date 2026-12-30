@@ -59,58 +59,47 @@ func GitFsckRepo(ctx context.Context, repo *repo_model.Repository, timeout time.
 	return nil
 }
 
-// GitGcRepos calls 'git gc' to remove unnecessary files and optimize the local repository
-func GitGcRepos(ctx context.Context, timeout time.Duration, args gitcmd.TrustedCmdArgs) error {
-	log.Trace("Doing: GitGcRepos")
+func MaintainRepositories(ctx context.Context, eager bool) error {
+	return db.Iterate(ctx, nil, func(ctx context.Context, repo *repo_model.Repository) error {
+		return maintainRepository(ctx, repo, eager)
+	})
+}
 
-	if err := db.Iterate(
-		ctx,
-		builder.Gt{"id": 0},
-		func(ctx context.Context, repo *repo_model.Repository) error {
-			select {
-			case <-ctx.Done():
-				return db.ErrCancelledf("before GC of %s", repo.FullName())
-			default:
-			}
-			// we can ignore the error here because it will be logged in GitGCRepo
-			_ = GitGcRepo(ctx, repo, timeout, args)
-			return nil
-		},
-	); err != nil {
-		return err
+func maintainRepository(ctx context.Context, repo *repo_model.Repository, eager bool) error {
+	if ctx.Err() != nil {
+		return db.ErrCancelledf("before maintenance of %s", repo.FullName())
 	}
-
-	log.Trace("Finished: GitGcRepos")
+	maintainGitRepository(ctx, repo.WikiStorageRepo(), eager)
+	if maintainGitRepository(ctx, repo, eager) {
+		if err := repo_module.UpdateRepoSize(ctx, repo); err != nil {
+			reportMaintenanceFailure("Failed to update the size of %s: %v", repo.LogString(), err)
+		}
+	}
 	return nil
 }
 
-// GitGcRepo calls 'git gc' to remove unnecessary files and optimize the local repository
-func GitGcRepo(ctx context.Context, repo *repo_model.Repository, timeout time.Duration, args gitcmd.TrustedCmdArgs) error {
-	log.Trace("Running git gc on %-v", repo)
-	command := gitcmd.NewCommand("gc").AddArguments(args...)
-	var stdout string
-	var err error
-	stdout, _, err = command.WithRepo(repo).RunStdString(ctx)
+func maintainGitRepository(ctx context.Context, gitRepo git.RepositoryFacade, eager bool) (changed bool) {
+	if exist, err := git.IsRepositoryExist(ctx, gitRepo); !exist {
+		if err != nil {
+			log.Error("Failed to check %s: %v", gitRepo.LogString(), err)
+		}
+		return false
+	}
+	changed, err := git.MaintainRepository(ctx, gitRepo, eager)
+	if ctx.Err() != nil {
+		return false
+	}
 	if err != nil {
-		log.Error("Repository garbage collection failed for %-v. Stdout: %s\nError: %v", repo, stdout, err)
-		desc := fmt.Sprintf("Repository garbage collection failed (%s). Stdout: %s\nError: %v", repo.FullName(), stdout, err)
-		if err := system_model.CreateRepositoryNotice(desc); err != nil {
-			log.Error("CreateRepositoryNotice: %v", err)
-		}
-		return fmt.Errorf("repository garbage collection failed in repo: %s, error: %w", repo.FullName(), err)
+		reportMaintenanceFailure("Failed to maintain %s: %v", gitRepo.LogString(), err)
 	}
+	return changed
+}
 
-	// Now update the size of the repository
-	if err := repo_module.UpdateRepoSize(ctx, repo); err != nil {
-		log.Error("Updating size as part of garbage collection failed for %-v. Stdout: %s\nError: %v", repo, stdout, err)
-		desc := fmt.Sprintf("Updating size as part of garbage collection failed (%s). Stdout: %s\nError: %v", repo.FullName(), stdout, err)
-		if err := system_model.CreateRepositoryNotice(desc); err != nil {
-			log.Error("CreateRepositoryNotice: %v", err)
-		}
-		return fmt.Errorf("updating size as part of garbage collection failed in repo: %s, error: %w", repo.FullName(), err)
+func reportMaintenanceFailure(format string, args ...any) {
+	log.ErrorWithSkip(1, format, args...)
+	if err := system_model.CreateRepositoryNotice(format, args...); err != nil {
+		log.Error("CreateRepositoryNotice: %v", err)
 	}
-
-	return nil
 }
 
 func gatherMissingRepoRecords(ctx context.Context) (repo_model.RepositoryList, error) {

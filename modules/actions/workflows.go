@@ -6,6 +6,7 @@ package actions
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -159,7 +160,7 @@ func readWorkflowEvents(content []byte) (events []*jobparser.Event, static bool,
 	if err = validateEventFilterSizes(events); err != nil {
 		return nil, true, err
 	}
-	if err = ValidateWorkflowContent(content); err != nil {
+	if err = ValidateWorkflowContent(content); err != nil && !errors.Is(err, util.ErrInvalidArgument) { // a workflow above a limit is reported when it is triggered
 		return nil, !bytes.Contains(content, []byte("${{")), err
 	}
 	return events, false, nil
@@ -756,16 +757,21 @@ func matchReleaseEvent(payload *api.ReleasePayload, evt *jobparser.Event) bool {
 			// published
 			// Activity types need to be converted:
 			// updated -> edited
+			// published -> released (when not a pre-release)
 			// Unsupported activity types:
-			// unpublished, created, deleted, prereleased, released
+			// unpublished, created, deleted, prereleased
 
-			action := payload.Action
-			switch action {
+			actions := []string{string(payload.Action)}
+			switch payload.Action {
 			case api.HookReleaseUpdated:
-				action = "edited"
+				actions = []string{"edited"}
+			case api.HookReleasePublished:
+				if !payload.Release.IsPrerelease {
+					actions = append(actions, "released")
+				}
 			}
 			for _, val := range vals {
-				if matchActivityType(val, string(action)) {
+				if matchActivityType(val, actions...) {
 					matchTimes++
 					break
 				}

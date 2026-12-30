@@ -279,10 +279,12 @@ func loadOneBranch(ctx context.Context, repo *repo_model.Repository, dbBranch *g
 }
 
 // checkBranchName validates branch name with existing repository branches
-func checkBranchName(ctx context.Context, gitRepo *git.Repository, name string) error {
-	_, err := gitRepo.WalkReferences(ctx, "", 0, 0, func(_, refName string) error {
+func checkBranchName(ctx context.Context, repo git.RepositoryFacade, name, renameFrom string) error {
+	_, err := git.WalkShowRef(ctx, repo, gitcmd.TrustedCmdArgs{git.BranchPrefix}, 0, 0, func(_, refName string) error {
 		branchRefName := strings.TrimPrefix(refName, git.BranchPrefix)
 		switch {
+		case branchRefName == renameFrom:
+			return nil
 		case branchRefName == name:
 			return git_model.ErrBranchAlreadyExists{
 				BranchName: name,
@@ -296,10 +298,6 @@ func checkBranchName(ctx context.Context, gitRepo *git.Repository, name string) 
 		case strings.HasPrefix(name, branchRefName+"/"):
 			return git_model.ErrBranchNameConflict{
 				BranchName: branchRefName,
-			}
-		case refName == git.TagPrefix+name:
-			return release_service.ErrTagAlreadyExists{
-				TagName: name,
 			}
 		}
 		return nil
@@ -460,8 +458,11 @@ func CreateNewBranchFromCommit(ctx context.Context, doer *user_model.User, repo 
 	}
 
 	// Check if branch name can be used
-	if err := checkBranchName(ctx, gitRepo, branchName); err != nil {
+	if err := checkBranchName(ctx, gitRepo, branchName, ""); err != nil {
 		return err
+	}
+	if gitRepo.IsTagExist(ctx, branchName) {
+		return release_service.ErrTagAlreadyExists{TagName: branchName}
 	}
 
 	if err := git.PushManaged(ctx, repo, repo, git.PushOptions{
@@ -499,6 +500,9 @@ func RenameBranch(ctx context.Context, repo *repo_model.Repository, doer *user_m
 
 	if exist, _ := git_model.IsBranchExist(ctx, repo.ID, to); exist {
 		return "target_exist", nil
+	}
+	if err := repo_model.CheckTagMutable(ctx, repo.ID, to); err != nil {
+		return "", err
 	}
 
 	fromBranch, err := git_model.GetBranchExisting(ctx, repo.ID, from)
@@ -539,6 +543,10 @@ func RenameBranch(ctx context.Context, repo *repo_model.Repository, doer *user_m
 	}
 	if rule != nil && !rule.CanUserPush(ctx, doer, perm) {
 		return "", git_model.ErrBranchIsProtected
+	}
+
+	if err := checkBranchName(ctx, repo, to, from); err != nil {
+		return "", err
 	}
 
 	release, err := globallock.Lock(ctx, pull_model.MergeQueueLockKey(repo.ID, from)) // a running queue pass of the old branch must not see it half renamed
@@ -734,15 +742,13 @@ func DeleteBranch(ctx context.Context, doer *user_model.User, repo *repo_model.R
 
 func deleteBranchSuccessPostProcess(doer *user_model.User, repo *repo_model.Repository, branchName string, branchCommit *git.Commit) {
 	objectFormat := git.ObjectFormatFromName(repo.ObjectFormatName)
-	if err := PushUpdates(
+	if err := PushUpdates(repo,
 		&repo_module.PushUpdateOptions{
-			RefFullName:  git.RefNameFromBranch(branchName),
-			OldCommitID:  branchCommit.ID.String(),
-			NewCommitID:  objectFormat.EmptyObjectID().String(),
-			PusherID:     doer.ID,
-			PusherName:   doer.Name,
-			RepoUserName: repo.OwnerName,
-			RepoName:     repo.Name,
+			RefFullName: git.RefNameFromBranch(branchName),
+			OldCommitID: branchCommit.ID.String(),
+			NewCommitID: objectFormat.EmptyObjectID().String(),
+			PusherID:    doer.ID,
+			PusherName:  doer.Name,
 		}); err != nil {
 		log.Error("PushUpdateOptions: %v", err)
 	}
@@ -893,7 +899,7 @@ func GetBranchDivergingInfo(ctx reqctx.RequestContext, baseRepo *repo_model.Repo
 }
 
 func DeleteBranchAfterMergeIfNeeded(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, pr *issues_model.PullRequest, userOption *bool) {
-	if shouldDelete, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, userOption, repo, pr); err != nil {
+	if shouldDelete, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, doer, userOption, repo, pr); err != nil {
 		log.Error("ShouldDeleteBranchAfterMerge: %v", err)
 	} else if shouldDelete {
 		if err := DeleteBranchAfterMerge(ctx, doer, pr.ID, nil); err != nil {

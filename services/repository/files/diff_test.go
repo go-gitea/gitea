@@ -102,6 +102,7 @@ func TestGetDiffPreview(t *testing.T) {
 								Match:    4,
 								Type:     3,
 								Content:  "-Description for repo1",
+								NoEOL:    true,
 								Comments: nil,
 							},
 							{
@@ -118,6 +119,7 @@ func TestGetDiffPreview(t *testing.T) {
 								Match:    -1,
 								Type:     2,
 								Content:  "+this is a new line",
+								NoEOL:    true,
 								Comments: nil,
 							},
 						},

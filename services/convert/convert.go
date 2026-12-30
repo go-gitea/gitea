@@ -169,7 +169,7 @@ func ToBranchProtection(ctx context.Context, bp *git_model.ProtectedBranch, repo
 		branchName = bp.RuleName
 	}
 
-	queueConfig := bp.MergeQueue.WithDefaults()
+	queueConfig := bp.MergeQueue.WithDefaults(repo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig())
 	return &api.BranchProtection{
 		BranchName:                    branchName, //nolint:staticcheck // deprecated but useful to API response
 		RuleName:                      bp.RuleName,
@@ -290,7 +290,7 @@ func ToGPGKey(key *asymkey_model.GPGKey) *api.GPGKey {
 			KeyID:             k.KeyID,
 			PublicKey:         k.Content,
 			Created:           k.CreatedUnix.AsTime(),
-			Expires:           k.ExpiredUnix.AsTime(),
+			Expires:           k.ExpiredUnix.AsTimePtr(),
 			CanSign:           k.CanSign,
 			CanEncryptComms:   k.CanEncryptComms,
 			CanEncryptStorage: k.CanEncryptStorage,
@@ -308,7 +308,7 @@ func ToGPGKey(key *asymkey_model.GPGKey) *api.GPGKey {
 		KeyID:             key.KeyID,
 		PublicKey:         key.Content,
 		Created:           key.CreatedUnix.AsTime(),
-		Expires:           key.ExpiredUnix.AsTime(),
+		Expires:           key.ExpiredUnix.AsTimePtr(),
 		Emails:            emails,
 		SubsKey:           subkeys,
 		CanSign:           key.CanSign,
@@ -347,6 +347,7 @@ func ToDeployKey(ctx context.Context, repo *repo_model.Repository, deployKey *de
 		Title:       deployKey.Name,
 		Fingerprint: deployKey.Fingerprint,
 		Created:     deployKey.CreatedUnix.AsTime(),
+		ExpiresAt:   deployKey.ExpiresUnix.AsTimePtr(),
 		ReadOnly:    deployKey.IsReadOnly(),
 	}
 	if deployKey.KeyType == deploykey_model.KeyTypeSSH && deployKey.LoadPublicKey(ctx) == nil {
@@ -480,6 +481,20 @@ func ToTopicResponse(topic *repo_model.Topic) *api.TopicResponse {
 	}
 }
 
+// ToAccessToken convert from auth.AccessToken to api.AccessToken
+func ToAccessToken(token *auth.AccessToken) *api.AccessToken {
+	return &api.AccessToken{
+		ID:             token.ID,
+		Name:           token.Name,
+		Token:          token.Token,
+		TokenLastEight: token.TokenLastEight,
+		Scopes:         token.Scope.StringSlice(),
+		Created:        token.CreatedUnix.AsTime(),
+		Updated:        token.UpdatedUnix.AsTime(),
+		ExpiresAt:      token.ExpiresUnix.AsTimePtr(),
+	}
+}
+
 // ToOAuth2Application convert from auth.OAuth2Application to api.OAuth2Application
 func ToOAuth2Application(app *auth.OAuth2Application) *api.OAuth2Application {
 	return &api.OAuth2Application{
@@ -524,7 +539,7 @@ func ToChangedFile(f *gitdiff.DiffFile, repo *repo_model.Repository, commit stri
 	} else if f.IsRenamed && f.Type == gitdiff.DiffFileRename {
 		status = "renamed"
 		previousFilename = f.OldName
-	} else if f.Addition == 0 && f.Deletion == 0 {
+	} else if f.Addition == 0 && f.Deletion == 0 && !f.IsBin {
 		status = "unchanged"
 	}
 

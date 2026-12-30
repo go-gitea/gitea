@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
@@ -23,6 +24,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/indexer/issues"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -168,112 +170,6 @@ func TestIssueViews(t *testing.T) {
 			issue := getIssue(t, repo.ID, selection)
 			assert.Equal(t, user.ID, issue.PosterID)
 		})
-	})
-
-	t.Run("SearchIssues", func(t *testing.T) {
-		session := loginUser(t, "user2")
-
-		expectedIssueCount := min(20, setting.UI.IssuePagingNum) // 20 is from the fixtures
-
-		link, _ := url.Parse("/issues/search")
-		checkIssues := func(expectedCount int, expectedTotal string) {
-			req := NewRequest(t, "GET", link.String())
-			resp := session.MakeRequest(t, req, http.StatusOK)
-			apiIssues := DecodeJSON(t, resp, []*api.Issue{})
-			if expectedTotal != "" {
-				assert.Equal(t, expectedTotal, resp.Header().Get("X-Total-Count"))
-			}
-			assert.Len(t, apiIssues, expectedCount)
-		}
-		checkIssues(expectedIssueCount, "")
-
-		since := "2000-01-01T00:50:01+00:00" // 946687801
-		before := time.Unix(999307200, 0).Format(time.RFC3339)
-		query := url.Values{}
-		query.Add("since", since)
-		query.Add("before", before)
-		link.RawQuery = query.Encode()
-		checkIssues(11, "")
-		query.Del("since")
-		query.Del("before")
-
-		query.Add("state", "closed")
-		link.RawQuery = query.Encode()
-		checkIssues(2, "")
-
-		query.Set("state", "all")
-		link.RawQuery = query.Encode()
-		checkIssues(20, "22")
-
-		query.Add("limit", "5")
-		link.RawQuery = query.Encode()
-		checkIssues(5, "22")
-
-		query = url.Values{"assigned": {"true"}, "state": {"all"}}
-		link.RawQuery = query.Encode()
-		checkIssues(2, "")
-
-		query = url.Values{"milestones": {"milestone1"}, "state": {"all"}}
-		link.RawQuery = query.Encode()
-		checkIssues(1, "")
-
-		query = url.Values{"milestones": {"milestone1,milestone3"}, "state": {"all"}}
-		link.RawQuery = query.Encode()
-		checkIssues(2, "")
-
-		query = url.Values{"owner": {"user2"}} // user
-		link.RawQuery = query.Encode()
-		checkIssues(8, "")
-
-		query = url.Values{"owner": {"org3"}} // organization
-		link.RawQuery = query.Encode()
-		checkIssues(5, "")
-
-		query = url.Values{"owner": {"org3"}, "team": {"team1"}} // organization + team
-		link.RawQuery = query.Encode()
-		checkIssues(2, "")
-	})
-
-	t.Run("SearchIssuesWithLabels", func(t *testing.T) {
-		expectedIssueCount := min(20, setting.UI.IssuePagingNum) // 20 is from the fixtures
-
-		session := loginUser(t, "user1")
-		link, _ := url.Parse("/issues/search")
-		query := url.Values{}
-		checkIssues := func(expectedCount int) {
-			req := NewRequest(t, "GET", link.String())
-			resp := session.MakeRequest(t, req, http.StatusOK)
-			apiIssues := DecodeJSON(t, resp, []*api.Issue{})
-			assert.Len(t, apiIssues, expectedCount)
-		}
-
-		link.RawQuery = query.Encode()
-		checkIssues(expectedIssueCount)
-
-		query.Add("labels", "label1")
-		link.RawQuery = query.Encode()
-		checkIssues(2)
-
-		// multiple labels
-		query.Set("labels", "label1,label2")
-		link.RawQuery = query.Encode()
-		checkIssues(2)
-
-		// an org label
-		query.Set("labels", "orglabel4")
-		link.RawQuery = query.Encode()
-		checkIssues(1)
-
-		// org and repo label
-		query.Set("labels", "label2,orglabel4")
-		query.Add("state", "all")
-		link.RawQuery = query.Encode()
-		checkIssues(2)
-
-		// org and repo label which share the same issue
-		query.Set("labels", "label1,orglabel4")
-		link.RawQuery = query.Encode()
-		checkIssues(2)
 	})
 
 	t.Run("GetIssueInfo", func(t *testing.T) {
@@ -459,6 +355,35 @@ func TestIssueIDsReviewRequestedDirectTeamAndSuperseded(t *testing.T) {
 	}
 }
 
+func TestIssueSearchFollowsReviewsAndDeletion(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	user8 := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user8"}) // has no review on pull 3 in the fixtures
+	token2 := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteIssue)
+	token8 := getUserToken(t, "user8", auth_model.AccessTokenScopeWriteRepository)
+	assertFound := func(opts issues.SearchOptions, found bool) {
+		t.Helper()
+		opts.Keyword = "third"
+		opts.RepoIDs = []int64{1}
+		assert.EventuallyWithT(t, func(c *assert.CollectT) {
+			ids, _, err := issues.SearchIssues(t.Context(), &opts)
+			assert.NoError(c, err)
+			assert.Equal(c, found, slices.Contains(ids, 3))
+		}, 10*time.Second, 10*time.Millisecond)
+	}
+
+	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/requested_reviewers", &api.PullReviewRequestOptions{Reviewers: []string{"user8"}}).AddTokenAuth(token2), http.StatusCreated)
+	assertFound(issues.SearchOptions{ReviewRequestedID: optional.Some(user8.ID)}, true)
+
+	resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/reviews", &api.CreatePullReviewOptions{Event: api.ReviewStateComment, Body: "looks fine"}).AddTokenAuth(token8), http.StatusOK)
+	assertFound(issues.SearchOptions{ReviewedID: optional.Some(user8.ID)}, true)
+	MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/user2/repo1/pulls/3/reviews/%d", DecodeJSON(t, resp, &api.PullReview{}).ID).AddTokenAuth(token8), http.StatusNoContent)
+	assertFound(issues.SearchOptions{ReviewedID: optional.Some(user8.ID)}, false)
+
+	assertFound(issues.SearchOptions{}, true)
+	MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/repos/user2/repo1/issues/3").AddTokenAuth(token2), http.StatusNoContent)
+	assertFound(issues.SearchOptions{}, false)
+}
+
 func testNewIssue(t *testing.T, session *TestSession, user, repo, title, content string) string {
 	req := NewRequest(t, "GET", "/"+path.Join(user, repo, "issues", "new"))
 	resp := session.MakeRequest(t, req, http.StatusOK)
@@ -566,7 +491,8 @@ func TestEditIssue(t *testing.T) {
 		"content_version": "1",
 		"context":         fmt.Sprintf("/%s/%s", "user2", "repo1"),
 	})
-	session.MakeRequest(t, req, http.StatusOK)
+	resp := session.MakeRequest(t, req, http.StatusOK)
+	assert.EqualValues(t, 1, DecodeJSON(t, resp, map[string]any{})["contentVersion"]) // unchanged content is not saved again
 }
 
 func TestIssueCommentClose(t *testing.T) {

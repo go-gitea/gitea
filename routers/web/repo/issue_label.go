@@ -221,7 +221,7 @@ func UpdateIssueLabel(ctx *context.Context) {
 
 		if action == "attach" {
 			for _, issue := range issues {
-				if err = issue_service.AddLabel(ctx, issue, ctx.Doer, label); err != nil {
+				if err = issue_service.AddRemoveLabels(ctx, issue, ctx.Doer, []*issues_model.Label{label}, nil); err != nil {
 					ctx.ServerErrorAuto(err)
 					return
 				}

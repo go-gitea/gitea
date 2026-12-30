@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -317,7 +316,7 @@ func generateRepoCommit(ctx context.Context, repo, templateRepo, generateRepo *r
 		return err
 	}
 
-	if err = git.AddTemplateSubmoduleIndexes(ctx, tmpDir, submodules); err != nil {
+	if err = git.AddObjectsToIndex(ctx, gitrepo.RepositoryUnmanaged(tmpDir), submodules...); err != nil {
 		return fmt.Errorf("failed to add submodules: %v", err)
 	}
 
@@ -380,16 +379,18 @@ func (gro GenerateRepoOptions) IsValid() bool {
 func filePathSanitize(s string) string {
 	fields := strings.Split(s, "/")
 	for i, field := range fields {
-		field = util.PathNameValidator().InvalidChars.ReplaceAllString(field, "_")
-		field = util.PathNameValidator().InvalidNames.ReplaceAllString(field, "_")
 		field = strings.TrimSpace(field)
-		if strings.HasPrefix(field, "..") {
-			field = "__" + field[2:]
-		}
-		if strings.EqualFold(field, ".git") {
+		field = util.PathNameValidator().InvalidChars.ReplaceAllString(field, "_")
+		field = util.PathNameValidator().InvalidNames.ReplaceAllStringFunc(field, func(s string) string {
+			return strings.Repeat("_", len(s))
+		})
+		if util.AsciiEqualFold(field, ".git") {
 			field = "_" + field[1:]
 		}
 		fields[i] = field
 	}
-	return path.Clean(strings.Trim(strings.Join(fields, "/"), "/"))
+	if s = util.PathJoinRelX(fields...); s == "" {
+		return "_" // the output is for generated files, so we don't want to return "." or empty string, which is not a valid file name
+	}
+	return s
 }

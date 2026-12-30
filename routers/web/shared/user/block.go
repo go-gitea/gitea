@@ -28,6 +28,9 @@ func BlockedUsers(ctx *context.Context, blocker *user_model.User) {
 		return
 	}
 	ctx.Data["UserBlocks"] = blocks
+	ctx.Data["IsBlockeeVisible"] = func(blockee *user_model.User) bool {
+		return user_model.IsUserVisibleToViewer(ctx, blockee, ctx.Doer)
+	}
 }
 
 func blockedUsersPost(ctx *context.Context, form *forms.BlockUserForm, blocker *user_model.User) error {

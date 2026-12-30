@@ -23,7 +23,11 @@ func TestEncodeSha256(t *testing.T) {
 }
 
 func TestShortSha(t *testing.T) {
-	assert.Equal(t, "veryverylo", ShortSha("veryverylong"))
+	const sha = "0123456789abcdef"
+	assert.Equal(t, "0123456789", ShortSha(sha))
+
+	defer test.MockVariableValue(&setting.GitConfig.ShortHashLength, 12)()
+	assert.Equal(t, "0123456789ab", ShortSha(sha))
 }
 
 func TestVerifyTimeLimitCode(t *testing.T) {

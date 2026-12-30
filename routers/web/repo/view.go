@@ -156,11 +156,18 @@ func markupRenderToHTML(ctx *context.Context, renderCtx *markup.RenderContext, r
 	if err := markup.RenderWithRenderer(renderCtx, renderer, input, sb); err != nil {
 		return nil, "", err
 	}
+	prepareTocPopup(ctx, renderCtx)
 	if !markup.RendererNeedPostProcess(renderer) {
 		return &charset.EscapeStatus{}, template.HTML(sb.String()), nil
 	}
 	escaped, output := charset.EscapeControlHTML(template.HTML(sb.String()), ctx.Locale, charset.EscapeOptionsForView())
 	return escaped, output, nil
+}
+
+func prepareTocPopup(ctx *context.Context, renderCtx *markup.RenderContext) {
+	if renderCtx.TocShowInSection != markup.TocHidden && len(renderCtx.TocHeadingItems) > 1 {
+		ctx.Data["TocHeadingItems"] = renderCtx.TocHeadingItems
+	}
 }
 
 func checkHomeCodeViewable(ctx *context.Context) {
@@ -192,7 +199,7 @@ func checkHomeCodeViewable(ctx *context.Context) {
 
 		if ctx.IsSigned {
 			// Set repo notification-status read if unread
-			if err := activities_model.SetRepoReadBy(ctx, ctx.Repo.Repository.ID, ctx.Doer.ID); err != nil {
+			if err := activities_model.SetRepoReadBy(ctx, ctx.Doer.ID, ctx.Repo.Repository.ID); err != nil {
 				ctx.ServerErrorAuto(err)
 				return
 			}

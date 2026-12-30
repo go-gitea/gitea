@@ -23,6 +23,8 @@ func TestUnmarshal(t *testing.T) {
 	assert.Equal(t, map[string]any{"a": []any{"x"}, "b": []any{"x"}}, result)
 	assert.ErrorIs(t, Unmarshal([]byte("a: &a [x]\nb: *a\n"), 0, &result), util.ErrInvalidArgument)
 	assert.ErrorIs(t, Unmarshal([]byte("a: &a ["+value+"]\nb: &b [*a, *a]\nc: [*b, *b]\n"), 3000, &result), util.ErrInvalidArgument)
+	assert.NotErrorIs(t, Unmarshal([]byte(strings.Repeat("a: 1\n", 11)), 0, &result), util.ErrInvalidArgument)
+	assert.ErrorIs(t, Unmarshal([]byte(strings.Repeat("a: 1\n", 12)), 0, &result), util.ErrInvalidArgument)
 
 	tagged, _ := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder().String("%TAG !e! tag:" + value + "\n---\nl: [!e!x a, !e!x b]\n")
 	assert.ErrorIs(t, Unmarshal([]byte(tagged), 3000, &result), util.ErrInvalidArgument)

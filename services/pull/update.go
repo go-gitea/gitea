@@ -93,17 +93,7 @@ func Update(pr *issues_model.PullRequest, doer *user_model.User, message string,
 		//   * although the target branch is merged into head branch by this "update" (head branch receives new commits)
 		//   * but database isn't updated, so the PR status is still "behind the target branch"
 	}
-	if err != nil {
-		return err
-	}
-
-	// the push hook already moved the head ref, so the page doesn't offer the update again before the push is synchronized
-	if pr.ID > 0 { // a fake PR from MergeUpstream has no head ref
-		if err := syncCommitDivergence(ctx, pr); err != nil {
-			log.Error("syncCommitDivergence %-v: %v", pr, err)
-		}
-	}
-	return nil
+	return err
 }
 
 // isUserAllowedToPushOrForcePushInRepoBranch checks whether user is allowed to push or force push in the given repo and branch
@@ -142,6 +132,10 @@ func CheckUserAllowedToUpdate(ctx context.Context, pull *issues_model.PullReques
 		return ret, nil // the PR unit is disabled in base repo means no update allowed
 	} else if err != nil {
 		return ret, fmt.Errorf("get base repo unit: %v", err)
+	}
+
+	if !baseRepoPerm.CanRead(unit.TypeCode) { // the update copies the base branch into the head repository
+		return ret, nil
 	}
 
 	// 2. only support Github style pull request

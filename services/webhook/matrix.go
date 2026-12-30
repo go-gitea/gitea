@@ -205,7 +205,7 @@ func (m matrixConvertor) Review(p *api.PullRequestPayload, event webhook_module.
 	var text string
 
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return MatrixPayload{}, err

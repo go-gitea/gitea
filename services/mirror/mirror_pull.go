@@ -39,7 +39,10 @@ func UpdateAddress(ctx context.Context, doer *user_model.User, m *repo_model.Mir
 	util.RemoveURLCredentials(u.URL)
 
 	remoteName := m.GetRemoteName()
-	repo := m.GetRepository(ctx)
+	if err := m.LoadRepo(ctx); err != nil {
+		return err
+	}
+	repo := m.Repo
 
 	// a key binds to the address it was chosen for, only through a doer who may use it and never under a running sync
 	oldURL, err := git.ParseRemoteAddressURL(ctx, repo, remoteName)
@@ -152,13 +155,10 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 		return nil, false
 	}
 	// re-validate on every sync: the host may now resolve to an internal IP (rebinding) or the
-	// allow/block list may have changed. file is skipped (no network access).
-	switch remoteURL.URL.Scheme {
-	case "http", "https", "git", "ssh":
-		if allowErr := migrations.IsMigrateURLAllowed(remoteURL.String(), m.Repo.MustOwner(ctx)); allowErr != nil {
-			log.Error("SyncMirrors [repo: %-v]: remote URL is not allowed: %v", m.Repo, allowErr)
-			return nil, false
-		}
+	// allow/block list may have changed.
+	if allowErr := migrations.IsMigrateURLAllowed(remoteURL.String()); allowErr != nil {
+		log.Error("SyncMirrors [repo: %-v]: remote URL is not allowed: %v", m.Repo, allowErr)
+		return nil, false
 	}
 	timeout := time.Duration(setting.Git.Timeout.Mirror) * time.Second
 
@@ -332,7 +332,10 @@ func SyncPullMirror(ctx context.Context, repoID int64) bool {
 		log.Error("SyncMirrors [repo_id: %v]: unable to GetMirrorByRepoID: %v", repoID, err)
 		return false
 	}
-	m.GetRepository(ctx) // force load repository of mirror
+	if err := m.LoadRepo(ctx); err != nil {
+		log.Error("SyncMirrors [repo_id: %v]: unable to LoadRepo: %v", repoID, err)
+		return false
+	}
 
 	ctx, _, finished := process.GetManager().AddContext(ctx, fmt.Sprintf("Syncing Mirror %s/%s", m.Repo.OwnerName, m.Repo.Name))
 	defer finished()

@@ -102,4 +102,11 @@ func testRenameBranch(t *testing.T, u *url.URL) {
 	unittest.AssertNotExistsBean(t, &git_model.Branch{RepoID: repo1.ID, Name: "branch2"})
 	branch1 = unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: repo1.ID, Name: "branch1"})
 	assert.Equal(t, "branch1", branch1.Name)
+
+	req = NewRequestWithValues(t, "POST", "/user2/repo1/branches/rename", map[string]string{
+		"from": "branch1",
+		"to":   "feature",
+	})
+	session.MakeRequest(t, req, http.StatusSeeOther)
+	assert.Contains(t, session.GetCookieFlashMessage().ErrorMsg, `conflicts with the already existing branch "feature/1"`)
 }

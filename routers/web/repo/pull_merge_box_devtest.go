@@ -59,12 +59,12 @@ func DevtestPullMergeBox(ctx *context.Context) {
 			prInfo.prepareMergeBoxSections(ctx)
 		}
 		scenarios = append(scenarios, map[string]any{
-			"ScenarioTitle":                   title,
-			"PullMergeBoxData":                data,
-			"Issue":                           issue,
-			"DeleteBranchLink":                "#",
-			"HasIssuesOrPullsWritePermission": true,
-			"WorkInProgressPrefix":            prInfo.workInProgressPrefix,
+			"ScenarioTitle":        title,
+			"PullMergeBoxData":     data,
+			"Issue":                issue,
+			"DeleteBranchLink":     "#",
+			"CanEditIssue":         true,
+			"WorkInProgressPrefix": prInfo.workInProgressPrefix,
 		})
 	}
 

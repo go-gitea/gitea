@@ -5,6 +5,7 @@ package webhook
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -42,6 +43,15 @@ func convertUnmarshalledJSON[T, P any](convert func(P) (T, error), data []byte) 
 	return convert(p)
 }
 
+func convertPullRequestJSON[T any](convert func(*api.PullRequestPayload) (T, error), data []byte) (T, error) {
+	return convertUnmarshalledJSON(func(p *api.PullRequestPayload) (t T, err error) {
+		if p.PullRequest == nil {
+			return t, errors.New("payload has no pull request")
+		}
+		return convert(p)
+	}, data)
+}
+
 func newPayload[T any](rc payloadConvertor[T], data []byte, event webhook_module.HookEventType) (t T, err error) {
 	switch event {
 	case webhook_module.HookEventCreate:
@@ -68,9 +78,10 @@ func newPayload[T any](rc payloadConvertor[T], data []byte, event webhook_module
 		return convertUnmarshalledJSON(rc.Push, data)
 	case webhook_module.HookEventPullRequest, webhook_module.HookEventPullRequestAssign, webhook_module.HookEventPullRequestLabel,
 		webhook_module.HookEventPullRequestMilestone, webhook_module.HookEventPullRequestSync, webhook_module.HookEventPullRequestReviewRequest:
-		return convertUnmarshalledJSON(rc.PullRequest, data)
-	case webhook_module.HookEventPullRequestReviewApproved, webhook_module.HookEventPullRequestReviewRejected, webhook_module.HookEventPullRequestReviewComment:
-		return convertUnmarshalledJSON(func(p *api.PullRequestPayload) (T, error) {
+		return convertPullRequestJSON(rc.PullRequest, data)
+	case webhook_module.HookEventPullRequestReviewApproved, webhook_module.HookEventPullRequestReviewRejected, webhook_module.HookEventPullRequestReviewComment,
+		webhook_module.HookEventPullRequestReviewDismissed:
+		return convertPullRequestJSON(func(p *api.PullRequestPayload) (T, error) {
 			return rc.Review(p, event)
 		}, data)
 	case webhook_module.HookEventRepository:

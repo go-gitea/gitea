@@ -43,6 +43,7 @@ import octiconGitBranch from '../../public/assets/img/svg/octicon-git-branch.svg
 import octiconGitBranch24 from '../../public/assets/img/svg/octicon-git-branch-24.svg';
 import octiconGitCommit from '../../public/assets/img/svg/octicon-git-commit.svg';
 import octiconGitMerge from '../../public/assets/img/svg/octicon-git-merge.svg';
+import octiconGitMergeQueue from '../../public/assets/img/svg/octicon-git-merge-queue.svg';
 import octiconGitPullRequest from '../../public/assets/img/svg/octicon-git-pull-request.svg';
 import octiconGitPullRequestClosed from '../../public/assets/img/svg/octicon-git-pull-request-closed.svg';
 import octiconGitPullRequestDraft from '../../public/assets/img/svg/octicon-git-pull-request-draft.svg';
@@ -58,6 +59,7 @@ import octiconIssueOpened from '../../public/assets/img/svg/octicon-issue-opened
 import octiconItalic from '../../public/assets/img/svg/octicon-italic.svg';
 import octiconKebabHorizontal from '../../public/assets/img/svg/octicon-kebab-horizontal.svg';
 import octiconLink from '../../public/assets/img/svg/octicon-link.svg';
+import octiconLinkExternal from '../../public/assets/img/svg/octicon-link-external.svg';
 import octiconListOrdered from '../../public/assets/img/svg/octicon-list-ordered.svg';
 import octiconListUnordered from '../../public/assets/img/svg/octicon-list-unordered.svg';
 import octiconLock from '../../public/assets/img/svg/octicon-lock.svg';
@@ -137,6 +139,7 @@ const svgs = {
   'octicon-git-branch': [octiconGitBranch, octiconGitBranch24],
   'octicon-git-commit': octiconGitCommit,
   'octicon-git-merge': octiconGitMerge,
+  'octicon-git-merge-queue': octiconGitMergeQueue,
   'octicon-git-pull-request': octiconGitPullRequest,
   'octicon-git-pull-request-closed': octiconGitPullRequestClosed,
   'octicon-git-pull-request-draft': octiconGitPullRequestDraft,
@@ -152,6 +155,7 @@ const svgs = {
   'octicon-italic': octiconItalic,
   'octicon-kebab-horizontal': octiconKebabHorizontal,
   'octicon-link': octiconLink,
+  'octicon-link-external': octiconLinkExternal,
   'octicon-list-ordered': octiconListOrdered,
   'octicon-list-unordered': octiconListUnordered,
   'octicon-lock': octiconLock,

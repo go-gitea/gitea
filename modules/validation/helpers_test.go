@@ -44,6 +44,13 @@ func Test_IsValidURL(t *testing.T) {
 	}
 }
 
+func TestIsValidLinkURL(t *testing.T) {
+	assert.True(t, IsValidLinkURL("https://example.com/ci"))
+	assert.True(t, IsValidLinkURL("/user2/repo1/actions/runs/1/jobs/0"))
+	assert.False(t, IsValidLinkURL("https:example.com/ci"))
+	assert.False(t, IsValidLinkURL("javascript:alert(1)"))
+}
+
 func Test_IsValidExternalTrackerURLFormat(t *testing.T) {
 	cases := []struct {
 		description string

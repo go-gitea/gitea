@@ -14,6 +14,9 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
+	"gitea.dev/services/mailer"
+	sender_service "gitea.dev/services/mailer/sender"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -33,6 +36,13 @@ func TestAPIRepoCollaboratorPermission(t *testing.T) {
 	user34 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 34})
 
 	testCtx := NewAPITestContext(t, repo2Owner.Name, repo2.Name, auth_model.AccessTokenScopeWriteRepository)
+
+	var mailedTo []string
+	defer test.MockVariableValue(&mailer.SendAsync, func(msgs ...*sender_service.Message) {
+		for _, msg := range msgs {
+			mailedTo = append(mailedTo, msg.To)
+		}
+	})()
 
 	t.Run("RepoOwnerShouldBeOwner", func(t *testing.T) {
 		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/collaborators/%s/permission", repo2Owner.Name, repo2.Name, repo2Owner.Name).
@@ -65,6 +75,7 @@ func TestAPIRepoCollaboratorPermission(t *testing.T) {
 			assert.Equal(t, testCase.permission, repoPermission.Permission)
 		})
 	}
+	assert.Equal(t, []string{user4.EmailTo()}, mailedTo) // later PUTs only change the permission
 
 	t.Run("CollaboratorNotFound", func(t *testing.T) {
 		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/collaborators/%s/permission", repo2Owner.Name, repo2.Name, "non-existent-user").
@@ -164,4 +175,33 @@ func TestAPIRepositoryDelete(t *testing.T) {
 		MakeRequest(t, req, http.StatusNoContent)
 		unittest.AssertNotExistsBean(t, &repo_model.Repository{ID: targetRepo.ID})
 	})
+}
+
+func TestAPIRepoCollaboratorsPublicOnlyToken(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	limitedUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 33})
+	require.Equal(t, api.VisibleTypeLimited, limitedUser.Visibility)
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	for _, collaborator := range []*user_model.User{limitedUser, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})} {
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeWrite))
+	}
+
+	for _, list := range []string{"collaborators", "assignees", "reviewers"} {
+		getNames := func(scopes ...auth_model.AccessTokenScope) (names []string, total string) {
+			resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/"+list).AddTokenAuth(getUserToken(t, "user2", scopes...)), http.StatusOK)
+			for _, user := range DecodeJSON(t, resp, []*api.User{}) {
+				names = append(names, user.UserName)
+			}
+			return names, resp.Header().Get("X-Total-Count")
+		}
+		names, _ := getNames(auth_model.AccessTokenScopeReadRepository)
+		assert.Contains(t, names, "user4")
+		assert.Contains(t, names, limitedUser.Name)
+		names, total := getNames(auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopePublicOnly)
+		assert.Contains(t, names, "user4")
+		assert.NotContains(t, names, limitedUser.Name)
+		if list == "collaborators" {
+			assert.Equal(t, "1", total)
+		}
+	}
 }
