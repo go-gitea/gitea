@@ -225,4 +225,5 @@ func TestParseControlFileMultilineDescription(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, p)
 	assert.Equal(t, "short summary more details even more", p.Metadata.Description)
+	assert.Empty(t, p.Metadata.Dependencies)
 }
