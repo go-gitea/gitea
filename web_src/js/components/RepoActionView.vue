@@ -2,7 +2,7 @@
 import SvgIcon from './SvgIcon.vue';
 import ActionStatusIcon from './ActionStatusIcon.vue';
 import {computed, onBeforeUnmount, ref, toRefs, watch} from 'vue';
-import {resetActionFavicon, syncActionRunFavicon} from '../modules/favicon-status.ts';
+import {syncStatusFavicon} from '../modules/favicon-status.ts';
 import {POST, DELETE} from '../modules/fetch.ts';
 import ActionRunSummaryView, {type ActionRunSummaryViewLocale} from './ActionRunSummaryView.vue';
 import ActionRunJobView, {type ActionRunJobViewLocale} from './ActionRunJobView.vue';
@@ -151,11 +151,11 @@ async function deleteArtifact(name: string) {
 }
 
 watch(() => run.value.status, (status) => {
-  syncActionRunFavicon(status);
+  syncStatusFavicon(status);
 });
 
 onBeforeUnmount(() => {
-  resetActionFavicon();
+  syncStatusFavicon('');
 });
 </script>
 <template>
