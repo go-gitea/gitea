@@ -65,11 +65,20 @@ func TestGroupStatusChecks(t *testing.T) {
 	assert.False(t, approvalData.AllPassed())
 	assert.Equal(t, "octicon-alert-fill", approvalData.StatusChecksSection(translation.MockLocale{}).StatusIcon)
 
+	mixedData := &pullCommitStatusCheckData{counts: map[statusCheckKind]int{statusCheckFailing: 50, statusCheckPending: 25, statusCheckInProgress: 1, statusCheckSuccessful: 24}}
 	assert.Equal(t, []statusCheckProgressSegment{
 		{StrokeClass: "tw-stroke-green", DashLength: 19, DashOffset: -2.5},
 		{StrokeClass: "tw-stroke-yellow", DashLength: 21, DashOffset: -26.5},
 		{StrokeClass: "tw-stroke-red", DashLength: 45, DashOffset: -52.5},
-	}, (&pullCommitStatusCheckData{counts: map[statusCheckKind]int{statusCheckFailing: 50, statusCheckPending: 25, statusCheckInProgress: 1, statusCheckSuccessful: 24}}).progressSegments())
+	}, mixedData.progressSegments())
 	assert.Equal(t, []statusCheckProgressSegment{{StrokeClass: "tw-stroke-yellow", DashLength: 100, DashOffset: 0}},
 		(&pullCommitStatusCheckData{counts: map[statusCheckKind]int{statusCheckPending: 1, statusCheckInProgress: 1, statusCheckExpected: 1}}).progressSegments())
+
+	assert.Empty(t, (&pullMergeBoxData{}).FaviconStatus())
+	assert.Equal(t, "merge-queue", (&pullMergeBoxData{IsQueued: true}).FaviconStatus())
+	assert.Equal(t, "failure", (&pullMergeBoxData{StatusCheckData: mixedData}).FaviconStatus())
+	assert.Equal(t, "failure", (&pullMergeBoxData{StatusCheckData: cancelledData}).FaviconStatus())
+	assert.Equal(t, "waiting", (&pullMergeBoxData{StatusCheckData: approvalData}).FaviconStatus())
+	assert.Equal(t, "waiting", (&pullMergeBoxData{StatusCheckData: &pullCommitStatusCheckData{counts: map[statusCheckKind]int{statusCheckSuccessful: 1, statusCheckExpected: 1}}}).FaviconStatus())
+	assert.Equal(t, "success", (&pullMergeBoxData{StatusCheckData: &pullCommitStatusCheckData{counts: map[statusCheckKind]int{statusCheckSuccessful: 1, statusCheckSkipped: 1}}}).FaviconStatus())
 }

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	actions_model "gitea.dev/models/actions"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
@@ -282,6 +283,22 @@ type pullMergeBoxData struct {
 	MergeSection          *pullMergeBoxSection
 	BlockedSection        *pullMergeBoxSection
 	WorkInProgressSection *pullMergeBoxSection
+}
+
+// FaviconStatus is the status badge of the page's favicon, like GitHub shows it
+func (d *pullMergeBoxData) FaviconStatus() string {
+	switch {
+	case d.IsQueued:
+		return "merge-queue"
+	case d.StatusCheckData == nil:
+		return ""
+	case d.StatusCheckData.count(statusCheckFailing, statusCheckCancelled) > 0:
+		return actions_model.StatusFailure.String()
+	case !d.StatusCheckData.AllPassed():
+		return actions_model.StatusWaiting.String()
+	default:
+		return actions_model.StatusSuccess.String()
+	}
 }
 
 // MergeFailureMessage is hook output, shown only to those who could merge

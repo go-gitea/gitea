@@ -2,9 +2,14 @@ import {createApp, type App, type Component} from 'vue';
 import {GET} from '../modules/fetch.ts';
 import {shouldTriggerAreYouSure} from '../modules/are-you-sure.ts';
 import {createTippy, getAttachedTippyInstance} from '../modules/tippy.ts';
+import {syncStatusFavicon, type FaviconStatus} from '../modules/favicon-status.ts';
 import {addDelegatedEventListener, createElementFromHTML, activePageTimerRefresh} from '../utils/dom.ts';
 
 const reloadingIntervalAttr = 'data-pull-merge-box-reloading-interval';
+
+function syncFavicon(elMergeBox: Element) {
+  syncStatusFavicon(elMergeBox.getAttribute('data-favicon-status') as FaviconStatus | '');
+}
 
 // owns the merge box element across refreshes, so the user's choices survive them
 class PullMergeBox {
@@ -19,12 +24,14 @@ class PullMergeBox {
   }
 
   async init() {
+    syncFavicon(this.el);
     addDelegatedEventListener(this.el, 'click', '[data-kind]', (toggle) => {
       toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
     });
     await this.initContent();
     activePageTimerRefresh({
       interval: () => this.el.isConnected ? Number(this.el.getAttribute(reloadingIntervalAttr)) : 0,
+      hiddenInterval: 30000, // keeps the favicon status of background tabs current
       callback: () => this.refresh(),
     });
   }
@@ -78,13 +85,13 @@ class PullMergeBox {
   }
 
   private async refresh() {
-    if (this.isBusy()) return;
     const pullLink = this.el.getAttribute('data-pull-link')!;
     const resp = await GET(`${pullLink}/merge_box`);
     if (!resp.ok) return;
     const respText = (await resp.text()).trim();
-    if (this.isBusy()) return;
     const newEl = createElementFromHTML(respText);
+    syncFavicon(newEl);
+    if (this.isBusy()) return;
     if (this.el.getAttribute('data-pull-merge-schedule') !== newEl.getAttribute('data-pull-merge-schedule')) {
       if (!shouldTriggerAreYouSure()) window.location.reload(); // with unsaved edits, retry on the next poll
       return;
