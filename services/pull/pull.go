@@ -542,6 +542,8 @@ type TestPullRequestOptions struct {
 	NewCommitID string
 }
 
+var StartTestPullRequestTask = func(opts TestPullRequestOptions) { go AddTestPullRequestTask(opts) }
+
 // AddTestPullRequestTask adds new test tasks by given head/base repository and head/base branch,
 // and generate new patch for testing as needed.
 func AddTestPullRequestTask(opts TestPullRequestOptions) {
