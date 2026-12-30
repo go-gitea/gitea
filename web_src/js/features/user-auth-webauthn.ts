@@ -1,5 +1,5 @@
 import {encodeURLEncodedBase64, decodeURLEncodedBase64} from '../utils.ts';
-import {hideElem, queryElems, showElem} from '../utils/dom.ts';
+import {hideElem, showElem} from '../utils/dom.ts';
 import {errorMessage} from '../modules/errors.ts';
 import {GET, POST} from '../modules/fetch.ts';
 
@@ -179,9 +179,6 @@ async function webauthnRegistered(newCredential: any) { // TODO: Credential type
   if (res.status === 409) {
     webAuthnError('duplicated');
     return;
-  } else if (res.status === 400) {
-    webAuthnError('general', (await res.json()).errorMessage);
-    return;
   } else if (res.status !== 201) {
     webAuthnError('unknown');
     return;
@@ -221,23 +218,27 @@ function detectWebAuthnSupport(): ErrorType | null {
 }
 
 export function initUserAuthWebAuthnRegister() {
+  const elRegister = document.querySelector<HTMLInputElement>('#register-webauthn');
+  if (!elRegister) return;
+
   const errorType = detectWebAuthnSupport();
-  queryElems<HTMLButtonElement>(document, '.register-webauthn', (button) => {
-    if (errorType) {
-      webAuthnError(errorType);
-      button.disabled = true;
-    } else {
-      button.addEventListener('click', () => webAuthnRegisterRequest(button.value));
-    }
+  if (errorType) {
+    webAuthnError(errorType);
+    elRegister.disabled = true;
+    return;
+  }
+  elRegister.addEventListener('click', async (e) => {
+    e.preventDefault();
+    await webAuthnRegisterRequest();
   });
 }
 
-async function webAuthnRegisterRequest(passkey: string) {
+async function webAuthnRegisterRequest() {
   const elNickname = document.querySelector<HTMLInputElement>('#nickname')!;
 
   const formData = new FormData();
   formData.append('name', elNickname.value);
-  formData.append('passkey', passkey);
+  if (document.querySelector<HTMLInputElement>('#webauthn-passkey')?.checked) formData.append('is_passkey', 'true');
 
   const res = await POST(`${appSubUrl}/user/settings/security/webauthn/request_register`, {
     data: formData,
