@@ -1,6 +1,6 @@
-import {emojiKeys, emojiHTML, emojiString} from './emoji.ts';
+import {emojiHTML, emojiString} from './emoji.ts';
 import {html, htmlRaw} from '../utils/html.ts';
-import {fetchMentions} from '../utils/match.ts';
+import {fetchMentions, matchEmoji} from '../utils/match.ts';
 import Tribute, {type TributeCollection} from 'tributejs';
 import type {Mention} from '../types.ts';
 
@@ -10,20 +10,11 @@ export function attachTribute(element: HTMLElement) {
   const emojiCollection: TributeCollection<string> = { // emojis
     trigger: ':',
     requireLeadingSpace: true,
-    values: (query: string, cb: (matches: Array<string>) => void) => {
-      const matches = [];
-      for (const name of emojiKeys) {
-        if (name.includes(query)) {
-          matches.push(name);
-          if (matches.length > 5) break;
-        }
-      }
-      cb(matches);
-    },
-    lookup: (item) => item,
+    values: (query, cb) => cb(matchEmoji(query)),
+    searchOpts: {pre: '', post: '', skip: true}, // keep the matchEmoji results and order
     selectTemplate: (item) => {
       if (item === undefined) return '';
-      return emojiString(item.original) ?? '';
+      return emojiString(item.original);
     },
     menuItemTemplate: (item) => {
       return html`<div class="tribute-item">${htmlRaw(emojiHTML(item.original))}<span>${item.original}</span></div>`;
