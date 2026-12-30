@@ -30,10 +30,10 @@ func SetSecretsContext(ctx *context.Context, scope actions_model.BelongingScope)
 	ctx.Data["DescriptionMaxLength"] = secret_model.SecretDescriptionMaxLength
 }
 
-func PerformSecretsPost(ctx *context.Context, scope actions_model.BelongingScope, owner *user_model.User, repo *repo_model.Repository, redirectURL string) {
+func PerformSecretsPost(ctx *context.Context, scope actions_model.BelongingScope, owner *user_model.User, repo *repo_model.Repository, redirectURL string, allowUpdate bool) {
 	form := web.GetForm[*forms.AddSecretForm](ctx)
 
-	s, created, err := secret_service.CreateOrUpdateSecret(ctx, scope, form.Name, util.NormalizeStringEOL(form.Data), form.Description)
+	s, created, err := secret_service.CreateOrUpdateSecret(ctx, scope, form.Name, util.NormalizeStringEOL(form.Data), form.Description, allowUpdate)
 	if err != nil {
 		ctx.JSONErrorAuto(err)
 		return

@@ -269,7 +269,7 @@ func CreateRelease(ctx *context.APIContext) {
 		}
 	} else {
 		if !rel.IsTag {
-			ctx.APIError(http.StatusConflict, "Release is has no Tag")
+			ctx.APIErrorAuto(repo_model.ErrReleaseAlreadyExist{TagName: form.TagName})
 			return
 		}
 
