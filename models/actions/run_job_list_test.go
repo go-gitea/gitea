@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/builder"
 )
 
 func TestActionJobList_SortMatrixGroupsByName(t *testing.T) {
@@ -84,6 +85,8 @@ func TestFindJobQueueJobs(t *testing.T) {
 	cancelling := insert(StatusCancelling, 999, false, 0, 0)
 	insert(StatusWaiting, 999, false, 0, 0)
 	insert(StatusWaiting, 0, true, 0, 0)
+	insert(StatusSuccess, 997, false, 0, 0)
+	insert(StatusBlocked, 0, false, 0, 0)
 
 	find := func(status Status, page, pageSize int) (ids []int64, total int64) {
 		jobs, total, err := FindJobQueueJobs(ctx, JobQueueOptions{RepoID: repoID, Status: status}, page, pageSize)
@@ -110,4 +113,35 @@ func TestFindJobQueueJobs(t *testing.T) {
 	repoIDs, err := JobQueueFilterRepoIDs(ctx, 1000)
 	require.NoError(t, err)
 	assert.Contains(t, repoIDs, repoID)
+}
+
+func TestJobQueueStatusCondConcurrent(t *testing.T) {
+	for _, status := range []Status{StatusUnknown, StatusRunning} {
+		t.Run(status.String(), func(t *testing.T) {
+			t.Parallel()
+			opts := JobQueueOptions{RepoID: 1, Status: status}
+			_, _, err := builder.ToSQL(opts.statusCond())
+			require.NoError(t, err)
+		})
+	}
+}
+
+func BenchmarkFindJobQueueJobs(b *testing.B) {
+	require.NoError(b, unittest.PrepareTestDatabase())
+	ctx := b.Context()
+	opts := JobQueueOptions{RepoID: 987654}
+	for range 100 {
+		jobs := make([]ActionRunJob, 100)
+		for i := range jobs {
+			jobs[i] = ActionRunJob{RepoID: opts.RepoID, Status: StatusSuccess}
+		}
+		require.NoError(b, db.Insert(ctx, &jobs))
+	}
+	require.NoError(b, db.Insert(ctx, &ActionRunJob{RepoID: opts.RepoID, Status: StatusWaiting}))
+
+	for b.Loop() {
+		_, total, err := FindJobQueueJobs(ctx, opts, 1, 50)
+		require.NoError(b, err)
+		require.EqualValues(b, 1, total)
+	}
 }
