@@ -84,7 +84,7 @@ func TestIssueListButtons(t *testing.T) {
 		{"pull owner", "pulls", true, false, "reader", "New Pull Request"},
 		{"pull anonymous", "pulls", false, false, "reader", "Compare commits"},
 		{"pull restricted", "pulls", false, false, "writer", "Compare commits"},
-		{"pull archived", "pulls", true, true, "reader", ""},
+		{"pull archived", "pulls", true, true, "reader", "Compare commits"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo.IsArchived = tc.archived
@@ -106,6 +106,7 @@ func TestIssueListButtons(t *testing.T) {
 				require.Equal(t, 1, button.Length())
 				assert.Equal(t, tc.button, strings.TrimSpace(button.Text()))
 				assert.False(t, button.HasClass("disabled"))
+				assert.NotEmpty(t, button.AttrOr("href", ""))
 			}
 		})
 	}

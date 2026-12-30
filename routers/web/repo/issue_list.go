@@ -383,7 +383,7 @@ func Issues(ctx *context.Context) {
 		ctx.Data["PageIsPullList"] = true
 		canCreatePull := !ctx.Repo.Repository.IsArchived && ctx.Repo.PullRequestCtx.CanCreateNewPull()
 		ctx.Data["ShowNewPullButton"] = canCreatePull
-		ctx.Data["ShowCompareBranchButton"] = !ctx.Repo.Repository.IsArchived && !canCreatePull
+		ctx.Data["ShowCompareBranchButton"] = !canCreatePull
 		prepareRecentlyPushedNewBranches(ctx)
 		if ctx.Written() {
 			return
