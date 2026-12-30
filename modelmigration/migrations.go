@@ -34,6 +34,7 @@ import (
 	"gitea.dev/modelmigration/v1_9"
 	"gitea.dev/modelmigration/v28"
 	"gitea.dev/modelmigration/v29"
+	"gitea.dev/modelmigration/v30"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -472,7 +473,9 @@ func prepareMigrationTasks() []*migration {
 		newMigration(393, "Recreate oauth2_authorization_code with code_hash", v29.DropOAuth2AuthorizationCode),
 		newMigration(394, "Recreate session with hashed keys", v29.DropSession),
 		newMigration(395, "Add sign_in_method to auth_token table", v29.AddSignInMethodToAuthToken),
-		newMigration(396, "Add archived_unix column to user table", v29.AddArchivedUnixToUser),
+		// Gitea 29.0.0 ends at migration ID number 395 (database version 396)
+
+		newMigration(396, "Add archived_unix column to user table", v30.AddArchivedUnixToUser),
 	}
 	return preparedMigrations
 }
