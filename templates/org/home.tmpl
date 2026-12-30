@@ -3,6 +3,9 @@
 	{{template "org/header" .}}
 
 	<div class="ui container">
+		{{if .IsOrgArchived}}
+			<div class="ui warning message tw-text-center">{{ctx.Locale.Tr "org.archived_since" (DateUtils.AbsoluteLong .Org.ArchivedUnix)}}</div>
+		{{end}}
 		<div class="ui mobile reversed stackable grid">
 			<div class="ui {{if .ShowMemberAndTeamTab}}eleven wide{{end}} column">
 				{{if .ProfileReadmeContent}}
@@ -24,7 +27,7 @@
 
 			{{if .ShowMemberAndTeamTab}}
 			<div class="ui five wide column">
-				{{if and .CanCreateOrgRepo (not .Org.IsArchived)}}
+				{{if .CanCreateOrgRepo}}
 					<div class="flex-text-block tw-flex-wrap tw-justify-center tw-mb-4">
 						<a class="ui primary button tw-grow" href="{{AppSubUrl}}/repo/create?org={{.Org.ID}}">{{ctx.Locale.Tr "new_repo"}}</a>
 						{{if not .DisableNewPullMirrors}}

@@ -408,17 +408,10 @@ func Edit(ctx *context.APIContext) {
 
 	form := web.GetForm[*api.EditOrgOption](ctx)
 
-	if ctx.Org.Organization.IsArchived && (form.Archived == nil || *form.Archived) && (form.FullName != nil || form.Description != nil ||
-		form.Website != nil || form.Location != nil || form.Email != nil || form.RepoAdminChangeTeamAccess != nil) {
+	archived := optional.FromPtr(form.Archived).ValueOrDefault(ctx.Org.Organization.IsArchived())
+	if archived && ctx.Org.Organization.IsArchived() && *form != (api.EditOrgOption{Visibility: form.Visibility, Archived: form.Archived}) {
 		ctx.APIError(http.StatusLocked, "organization is archived")
 		return
-	}
-
-	if form.Archived != nil && *form.Archived && !ctx.Org.Organization.IsArchived {
-		if err := org.CheckOrganizationArchivable(ctx, ctx.Org.Organization.ID); err != nil {
-			ctx.APIErrorAuto(err)
-			return
-		}
 	}
 
 	if err := org.UpdateOrgEmailAddress(ctx, ctx.Org.Organization, form.Email); err != nil {
@@ -442,12 +435,9 @@ func Edit(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-
-	if form.Archived != nil {
-		if err := org.SetOrganizationArchived(ctx, ctx.Org.Organization, *form.Archived); err != nil {
-			ctx.APIErrorAuto(err)
-			return
-		}
+	if err := org.SetOrganizationArchived(ctx, ctx.Org.Organization, archived); err != nil {
+		ctx.APIErrorAuto(err)
+		return
 	}
 
 	ctx.JSON(http.StatusOK, convert.ToOrganization(ctx, ctx.Org.Organization))

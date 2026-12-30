@@ -1,5 +1,5 @@
 {{template "org/settings/layout_head" (dict "pageClass" "organization settings actions")}}
-	<div class="org-setting-content">
+	<fieldset class="org-setting-content tw-contents"{{if .IsOrgArchived}} disabled{{end}}>
 	{{if eq .PageType "runners"}}
 		{{template "shared/actions/runner_list" .}}
 	{{else if eq .PageType "secrets"}}
@@ -13,5 +13,5 @@
 	{{else if eq .PageType "scoped-workflows"}}
 		{{template "shared/actions/scoped_workflows" .}}
 	{{end}}
-	</div>
+	</fieldset>
 {{template "org/settings/layout_footer" .}}

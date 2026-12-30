@@ -61,7 +61,6 @@ func AcceptTransferOwnership(ctx context.Context, repo *repo_model.Repository, d
 		return err
 	}
 	oldOwner := repo.Owner
-	wasArchived := repo.IsArchived
 
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		if err := repoTransfer.LoadAttributes(ctx); err != nil {
@@ -88,9 +87,6 @@ func AcceptTransferOwnership(ctx context.Context, repo *repo_model.Repository, d
 	}
 	releaser()
 
-	if !wasArchived && repo.IsArchived {
-		AfterRepoArchived(ctx, repo)
-	}
 	notify_service.TransferRepository(ctx, doer, repo, oldOwner)
 
 	return nil
@@ -281,23 +277,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	}
 
 	// Update repository count.
-	if _, err := sess.Exec("UPDATE `user` SET num_repos=num_repos+1 WHERE id=?", newOwner.ID); err != nil {
+	if err := user_model.IncrUserRepoNum(ctx, newOwner.ID); err != nil {
 		return fmt.Errorf("increase new owner repository count: %w", err)
 	} else if _, err := sess.Exec("UPDATE `user` SET num_repos=num_repos-1 WHERE id=?", oldOwner.ID); err != nil {
 		return fmt.Errorf("decrease old owner repository count: %w", err)
-	}
-
-	// read after the count update locked the new owner row, see createRepositoryInDB
-	if newOwner.IsOrganization() && !repo.IsArchived {
-		if archived, err := user_model.IsUserArchived(ctx, newOwner.ID); err != nil {
-			return err
-		} else if archived && repo.IsMirror {
-			return ErrOrgArchived
-		} else if archived {
-			if err := repo_model.SetArchiveRepoState(ctx, repo, true); err != nil {
-				return fmt.Errorf("archive repo: %w", err)
-			}
-		}
 	}
 
 	if err := repo_model.WatchRepoAuto(ctx, doer, repo, true); err != nil {
@@ -485,13 +468,12 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 		return LimitReachedError{Limit: newOwner.MaxCreationLimit()}
 	}
 
-	if newOwner.IsOrganization() && newOwner.IsArchived && repo.IsMirror {
-		return ErrOrgArchived
+	if newOwner.IsArchived() {
+		return user_model.ErrOrgArchived
 	}
 
 	var isDirectTransfer bool
 	oldOwner := repo.Owner
-	wasArchived := repo.IsArchived
 
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		// Admin is always allowed to transfer || user transfer repo back to his account,
@@ -540,9 +522,6 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 	}
 
 	if isDirectTransfer {
-		if !wasArchived && repo.IsArchived {
-			AfterRepoArchived(ctx, repo)
-		}
 		notify_service.TransferRepository(ctx, doer, repo, oldOwner)
 	} else {
 		// notify users who are able to accept / reject transfer

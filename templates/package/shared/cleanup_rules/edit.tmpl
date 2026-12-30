@@ -1,7 +1,6 @@
 <h4 class="ui top attached header">{{.Title}}</h4>
 <div class="ui attached segment">
 	<form class="ui form" action="{{.Link}}" method="post">
-		<fieldset class="tw-contents"{{if $.IsOrgArchived}} disabled{{end}}>
 		<input name="id" type="hidden" value="{{.CleanupRule.ID}}">
 		<div class="field">
 			<div class="ui checkbox">
@@ -69,6 +68,5 @@
 			<button type="submit" class="ui primary button" name="action" value="save">{{ctx.Locale.Tr "add"}}</button>
 			{{end}}
 		</div>
-		</fieldset>
 	</form>
 </div>

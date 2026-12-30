@@ -129,51 +129,39 @@ func GetMirrorNames(ctx context.Context, orgID int64) ([]string, error) {
 		Asc("lower_name").Cols("name").Find(&names)
 }
 
-func CheckOrganizationArchivable(ctx context.Context, orgID int64) error {
-	mirrors, err := GetMirrorNames(ctx, orgID)
-	if err != nil || len(mirrors) == 0 {
-		return err
-	}
-	names := strings.Join(mirrors, ", ")
-	return util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "organization has mirror repositories: %s", names), "org.settings.archive_has_mirrors", names)
-}
-
 // SetOrganizationArchived also archives the repositories, unarchiving leaves them archived like GitHub does
 func SetOrganizationArchived(ctx context.Context, org *org_model.Organization, archived bool) error {
-	if org.IsArchived == archived {
+	if org.IsArchived() == archived {
 		return nil
 	}
+	archivedUnix := util.Iif(archived, timeutil.TimeStampNow(), 0)
 	var repos []*repo_model.Repository
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
-		// update the org row first, its lock orders this against repo creations and transfers into the org
-		if err := user_model.UpdateUserCols(ctx, &user_model.User{ID: org.ID, IsArchived: archived}, "is_archived"); err != nil {
+		// lock the org row first, so no repository can be added concurrently
+		if err := user_model.UpdateUserCols(ctx, &user_model.User{ID: org.ID, ArchivedUnix: archivedUnix}, "archived_unix"); err != nil || !archived {
 			return err
 		}
-		if !archived {
-			return nil
-		}
-		if err := CheckOrganizationArchivable(ctx, org.ID); err != nil {
+		mirrors, err := GetMirrorNames(ctx, org.ID)
+		if err != nil {
 			return err
+		} else if len(mirrors) > 0 {
+			return util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "org.settings.archive_has_mirrors", strings.Join(mirrors, ", "))
 		}
 		cond := builder.Eq{"owner_id": org.ID, "is_archived": false}
 		if err := db.GetEngine(ctx).Where(cond).Find(&repos); err != nil {
 			return err
 		}
-		_, err := db.GetEngine(ctx).Where(cond).Cols("is_archived", "archived_unix").NoAutoTime().
-			Update(&repo_model.Repository{IsArchived: true, ArchivedUnix: timeutil.TimeStampNow()})
+		_, err = db.GetEngine(ctx).Where(cond).Cols("is_archived", "archived_unix").NoAutoTime().
+			Update(&repo_model.Repository{IsArchived: true, ArchivedUnix: archivedUnix})
 		return err
 	}); err != nil {
 		return err
 	}
-	org.IsArchived = archived
+	org.ArchivedUnix = archivedUnix
 
-	if !archived {
-		audit.Record(ctx, audit_model.OrganizationUnarchive, org.AsUser())
-		return nil
-	}
-	audit.Record(ctx, audit_model.OrganizationArchive, org.AsUser())
+	audit.Record(ctx, util.Iif(archived, audit_model.OrganizationArchive, audit_model.OrganizationUnarchive), org.AsUser())
 	for _, repo := range repos {
-		repo_service.AfterRepoArchived(ctx, repo)
+		repo_service.AfterRepoArchiveChange(ctx, repo, true)
 	}
 	return nil
 }

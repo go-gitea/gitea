@@ -1,11 +1,9 @@
 <div class="runner-container">
 	<h4 class="ui top attached header">
 		{{ctx.Locale.Tr "actions.runners.groups"}} ({{ctx.Locale.Tr "admin.total" (len .RunnerGroups)}})
-		{{if not $.IsOrgArchived}}
 		<div class="ui right">
 			<button type="button" class="ui primary tiny button show-modal" data-modal="#create-runner-group-modal">{{ctx.Locale.Tr "actions.runners.groups.create"}}</button>
 		</div>
-		{{end}}
 	</h4>
 	{{if .RunnerGroups}}
 	<div class="ui attached table segment">

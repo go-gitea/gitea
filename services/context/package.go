@@ -56,7 +56,7 @@ func packageAssignment(ctx *packageAssignmentCtx, packageType packages_model.Typ
 		errCb(err)
 		return nil
 	}
-	if ctx.ContextUser.IsArchived {
+	if ctx.ContextUser.IsArchived() {
 		accessMode = min(accessMode, perm.AccessModeRead)
 	}
 

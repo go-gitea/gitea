@@ -3,9 +3,7 @@
 	<h4 class="ui top attached header">
 		{{ctx.Locale.Tr "actions.runners.runner_manage_panel"}} ({{ctx.Locale.Tr "admin.total" .Total}})
 		<div class="ui right">
-			{{if not $.IsOrgArchived}}
 			{{template "shared/actions/runner_new_dropdown" (dict "RegistrationToken" .RegistrationToken "ResetLink" (print $.Link "/reset_registration_token"))}}
-			{{end}}
 
 		</div>
 	</h4>

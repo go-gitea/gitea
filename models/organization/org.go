@@ -100,6 +100,10 @@ func (org *Organization) IsOrgMember(ctx context.Context, uid int64) (bool, erro
 	return IsOrganizationMember(ctx, org.ID, uid)
 }
 
+func (org *Organization) IsArchived() bool {
+	return org.AsUser().IsArchived()
+}
+
 // CanCreateOrgRepo returns true if given user can create repo in organization
 func (org *Organization) CanCreateOrgRepo(ctx context.Context, uid int64) (bool, error) {
 	return CanCreateOrgRepo(ctx, org.ID, uid)

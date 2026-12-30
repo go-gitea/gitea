@@ -1,5 +1,5 @@
 {{template "org/settings/layout_head" (dict "pageClass" "organization settings packages")}}
-			<div class="org-setting-content">
+			<fieldset class="org-setting-content tw-contents"{{if .IsOrgArchived}} disabled{{end}}>
 				{{template "package/shared/cleanup_rules/edit" .}}
-			</div>
+			</fieldset>
 {{template "org/settings/layout_footer" .}}

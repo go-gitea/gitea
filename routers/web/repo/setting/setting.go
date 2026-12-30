@@ -854,10 +854,8 @@ func handleSettingsPostTransfer(ctx *context.Context) {
 			ctx.JSONError(ctx.TrN(limit, "repo.form.reach_limit_of_creation_1", "repo.form.reach_limit_of_creation_n", limit))
 		} else if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.JSONError(ctx.Tr("repo.settings.transfer.blocked_user"))
-		} else if errors.Is(err, repo_service.ErrOrgArchived) {
-			ctx.JSONError(ctx.Tr("repo.settings.transfer.archived_org_mirror"))
 		} else {
-			ctx.ServerErrorAuto(err)
+			ctx.JSONErrorAuto(err)
 		}
 
 		return
@@ -972,12 +970,6 @@ func handleSettingsPostUnarchive(ctx *context.Context) {
 	}
 
 	repo := ctx.Repo.Repository
-	if ctx.Repo.Owner.IsArchived {
-		ctx.Flash.Error(ctx.Tr("repo.settings.unarchive.error_org_archived"))
-		ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
-		return
-	}
-
 	if err := repo_service.SetRepositoryArchived(ctx, repo, false); err != nil {
 		ctx.Flash.Error(ctx.Tr("repo.settings.unarchive.error"))
 		ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")

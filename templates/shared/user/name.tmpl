@@ -1,1 +1,2 @@
 <a class="text muted" href="{{.HomeLink}}">{{.DisplayNameWithFullName}}</a>{{template "shared/user/user_type_label" .}}
+{{- if .IsArchived}} <span class="ui basic tiny label">{{ctx.Locale.Tr "repo.desc.archived"}}</span>{{end}}

@@ -49,13 +49,10 @@ func Settings(ctx *context.Context) {
 	ctx.Data["RepoAdminChangeTeamAccess"] = ctx.Org.Organization.RepoAdminChangeTeamAccess
 	ctx.Data["ContextUser"] = ctx.ContextUser
 
-	if !ctx.Org.Organization.IsArchived {
-		mirrors, err := org_service.GetMirrorNames(ctx, ctx.Org.Organization.ID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		ctx.Data["OrgMirrors"] = mirrors
+	var err error
+	if ctx.Data["OrgMirrors"], err = org_service.GetMirrorNames(ctx, ctx.Org.Organization.ID); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
 
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
@@ -242,6 +239,10 @@ func SettingsRenamePost(ctx *context.Context) {
 }
 
 func SettingsArchivePost(ctx *context.Context) {
+	if ctx.Org.Organization.Name != ctx.FormString("org_name") {
+		ctx.JSONError(ctx.Tr("form.enterred_invalid_org_name"))
+		return
+	}
 	if err := org_service.SetOrganizationArchived(ctx, ctx.Org.Organization, ctx.FormBool("archive")); err != nil {
 		ctx.JSONErrorAuto(err)
 		return

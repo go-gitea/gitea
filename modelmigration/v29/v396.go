@@ -7,13 +7,14 @@ import (
 	"context"
 
 	"gitea.dev/modelmigration/base"
+	"gitea.dev/modules/timeutil"
 
 	"xorm.io/xorm"
 )
 
-func AddIsArchivedToUser(_ctx context.Context, x base.EngineMigration) error {
+func AddArchivedUnixToUser(_ctx context.Context, x base.EngineMigration) error {
 	type User struct {
-		IsArchived bool `xorm:"NOT NULL DEFAULT false"`
+		ArchivedUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	}
 	_, err := x.SyncWithOptions(xorm.SyncOptions{
 		IgnoreConstrains:  true,

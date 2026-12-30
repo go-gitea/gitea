@@ -34008,6 +34008,12 @@
           "type": "boolean",
           "x-go-name": "Archived"
         },
+        "archived_at": {
+          "description": "The date and time when the organization was archived",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ArchivedAt"
+        },
         "avatar_url": {
           "description": "The URL of the organization's avatar",
           "type": "string",

@@ -3,6 +3,8 @@
 
 package structs
 
+import "time"
+
 // Organization represents an organization
 type Organization struct {
 	// The unique identifier of the organization
@@ -27,6 +29,9 @@ type Organization struct {
 	RepoAdminChangeTeamAccess bool `json:"repo_admin_change_team_access"`
 	// Whether the organization is archived
 	Archived bool `json:"archived"`
+	// The date and time when the organization was archived
+	// swagger:strfmt date-time
+	ArchivedAt *time.Time `json:"archived_at"`
 	// username of the organization
 	// deprecated
 	UserName string `json:"username"`

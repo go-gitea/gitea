@@ -1,9 +1,9 @@
 {{template "org/settings/layout_head" (dict "pageClass" "organization settings options")}}
-			<div class="org-setting-content">
+			<fieldset class="org-setting-content tw-contents"{{if .IsOrgArchived}} disabled{{end}}>
 				<h4 class="ui top attached header">
 					{{ctx.Locale.Tr "settings.applications"}}
 				</h4>
 
 				{{template "user/settings/applications_oauth2_list" .}}
-			</div>
+			</fieldset>
 {{template "org/settings/layout_footer" .}}

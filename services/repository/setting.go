@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
@@ -67,32 +68,32 @@ func UpdateRepositoryUnits(ctx context.Context, repo *repo_model.Repository, uni
 
 // SetRepositoryArchived archives or unarchives a repository
 func SetRepositoryArchived(ctx context.Context, repo *repo_model.Repository, archived bool) error {
+	if err := repo.LoadOwner(ctx); err != nil {
+		return err
+	}
+	if !archived && repo.Owner.IsArchived() {
+		return user_model.ErrOrgArchived
+	}
 	if err := repo_model.SetArchiveRepoState(ctx, repo, archived); err != nil {
 		log.Error("Failed to %s repository %s: %v", util.Iif(archived, "archive", "unarchive"), repo.FullName(), err)
 		return err
 	}
 
-	if archived {
-		AfterRepoArchived(ctx, repo)
-		return nil
-	}
+	AfterRepoArchiveChange(ctx, repo, archived)
+	return nil
+}
 
-	if repo.UnitEnabled(ctx, unit.TypeActions) {
+func AfterRepoArchiveChange(ctx context.Context, repo *repo_model.Repository, archived bool) {
+	if archived {
+		if err := actions_service.CleanRepoScheduleTasks(ctx, repo); err != nil {
+			log.Error("CleanRepoScheduleTasks for archived repo %s: %v", repo.FullName(), err)
+		}
+	} else if repo.UnitEnabled(ctx, unit.TypeActions) {
 		if err := actions_service.DetectAndHandleSchedules(ctx, repo); err != nil {
 			log.Error("DetectAndHandleSchedules for un-archived repo %s: %v", repo.FullName(), err)
 		}
 	}
-	audit.Record(ctx, audit_model.RepositoryUnarchive, repo)
-	log.Trace("Repository was un-archived: %s", repo.FullName())
-	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-	return nil
-}
-
-func AfterRepoArchived(ctx context.Context, repo *repo_model.Repository) {
-	if err := actions_service.CleanRepoScheduleTasks(ctx, repo); err != nil {
-		log.Error("CleanRepoScheduleTasks for archived repo %s: %v", repo.FullName(), err)
-	}
-	audit.Record(ctx, audit_model.RepositoryArchive, repo)
-	log.Trace("Repository was archived: %s", repo.FullName())
+	audit.Record(ctx, util.Iif(archived, audit_model.RepositoryArchive, audit_model.RepositoryUnarchive), repo)
+	log.Trace("Repository was %s: %s", util.Iif(archived, "archived", "un-archived"), repo.FullName())
 	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
 }

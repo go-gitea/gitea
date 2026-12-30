@@ -4,7 +4,6 @@
 package org
 
 import (
-	"slices"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/builder"
 )
 
 func TestMain(m *testing.M) {
@@ -87,35 +87,28 @@ func TestOrg(t *testing.T) {
 func TestSetOrganizationArchived(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
-
 	org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
-	_, err := db.GetEngine(ctx).ID(32).Cols("is_archived", "archived_unix").
-		Update(&repo_model.Repository{IsArchived: true, ArchivedUnix: 1})
-	require.NoError(t, err)
+	archivedRepos := builder.Eq{"owner_id": 3, "is_archived": true}
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{ID: 32, IsArchived: true, ArchivedUnix: 1}, "is_archived", "archived_unix"))
 
-	err = SetOrganizationArchived(ctx, org, true)
-	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
-	assert.EqualError(t, err, "organization has mirror repositories: repo5")
-	assert.False(t, unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3}).IsArchived)
-	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3}).IsArchived)
+	assert.ErrorIs(t, SetOrganizationArchived(ctx, org, true), util.ErrUnprocessableContent)
+	unittest.AssertCountByCond(t, "repository", archivedRepos, 1)
 
-	_, err = db.GetEngine(ctx).ID(5).Cols("is_mirror").Update(&repo_model.Repository{IsMirror: false})
-	require.NoError(t, err)
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{ID: 5}, "is_mirror"))
 	require.NoError(t, SetOrganizationArchived(ctx, org, true))
-	assert.True(t, unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3}).IsArchived)
-	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3}).IsArchived)
-	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 5}).IsArchived)
-	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32, ArchivedUnix: 1}).IsArchived)
+	org = unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
+	assert.True(t, org.IsArchived())
+	unittest.AssertCountByCond(t, "repository", archivedRepos, 3)
+	unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32, ArchivedUnix: 1})
 
-	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
-	_, err = repo_service.CreateRepositoryDirectly(ctx, doer, org.AsUser(), repo_service.CreateRepoOptions{Name: "new-repo"}, false)
-	assert.ErrorIs(t, err, repo_service.ErrOrgArchived)
-	orgs, err := organization.GetOrgsCanCreateRepoByUserID(ctx, 2)
+	admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	_, err := repo_service.CreateRepositoryDirectly(ctx, admin, org.AsUser(), repo_service.CreateRepoOptions{Name: "new-repo"}, false)
+	assert.ErrorIs(t, err, user_model.ErrOrgArchived)
+	canCreate, err := org.CanCreateOrgRepo(ctx, 2)
 	require.NoError(t, err)
-	assert.False(t, slices.ContainsFunc(orgs, func(candidate *organization.Organization) bool { return candidate.ID == 3 }))
+	assert.False(t, canCreate)
 
 	require.NoError(t, SetOrganizationArchived(ctx, org, false))
-	assert.False(t, unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3}).IsArchived)
-	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3}).IsArchived)
-	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32, ArchivedUnix: 1}).IsArchived)
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3}).IsArchived())
+	unittest.AssertCountByCond(t, "repository", archivedRepos, 3)
 }

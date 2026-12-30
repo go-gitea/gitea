@@ -72,7 +72,7 @@ func (s *Service) Register(
 	if ownerID > 0 {
 		if owner, err := user_model.GetUserByID(ctx, ownerID); err != nil {
 			return nil, errors.New("owner of the token not found")
-		} else if owner.IsArchived {
+		} else if owner.IsArchived() {
 			return nil, errors.New("owner of the token is archived")
 		}
 	}

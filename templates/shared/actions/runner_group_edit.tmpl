@@ -1,15 +1,12 @@
 <div class="runner-container">
 	<h4 class="ui top attached header">
 		{{ctx.Locale.Tr "actions.runners.groups.edit"}} {{.RunnerGroup.Name}}
-		{{if not $.IsOrgArchived}}
 		<div class="ui right">
 			{{template "shared/actions/runner_new_dropdown" (dict "RegistrationToken" .RegistrationToken "ResetLink" (print .Link "/reset_registration_token"))}}
 		</div>
-		{{end}}
 	</h4>
 	<div class="ui attached segment">
 		<form class="ui form form-fetch-action" method="post" data-global-init="initRunnerGroupForm">
-			<fieldset class="tw-contents"{{if $.IsOrgArchived}} disabled{{end}}>
 			<div class="field">
 				<label>{{ctx.Locale.Tr "actions.runners"}}</label>
 				<input type="hidden" name="old_runners" value="{{SliceUtils.JoinInt64 .RunnerGroupMemberIDs}}">
@@ -57,7 +54,6 @@
 					{{ctx.Locale.Tr "actions.runners.groups.delete"}}
 				</button>
 			</div>
-			</fieldset>
 		</form>
 	</div>
 

@@ -7,15 +7,16 @@ import (
 	"context"
 
 	"gitea.dev/models/db"
-
-	"xorm.io/builder"
+	"gitea.dev/modules/util"
 )
 
-func IncrUserRepoNumUnlessArchived(ctx context.Context, userID int64) (bool, error) {
-	affected, err := db.GetEngine(ctx).Incr("num_repos").Where(builder.Eq{"id": userID, "is_archived": false}).Update(new(User))
-	return affected > 0, err
-}
+var ErrOrgArchived = util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrPermissionDenied, "organization is archived"), "org.is_archived")
 
-func IsUserArchived(ctx context.Context, userID int64) (bool, error) {
-	return db.Exist[User](ctx, builder.Eq{"id": userID, "is_archived": true})
+// IncrUserRepoNum checks the archived state in the update itself, so a concurrent archiving can't be missed
+func IncrUserRepoNum(ctx context.Context, userID int64) error {
+	updated, err := db.GetEngine(ctx).Incr("num_repos").Where("id = ? AND archived_unix = 0", userID).Update(new(User))
+	if err == nil && updated == 0 {
+		return ErrOrgArchived
+	}
+	return err
 }

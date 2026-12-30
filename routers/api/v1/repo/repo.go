@@ -397,7 +397,7 @@ func Generate(ctx *context.APIContext) {
 			db.IsErrNamePatternNotAllowed(err) {
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 		} else {
-			ctx.APIErrorAuto(err)
+			ctx.APIErrorInternal(err)
 		}
 		return
 	}
@@ -957,11 +957,6 @@ func updateRepoArchivedState(ctx *context.APIContext, opts api.EditRepoOption) e
 		}
 		if *opts.Archived == repo.IsArchived {
 			return nil
-		}
-		if !*opts.Archived && ctx.Repo.Owner.IsArchived {
-			err := errors.New("repo belongs to an archived organization, cannot un-archive")
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-			return err
 		}
 		if err := repo_service.SetRepositoryArchived(ctx, repo, *opts.Archived); err != nil {
 			ctx.APIErrorInternal(err)
