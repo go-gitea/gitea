@@ -507,6 +507,18 @@ func DecrRepoIssueNumbers(ctx context.Context, repoID int64, isPull, includeTota
 	return err
 }
 
+// DecrLabelIssueNumbers decrements the issue numbers of the labels assigned to an issue.
+func DecrLabelIssueNumbers(ctx context.Context, issueID int64, includeClosed bool) error {
+	dbSession := db.GetEngine(ctx).Decr("num_issues")
+	if includeClosed {
+		dbSession = dbSession.Decr("num_closed_issues")
+	}
+	_, err := dbSession.In("id", builder.Select("label_id").From("issue_label").Where(builder.Eq{"issue_id": issueID})).
+		NoAutoCondition().NoAutoTime().
+		Update(new(Label))
+	return err
+}
+
 // UpdateIssueMentions updates issue-user relations for mentioned users.
 func UpdateIssueMentions(ctx context.Context, issueID int64, mentions []*user_model.User) error {
 	if len(mentions) == 0 {

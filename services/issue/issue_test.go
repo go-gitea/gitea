@@ -162,4 +162,18 @@ func TestIssue_DeleteIssue(t *testing.T) {
 	left, err = issues_model.IssueNoDependenciesLeft(t.Context(), issue1)
 	assert.NoError(t, err)
 	assert.True(t, left)
+
+	// check label counters, for repository and organization labels
+	label1 := unittest.AssertExistsAndLoadBean(t, &issues_model.Label{ID: 1})
+	assert.Equal(t, 1, label1.NumIssues)
+	label4 := unittest.AssertExistsAndLoadBean(t, &issues_model.Label{ID: 4})
+	assert.Equal(t, 0, label4.NumIssues)
+
+	closedIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 5})
+	assert.True(t, closedIssue.IsClosed)
+	_, err = deleteIssue(t.Context(), closedIssue)
+	assert.NoError(t, err)
+	label2 := unittest.AssertExistsAndLoadBean(t, &issues_model.Label{ID: 2})
+	assert.Equal(t, 0, label2.NumIssues)
+	assert.Equal(t, 0, label2.NumClosedIssues)
 }
