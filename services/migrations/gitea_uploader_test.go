@@ -234,6 +234,39 @@ func TestGiteaUploadRemapLocalUser(t *testing.T) {
 		assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeDeleteBranch, OldRef: "feature"}).Content)
 		assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeDeleteBranch, OldRef: strings.Repeat("a", 255)}).Content)
 	})
+
+	t.Run("RestoreCloseReasons", func(t *testing.T) {
+		ctx := t.Context()
+		dumper, err := NewRepositoryDumper(ctx, t.TempDir(), doer.Name, repoName, base.MigrateOptions{})
+		require.NoError(t, err)
+		defer dumper.Close()
+		require.NoError(t, dumper.CreateIssues(ctx,
+			&base.Issue{Number: 101, State: "closed", StateReason: "duplicate", DuplicateOf: 102},
+			&base.Issue{Number: 102, State: "closed", StateReason: "reopened"},
+		))
+		require.NoError(t, dumper.CreateComments(ctx, &base.Comment{IssueIndex: 101, CommentType: "close", StateReason: "not_planned"}))
+
+		restorer := &RepositoryRestorer{baseDir: dumper.baseDir}
+		issues, _, err := restorer.GetIssues(ctx, 1, 2)
+		require.NoError(t, err)
+		require.Len(t, issues, 2)
+		comments, _, err := restorer.GetComments(ctx, issues[0])
+		require.NoError(t, err)
+
+		uploader := NewGiteaLocalUploader(ctx, doer, doer.Name, repoName)
+		uploader.repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		require.NoError(t, uploader.CreateIssues(ctx, issues[0]))
+		require.NoError(t, uploader.CreateComments(ctx, comments...))
+		require.NoError(t, uploader.CreateIssues(ctx, issues[1]))
+		require.NoError(t, uploader.Finish(ctx))
+
+		duplicate := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: uploader.repo.ID, Index: 101})
+		assert.Equal(t, structs.IssueStateReasonDuplicate, duplicate.StateReason)
+		assert.Equal(t, uploader.issues[102].ID, duplicate.DuplicateIssueID)
+		assert.Equal(t, structs.IssueStateReasonCompleted, uploader.issues[102].EffectiveStateReason())
+		closeEvent := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: duplicate.ID, Type: issues_model.CommentTypeClose})
+		assert.Equal(t, structs.IssueStateReasonNotPlanned, closeEvent.CloseReason())
+	})
 }
 
 func TestGiteaUploadRemapExternalUser(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
 
 // CommentList defines a list of comments
@@ -242,7 +243,8 @@ func (comments CommentList) getDependentIssueIDs() []int64 {
 	})
 }
 
-func (comments CommentList) loadDependentIssues(ctx context.Context) error {
+// LoadDependentIssues loads the issues and their repositories
+func (comments CommentList) LoadDependentIssues(ctx context.Context) error {
 	if len(comments) == 0 {
 		return nil
 	}
@@ -266,14 +268,10 @@ func (comments CommentList) loadDependentIssues(ctx context.Context) error {
 	for _, comment := range comments {
 		if comment.DependentIssue == nil {
 			comment.DependentIssue = issues[comment.DependentIssueID]
-			if comment.DependentIssue != nil {
-				if err := comment.DependentIssue.LoadRepo(ctx); err != nil {
-					return err
-				}
-			}
 		}
 	}
-	return nil
+	_, err = IssueList(util.ValuesOfMap(issues)).LoadRepositories(ctx)
+	return err
 }
 
 // getAttachmentCommentIDs only return the comment ids which possibly has attachments
@@ -473,5 +471,5 @@ func (comments CommentList) LoadAttributes(ctx context.Context) (err error) {
 		return err
 	}
 
-	return comments.loadDependentIssues(ctx)
+	return comments.LoadDependentIssues(ctx)
 }

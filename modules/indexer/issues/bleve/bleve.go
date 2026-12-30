@@ -29,7 +29,7 @@ const (
 	issueIndexerAnalyzer      = "issueIndexer"
 	issuePhraseQueryAnalyzer  = "issuePhraseQuery"
 	issueIndexerDocType       = "issueIndexerDocType"
-	issueIndexerLatestVersion = 9
+	issueIndexerLatestVersion = 10
 )
 
 const unicodeNormalizeName = "unicodeNormalize"
@@ -73,6 +73,10 @@ func generateIssueIndexMapping() (mapping.IndexMapping, error) {
 	numberFieldMapping.Store = false
 	numberFieldMapping.IncludeInAll = false
 
+	keywordFieldMapping := bleve.NewKeywordFieldMapping()
+	keywordFieldMapping.Store = false
+	keywordFieldMapping.IncludeInAll = false
+
 	docMapping.AddFieldMappingsAt("is_public", boolFieldMapping)
 
 	docMapping.AddFieldMappingsAt("title", textFieldMapping)
@@ -82,6 +86,7 @@ func generateIssueIndexMapping() (mapping.IndexMapping, error) {
 	docMapping.AddFieldMappingsAt("is_pull", boolFieldMapping)
 	docMapping.AddFieldMappingsAt("is_closed", boolFieldMapping)
 	docMapping.AddFieldMappingsAt("is_archived", boolFieldMapping)
+	docMapping.AddFieldMappingsAt("state_reason", keywordFieldMapping)
 	docMapping.AddFieldMappingsAt("label_ids", numberFieldMapping)
 	docMapping.AddFieldMappingsAt("no_label", boolFieldMapping)
 	docMapping.AddFieldMappingsAt("milestone_id", numberFieldMapping)
@@ -224,6 +229,9 @@ func (b *Indexer) Search(ctx context.Context, options *internal.SearchOptions) (
 	}
 	if options.IsArchived.Has() {
 		queries = append(queries, inner_bleve.BoolFieldQuery(options.IsArchived.Value(), "is_archived"))
+	}
+	if options.StateReason != "" {
+		queries = append(queries, &query.TermQuery{FieldVal: "state_reason", Term: string(options.StateReason)})
 	}
 
 	if options.NoLabelOnly {

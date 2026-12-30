@@ -19,6 +19,7 @@ import (
 	"gitea.dev/modules/public"
 	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/templates"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/web/middleware"
 	"gitea.dev/services/webtheme"
@@ -54,6 +55,11 @@ func (c TemplateContext) Err() error {
 
 func (c TemplateContext) Value(key any) any {
 	return c.parentContext().Value(key)
+}
+
+// RenderToHTML renders a sub-template to a value, e.g. for the argument of a translation
+func (c TemplateContext) RenderToHTML(name templates.TplName, data any) (template.HTML, error) {
+	return GetWebContext(c).RenderToHTML(name, data)
 }
 
 func (c TemplateContext) CurrentWebTheme() *webtheme.ThemeMetaInfo {

@@ -116,16 +116,20 @@
   opacity: var(--opacity-disabled);
 }
 
-.merge-box-menu .item > .svg {
+.split-button-menu .item > .svg {
   align-self: flex-start;
   margin-top: 2px;
 }
 
-.merge-box-menu .item[aria-checked="false"] > .svg {
+.split-button-menu .item[aria-checked="false"] > .svg:first-child {
   visibility: hidden;
 }
 
-.merge-box-menu .item small {
+.split-button-menu .item > div {
+  flex: 1;
+}
+
+.split-button-menu .item small {
   display: block;
   margin-top: 4px;
   font-size: 12px;

@@ -93,4 +93,7 @@ type TimelineComment struct {
 	ResolveDoer *User `json:"resolve_doer"`
 
 	DependentIssue *Issue `json:"dependent_issue"`
+
+	// Why the issue was closed or reopened by this event, null when it was closed as completed
+	StateReason *IssueStateReason `json:"state_reason"`
 }

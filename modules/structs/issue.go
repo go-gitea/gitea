@@ -27,6 +27,22 @@ const (
 	StateClosed StateType = "closed"
 )
 
+// IssueStateReason is the reason for the current state of an issue
+//
+// swagger:enum IssueStateReason
+type IssueStateReason string
+
+const (
+	IssueStateReasonCompleted  IssueStateReason = "completed"
+	IssueStateReasonNotPlanned IssueStateReason = "not_planned"
+	IssueStateReasonDuplicate  IssueStateReason = "duplicate"
+	IssueStateReasonReopened   IssueStateReason = "reopened"
+)
+
+func (reason IssueStateReason) IsValid() bool {
+	return slices.Contains([]IssueStateReason{IssueStateReasonCompleted, IssueStateReasonNotPlanned, IssueStateReasonDuplicate, IssueStateReasonReopened}, reason)
+}
+
 // StateAll is a query parameter filter value, not a valid object state.
 const StateAll = "all"
 
@@ -68,6 +84,8 @@ type Issue struct {
 	State     StateType `json:"state"`
 	IsLocked  bool      `json:"is_locked"`
 	Comments  int       `json:"comments"`
+	// null for pull requests and for issues that were never closed
+	StateReason *IssueStateReason `json:"state_reason"`
 	// swagger:strfmt date-time
 	Created time.Time `json:"created_at"`
 	// swagger:strfmt date-time
@@ -119,6 +137,10 @@ type EditIssueOption struct {
 	// list of project ids to set (replaces existing projects)
 	Projects *[]int64 `json:"projects"`
 	State    *string  `json:"state"`
+	// The reason for the state change, ignored unless `state` is given. Closing without a reason means `completed`.
+	StateReason IssueStateReason `json:"state_reason"`
+	// ID of the issue that this issue duplicates, only used when closing with `state_reason` `duplicate`
+	DuplicateIssueID int64 `json:"duplicate_issue_id"`
 	// Deadline is the updated due date for the issue, use null or empty string to remove the deadline
 	// swagger:strfmt date-time
 	Deadline       optional.Option[*string] `json:"due_date,omitzero"`

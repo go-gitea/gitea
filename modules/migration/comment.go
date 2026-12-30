@@ -16,6 +16,7 @@ type Comment struct {
 	IssueIndex  int64 `yaml:"issue_index"`
 	Index       int64
 	CommentType string `yaml:"comment_type"` // see `commentStrings` in models/issues/comment.go
+	StateReason string `yaml:"state_reason,omitempty" json:"state_reason,omitempty"`
 	PosterID    int64  `yaml:"poster_id"`
 	PosterName  string `yaml:"poster_name"`
 	PosterEmail string `yaml:"poster_email"`

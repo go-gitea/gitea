@@ -125,6 +125,9 @@ const (
 
 	CommentTypePRAddedToMergeQueue
 	CommentTypePRRemovedFromMergeQueue
+
+	CommentTypeMarkedAsDuplicate   // 41 another issue was closed as a duplicate of this one
+	CommentTypeUnmarkedAsDuplicate // 42
 )
 
 var commentStrings = []string{
@@ -169,6 +172,8 @@ var commentStrings = []string{
 	"change_time_estimate",
 	"added_to_merge_queue",
 	"removed_from_merge_queue",
+	"marked_as_duplicate",
+	"unmarked_as_duplicate",
 }
 
 func (t CommentType) String() string {
@@ -269,6 +274,9 @@ type CommentMetaData struct {
 	CodeBeforeChange *CodeLines `json:"code_before_change,omitempty"` // the last lines before one of them changed
 
 	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
+
+	StateReason      structs.IssueStateReason `json:"state_reason,omitempty"` // for CommentTypeClose, empty means completed
+	DuplicateIssueID int64                    `json:"duplicate_issue_id,omitempty"`
 }
 
 // CodeLines are the signed first and last line of a code comment in the file content of a commit
@@ -339,6 +347,7 @@ type Comment struct {
 
 	DependentIssueID int64  `xorm:"index"` // This is used by issue_service.deleteIssue
 	DependentIssue   *Issue `xorm:"-"`
+	DuplicateIssue   *Issue `xorm:"-"` // for CommentTypeClose, nil if the viewer cannot read it
 
 	Line     int64  // - previous line / + proposed line
 	TreePath string `xorm:"VARCHAR(4000)"` // SQLServer only supports up to 4000
@@ -753,6 +762,14 @@ func (c *Comment) IsResolved() bool {
 	return c.ResolveDoerID != 0 && c.Type == CommentTypeCode
 }
 
+// CloseReason returns the reason of a CommentTypeClose event
+func (c *Comment) CloseReason() structs.IssueStateReason {
+	if c.CommentMetaData == nil {
+		return structs.IssueStateReasonCompleted
+	}
+	return util.IfZero(c.CommentMetaData.StateReason, structs.IssueStateReasonCompleted)
+}
+
 // LoadDepIssueDetails loads Dependent Issue Details
 func (c *Comment) LoadDepIssueDetails(ctx context.Context) (err error) {
 	if c.DependentIssueID <= 0 || c.DependentIssue != nil {
@@ -938,6 +955,9 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 	meta.CodeOriginal = opts.CodeOriginal
 	meta.CodeBeforeChange = opts.CodeBeforeChange
 	meta.MergeFailureMessage = opts.MergeFailureMessage
+	if opts.Type == CommentTypeClose && opts.Issue.StateReason != structs.IssueStateReasonCompleted {
+		meta.StateReason, meta.DuplicateIssueID = opts.Issue.StateReason, opts.Issue.DuplicateIssueID
+	}
 	if meta == (CommentMetaData{}) {
 		return nil
 	}

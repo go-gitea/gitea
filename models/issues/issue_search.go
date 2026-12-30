@@ -17,6 +17,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
@@ -39,6 +40,7 @@ type IssuesOptions struct { //nolint:revive // export stutter
 	MilestoneIDs       []int64
 	ProjectIDs         []int64
 	IsClosed           optional.Option[bool]
+	StateReason        api.IssueStateReason
 	IsPull             optional.Option[bool]
 	LabelIDs           []int64
 	IncludedLabelNames []string
@@ -72,6 +74,9 @@ func (o *IssuesOptions) Copy(edit ...func(options *IssuesOptions)) *IssuesOption
 // applySorts sort an issues-related session based on the provided
 // sortType string
 func applySorts(sess db.Session, sortType string, priorityRepoID int64) {
+	if priorityRepoID != 0 {
+		sess.OrderBy("CASE WHEN issue.repo_id = ? THEN 1 ELSE 2 END ASC", priorityRepoID)
+	}
 	// Since this sortType is dynamically created, it has to be treated specially.
 	if after, ok := strings.CutPrefix(sortType, ScopeSortPrefix); ok {
 		scope := after
@@ -114,12 +119,6 @@ func applySorts(sess db.Session, sortType string, priorityRepoID int64) {
 				"WHEN milestone.deadline_unix = 0 OR milestone.deadline_unix IS NULL THEN issue.deadline_unix " +
 				"WHEN milestone.deadline_unix < issue.deadline_unix OR issue.deadline_unix = 0 THEN milestone.deadline_unix " +
 				"ELSE issue.deadline_unix END DESC").
-			Desc("issue.created_unix").
-			Desc("issue.id")
-	case "priorityrepo":
-		sess.OrderBy("CASE "+
-			"WHEN issue.repo_id = ? THEN 1 "+
-			"ELSE 2 END ASC", priorityRepoID).
 			Desc("issue.created_unix").
 			Desc("issue.id")
 	case "project-column-sorting":
@@ -236,6 +235,14 @@ func ReadableUnitRepoCond(doer *user_model.User, repoOpts repo_model.SearchRepoO
 	return builder.In("issue.repo_id", builder.Select("id").From("repository").Where(cond))
 }
 
+func applyStateReasonCondition(sess db.Session, reason api.IssueStateReason) {
+	if reason == api.IssueStateReasonCompleted {
+		sess.And(builder.Eq{"issue.is_closed": true, "issue.is_pull": false}).In("issue.state_reason", "", reason)
+	} else if reason != "" {
+		sess.And("issue.state_reason=?", reason)
+	}
+}
+
 func applyConditions(sess db.Session, opts *IssuesOptions) {
 	if len(opts.IssueIDs) > 0 {
 		sess.In("issue.id", opts.IssueIDs)
@@ -246,6 +253,7 @@ func applyConditions(sess db.Session, opts *IssuesOptions) {
 	if opts.IsClosed.Has() {
 		sess.And("issue.is_closed=?", opts.IsClosed.Value())
 	}
+	applyStateReasonCondition(sess, opts.StateReason)
 
 	applyAssigneeCondition(sess, opts.AssigneeID)
 	applyPosterCondition(sess, opts.PosterID)

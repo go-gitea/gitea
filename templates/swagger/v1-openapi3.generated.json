@@ -6314,6 +6314,12 @@
             "type": "string",
             "x-go-name": "Deadline"
           },
+          "duplicate_issue_id": {
+            "description": "ID of the issue that this issue duplicates, only used when closing with `state_reason` `duplicate`",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "DuplicateIssueID"
+          },
           "milestone": {
             "format": "int64",
             "type": "integer",
@@ -6335,6 +6341,14 @@
           "state": {
             "type": "string",
             "x-go-name": "State"
+          },
+          "state_reason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueStateReason"
+              }
+            ],
+            "description": "The reason for the state change, ignored unless `state` is given. Closing without a reason means `completed`."
           },
           "title": {
             "type": "string",
@@ -8117,6 +8131,14 @@
           "state": {
             "$ref": "#/components/schemas/StateType"
           },
+          "state_reason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueStateReason"
+              }
+            ],
+            "description": "null for pull requests and for issues that were never closed"
+          },
           "time_estimate": {
             "format": "int64",
             "type": "integer",
@@ -8297,6 +8319,15 @@
         },
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
+      },
+      "IssueStateReason": {
+        "enum": [
+          "completed",
+          "not_planned",
+          "duplicate",
+          "reopened"
+        ],
+        "type": "string"
       },
       "IssueTemplate": {
         "description": "IssueTemplate represents an issue template for a repository",
@@ -11552,6 +11583,14 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "ReviewID"
+          },
+          "state_reason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueStateReason"
+              }
+            ],
+            "description": "Why the issue was closed or reopened by this event, null when it was closed as completed"
           },
           "tracked_time": {
             "$ref": "#/components/schemas/TrackedTime"

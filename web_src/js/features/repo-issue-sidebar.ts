@@ -2,10 +2,15 @@ import {POST} from '../modules/fetch.ts';
 import {createElementFromHTML, queryElems, toggleElem} from '../utils/dom.ts';
 import {IssueSidebarComboList} from './repo-issue-sidebar-combolist.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
-import {html} from '../utils/html.ts';
+import {parseIssuePageInfo} from '../utils.ts';
+import {html, htmlRaw} from '../utils/html.ts';
+import {svgRaw} from '../svg.ts';
+import {getIssueIcon} from './issue.ts';
 import {initDropdown} from '../modules/dropdown.ts';
 import {showTemporaryTooltip} from '../modules/tippy.ts';
 import type {Issue} from '../types.ts';
+
+const {appSubUrl} = window.config;
 
 function initRepoIssueBranchSelector(elSidebar: HTMLElement) {
   // TODO: ISSUE-SIDEBAR-REF-SELECTOR: see "repo/issue/branch_selector_field.tmpl"
@@ -50,15 +55,27 @@ export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
   const elDropdown = elSidebar.querySelector<HTMLElement>('#new-dependency-drop-list');
   if (!elDropdown) return;
 
-  initDropdown(elDropdown, {
+  initIssueSearchDropdown(elDropdown);
+}
+
+export function initIssueSearchDropdown(elDropdown: HTMLElement) {
+  const {repoLink} = parseIssuePageInfo();
+  return initDropdown(elDropdown, {
     remote: {
       url: elDropdown.getAttribute('data-query-url')!,
-      items: (issues: Issue[]) => issues.map((issue) => createElementFromHTML(html`
-        <div class="item" data-value="${issue.id}">
-          <div class="gt-ellipsis">#${issue.number} ${issue.title}</div>
-          <div class="text small tw-break-anywhere">${issue.repository.full_name}</div>
-        </div>
-      `)),
+      items: (issues: Issue[]) => issues.map((issue) => {
+        const icon = getIssueIcon(issue);
+        const repoName = `${appSubUrl}/${issue.repository.full_name}` === repoLink ? '' : issue.repository.full_name;
+        return createElementFromHTML(html`
+          <div class="item" data-value="${issue.id}" data-reference="${repoName}#${issue.number}">
+            <div class="issue-search-result">
+              ${svgRaw(icon.name, 16, icon.class)}
+              <div class="gt-ellipsis">${issue.title}${repoName ? htmlRaw`<small>${repoName}</small>` : ''}</div>
+              <small>#${issue.number}</small>
+            </div>
+          </div>
+        `);
+      }),
     },
   });
 }

@@ -199,6 +199,8 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		IssueIDs:          nil,
 	}
 
+	ctx.Data["Keyword"] = keyword
+	keyword, statsOpts.StateReason = issue_indexer.ParseStateReasonQualifier(keyword)
 	if keyword != "" {
 		keywordMatchedIssueIDs, _, err = issue_indexer.SearchIssues(ctx, issue_indexer.ToSearchOptions(keyword, statsOpts))
 		if err != nil {
@@ -258,25 +260,14 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		// Either it did search with the keyword, and found some issues, then keywordMatchedIssueIDs is not null, it needs to use db indexer.
 		// Or the keyword is empty, it also needs to usd db indexer.
 		// In either case, no need to use keyword anymore
-		searchResult, err := db_indexer.GetIndexer().FindWithIssueOptions(ctx, &issues_model.IssuesOptions{
-			Paginator: &db.ListOptions{
+		searchResult, err := db_indexer.GetIndexer().FindWithIssueOptions(ctx, statsOpts.Copy(func(opts *issues_model.IssuesOptions) {
+			opts.Paginator = &db.ListOptions{
 				Page:     pager.Paginator.Current(),
 				PageSize: setting.UI.IssuePagingNum,
-			},
-			RepoIDs:           []int64{repo.ID},
-			AssigneeID:        assigneeID,
-			PosterID:          posterUserID,
-			MentionedID:       mentionedID,
-			ReviewRequestedID: reviewRequestedID,
-			ReviewedID:        reviewedID,
-			MilestoneIDs:      mileIDs,
-			ProjectIDs:        projectIDs,
-			IsClosed:          isShowClosed,
-			IsPull:            isPullOption,
-			LabelIDs:          preparedLabelFilter.SelectedLabelIDs,
-			SortType:          sortType,
-			IssueIDs:          keywordMatchedIssueIDs,
-		})
+			}
+			opts.IsClosed = isShowClosed
+			opts.SortType = sortType
+		}))
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -358,7 +349,6 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 	ctx.Data["ProjectIDs"] = projectIDs
 	ctx.Data["AssigneeID"] = assigneeID
 	ctx.Data["PosterUsername"] = posterUsername
-	ctx.Data["Keyword"] = keyword
 	ctx.Data["IsShowClosed"] = isShowClosed
 	switch {
 	case isShowClosed.Value():

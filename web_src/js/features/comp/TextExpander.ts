@@ -3,7 +3,7 @@ import {emojiString} from '../emoji.ts';
 import {svg} from '../../svg.ts';
 import {parseIssueHref, parseRepoOwnerPathInfo} from '../../utils.ts';
 import {createElementFromAttrs, createElementFromHTML} from '../../utils/dom.ts';
-import {getIssueColorClass, getIssueIcon} from '../issue.ts';
+import {getIssueIcon} from '../issue.ts';
 import {debounce} from '../../utils/func.ts';
 import type TextExpanderElement from '@github/text-expander-element';
 import type {TextExpanderResult} from '@github/text-expander-element';
@@ -25,9 +25,10 @@ function buildIssueSuggestions(key: string, matches: Issue[]): TextExpanderResul
   if (matches.length === 0) return {matched: false};
   const ul = createElementFromAttrs('ul', {class: 'suggestions'});
   for (const issue of matches) {
+    const icon = getIssueIcon(issue);
     const li = createElementFromAttrs(
       'li', {role: 'option', class: 'tw-flex tw-gap-2', 'data-value': `${key}${issue.number}`},
-      createElementFromHTML(svg(getIssueIcon(issue), 16, [getIssueColorClass(issue)])),
+      createElementFromHTML(svg(icon.name, 16, [icon.class])),
       createElementFromAttrs('span', null, `#${issue.number}`),
       createElementFromAttrs('span', null, issue.title),
     );

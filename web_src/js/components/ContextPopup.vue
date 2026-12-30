@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import SvgIcon from './SvgIcon.vue';
-import {getIssueColorClass, getIssueIcon} from '../features/issue.ts';
+import {getIssueIcon} from '../features/issue.ts';
 import {computed} from 'vue';
 import type {Issue} from '../types.ts';
 
@@ -32,7 +32,7 @@ const body = computed(() => {
         on {{ createdAt }}
       </div>
       <div class="flex-text-block">
-        <svg-icon :name="getIssueIcon(issue)" :class="getIssueColorClass(issue)"/>
+        <svg-icon v-bind="getIssueIcon(issue)"/>
         <a :href="issue.html_url" class="issue-title tw-font-semibold tw-break-anywhere muted">
           {{ issue.title }}
           <span class="index">#{{ issue.number }}</span>

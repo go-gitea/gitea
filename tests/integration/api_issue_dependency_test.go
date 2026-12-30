@@ -257,7 +257,7 @@ func TestIssueDependencyCrossRepoVisibility(t *testing.T) {
 	assertDependencyVisible(true)
 }
 
-func TestIssueDependencyCandidates(t *testing.T) {
+func TestIssueCandidates(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	enableRepoDependencies(t, 1)
 	assert.NoError(t, db.Insert(t.Context(), []*issues_model.IssueDependency{
@@ -273,6 +273,9 @@ func TestIssueDependencyCandidates(t *testing.T) {
 
 	assert.Equal(t, []int64{11, 19, 10, 7}, candidates("/user2/repo1/issues/1/dependency/candidates"))
 	loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1/dependency/candidates"), http.StatusNotFound)
+
+	assert.Equal(t, []int64{5, 17, 16, 15, 14, 13, 6, 10, 7, 4}, candidates("/user2/repo1/issues/1/duplicate/candidates"))
+	assert.Equal(t, []int64{17, 7}, candidates("/user2/repo1/issues/1/duplicate/candidates?q=%232"))
 
 	defer test.MockVariableValue(&setting.Service.AllowCrossRepositoryDependencies, false)()
 	defer test.MockVariableValue(&setting.UI.IssuePagingNum, 1)()

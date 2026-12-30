@@ -6,6 +6,7 @@ package repo
 import (
 	"net/http"
 	"slices"
+	"strings"
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -34,6 +35,46 @@ func getReadableDependency(ctx *context.Context, issueID int64) (*issues_model.I
 		return nil, issues_model.ErrIssueNotExist{ID: issueID}
 	}
 	return dep, nil
+}
+
+// respondIssueCandidates searches the issues offered by a dropdown of the issue page, those of the current repository come first
+func respondIssueCandidates(ctx *context.Context, opts issue_indexer.SearchOptions, excludedIDs ...int64) {
+	opts.Paginator = &db.ListOptions{PageSize: setting.UI.IssuePagingNum + len(excludedIDs)} // the indexers can't exclude issues
+	opts.Keyword = strings.TrimPrefix(ctx.FormTrim("q"), "#")                                // the dropdowns show "#42"
+	opts.SortBy = issue_indexer.SortByCreatedDesc
+	opts.PriorityRepoID = ctx.Repo.Repository.ID
+	ids, _, err := issue_indexer.SearchIssues(ctx, &opts)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ids = slices.DeleteFunc(ids, func(id int64) bool { return slices.Contains(excludedIDs, id) })
+	issues, err := common.GetSearchedIssues(ctx, ctx.Doer, ids[:min(len(ids), setting.UI.IssuePagingNum)])
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.JSON(http.StatusOK, convert.ToIssueList(ctx, ctx.Doer, issues))
+}
+
+// IssueDuplicateCandidates searches the issues that the issue can be closed as a duplicate of
+func IssueDuplicateCandidates(ctx *context.Context) {
+	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if !ctx.Repo.Permission.CanReadIssuesOrPulls(issue.IsPull) {
+		ctx.NotFound()
+		return
+	}
+	isPull := optional.Some(false)
+	repoIDs, allPublic, err := common.SearchIssuesRepoIDs(ctx, common.SearchIssuesRepoIDsOptions{Doer: ctx.Doer, IsPull: isPull})
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	respondIssueCandidates(ctx, issue_indexer.SearchOptions{RepoIDs: repoIDs, AllPublic: allPublic, IsPull: isPull}, issue.ID)
 }
 
 // IssueDependencyCandidates searches the open issues and pull requests that can be added as a dependency of the issue
@@ -69,25 +110,7 @@ func IssueDependencyCandidates(ctx *context.Context) {
 		}
 	}
 
-	ids, _, err := issue_indexer.SearchIssues(ctx, &issue_indexer.SearchOptions{
-		Paginator: &db.ListOptions{PageSize: setting.UI.IssuePagingNum + len(excludedIDs)}, // the indexers can't exclude issues
-		Keyword:   ctx.FormTrim("q"),
-		RepoIDs:   repoIDs,
-		IsPull:    isPull,
-		IsClosed:  optional.Some(false),
-		SortBy:    issue_indexer.SortByCreatedDesc,
-	})
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ids = slices.DeleteFunc(ids, func(id int64) bool { return slices.Contains(excludedIDs, id) })
-	issues, err := common.GetSearchedIssues(ctx, ctx.Doer, ids[:min(len(ids), setting.UI.IssuePagingNum)])
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.JSON(http.StatusOK, convert.ToIssueList(ctx, ctx.Doer, issues))
+	respondIssueCandidates(ctx, issue_indexer.SearchOptions{RepoIDs: repoIDs, IsPull: isPull, IsClosed: optional.Some(false)}, excludedIDs...)
 }
 
 // AddDependency adds new dependencies

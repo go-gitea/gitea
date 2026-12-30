@@ -47,6 +47,32 @@ test('edit an issue, quote-reply it with an uploaded image and close it', async 
   await expect(page.getByRole('button', {name: 'Reopen Issue'})).toBeVisible();
 });
 
+test('close an issue as duplicate and change the reason', async ({page, request}) => {
+  const repoName = `e2e-close-reason-${randomString(8)}`;
+  const owner = env.GITEA_TEST_E2E_USER;
+  await Promise.all([
+    (async () => {
+      await apiCreateRepo(request, {name: repoName, autoInit: false});
+      await apiCreateIssue(request, {owner, repo: repoName, title: 'Original'});
+      await apiCreateIssue(request, {owner, repo: repoName, title: 'Repeated'});
+    })(),
+    login(page),
+  ]);
+  await page.goto(`/${owner}/${repoName}/issues/2`);
+  const reasonMenu = page.getByRole('button', {name: 'Select close reason'});
+  await reasonMenu.click();
+  await page.getByRole('menuitemradio', {name: 'Close as duplicate'}).click();
+  await page.getByRole('option', {name: 'Original #1'}).click();
+  await page.getByRole('button', {name: 'Close as duplicate of #1'}).click();
+  await expect(page.getByRole('link', {name: 'Original #1'})).toBeVisible();
+  await page.waitForLoadState();
+
+  await reasonMenu.click();
+  await page.getByRole('menuitemradio', {name: 'Close as not planned'}).click();
+  await page.getByRole('button', {name: 'Close as not planned'}).click();
+  await expect(page.getByText('closed this issue as not planned')).toBeVisible();
+});
+
 test('emoji autocompletion in issue description', async ({page, request}) => {
   const repoName = `e2e-emoji-${randomString(8)}`;
   await Promise.all([apiCreateRepo(request, {name: repoName, autoInit: false}), login(page)]);

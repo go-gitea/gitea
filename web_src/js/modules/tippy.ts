@@ -92,6 +92,21 @@ document.addEventListener('keydown', (e: KeyboardEvent) => {
   e.preventDefault();
 });
 
+/** popup menu of the arrow button in a button group, anchored to the group */
+export function createSplitButtonMenu(trigger: Element, content: Element, opts: TippyOpts = {}): Instance {
+  return createTippy(trigger, {
+    content,
+    getReferenceClientRect: () => trigger.parentElement!.getBoundingClientRect(),
+    theme: 'menu',
+    arrow: false,
+    placement: 'bottom-end',
+    trigger: 'click',
+    interactive: true,
+    hideOnClick: true,
+    ...opts,
+  });
+}
+
 export function createTippy(target: Element, opts: TippyOpts = {}): Instance {
   // the callback functions should be destructured from opts,
   // because we should use our own wrapper functions to handle them, do not let the user override them

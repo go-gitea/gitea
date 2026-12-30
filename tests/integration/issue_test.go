@@ -503,12 +503,32 @@ func TestIssueCommentClose(t *testing.T) {
 	testIssueAddComment(t, session, issueURL, "Test comment 2", "")
 	testIssueAddComment(t, session, issueURL, "Test comment 3", "close")
 
+	form := map[string]string{"content": "Rejected comment", "status": "close", "state_reason": "unknown"}
+	session.MakeRequest(t, NewRequestWithValues(t, "POST", issueURL+"/comments", form), http.StatusUnprocessableEntity)
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Title: "Title"})
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: issue.ID, Content: "Rejected comment"})
+
+	form["state_reason"] = "duplicate"
+	form["duplicate_issue_id"] = "7"
+	session.MakeRequest(t, NewRequestWithValues(t, "POST", issueURL+"/comments", form), http.StatusOK)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID, DuplicateIssueID: 7})
+
 	// Validate that issue content has not been updated
 	req := NewRequest(t, "GET", issueURL)
 	resp := session.MakeRequest(t, req, http.StatusOK)
 	htmlDoc := NewHTMLParser(t, resp.Body)
 	val := htmlDoc.doc.Find(".comment-list .comment .render-content p").First().Text()
 	assert.Equal(t, "Description", val)
+	assert.Contains(t, htmlDoc.doc.Find("a[href='/user2/repo2/issues/2']").Text(), "issue7 user2/repo2#2")
+
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo2/issues/2"), http.StatusOK)
+	assert.Contains(t, NewHTMLParser(t, resp.Body).doc.Find(".timeline-item.event").Text(), "as a duplicate of this issue")
+
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues?state=closed&q=reason%3Aduplicate"), http.StatusOK)
+	assert.Equal(t, "Title", getIssuesSelection(t, NewHTMLParser(t, resp.Body)).Text())
+
+	resp = loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", issueURL), http.StatusOK)
+	assert.NotRegexp(t, `issue7|user2/repo2`, resp.Body.String())
 }
 
 func TestIssueCommentDelete(t *testing.T) {

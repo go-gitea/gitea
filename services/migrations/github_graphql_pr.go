@@ -29,6 +29,7 @@ func (g *GithubGraphQLDownloader) graphQLPullRequestsQuery() string {
 }
 
 type gqlRepoRef struct {
+	ID    string   `json:"id"`
 	Name  string   `json:"name"`
 	URL   string   `json:"url"`
 	Owner gqlActor `json:"owner"`

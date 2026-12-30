@@ -551,11 +551,16 @@ func Test_WebhookIssue(t *testing.T) {
 		testAPICreateWebhookForRepo(t, session, "user2", "repo1", provider.URL(), "issues")
 
 		// 2. trigger the webhook
-		testNewIssue(t, session, "user2", "repo1", "Title1", "Description1")
+		issueURL := testNewIssue(t, session, "user2", "repo1", "Title1", "Description1")
+
+		for _, reason := range []string{"completed", "not_planned", "not_planned"} {
+			form := map[string]string{"status": "close", "state_reason": reason}
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", issueURL+"/comments", form), http.StatusOK)
+		}
 
 		// 3. validate the webhook is triggered
 		assert.Equal(t, "issues", triggeredEvent)
-		assert.Len(t, payloads, 1)
+		require.Len(t, payloads, 3)
 		assert.EqualValues(t, "opened", payloads[0].Action)
 		assert.Equal(t, "repo1", payloads[0].Issue.Repo.Name)
 		assert.Equal(t, "user2/repo1", payloads[0].Issue.Repo.FullName)
@@ -563,6 +568,10 @@ func Test_WebhookIssue(t *testing.T) {
 		assert.Equal(t, "Description1", payloads[0].Issue.Body)
 		assert.Positive(t, payloads[0].Issue.Created.Unix())
 		assert.Positive(t, payloads[0].Issue.Updated.Unix())
+		for index, reason := range []api.IssueStateReason{"completed", "not_planned"} {
+			assert.Equal(t, api.HookIssueClosed, payloads[index+1].Action)
+			assert.Equal(t, &reason, payloads[index+1].Issue.StateReason)
+		}
 	})
 }
 

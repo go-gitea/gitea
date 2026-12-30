@@ -86,6 +86,10 @@ func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Iss
 		}
 	}
 
+	if reason := issue.EffectiveStateReason(); reason != "" {
+		apiIssue.StateReason = &reason
+	}
+
 	if err := issue.LoadMilestone(ctx); err != nil {
 		return &api.Issue{}
 	}

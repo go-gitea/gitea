@@ -13,6 +13,7 @@ import (
 	"gitea.dev/modules/indexer/issues/internal"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 
 	_ "gitea.dev/models"
 	_ "gitea.dev/models/actions"
@@ -48,6 +49,25 @@ func TestDBSearchIssues(t *testing.T) {
 	t.Run("search issues in project", searchIssueInProject)
 	t.Run("search issues with paginator", searchIssueWithPaginator)
 	t.Run("search issues with any assignee", searchIssueWithAnyAssignee)
+	t.Run("completed reason includes legacy issues", func(t *testing.T) {
+		require.NoError(t, issues.UpdateIssueCols(t.Context(), &issues.Issue{ID: 2, IsClosed: true}, "is_closed"))
+		require.NoError(t, issues.UpdateIssueCols(t.Context(), &issues.Issue{ID: 4, StateReason: api.IssueStateReasonCompleted}, "state_reason"))
+		ids, _, err := SearchIssues(t.Context(), &SearchOptions{Keyword: "reason:completed"})
+		require.NoError(t, err)
+		assert.Equal(t, []int64{5, 4}, ids)
+	})
+}
+
+func TestParseStateReasonQualifier(t *testing.T) {
+	for _, qualifier := range []string{`ReAsOn:"Not Planned"`, `reason:"not_planned"`, "reason:not-planned"} {
+		keyword, reason := ParseStateReasonQualifier("startup " + qualifier + " crash")
+		assert.Equal(t, "startup crash", keyword, qualifier)
+		assert.Equal(t, api.IssueStateReasonNotPlanned, reason, qualifier)
+	}
+	const literal = "myreason:completed reason:unknown"
+	keyword, reason := ParseStateReasonQualifier(literal)
+	assert.Equal(t, literal, keyword)
+	assert.Empty(t, reason)
 }
 
 func searchIssueWithKeyword(t *testing.T) {

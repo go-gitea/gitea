@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import {computed, nextTick, shallowRef, useTemplateRef, watch} from 'vue';
 import SvgIcon from './SvgIcon.vue';
-import {createTippy, getAttachedTippyInstance} from '../modules/tippy.ts';
+import {createSplitButtonMenu, getAttachedTippyInstance} from '../modules/tippy.ts';
 import {trSlots} from '../modules/i18n.ts';
 
 type MergeStyle = {
@@ -78,18 +78,7 @@ watch(mergeStyle, (val) => {
 
 watch(menuTrigger, (trigger, _oldTrigger, onCleanup) => {
   if (!trigger) return;
-  const menuTippy = createTippy(trigger, {
-    content: menuPanel.value!,
-    getReferenceClientRect: () => trigger.parentElement!.getBoundingClientRect(),
-    theme: 'menu',
-    arrow: false,
-    maxWidth: 400,
-    limitSizeToViewport: {vertical: true},
-    placement: 'bottom-start',
-    trigger: 'click',
-    interactive: true,
-    hideOnClick: true,
-  });
+  const menuTippy = createSplitButtonMenu(trigger, menuPanel.value!, {maxWidth: 400, limitSizeToViewport: {vertical: true}, placement: 'bottom-start'});
   onCleanup(() => menuTippy.destroy());
 }, {flush: 'post'});
 
@@ -158,7 +147,7 @@ async function toggleActionForm(show: boolean) {
         <span v-else>{{ mergeForm.textCmdMergeHint }}</span> <button v-if="mergeForm.textCmdInstructions" type="button" class="interact-link show-modal" data-modal="#pull-merge-cmd-modal">{{ mergeForm.textCmdInstructions }}</button>
       </span>
     </div>
-    <div v-if="mergeForm.mergeStyles.length > 1" ref="menuPanel" class="tippy-target merge-box-menu" @click="hideMenu">
+    <div v-if="mergeForm.mergeStyles.length > 1" ref="menuPanel" class="tippy-target split-button-menu" @click="hideMenu">
       <button v-for="msd in mergeForm.mergeStyles" :key="msd.name" type="button" class="item" role="menuitemradio" :aria-checked="msd.name === mergeStyle" @click="mergeStyle = msd.name">
         <svg-icon name="octicon-check"/>
         <div><strong>{{ msd.textDoMerge }}</strong><small>{{ msd.textDescription }}</small></div>

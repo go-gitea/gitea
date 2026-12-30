@@ -1,5 +1,5 @@
 import {errorMessage} from '../modules/errors.ts';
-import {createTippy} from '../modules/tippy.ts';
+import {createSplitButtonMenu, createTippy} from '../modules/tippy.ts';
 import {
   addDelegatedEventListener,
   createElementFromAttrs,
@@ -14,12 +14,14 @@ import {POST} from '../modules/fetch.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import {initDropdown} from '../modules/dropdown.ts';
 import type {RepoSearchResponse} from './comp/SearchRepoBox.ts';
-import {showModal} from '../modules/modal.ts';
+import {hideModal, showModal} from '../modules/modal.ts';
 import {ignoreAreYouSure} from '../modules/are-you-sure.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
+import {trString} from '../modules/i18n.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
 import {initCommentEditor} from './repo-code-suggestion.ts';
+import {initIssueSearchDropdown} from './repo-issue-sidebar.ts';
 
 const {appSubUrl} = window.config;
 
@@ -373,6 +375,45 @@ export function initRepoIssueTitleEdit() {
   });
 }
 
+function initIssueStatusMenu(form: HTMLElement, statusButton: HTMLButtonElement, onStatusChange: () => void) {
+  const trigger = form.querySelector('#status-menu-button');
+  if (!trigger) return;
+  const menu = form.querySelector('#status-menu')!;
+  const modal = form.querySelector<HTMLDialogElement>('#duplicate-issue-modal')!;
+  const dropdown = initIssueSearchDropdown(modal.querySelector('.ui.dropdown')!);
+
+  const popup = createSplitButtonMenu(trigger, menu);
+  const choose = (item: HTMLButtonElement, duplicateId = '', duplicateText?: string) => {
+    menu.querySelector('[aria-checked="true"]')?.setAttribute('aria-checked', 'false');
+    item.setAttribute('aria-checked', 'true');
+    statusButton.value = item.value ? 'close' : 'reopen';
+    form.querySelector<HTMLInputElement>('[name="state_reason"]')!.value = item.value;
+    form.querySelector<HTMLInputElement>('[name="duplicate_issue_id"]')!.value = duplicateId;
+    statusButton.querySelector('.status-button-icon')!.replaceWith(item.querySelector('.status-button-icon')!.cloneNode(true));
+    statusButton.setAttribute('data-status', duplicateText ?? item.getAttribute('data-status')!);
+    statusButton.setAttribute('data-status-and-comment', duplicateText ?? item.getAttribute('data-status-and-comment')!);
+    onStatusChange();
+  };
+  addDelegatedEventListener(menu, 'click', 'button', (item: HTMLButtonElement) => {
+    popup.hide();
+    if (item.value === 'duplicate') {
+      showModal(modal, {
+        onApprove: () => choose(item),
+        onShow: () => dropdown.show(),
+        onHidden: () => dropdown.setValue(''),
+      });
+    } else {
+      choose(item);
+    }
+  });
+  dropdown.input!.addEventListener('change', () => {
+    const id = dropdown.input!.value;
+    const text = trString(modal.getAttribute('data-button-text')!, dropdown.findItem(id)!.getAttribute('data-reference')!);
+    choose(menu.querySelector<HTMLButtonElement>('[value="duplicate"]')!, id, text);
+    hideModal(modal);
+  });
+}
+
 async function initSingleCommentEditor(commentForm: HTMLFormElement) {
   // pages:
   // * normal new issue/pr page: no status-button, no comment-button (there is only a normal submit button which can submit empty content)
@@ -391,6 +432,7 @@ async function initSingleCommentEditor(commentForm: HTMLFormElement) {
       commentButton.disabled = !editorText || isUploading;
     }
   };
+  if (statusButton) initIssueStatusMenu(commentForm, statusButton, syncUiState);
   editor.container.addEventListener(ComboMarkdownEditor.EventUploadStateChanged, syncUiState);
   editor.container.addEventListener(ComboMarkdownEditor.EventEditorContentChanged, syncUiState);
   syncUiState();
