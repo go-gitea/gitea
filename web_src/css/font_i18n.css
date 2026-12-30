@@ -6,6 +6,11 @@
   --fonts-override: var(--fonts-default-override-zh-cn);
 }
 
+/* WebKit renders password dots as striped blocks with system-ui-zh-cn. */
+input[type="password"]:lang(zh-CN) {
+  font-family: var(--fonts-proportional);
+}
+
 :root :lang(zh-TW) {
   --fonts-override: var(--fonts-default-override-zh-tw);
 }
