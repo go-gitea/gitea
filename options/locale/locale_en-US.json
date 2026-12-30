@@ -920,6 +920,7 @@
   "settings.twofa_failed_get_secret": "Failed to get secret.",
   "settings.webauthn_desc": "Security keys are hardware devices containing cryptographic keys. They can be used for two-factor authentication. Security keys must support the <a rel=\"noreferrer\" target=\"_blank\" href=\"%s\">WebAuthn Authenticator</a> standard.",
   "settings.webauthn_passkey_desc": "Passkeys can also be used to sign in without a password.",
+  "settings.webauthn_passkey_unverified": "Passkeys require a key with a PIN or biometrics. Set one up first, or add this key as a security key instead.",
   "settings.webauthn_register_key": "Add Security Key",
   "settings.webauthn_register_passkey": "Add Passkey",
   "settings.webauthn_nickname": "Nickname",

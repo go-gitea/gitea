@@ -68,7 +68,7 @@ func WebAuthnRegister(ctx *context.Context) {
 	}
 	if form.Passkey {
 		selection.ResidentKey = protocol.ResidentKeyRequirementRequired
-		selection.UserVerification = protocol.VerificationRequired // anything else makes Chromium raise it to credProtect level 3, hiding it from the second factor
+		selection.UserVerification = protocol.VerificationRequired // Chromium raises "preferred" to credProtect level 3, hiding it from the second factor
 	}
 	credentialOptions, sessionData, err := wa.WebAuthn.BeginRegistration(webAuthnUser, webauthn.WithExclusions(exclusions), webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()), webauthn.WithAuthenticatorSelection(selection))
 	if err != nil {
@@ -108,9 +108,19 @@ func WebauthnRegisterPost(ctx *context.Context) {
 		_ = ctx.Session.Delete("webauthnRegistration")
 	}()
 
+	parsedResponse, err := protocol.ParseCredentialCreationResponse(ctx.Req)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if sessionData.UserVerification == protocol.VerificationRequired && !parsedResponse.Response.AttestationObject.AuthData.Flags.HasUserVerified() {
+		ctx.JSONError(ctx.Locale.TrString("settings.webauthn_passkey_unverified")) // Firefox ignores the requirement for keys without PIN
+		return
+	}
+
 	// Verify that the challenge succeeded
 	webAuthnUser := wa.NewWebAuthnUser(ctx, ctx.Doer)
-	cred, err := wa.WebAuthn.FinishRegistration(webAuthnUser, *sessionData, ctx.Req)
+	cred, err := wa.WebAuthn.CreateCredential(webAuthnUser, *sessionData, parsedResponse)
 	if err != nil {
 		if pErr, ok := err.(*protocol.Error); ok {
 			log.Error("Unable to finish registration due to error: %v\nDevInfo: %s", pErr, pErr.DevInfo)
