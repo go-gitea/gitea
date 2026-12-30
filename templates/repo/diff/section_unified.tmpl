@@ -1,7 +1,7 @@
 {{$file := $.file}}
 {{/* this tmpl is also used by the PR Conversation page, so "DiffBlobExcerptData" may not exist */}}
 {{$diffBlobExcerptData := ctx.RootData.DiffBlobExcerptData}}
-{{$canAddComment := and ctx.RootData.SignedUserID $diffBlobExcerptData.PullIssueIndex}}
+{{$canAddComment := and $diffBlobExcerptData ctx.RootData.CommentContext.CanAddComment}}
 {{$addLeftComment := ctx.RenderUtils.RenderAddCodeCommentButton "left"}}
 {{$addRightComment := ctx.RenderUtils.RenderAddCodeCommentButton "right"}}
 <colgroup>

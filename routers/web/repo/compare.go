@@ -748,11 +748,12 @@ func ExcerptBlob(ctx *context.Context) {
 		if err != nil {
 			log.Error("GetIssueByIndex error: %v", err)
 		} else if issue.IsPull {
-			// FIXME: DIFF-CONVERSATION-DATA: the following data assignment is fragile
-			ctx.Data["Issue"] = issue
-			prepareConvContentPermissions(ctx, issue)
-			// and "diff/comment_form.tmpl" (reply comment) needs them
+			issue.Repo = ctx.Repo.Repository
 			view := restorePullFilesView(ctx)
+			prepareIssueCommentContext(ctx, issue, "diff", view)
+			if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, issue, ctx.Doer, ctx.Repo.Permission); err != nil {
+				log.Error("CanMarkConversation error: %v", err)
+			}
 			diffBlobExcerptData.PullFilesQuery = view.Query
 
 			diff := &gitdiff.Diff{Files: []*gitdiff.DiffFile{{Name: filePath, Sections: []*gitdiff.DiffSection{section}}}}

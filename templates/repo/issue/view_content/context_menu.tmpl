@@ -1,11 +1,8 @@
 {{$type := $.ConvContentType -}}
 {{$item := $.ConvContentItem -}}
-{{$page := $.ConvContentPage -}}
 
 {{$supportDelete := eq $type "issue_comment" -}}
-{{$isPagePrFiles := eq $page "pr-files" -}}
-{{$issueHTMLURL := ctx.RootData.Issue.HTMLURL ctx -}}
-{{$referenceHTMLURL := printf "%s%s#%s" $issueHTMLURL (Iif $isPagePrFiles "/files" "") $item.HashTag -}}
+{{$referenceHTMLURL := printf "%s#%s" ctx.RootData.CommentContext.PermalinkBaseURL $item.HashTag -}}
 
 <div class="ui pointing dropdown interact-bg tw-p-1 tw-rounded">
 	{{svg "octicon-kebab-horizontal"}}
@@ -15,9 +12,11 @@
 
 		{{if ctx.RootData.IsSigned}}
 			{{if not ctx.RootData.Repository.IsArchived}}
-				<div class="item" data-global-click="onConvContentQuoteReply" data-shortcut-keys="r" data-shortcut-handler="quoteSelectedReply" data-target="{{$item.HashTag}}-raw">{{ctx.Locale.Tr "repo.issues.context.quote_reply"}}</div>
+				{{if ctx.RootData.CommentContext.CanAddComment}}
+					<div class="item" data-global-click="onConvContentQuoteReply" data-shortcut-keys="r" data-shortcut-handler="quoteSelectedReply" data-target="{{$item.HashTag}}-raw">{{ctx.Locale.Tr "repo.issues.context.quote_reply"}}</div>
+				{{end}}
 				{{if not ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled}}
-					<div class="item reference-issue" data-target="{{$item.HashTag}}-raw" data-modal="#reference-issue-modal" data-poster="{{$item.Poster.GetDisplayName}}" data-poster-username="{{$item.Poster.Name}}" data-reference="{{$referenceHTMLURL}}">{{ctx.Locale.Tr "repo.issues.context.reference_issue"}}</div>
+					<div class="item" data-global-click="onConvContentReferenceIssue" data-target="{{$item.HashTag}}-raw" data-poster-username="{{$item.Poster.Name}}" data-reference="{{$referenceHTMLURL}}">{{ctx.Locale.Tr "repo.issues.context.reference_issue"}}</div>
 				{{end}}
 				{{if $.ConvContentCanEdit}}
 					<div class="divider"></div>

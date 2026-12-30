@@ -1,7 +1,6 @@
 {{$root := ctx.RootData -}}
 {{$repo := $root.Repository -}}
 {{$repoLink := $root.RepoLink -}}
-{{$issue := $root.Issue -}}
 {{range $comment := $.comments}}
 {{$createdStr:= DateUtils.TimeSince $comment.CreatedUnix}}
 {{$canEditContent := call $root.CanEditComment $comment}}
@@ -39,8 +38,7 @@
 			<div class="comment-header-right">
 				{{template "repo/diff/comment_range" $comment.CodeLines}}
 				{{if $comment.Invalidated}}
-					{{$referenceUrl := printf "%s#%s" $issue.Link $comment.HashTag}}
-					<a href="{{$referenceUrl}}" class="ui label basic small" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.review.outdated_description"}}">
+					<a href="{{$root.CommentContext.ConversationURL}}#{{$comment.HashTag}}" class="ui label basic small" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.review.outdated_description"}}">
 						{{ctx.Locale.Tr "repo.issues.review.outdated"}}
 					</a>
 				{{end}}
@@ -55,7 +53,7 @@
 						</div>
 					{{end}}
 				{{end}}
-				{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentPage" "pr-files" "ConvContentItem" $comment "ConvContentCanEdit" $canEditContent}}
+				{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentItem" $comment "ConvContentCanEdit" $canEditContent}}
 			</div>
 		</div>
 		<div class="ui attached segment comment-body">

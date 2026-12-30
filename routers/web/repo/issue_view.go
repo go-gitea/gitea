@@ -325,8 +325,6 @@ func ViewIssue(ctx *context.Context) {
 	}
 
 	ctx.Data["IsProjectsEnabled"] = ctx.Repo.Permission.CanRead(unit.TypeProjects)
-	ctx.Data["AllowedIssueReactions"] = setting.UI.Reactions
-	upload.AddUploadContext(ctx, "comment")
 
 	if err := issue.LoadAttributes(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -406,7 +404,7 @@ func ViewIssue(ctx *context.Context) {
 		ctx.Data["Tags"] = tags
 	}
 
-	prepareConvContentPermissions(ctx, issue)
+	prepareIssueCommentContext(ctx, issue, "timeline", pullFilesView{})
 
 	if !setting.IsProd && issue.PullRequest != nil && prViewInfo.MergeBoxData != nil && prViewInfo.MergeBoxData.ReloadingInterval == 0 {
 		prViewInfo.MergeBoxData.ReloadingInterval = 1 // in dev env, force using the reloading logic to make sure it won't break
@@ -439,8 +437,32 @@ func ViewPullMergeBox(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplPullMergeBox)
 }
 
-// prepareConvContentPermissions prepares the permission checks of the comment templates, every handler that renders comments needs it
-func prepareConvContentPermissions(ctx *context.Context, issue *issues_model.Issue) {
+// commentContext tells the comment templates where the comments belong to, so they don't depend on an issue
+type commentContext struct {
+	NewFormURL          string
+	CreateURL           string
+	SuggestionSourceURL string
+	ConversationURL     string
+	PermalinkBaseURL    string
+	Origin              string
+	CanAddComment       bool
+}
+
+func prepareIssueCommentContext(ctx *context.Context, issue *issues_model.Issue, origin string, view pullFilesView) {
+	issueLink := issue.Link()
+	reviewsLink := issueLink + "/files/reviews"
+	canSuggest := !view.IsCommitView && ctx.Repo.Permission.CanRead(unit.TypeCode)
+	ctx.Data["CommentContext"] = commentContext{
+		NewFormURL:          reviewsLink + "/new_comment?" + string(view.Query),
+		CreateURL:           reviewsLink + "/comments?" + string(view.Query),
+		SuggestionSourceURL: util.Iif(canSuggest, reviewsLink+"/suggestion_source", ""),
+		ConversationURL:     issueLink,
+		PermalinkBaseURL:    issue.HTMLURL(ctx) + util.Iif(origin == "diff", "/files", ""),
+		Origin:              origin,
+		CanAddComment:       ctx.IsSigned && !ctx.Repo.Repository.IsArchived && !issue_service.IsLockedForDoer(issue, ctx.Repo.Permission),
+	}
+	ctx.Data["AllowedIssueReactions"] = setting.UI.Reactions
+	upload.AddUploadContext(ctx, "comment")
 	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
 		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
 	}

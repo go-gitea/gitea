@@ -92,6 +92,16 @@ func testPullReviewLockedOrBlocked(t *testing.T) {
 	}), http.StatusOK)
 	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), "[data-can-edit]", true)
 
+	const head = "985f0301dba5e7b34be866819cd15ad3d8f508ee"
+	for name, canComment := range map[string]bool{"user2": true, "user4": false} {
+		resp = loginUser(t, name).MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/blob_excerpt/"+head+"?left=2&right=2&path=README.md&direction=up&pull_issue_index=3&all_commits=true&after_commit_id="+head), http.StatusOK)
+		expandedLines := NewHTMLParser(t, resp.Body)
+		AssertHTMLElement(t, expandedLines, ".reaction-picker", true)
+		for _, control := range []string{".add-code-comment", ".comment-form-reply", ".resolve-conversation", "[data-link-url='/user2/repo1/attachments']", "[data-global-click=onConvContentQuoteReply]"} {
+			AssertHTMLElement(t, expandedLines, control, canComment)
+		}
+	}
+
 	for name, status := range map[string]int{"user5": http.StatusForbidden, "user40": http.StatusOK} {
 		require.NoError(t, db.Insert(t.Context(), &user_model.Blocking{BlockerID: 1, BlockeeID: unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: name}).ID}))
 		testSubmitReview(t, loginUser(t, name), "user2", "repo1", "2", "", "comment", status)

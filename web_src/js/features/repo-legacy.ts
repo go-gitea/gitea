@@ -1,9 +1,10 @@
-import {registerGlobalInitFunc} from '../modules/observer.ts';
+import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import {
   initRepoCommentForm,
   initRepoIssueCodeCommentCancel, initRepoIssueCommentDelete,
-  initRepoIssueCommentTargetHashReset, initRepoIssueReferenceIssue,
+  initRepoIssueCommentTargetHashReset, initRepoIssueReferenceDropdown,
   initRepoIssueTitleEdit, initRepoIssueWipNewTitle, initRepoIssueWipToggle,
+  onConvContentReferenceIssue,
 } from './repo-issue.ts';
 import {initUnicodeEscapeButton} from './repo-unicode-escape.ts';
 import {initRepoCloneButtons} from './repo-common.ts';
@@ -41,6 +42,8 @@ export function initRepository() {
   registerGlobalInitFunc('initRepoPullMergeBox', initRepoPullMergeBox);
   registerGlobalInitFunc('initRepoCitationPanel', initRepoCitationPanel);
   registerGlobalInitFunc('initRepoNew', initRepoNew);
+  registerGlobalInitFunc('initRepoIssueReferenceDropdown', initRepoIssueReferenceDropdown);
+  registerGlobalEventFunc('click', 'onConvContentReferenceIssue', onConvContentReferenceIssue);
 
   // TODO: need to refactor more legacy if-querySelector-based "init" code to "data-global-xxx" framework in the future.
   const pageContent = document.querySelector('.page-content.repository');
@@ -66,8 +69,6 @@ export function initRepository() {
     initRepoIssueTitleEdit();
     initRepoIssueWipToggle();
     initRepoIssueCommentTargetHashReset();
-
-    initRepoIssueReferenceIssue();
   }
 
   initUnicodeEscapeButton();

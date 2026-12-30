@@ -39,7 +39,6 @@ import (
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/automerge"
 	"gitea.dev/services/context"
-	"gitea.dev/services/context/upload"
 	"gitea.dev/services/forms"
 	git_service "gitea.dev/services/git"
 	"gitea.dev/services/gitdiff"
@@ -881,10 +880,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		return
 	}
 
-	ctx.Data["AllowedIssueReactions"] = setting.UI.Reactions
-	upload.AddUploadContext(ctx, "comment")
-
-	prepareConvContentPermissions(ctx, issue)
+	prepareIssueCommentContext(ctx, issue, "diff", filesView)
 	if isShowAllCommits && pull.Flow == issues_model.PullRequestFlowGithub && pull.HeadRepo != nil && !pull.HasMerged && ctx.Doer != nil {
 		headPerm, err := ctx.DoerRepoPermission(pull.HeadRepo)
 		if err != nil {

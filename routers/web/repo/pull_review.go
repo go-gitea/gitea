@@ -25,7 +25,6 @@ import (
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/common"
 	"gitea.dev/services/context"
-	"gitea.dev/services/context/upload"
 	"gitea.dev/services/forms"
 	"gitea.dev/services/gitdiff"
 	issue_service "gitea.dev/services/issue"
@@ -76,7 +75,6 @@ func RenderNewCodeCommentForm(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["Issue"] = issue
 	ctx.Data["CurrentReview"] = currentReview
 	view := restorePullFilesView(ctx)
 	startLine, line := ctx.FormInt64("start_line"), ctx.FormInt64("line")
@@ -91,7 +89,7 @@ func RenderNewCodeCommentForm(ctx *context.Context) {
 			CodeStartLine: startLine,
 		},
 	}
-	upload.AddUploadContext(ctx, "comment")
+	prepareIssueCommentContext(ctx, issue, "diff", view)
 	ctx.HTML(http.StatusOK, tplNewComment)
 }
 
@@ -258,16 +256,12 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 		return
 	}
 
-	ctx.Data["AllowedIssueReactions"] = setting.UI.Reactions
-	upload.AddUploadContext(ctx, "comment")
-
 	ctx.Data["comments"] = comments
 	if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, comment.Issue, ctx.Doer, ctx.Repo.Permission); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["Issue"] = comment.Issue
-	prepareConvContentPermissions(ctx, comment.Issue)
+	prepareIssueCommentContext(ctx, comment.Issue, origin, view)
 
 	switch origin {
 	case "diff":
