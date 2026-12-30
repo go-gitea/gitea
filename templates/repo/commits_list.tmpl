@@ -36,7 +36,7 @@
 								{{if $.PageIsWiki}}
 									{{ctx.RenderUtils.RenderEmoji $title}}
 								{{else}}
-									{{$commitLink := printf "%s/commit/%s" $commitRepoLink (PathEscape $commitID)}}
+									{{$commitLink := printf "%s/%s" $commitBaseLink (PathEscape $commitID)}}
 									{{ctx.RenderUtils.RenderCommitMessageLinkSubject $title $commitLink $.Repository}}
 								{{end}}
 							</span>
