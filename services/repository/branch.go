@@ -29,6 +29,7 @@ import (
 	"gitea.dev/modules/queue"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/reqctx"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	actions_service "gitea.dev/services/actions"
@@ -278,8 +279,21 @@ func loadOneBranch(ctx context.Context, repo *repo_model.Repository, dbBranch *g
 	}, nil
 }
 
+// isReservedMergeQueueBranchName reports whether name would conflict with the
+// internal refs/heads namespace used by the merge queue.
+func isReservedMergeQueueBranchName(name string) bool {
+	prefix := setting.Repository.PullRequest.MergeQueueBranchPrefix
+	if prefix == "" {
+		return false
+	}
+	return name == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(name, prefix)
+}
+
 // checkBranchName validates branch name with existing repository branches
 func checkBranchName(ctx context.Context, repo git.RepositoryFacade, name, renameFrom string) error {
+	if name != renameFrom && isReservedMergeQueueBranchName(name) {
+		return git_model.ErrBranchNameConflict{BranchName: strings.TrimSuffix(setting.Repository.PullRequest.MergeQueueBranchPrefix, "/")}
+	}
 	_, err := git.WalkShowRef(ctx, repo, gitcmd.TrustedCmdArgs{git.BranchPrefix}, 0, 0, func(_, refName string) error {
 		branchRefName := strings.TrimPrefix(refName, git.BranchPrefix)
 		switch {
