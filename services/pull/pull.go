@@ -892,6 +892,11 @@ func SyncAgitPullHead(ctx context.Context, doer *user_model.User, pr *issues_mod
 	if _, err := ResolveHeadCommitID(ctx, pr, oldCommitID); err != nil {
 		return err
 	}
+	if mergeBase, err := git.MergeBase(ctx, pr.BaseRepo, git.BranchPrefix+pr.BaseBranch, newCommitID); err != nil {
+		log.Error("MergeBase %-v: %v", pr, err)
+	} else {
+		pr.MergeBase = mergeBase // for the notifications, storing it here would hide a manual merge from the queued check
+	}
 	comments, err := movePullHead(ctx, doer, pr, oldCommitID, newCommitID)
 	release()
 	notifyDismissedReviews(ctx, doer, comments)

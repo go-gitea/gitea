@@ -151,4 +151,7 @@ func TestAgitUpdateReviews(t *testing.T) {
 	err = pull_service.SyncAgitPullHead(ctx, poster, pr, sameContent, sameContent)
 	assert.True(t, pull_service.IsErrSHADoesNotMatch(err), "the head has moved meanwhile")
 	assert.Equal(t, otherContent, headCommitID())
+
+	require.NoError(t, pull_service.SyncAgitPullHead(ctx, poster, pr, otherContent, sameContent))
+	assert.Equal(t, "65f1bf27bc3bf70f64657658635e66094edbcb4d", pr.MergeBase)
 }
