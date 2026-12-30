@@ -542,11 +542,9 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
             <a class="repo-list-link muted" :href="subUrl + '/' + encodeURIComponent(org.name)">
               <svg-icon name="octicon-organization" :size="16" class="repo-list-icon"/>
               <div class="tw-inline-block tw-truncate">{{ org.full_name ? `${org.full_name} (${org.name})` : org.name }}</div>
-              <div v-if="org.is_archived"><!-- div to prevent underline of label on hover -->
-                <span class="ui tiny basic label">{{ textOrgArchived }}</span>
-              </div>
-              <div v-if="org.org_visibility !== 'public'">
-                <span class="ui tiny basic label">
+              <div class="flex-text-inline"><!-- div to prevent underline of label on hover -->
+                <span class="ui tiny basic label" v-if="org.is_archived">{{ textOrgArchived }}</span>
+                <span class="ui tiny basic label" v-if="org.org_visibility !== 'public'">
                   {{ org.org_visibility === 'limited' ? textOrgVisibilityLimited: textOrgVisibilityPrivate }}
                 </span>
               </div>
