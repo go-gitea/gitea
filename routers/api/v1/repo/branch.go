@@ -1286,7 +1286,10 @@ func MergeUpstream(ctx *context.APIContext) {
 	form := web.GetForm[*api.MergeUpstreamRequest](ctx)
 	mergeStyle, err := repo_service.MergeUpstream(ctx, ctx.Doer, ctx.Repo.Repository, form.Branch, form.FfOnly)
 	if err != nil {
-		if errors.Is(err, util.ErrInvalidArgument) {
+		if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok {
+			ctx.APIError(http.StatusForbidden, rejected.Message)
+			return
+		} else if errors.Is(err, util.ErrInvalidArgument) {
 			ctx.APIError(http.StatusBadRequest, err.Error())
 			return
 		} else if errors.Is(err, util.ErrNotExist) {

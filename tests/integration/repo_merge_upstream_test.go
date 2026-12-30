@@ -166,6 +166,24 @@ func TestRepoMergeUpstream(t *testing.T) {
 			MakeRequest(t, req, http.StatusBadRequest)
 		})
 
+		t.Run("ProtectedBranch", func(t *testing.T) {
+			protectedBranch := &git_model.ProtectedBranch{RepoID: forkRepo.ID, RuleName: "fork-branch"}
+			require.NoError(t, db.Insert(t.Context(), protectedBranch))
+			defer func() {
+				require.NoError(t, git_model.DeleteProtectedBranch(t.Context(), forkRepo, protectedBranch.ID))
+			}()
+
+			req = NewRequest(t, "POST", fmt.Sprintf("/%s/test-repo-fork/branches/merge-upstream?branch=fork-branch", forkUser.Name))
+			resp := session.MakeRequest(t, req, http.StatusBadRequest)
+			assert.Contains(t, resp.Body.String(), "Not allowed to push to protected branch fork-branch")
+
+			req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/test-repo-fork/merge-upstream", forkUser.Name), &api.MergeUpstreamRequest{
+				Branch: "fork-branch",
+			}).AddTokenAuth(token)
+			resp = MakeRequest(t, req, http.StatusForbidden)
+			assert.Contains(t, resp.Body.String(), "Not allowed to push to protected branch fork-branch")
+		})
+
 		t.Run("BasePrivateBlocksSync", func(t *testing.T) {
 			// add a new commit to the base repo, then make the base repo private
 			require.NoError(t, createOrReplaceFileInBranch(baseUser, baseRepo, "secret.txt", "master", "private-content"))

@@ -168,12 +168,13 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 	emptyID := git.ObjectFormatFromName(ctx.Repo.ObjectFormatName).EmptyObjectID().String()
 	isDeletingBranch := newCommitID == emptyID
 	isUpdate := oldCommitID != emptyID
+	isPullRequest := ctx.PullRequestID > 0 // syncing a fork uses a fake pull request with a negative ID
 	if owned, err := pull_model.IsMergeQueueRef(ctx, repo.ID, refFullName); err != nil {
 		return fmt.Errorf("Unable to check merge queue ref: %v", err)
 	} else if owned {
 		return util.NewPermissionDeniedErrorf("Branch %s is reserved for the merge queue", branchName)
 	}
-	if isUpdate && ctx.PullRequestID == 0 {
+	if isUpdate && !isPullRequest {
 		if err := issues_model.CheckBranchNotQueuedForMerge(ctx, repo.ID, branchName); err != nil {
 			return err
 		}
@@ -215,7 +216,7 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 	}
 
 	requiresMergeQueue := isUpdate && protectBranch.RequireMergeQueue
-	if requiresMergeQueue && ctx.PullRequestID == 0 && !git_model.CanBypassBranchProtection(ctx, protectBranch, ctx.Doer, ctx.Permission.IsAdmin()) {
+	if requiresMergeQueue && !isPullRequest && !git_model.CanBypassBranchProtection(ctx, protectBranch, ctx.Doer, ctx.Permission.IsAdmin()) {
 		return util.NewPermissionDeniedErrorf("Changes must be made through the merge queue for branch %s", branchName)
 	}
 
@@ -247,9 +248,9 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 	}
 
 	// 6. If we're not allowed to push directly
-	if !canPush || (requiresMergeQueue && ctx.PullRequestID != 0) {
+	if !canPush || (requiresMergeQueue && isPullRequest) {
 		// Is this is a merge from the UI/API?
-		if ctx.PullRequestID == 0 {
+		if !isPullRequest {
 			// 6a. If we're not merging from the UI/API then there are two ways we got here:
 			//
 			// We are changing a protected file, and we're not allowed to do that
