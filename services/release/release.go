@@ -353,6 +353,13 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 	if err := assertReleaseMutable(oldRelease, rel, len(addAttachmentUUIDs)+len(delAttachmentUUIDs)+len(editAttachments) > 0); err != nil {
 		return err
 	}
+	if rel.TagName != oldRelease.TagName {
+		if has, err := repo_model.IsReleaseExist(ctx, rel.RepoID, rel.TagName); err != nil {
+			return err
+		} else if has {
+			return repo_model.ErrReleaseAlreadyExist{TagName: rel.TagName}
+		}
+	}
 
 	if err := createTag(ctx, gitRepo, doer, rel, ""); err != nil {
 		return err

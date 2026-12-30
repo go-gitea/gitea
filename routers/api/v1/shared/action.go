@@ -5,7 +5,6 @@ package shared
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -265,15 +264,6 @@ func GetVariable(ctx *context.APIContext, scope actions_model.BelongingScope) {
 }
 
 func CreateVariable(ctx *context.APIContext, scope actions_model.BelongingScope) {
-	_, err := getVariable(ctx, scope)
-	if err == nil {
-		ctx.APIError(http.StatusConflict, "variable name already exists")
-		return
-	}
-	if !errors.Is(err, util.ErrNotExist) {
-		ctx.APIErrorInternal(err)
-		return
-	}
 	opt := web.GetForm[*api.CreateVariableOption](ctx)
 	if _, err := actions_service.CreateVariable(ctx, scope, ctx.PathParam("variablename"), opt.Value, opt.Description); err != nil {
 		ctx.APIErrorAuto(err)

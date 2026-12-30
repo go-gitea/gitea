@@ -52,7 +52,15 @@ func Secrets(ctx *context.Context) {
 	}
 }
 
-func SecretsPost(ctx *context.Context) {
+func SecretCreate(ctx *context.Context) {
+	saveSecret(ctx, false)
+}
+
+func SecretUpdate(ctx *context.Context) {
+	saveSecret(ctx, true)
+}
+
+func saveSecret(ctx *context.Context, allowUpdate bool) {
 	scope, err := getSecretsScope(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -65,7 +73,7 @@ func SecretsPost(ctx *context.Context) {
 	}
 
 	owner, repo := secretAuditTarget(ctx, scope)
-	shared_secrets.PerformSecretsPost(ctx, scope.BelongingScope, owner, repo, scope.LinkPrefix+"/secrets")
+	shared_secrets.PerformSecretsPost(ctx, scope.BelongingScope, owner, repo, scope.LinkPrefix+"/secrets", allowUpdate)
 }
 
 func SecretsDelete(ctx *context.Context) {
