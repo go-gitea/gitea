@@ -57,6 +57,12 @@ func AddBindingRules(b *binding.Binder) {
 		}
 		return nil
 	})
+	b.AddRuleNonZero("ValidLinkUrl", func(ctx context.Context, f *binding.ValidationField) *binding.Error {
+		if !IsValidLinkURL(f.ValueMustString()) {
+			return newFieldError(f.StructField, ErrURL, "Url")
+		}
+		return nil
+	})
 	b.AddRuleNonZero("ValidSiteUrl", func(ctx context.Context, f *binding.ValidationField) *binding.Error {
 		if !IsValidSiteURL(f.ValueMustString()) {
 			return newFieldError(f.StructField, ErrURL, "Url")

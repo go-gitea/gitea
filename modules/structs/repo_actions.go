@@ -100,7 +100,8 @@ type ActionArtifact struct {
 	// swagger:strfmt date-time
 	UpdatedAt time.Time `json:"updated_at"`
 	// swagger:strfmt date-time
-	ExpiresAt time.Time `json:"expires_at"`
+	// The date and time when the artifact expires, null if it is kept forever
+	ExpiresAt *time.Time `json:"expires_at"`
 }
 
 // ActionWorkflowRun represents a WorkflowRun
@@ -232,13 +233,93 @@ type ActionRunnerLabel struct {
 
 // ActionRunner represents a Runner
 type ActionRunner struct {
-	ID        int64                `json:"id"`
-	Name      string               `json:"name"`
-	Status    string               `json:"status"`
-	Busy      bool                 `json:"busy"`
-	Disabled  bool                 `json:"disabled"`
-	Ephemeral bool                 `json:"ephemeral"`
-	Labels    []*ActionRunnerLabel `json:"labels"`
+	ID int64 `json:"id"`
+	// RunnerGroupID is 0 for runners outside of a group
+	RunnerGroupID int64                `json:"runner_group_id"`
+	Name          string               `json:"name"`
+	Status        string               `json:"status"`
+	Busy          bool                 `json:"busy"`
+	Disabled      bool                 `json:"disabled"`
+	Ephemeral     bool                 `json:"ephemeral"`
+	Labels        []*ActionRunnerLabel `json:"labels"`
+}
+
+// RunnerGroupVisibility tells which repositories in its scope a runner group serves
+// swagger:enum RunnerGroupVisibility
+type RunnerGroupVisibility string
+
+const (
+	RunnerGroupVisibilityAll      RunnerGroupVisibility = "all"
+	RunnerGroupVisibilitySelected RunnerGroupVisibility = "selected"
+)
+
+// ActionRunnerGroup represents a runner group
+type ActionRunnerGroup struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Visibility is "all" when the group serves all repositories in its scope, "selected" otherwise
+	Visibility RunnerGroupVisibility `json:"visibility"`
+	Default    bool                  `json:"default"`
+	// Inherited is true for global groups listed for an organization
+	Inherited bool `json:"inherited"`
+	// Always true, a group can't exclude public repositories
+	AllowsPublicRepositories bool   `json:"allows_public_repositories"`
+	RunnersURL               string `json:"runners_url"`
+}
+
+// ActionRunnerGroupsResponse returns runner groups
+type ActionRunnerGroupsResponse struct {
+	Entries    []*ActionRunnerGroup `json:"runner_groups"`
+	TotalCount int64                `json:"total_count"`
+}
+
+// CreateActionRunnerGroupOption options when creating a runner group
+type CreateActionRunnerGroupOption struct {
+	// required: true
+	Name string `json:"name" binding:"Required"`
+	// Which repositories in the group's scope can use the group, "selected" if omitted
+	Visibility RunnerGroupVisibility `json:"visibility" binding:"In(,all,selected)"`
+	// IDs of the repositories that can use the group, ignored unless visibility is "selected"
+	SelectedRepositoryIDs []int64 `json:"selected_repository_ids"`
+	// IDs of the runners to move into the group
+	Runners []int64 `json:"runners"`
+}
+
+// EditActionRunnerGroupOption options when editing a runner group
+type EditActionRunnerGroupOption struct {
+	// Changing it to "selected" starts with no selected repositories, changing it to "all" clears the selection
+	Visibility RunnerGroupVisibility `json:"visibility" binding:"In(,all,selected)"`
+}
+
+// ActionRunnerGroupRepositoriesResponse returns the selected repositories of a runner group
+type ActionRunnerGroupRepositoriesResponse struct {
+	Entries    []*Repository `json:"repositories"`
+	TotalCount int64         `json:"total_count"`
+}
+
+// SetActionRunnerGroupRepositoriesOption options when replacing the selected repositories of a runner group
+type SetActionRunnerGroupRepositoriesOption struct {
+	// IDs of the repositories that can use the group, an empty list removes all of them
+	// required: true
+	SelectedRepositoryIDs []int64 `json:"selected_repository_ids" binding:"Required"`
+}
+
+// SetActionRunnerGroupRunnersOption options when replacing the runners of a runner group
+type SetActionRunnerGroupRunnersOption struct {
+	// IDs of the runners to move into the group, its other runners return to the default group
+	// required: true
+	Runners []int64 `json:"runners" binding:"Required"`
+}
+
+// ActionScopedWorkflowSource represents a repository registered as a scoped workflow source
+type ActionScopedWorkflowSource struct {
+	Repository *Repository `json:"repository"`
+}
+
+// ActionScopedWorkflowSourcesResponse returns scoped workflow sources
+type ActionScopedWorkflowSourcesResponse struct {
+	Entries    []*ActionScopedWorkflowSource `json:"sources"`
+	TotalCount int64                         `json:"total_count"`
 }
 
 // EditActionRunnerOption represents the editable fields for a runner.

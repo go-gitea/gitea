@@ -519,6 +519,27 @@ type swaggerRunner struct {
 	Body api.ActionRunner `json:"body"`
 }
 
+// RunnerGroupList
+// swagger:response RunnerGroupList
+type swaggerRunnerGroupList struct {
+	// in:body
+	Body api.ActionRunnerGroupsResponse `json:"body"`
+}
+
+// RunnerGroup
+// swagger:response RunnerGroup
+type swaggerRunnerGroup struct {
+	// in:body
+	Body api.ActionRunnerGroup `json:"body"`
+}
+
+// RunnerGroupRepositoryList
+// swagger:response RunnerGroupRepositoryList
+type swaggerRunnerGroupRepositoryList struct {
+	// in:body
+	Body api.ActionRunnerGroupRepositoriesResponse `json:"body"`
+}
+
 // swagger:response Compare
 type swaggerCompare struct {
 	// in:body

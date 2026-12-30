@@ -11,6 +11,7 @@ import (
 type PushUpdateOptions struct {
 	PusherID     int64
 	PusherName   string
+	RepoID       int64 // zero if it was queued before an upgrade
 	RepoUserName string
 	RepoName     string
 

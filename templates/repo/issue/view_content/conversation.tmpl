@@ -14,10 +14,12 @@ The variables in "ctx.Data" are different in each case, making this template fra
 	{{$repoLink := $root.RepoLink -}}
 	{{$editorconfig := $root.Editorconfig -}}
 	{{$canMarkAsResolved := and $root.CanMarkConversation $hasReview (not $isReviewPending)}}
+	{{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived)}}
 	<div class="ui segments conversation-holder">
 		<div class="ui segment collapsible-comment-box tw-py-2 flex-left-right">
 			<div class="tw-flex tw-items-center">
 				<a href="{{$firstComment.CodeCommentLink ctx}}" class="file-comment tw-ml-2 tw-break-anywhere">{{$firstComment.TreePath}}</a>
+				{{template "repo/diff/comment_range" $firstComment.OriginalCodeLines}}
 				{{if $invalid}}
 					<span class="ui label basic small tw-ml-2" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.review.outdated_description"}}">
 						{{ctx.Locale.Tr "repo.issues.review.outdated"}}
@@ -61,9 +63,10 @@ The variables in "ctx.Data" are different in each case, making this template fra
 			</div>
 		{{end}}
 		<div id="code-comments-{{$firstComment.ID}}" class="comment-code-cloud ui segment {{if $resolved}}tw-hidden{{end}}">
-			<div class="ui comments tw-mb-0">
+			<div class="ui comments">
 				{{range $comment := .comments}}
 					{{$createdSubStr:= DateUtils.TimeSince $comment.CreatedUnix}}
+					{{$canEditContent := call $root.CanEditComment $comment}}
 					<div class="comment code-comment" id="{{$comment.HashTag}}">
 						<div class="content comment-container">
 							<div class="comment-header">
@@ -77,8 +80,8 @@ The variables in "ctx.Data" are different in each case, making this template fra
 												{{svg (MigrationIcon $repo.GetOriginalURLHostname)}}
 												{{$comment.OriginalAuthor}}
 											</span>
-											{{if $repo.OriginalURL}}
-											<span class="migrate">({{ctx.Locale.Tr "repo.migrated_from" $repo.OriginalURL $repo.GetOriginalURLHostname}})</span>
+											{{if $repo.SanitizedOriginalURL}}
+											<span class="migrate">({{ctx.Locale.Tr "repo.migrated_from" $repo.SanitizedOriginalURL $repo.GetOriginalURLHostname}})</span>
 											{{end}}
 										{{else}}
 											{{template "shared/user/authorlink" $comment.Poster}}
@@ -89,12 +92,12 @@ The variables in "ctx.Data" are different in each case, making this template fra
 								<div class="comment-header-right">
 									{{template "repo/issue/view_content/show_role" dict "ShowRole" $comment.ShowRole}}
 									{{if not $repo.IsArchived}}
-										{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentItem" $comment}}
+										{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentItem" $comment "ConvContentCanEdit" $canEditContent}}
 									{{end}}
 								</div>
 							</div>
 							<div class="text comment-content">
-								<div class="render-content markup" {{if $root.CommentContext.CanEdit $comment.PosterID}}data-can-edit="true"{{end}}>
+								<div class="render-content markup" {{if $canEditContent}}data-can-edit="true"{{end}}>
 								{{if $comment.RenderedContent}}
 									{{$comment.RenderedContent}}
 								{{else}}
@@ -127,7 +130,7 @@ The variables in "ctx.Data" are different in each case, making this template fra
 				</div>
 				<div class="flex-text-block">
 					{{if $canMarkAsResolved}}
-						<button type="button" class="ui tiny basic button resolve-conversation" data-origin="timeline" data-action="{{Iif $resolved "UnResolve" "Resolve"}}" data-comment-id="{{$firstComment.ID}}" data-update-url="{{$repoLink}}/issues/resolve_conversation">
+						<button type="button" class="ui tiny basic button resolve-conversation" data-origin="timeline" data-action="{{Iif $resolved "UnResolve" "Resolve"}}" data-update-url="{{$repoLink}}/issues/resolve_conversation">
 							{{if $resolved}}
 								{{ctx.Locale.Tr "repo.issues.review.un_resolve_conversation"}}
 							{{else}}
@@ -135,8 +138,8 @@ The variables in "ctx.Data" are different in each case, making this template fra
 							{{end}}
 						</button>
 					{{end}}
-					{{if $root.CommentContext.CanAddComment}}
-						<button type="button" class="comment-form-reply ui primary icon tiny button">
+					{{if $canAddComment}}
+						<button type="button" class="comment-form-reply ui primary tiny button">
 							{{svg "octicon-reply" 12}}{{ctx.Locale.Tr "repo.diff.comment.reply"}}
 						</button>
 					{{end}}

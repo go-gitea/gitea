@@ -14,6 +14,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
@@ -168,22 +169,14 @@ func ListIssueCommentsAndTimeline(ctx *context.APIContext) {
 		return
 	}
 
-	opts := &issues_model.FindCommentsOptions{
-		ListOptions:  utils.GetListOptions(ctx),
+	comments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
 		IssueID:      issue.ID,
 		Since:        since,
 		Before:       before,
 		Type:         issues_model.CommentTypeUndefined,
 		ExcludeTypes: []issues_model.CommentType{issues_model.CommentTypeCode},
-	}
-
-	comments, err := issues_model.FindComments(ctx, opts)
+	})
 	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	if err := comments.LoadPosters(ctx); err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
@@ -192,13 +185,20 @@ func ListIssueCommentsAndTimeline(ctx *context.APIContext) {
 		return
 	}
 
+	listOptions := utils.GetListOptions(ctx)
+	page := util.PaginateSlice(comments, listOptions.Page, listOptions.PageSize)
+	if err := page.LoadPosters(ctx); err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
 	var apiComments []*api.TimelineComment
-	for _, comment := range comments {
+	for _, comment := range page {
 		comment.Issue = issue
 		apiComments = append(apiComments, convert.ToTimelineComment(ctx, issue.Repo, comment, ctx.Doer))
 	}
 
-	ctx.SetTotalCountHeader(int64(len(apiComments)))
+	ctx.SetTotalCountHeader(int64(len(comments)))
 	ctx.JSON(http.StatusOK, &apiComments)
 }
 

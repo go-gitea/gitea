@@ -9,11 +9,6 @@ import (
 	"gitea.dev/modules/git/gitrepo"
 )
 
-// PushToExternal pushes a managed repository to an external remote.
-func PushToExternal(ctx context.Context, repo RepositoryFacade, opts PushOptions) error {
-	return Push(ctx, repo, opts)
-}
-
 // PushManaged pushes from one managed repository to another managed repository.
 func PushManaged(ctx context.Context, fromRepo, toRepo RepositoryFacade, opts PushOptions) error {
 	opts.Remote = gitrepo.RepoLocalPath(toRepo)

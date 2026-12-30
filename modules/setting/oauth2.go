@@ -54,6 +54,7 @@ func (accountLinking OAuth2AccountLinkingType) isValid() bool {
 var OAuth2Client struct {
 	RegisterEmailConfirm   bool
 	OpenIDConnectScopes    []string
+	OpenIDConnectLogout    bool
 	EnableAutoRegistration bool
 	Username               OAuth2UsernameType
 	UpdateAvatar           bool
@@ -64,6 +65,7 @@ func loadOAuth2ClientFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("oauth2_client")
 	OAuth2Client.RegisterEmailConfirm = sec.Key("REGISTER_EMAIL_CONFIRM").MustBool(Service.RegisterEmailConfirm)
 	OAuth2Client.OpenIDConnectScopes = parseScopes(sec, "OPENID_CONNECT_SCOPES")
+	OAuth2Client.OpenIDConnectLogout = sec.Key("OPENID_CONNECT_LOGOUT").MustBool(true)
 	OAuth2Client.EnableAutoRegistration = sec.Key("ENABLE_AUTO_REGISTRATION").MustBool()
 	OAuth2Client.Username = OAuth2UsernameType(sec.Key("USERNAME").MustString(string(OAuth2UsernameNickname)))
 	if !OAuth2Client.Username.isValid() {
@@ -93,6 +95,8 @@ var OAuth2 = struct {
 	Enabled                    bool
 	AccessTokenExpirationTime  int64
 	RefreshTokenExpirationTime int64
+	EnableDeviceFlow           bool
+	DeviceFlowExpirationTime   int64
 	InvalidateRefreshTokens    bool
 	JWTSigningAlgorithm        string `ini:"JWT_SIGNING_ALGORITHM"`
 	JWTSigningPrivateKeyFile   string `ini:"JWT_SIGNING_PRIVATE_KEY_FILE"`
@@ -104,6 +108,8 @@ var OAuth2 = struct {
 	Enabled:                    true,
 	AccessTokenExpirationTime:  3600,
 	RefreshTokenExpirationTime: 730,
+	EnableDeviceFlow:           true,
+	DeviceFlowExpirationTime:   600,
 	InvalidateRefreshTokens:    false,
 	JWTSigningAlgorithm:        "RS256",
 	JWTSigningPrivateKeyFile:   "jwt/private.pem",

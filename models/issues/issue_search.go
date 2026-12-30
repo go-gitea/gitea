@@ -111,7 +111,7 @@ func applySorts(sess db.Session, sortType string, priorityRepoID int64) {
 	case "farduedate":
 		sess.Join("LEFT", "milestone", "issue.milestone_id = milestone.id").
 			OrderBy("CASE " +
-				"WHEN milestone.deadline_unix IS NULL THEN issue.deadline_unix " +
+				"WHEN milestone.deadline_unix = 0 OR milestone.deadline_unix IS NULL THEN issue.deadline_unix " +
 				"WHEN milestone.deadline_unix < issue.deadline_unix OR issue.deadline_unix = 0 THEN milestone.deadline_unix " +
 				"ELSE issue.deadline_unix END DESC").
 			Desc("issue.created_unix").
@@ -223,6 +223,17 @@ func applyRepoConditions(sess db.Session, opts *IssuesOptions) {
 	if opts.RepoCond != nil {
 		sess.And(opts.RepoCond)
 	}
+}
+
+// ReadableUnitRepoCond limits issues to the repositories matching repoOpts whose repoOpts.UnitType is enabled and readable by the doer
+func ReadableUnitRepoCond(doer *user_model.User, repoOpts repo_model.SearchRepoOptions) builder.Cond {
+	cond := repo_model.SearchRepositoryCondition(repoOpts)
+	if user_model.DoerIsSiteAdminFullAccess(doer) {
+		cond = cond.And(repo_model.HasAnyEnabledUnit(repoOpts.UnitType))
+	} else {
+		cond = cond.And(repo_model.AccessibleRepositoryCondition(doer, repoOpts.UnitType))
+	}
+	return builder.In("issue.repo_id", builder.Select("id").From("repository").Where(cond))
 }
 
 func applyConditions(sess db.Session, opts *IssuesOptions) {
@@ -367,6 +378,18 @@ func issuePullAccessibleRepoCond(repoIDstr string, userID int64, owner *user_mod
 	return cond
 }
 
+// ReadableRepoCond is an IssuesOptions.RepoCond selecting the issues and pull requests
+// whose repository unit doer can read, nil if doer can read all of them.
+func ReadableRepoCond(doer *user_model.User) builder.Cond {
+	if user_model.DoerIsSiteAdminFullAccess(doer) {
+		return nil
+	}
+	return builder.Or(
+		builder.Eq{"issue.is_pull": false}.And(repo_model.UnitReadableRepositoryCondition(doer, unit.TypeIssues)),
+		builder.Eq{"issue.is_pull": true}.And(repo_model.UnitReadableRepositoryCondition(doer, unit.TypePullRequests)),
+	)
+}
+
 func applyAssigneeCondition(sess db.Session, assigneeID string) {
 	// old logic: 0 is also treated as "not filtering assignee", because the "assignee" was read as FormInt64
 	if assigneeID == "(none)" {
@@ -392,23 +415,13 @@ func applyMentionedCondition(sess db.Session, mentionedID int64) {
 }
 
 func applyReviewRequestedCondition(sess db.Session, reviewRequestedID int64) {
-	existInTeamQuery := builder.Select("team_user.team_id").
-		From("team_user").
-		Where(builder.Eq{"team_user.uid": reviewRequestedID})
-
-	subQuery := builder.Select("review.issue_id").
-		From("review").
-		Where(builder.Eq{"review.type": ReviewTypeRequest}).
-		And(builder.Or(
-			builder.Eq{"review.reviewer_id": reviewRequestedID},
-			builder.In("review.reviewer_team_id", existInTeamQuery),
-		)).
-		// if the review is approved or rejected, it should not be shown in the review requested list
-		And(builder.NotExists(builder.Select("1").From("review as r").
-			Where(builder.Expr("r.issue_id = review.issue_id AND r.reviewer_id = review.reviewer_id AND r.reviewer_team_id = review.reviewer_team_id AND r.id > review.id").
-				And(builder.In("r.type", []ReviewType{ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest})))))
-	sess.Where("issue.poster_id <> ?", reviewRequestedID).
-		And(builder.In("issue.id", subQuery))
+	notSuperseded := fmt.Sprintf("NOT EXISTS (SELECT 1 FROM review AS r WHERE r.issue_id = review.issue_id AND r.reviewer_id = review.reviewer_id AND r.reviewer_team_id = review.reviewer_team_id AND r.id > review.id AND r.type IN (%d, %d, %d))", ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest)
+	// joining a UNION lets the database start from the few requested issues, raw SQL because SQLite rejects the parentheses of builder.Union
+	requested := fmt.Sprintf("(SELECT review.issue_id FROM review WHERE review.type = %[1]d AND review.reviewer_id = ? AND %[2]s"+
+		" UNION SELECT review.issue_id FROM review INNER JOIN team_user ON team_user.team_id = review.reviewer_team_id"+
+		" WHERE review.reviewer_team_id > 0 AND review.type = %[1]d AND team_user.uid = ? AND %[2]s) review_requested", ReviewTypeRequest, notSuperseded)
+	sess.Join("INNER", requested, "review_requested.issue_id = issue.id", reviewRequestedID, reviewRequestedID).
+		And("issue.poster_id <> ?", reviewRequestedID)
 }
 
 func applyReviewedCondition(sess db.Session, reviewedID int64) {

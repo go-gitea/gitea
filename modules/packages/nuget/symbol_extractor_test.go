@@ -66,10 +66,14 @@ func TestParseDebugHeaderID(t *testing.T) {
 		assert.Empty(t, id)
 	})
 
-	t.Run("MissingPdbStream", func(t *testing.T) {
-		b, _ := base64.StdEncoding.DecodeString(`QlNKQgEAAQAAAAAADAAAAFBEQiB2MS4wAAAAAAAAAQB8AAAAWAAAACNVUwA=`)
+	t.Run("StreamNameLength", func(t *testing.T) {
+		header, _ := base64.StdEncoding.DecodeString(`QlNKQgEAAQAAAAAADAAAAFBEQiB2MS4wAAAAAAAAAQB8AAAAWAAAAA==`)
+		name := bytes.Repeat([]byte{'A'}, 32)
+		_, err := ParseDebugHeaderID(bytes.NewReader(append(header, name...)))
+		assert.ErrorIs(t, err, ErrInvalidPdbStreamName)
 
-		id, err := ParseDebugHeaderID(bytes.NewReader(b))
+		name[31] = 0
+		id, err := ParseDebugHeaderID(bytes.NewReader(append(header, name...)))
 		assert.ErrorIs(t, err, ErrMissingPdbStream)
 		assert.Empty(t, id)
 	})

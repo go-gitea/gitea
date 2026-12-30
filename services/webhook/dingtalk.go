@@ -100,7 +100,7 @@ func (dc dingtalkConvertor) Issue(p *api.IssuePayload) (DingtalkPayload, error) 
 // Wiki implements PayloadConvertor Wiki method
 func (dc dingtalkConvertor) Wiki(p *api.WikiPayload) (DingtalkPayload, error) {
 	text, _, _ := getWikiPayloadInfo(p, noneLinkFormatter, true)
-	url := p.Repository.HTMLURL + "/wiki/" + url.PathEscape(p.Page)
+	url := p.Repository.HTMLURL + "/wiki/" + p.Page
 
 	return createDingtalkPayload(text, text, "view wiki", url), nil
 }
@@ -123,7 +123,7 @@ func (dc dingtalkConvertor) PullRequest(p *api.PullRequestPayload) (DingtalkPayl
 func (dc dingtalkConvertor) Review(p *api.PullRequestPayload, event webhook_module.HookEventType) (DingtalkPayload, error) {
 	var text, title string
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return DingtalkPayload{}, err

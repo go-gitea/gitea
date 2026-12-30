@@ -86,6 +86,11 @@ func validateRerun(ctx context.Context, run *actions_model.ActionRun, repo *repo
 	if triggerUser == nil {
 		return util.NewInvalidArgumentErrorf("trigger user is required")
 	}
+	if run.NeedApproval { // the rerun would approve the run
+		if err := checkCanApproveRun(triggerUser); err != nil {
+			return err
+		}
+	}
 	cfgUnit := repo.MustGetUnit(ctx, unit.TypeActions)
 	cfg := cfgUnit.ActionsConfig()
 	if run.IsScopedRun {
@@ -328,7 +333,7 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 
 				if newJob.Status == actions_model.StatusWaiting {
 					jobsToCancel, runsOnErr, err := admitJob(ctx, newJob, slots, func() error { return invalidRunsOn(newJob) }, func() error {
-						return EvaluateJobConcurrencyFillModel(ctx, plan.run, newAttempt, newJob, vars, nil)
+						return EvaluateJobConcurrencyFillModel(ctx, plan.run, newAttempt, newJob, nil, vars, nil)
 					})
 					if err != nil {
 						return err
@@ -561,6 +566,7 @@ func cloneRunJobForAttempt(templateJob *actions_model.ActionRunJob, attempt *act
 		AttemptJobID:           templateJob.AttemptJobID,
 		Needs:                  slices.Clone(templateJob.Needs),
 		RunsOn:                 slices.Clone(templateJob.RunsOn),
+		RunsOnGroup:            templateJob.RunsOnGroup,
 		ContinueOnError:        templateJob.ContinueOnError,
 		IsMatrixDeferred:       templateJob.IsMatrixDeferred,
 		DeferredMatrixPayload:  slices.Clone(templateJob.DeferredMatrixPayload),

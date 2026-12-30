@@ -22,7 +22,7 @@ import (
 const (
 	PropertyType     = "cran.type"
 	PropertyPlatform = "cran.platform"
-	PropertyRVersion = "cran.rvserion"
+	PropertyRVersion = "cran.rversion"
 
 	TypeSource = "source"
 	TypeBinary = "binary"

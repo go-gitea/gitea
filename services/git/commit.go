@@ -19,7 +19,7 @@ import (
 // ParseCommitsWithSignature checks if signaute of commits are corresponding to users gpg keys.
 func ParseCommitsWithSignature(ctx context.Context, repo *repo_model.Repository, oldCommits []*gituser.UserCommit, repoTrustModel repo_model.TrustModelType) ([]*asymkey_model.SignCommit, error) {
 	newCommits := make([]*asymkey_model.SignCommit, 0, len(oldCommits))
-	keyMap := map[string]bool{}
+	memberCache := map[int64]bool{}
 
 	emails := make(container.Set[string])
 	for _, c := range oldCommits {
@@ -44,7 +44,7 @@ func ParseCommitsWithSignature(ctx context.Context, repo *repo_model.Repository,
 			return repo_model.HasAccessToRepoCodeUnit(ctx, repo, user.ID)
 		}
 
-		_ = asymkey_model.CalculateTrustStatus(signCommit.Verification, repoTrustModel, isOwnerMemberCollaborator, &keyMap)
+		_ = asymkey_model.CalculateTrustStatus(signCommit.Verification, repoTrustModel, isOwnerMemberCollaborator, memberCache)
 
 		newCommits = append(newCommits, signCommit)
 	}

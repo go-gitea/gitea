@@ -80,7 +80,6 @@ func prepareMailPreviewRender(ctx *context.Context, tmplName string) {
 		}
 	}
 	tmplSubject := mailer.LoadedTemplates().SubjectTemplates.Lookup(tmplName)
-	// FIXME: MAIL-TEMPLATE-SUBJECT: only "issue" related messages support using subject from templates
 	if tmplSubject != nil {
 		var buf strings.Builder
 		err := tmplSubject.Execute(&buf, nil)

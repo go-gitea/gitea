@@ -59,6 +59,13 @@ func TestGitLFSSSH(t *testing.T) {
 			content, err := os.ReadFile(filepath.Join(localRepoForDownload, pushedFiles[0]))
 			assert.NoError(t, err)
 			assert.Len(t, content, 10)
+
+			defer test.MockVariableValue(&setting.LFS.MaxFileSize, 10)()
+			_, err = generateCommitWithNewData(t.Context(), 20, localRepoForUpload, "user2@example.com", "User Two", "lfs-data-file-")
+			require.NoError(t, err)
+			_, stderr, cmdErr := gitcmd.NewCommand("push", "origin", "master").WithDir(localRepoForUpload).RunStdString(t.Context())
+			assert.Error(t, cmdErr)
+			assert.Contains(t, stderr, "Size must be less than or equal to 10")
 		})
 
 		countBatch := slices.ContainsFunc(routerCalls, func(s string) bool {

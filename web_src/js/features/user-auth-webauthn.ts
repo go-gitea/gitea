@@ -18,7 +18,10 @@ export function initUserAuthWebAuthn() {
   const errorType = detectWebAuthnSupport();
   if (errorType) {
     // no webauthn support, completely hide the passkey related UI elements, including the error message
-    if (elSignInPasskeyBtn) hideElem(elSignInPasskeyBtn.closest('.signin-passkey-container')!);
+    if (elSignInPasskeyBtn) {
+      const container = elSignInPasskeyBtn.closest('#external-login-navigator')!;
+      hideElem(container.querySelector('.external-login-link') ? elSignInPasskeyBtn : container);
+    }
     return;
   }
 
@@ -32,6 +35,7 @@ export function initUserAuthWebAuthn() {
 }
 
 async function loginPasskey() {
+  const remember = Boolean(document.querySelector<HTMLInputElement>('#external-login-navigator input[name=remember]')?.checked);
   const res = await GET(`${appSubUrl}/user/webauthn/passkey/assertion`);
   if (!res.ok) {
     webAuthnError('unknown');
@@ -57,7 +61,7 @@ async function loginPasskey() {
     const sig = new Uint8Array(credResp.signature);
     const userHandle = new Uint8Array(credResp.userHandle ?? []);
 
-    const res = await POST(`${appSubUrl}/user/webauthn/passkey/login`, {
+    const res = await POST(`${appSubUrl}/user/webauthn/passkey/login?remember=${remember}`, {
       data: {
         id: credential.id,
         rawId: encodeURLEncodedBase64(rawId),

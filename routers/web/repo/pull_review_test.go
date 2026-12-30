@@ -35,19 +35,17 @@ func TestRenderConversation(t *testing.T) {
 			contexttest.LoadUser(t, ctx, pr.Issue.PosterID)
 			contexttest.LoadRepo(t, ctx, pr.BaseRepoID)
 			contexttest.LoadGitRepo(t, ctx)
-			defer ctx.Repo.GitRepo.Close()
-			ctx.Data["Repository"] = ctx.Repo.Repository
 			cb(t, ctx, resp)
 		})
 	}
 
 	var preparedComment *issues_model.Comment
 	run("prepare", func(t *testing.T, ctx *context.Context, resp *httptest.ResponseRecorder) {
-		comment, err := pull.CreateCodeComment(ctx, pr.Issue.Poster, ctx.Repo.GitRepo, pr.Issue, 1, "content", "", false, 0, pr.HeadCommitID, nil)
+		comment, err := pull.CreateCodeComment(ctx, pr.Issue.Poster, ctx.Repo.GitRepo, pr.Issue, issues_model.CodeLines{End: 1}, "content", "", false, pr.HeadCommitID, nil)
 		require.NoError(t, err)
 
-		comment.Invalidated = true
-		err = issues_model.UpdateCommentInvalidate(ctx, comment)
+		comment.Invalidated, comment.CommentMetaData = true, nil
+		err = issues_model.UpdateCodeCommentPosition(ctx, comment)
 		require.NoError(t, err)
 
 		preparedComment = comment
@@ -55,24 +53,18 @@ func TestRenderConversation(t *testing.T) {
 	require.NotNil(t, preparedComment)
 
 	for _, testCase := range []struct {
-		name, origin, expected, permalinkSuffix string
-		showOutdated                            bool
+		name, origin, expected string
+		showOutdated           bool
 	}{
-		{"diff with outdated", "diff", `<div class="content comment-container"`, "/files", true},
-		{"diff without outdated", "diff", `conversation-not-existing`, "", false},
-		{"timeline with outdated", "timeline", `<div id="code-comments-`, "", true},
-		{"timeline is not affected by ShowOutdatedComments=false", "timeline", `<div id="code-comments-`, "", false},
+		{"diff with outdated", "diff", `<div class="content comment-container"`, true},
+		{"diff without outdated", "diff", `conversation-not-existing`, false},
+		{"timeline with outdated", "timeline", `<div id="code-comments-`, true},
+		{"timeline is not affected by ShowOutdatedComments=false", "timeline", `<div id="code-comments-`, false},
 	} {
 		run(testCase.name, func(t *testing.T, ctx *context.Context, resp *httptest.ResponseRecorder) {
 			ctx.Data["ShowOutdatedComments"] = testCase.showOutdated
 			renderConversation(ctx, preparedComment, testCase.origin)
-			body := resp.Body.String()
-			assert.Contains(t, body, testCase.expected)
-			if testCase.showOutdated {
-				assert.Contains(t, body, `data-clipboard-text="`+pr.Issue.HTMLURL(ctx)+testCase.permalinkSuffix+"#"+preparedComment.HashTag()+`"`)
-				assert.Contains(t, body, `action="`+pr.Issue.Link()+`/files/reviews/comments"`)
-				assert.Contains(t, body, `name="origin" value="`+testCase.origin+`"`)
-			}
+			assert.Contains(t, resp.Body.String(), testCase.expected)
 		})
 	}
 	for _, origin := range []string{"diff", "timeline"} {

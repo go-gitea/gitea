@@ -69,6 +69,10 @@ func (err ErrCircularDependency) Error() string {
 	return fmt.Sprintf("circular dependencies exists (two issues blocking each other) [issue id: %d, dependency id: %d]", err.IssueID, err.DependencyID)
 }
 
+func (err ErrCircularDependency) Unwrap() error {
+	return util.ErrInvalidArgument
+}
+
 // ErrDependenciesLeft represents an error where the issue you're trying to close still has dependencies left.
 type ErrDependenciesLeft struct {
 	IssueID int64
@@ -122,6 +126,9 @@ const (
 
 // CreateIssueDependency creates a new dependency for an issue
 func CreateIssueDependency(ctx context.Context, user *user_model.User, issue, dep *Issue) error {
+	if issue.ID == dep.ID {
+		return util.NewInvalidArgumentErrorf("issue cannot depend on itself")
+	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		// Check if it already exists
 		exists, err := issueDepExists(ctx, issue.ID, dep.ID)
@@ -185,6 +192,19 @@ func RemoveIssueDependency(ctx context.Context, user *user_model.User, issue, de
 // Check if the dependency already exists
 func issueDepExists(ctx context.Context, issueID, depID int64) (bool, error) {
 	return db.GetEngine(ctx).Where("(issue_id = ? AND dependency_id = ?)", issueID, depID).Exist(&IssueDependency{})
+}
+
+// GetLinkedDependencyIssueIDs returns the IDs of the issues that block or are blocked by the issue
+func GetLinkedDependencyIssueIDs(ctx context.Context, issueID int64) ([]int64, error) {
+	var deps []*IssueDependency
+	if err := db.GetEngine(ctx).Where("issue_id = ? OR dependency_id = ?", issueID, issueID).Find(&deps); err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(deps))
+	for _, dep := range deps {
+		ids = append(ids, util.Iif(dep.IssueID == issueID, dep.DependencyID, dep.IssueID))
+	}
+	return ids, nil
 }
 
 // IssueNoDependenciesLeft checks if issue can be closed

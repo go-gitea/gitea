@@ -7,6 +7,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/optional"
@@ -60,15 +61,18 @@ func GetOrInsertVersion(ctx context.Context, pv *PackageVersion) (*PackageVersio
 	if has {
 		return existing, ErrDuplicatePackageVersion
 	}
+	if utf8.RuneCountInString(pv.Version) > maxNameLength {
+		return nil, ErrNameTooLong
+	}
 	if _, err = e.Insert(pv); err != nil {
 		return nil, err
 	}
 	return pv, nil
 }
 
-// UpdateVersion updates a version
+// UpdateVersion updates a version's metadata without overwriting concurrent downloads.
 func UpdateVersion(ctx context.Context, pv *PackageVersion) error {
-	_, err := db.GetEngine(ctx).ID(pv.ID).Update(pv)
+	_, err := db.GetEngine(ctx).ID(pv.ID).Cols("metadata_json").Update(pv)
 	return err
 }
 

@@ -1,0 +1,3 @@
+<button type="button" class="btn interact-bg workflow-pin-button {{if .IsPinned}}pinned{{end}} link-action" data-url="{{.RepoLink}}/actions/{{if .IsPinned}}unpin{{else}}pin{{end}}?workflow={{.Workflow.EntryName}}&scoped_workflow_source_repo_id={{.SourceRepoID}}" data-tooltip-content="{{ctx.Locale.Tr (Iif .IsPinned "actions.workflow.unpin_name" "actions.workflow.pin_name") .Workflow.DisplayName}}">
+	{{svg (Iif .IsPinned "octicon-pin-slash" "octicon-pin")}}
+</button>

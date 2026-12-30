@@ -26,11 +26,7 @@ import type EasyMDE from 'easymde';
 import type Dropzone from '@deltablot/dropzone';
 import {localUserSettings} from '../../modules/user-settings.ts';
 
-/**
- * validate if the given textarea is non-empty.
- * @param {HTMLTextAreaElement} textarea - The textarea element to be validated.
- * @returns {boolean} returns true if validation succeeded.
- */
+/** validate if the given textarea is non-empty. */
 export function validateTextareaNonEmpty(textarea: HTMLTextAreaElement) {
   // When using EasyMDE, the original edit area HTML element is hidden, breaking HTML5 input validation.
   // The workaround (https://github.com/sparksuite/simplemde-markdown-editor/issues/324) doesn't work with contenteditable, so we just show an alert.
@@ -78,7 +74,7 @@ export class ComboMarkdownEditor {
   easyMDEToolbarActions?: Record<string, EasyMdeToolbarAction>;
   easyMDEToolbarDefault!: string[];
 
-  textarea!: ComboMarkdownEditorTextarea;
+  textarea: ComboMarkdownEditorTextarea;
   textareaMarkdownToolbar!: HTMLElement;
   textareaAutosize?: ReturnType<typeof autosize>;
 
@@ -99,6 +95,7 @@ export class ComboMarkdownEditor {
     container._giteaComboMarkdownEditor = this;
     this.options = options;
     this.container = container;
+    this.textarea = container.querySelector('.markdown-text-editor')!;
   }
 
   async init() {
@@ -140,7 +137,6 @@ export class ComboMarkdownEditor {
   }
 
   setupTextarea() {
-    this.textarea = this.container.querySelector('.markdown-text-editor')!;
     this.textarea._giteaComboMarkdownEditor = this;
     this.textarea.id = generateElemId(`_combo_markdown_editor_`);
     this.textarea.addEventListener('input', () => triggerEditorContentChanged(this.container));
@@ -246,7 +242,7 @@ export class ComboMarkdownEditor {
     const renderPreview = (data: string) => {
       renderPreviewPanelContent(panelPreviewer, data);
       // enable task list checkboxes in preview and sync state back to the editor
-      for (const checkbox of panelPreviewer.querySelectorAll<HTMLInputElement>('.task-list-item input[type=checkbox]')) {
+      for (const checkbox of panelPreviewer.querySelectorAll<HTMLInputElement>('input[type=checkbox][data-source-position]')) {
         checkbox.disabled = false;
         checkbox.addEventListener('input', () => {
           const position = parseInt(checkbox.getAttribute('data-source-position')!) + 1;
@@ -314,6 +310,20 @@ export class ComboMarkdownEditor {
     this.tabEditor!.click(); // when this function is called, the tab must exist
   }
 
+  replaceSelection(transform: (value: string, start: number, end: number) => {text: string, cursor: number}) {
+    if (this.easyMDE) {
+      const editor = this.easyMDE.codemirror;
+      const {text, cursor} = transform(this.value(), editor.indexFromPos(editor.getCursor('from')), editor.indexFromPos(editor.getCursor('to')));
+      editor.replaceSelection(text);
+      editor.setCursor(editor.posFromIndex(cursor));
+      editor.focus();
+    } else {
+      const {text, cursor} = transform(this.textarea.value, this.textarea.selectionStart, this.textarea.selectionEnd);
+      replaceTextareaSelection(this.textarea, text);
+      this.textarea.setSelectionRange(cursor, cursor);
+    }
+  }
+
   prepareEasyMDEToolbarActions() {
     this.easyMDEToolbarDefault = [
       'bold', 'italic', 'strikethrough', '|', 'heading-1', 'heading-2', 'heading-3',
@@ -326,6 +336,15 @@ export class ComboMarkdownEditor {
   parseEasyMDEToolbar(easyMde: typeof EasyMDE, actions: ReadonlyArray<string>) {
     this.easyMDEToolbarActions = this.easyMDEToolbarActions || easyMDEToolbarActions(easyMde, this);
     const processed: EasyMdeToolbarAction[] = [];
+    const suggestionButton = this.container.querySelector<HTMLElement>('.markdown-button-code-suggestion');
+    if (suggestionButton) {
+      processed.push({
+        name: 'gitea-code-suggestion',
+        action: () => suggestionButton.click(),
+        icon: suggestionButton.innerHTML,
+        title: suggestionButton.getAttribute('aria-label')!,
+      }, '|');
+    }
     for (const action of actions) {
       const actionButton = this.easyMDEToolbarActions[action];
       if (!actionButton) throw new Error(`Unknown EasyMDE toolbar action ${action}`);

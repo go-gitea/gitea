@@ -4,6 +4,7 @@
 package svg
 
 import (
+	"cmp"
 	"fmt"
 	"html/template"
 	"path"
@@ -90,16 +91,20 @@ func renderHTML(icon string, others ...any) (_ template.HTML, usingCache bool) {
 	}
 	size, class := gitea_html.ParseSizeAndClass(defaultSize, "", others...)
 	if svgItem, ok := svgIcons[icon]; ok {
-		svgStr := svgItem.html
 		// fast path for default size and no classes
 		if size == defaultSize && class == "" {
-			return template.HTML(svgStr), false
+			return template.HTML(svgItem.html), false
 		}
 
 		cacheKey := svgCacheKey{icon, size, class}
 		cachedHTML, cached := svgCache.Load(cacheKey)
 		if cached && !svgItem.mocking {
 			return cachedHTML.(template.HTML), true //nolint:forcetypeassert // svgCache only ever holds template.HTML
+		}
+
+		svgStr := svgItem.html
+		if size >= 24 {
+			svgStr = cmp.Or(svgIcons[icon+"-24"].html, svgStr)
 		}
 
 		// the code is somewhat hacky, but it just works, because the SVG contents are all normalized

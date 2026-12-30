@@ -25,7 +25,7 @@ func WebThemeList(ctx *context.Context) {
 		results = append(results, map[string]any{
 			"name":  renderUtils.RenderThemeItem(theme, 14),
 			"value": theme.InternalName,
-			"class": "item js-aria-clickable" + util.Iif(theme.InternalName == curWebTheme.InternalName, " selected", ""),
+			"class": "item" + util.Iif(theme.InternalName == curWebTheme.InternalName, " selected", ""),
 		})
 	}
 	ctx.JSON(http.StatusOK, map[string]any{"results": results})

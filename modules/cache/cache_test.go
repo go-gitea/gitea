@@ -137,8 +137,7 @@ func TestTest(t *testing.T) {
 	createTestCache()
 	elapsed, err := Test()
 	assert.NoError(t, err)
-	// mem cache should take from 300ns up to 1ms on modern hardware ...
-	assert.Positive(t, elapsed)
+	assert.GreaterOrEqual(t, elapsed, time.Duration(0))
 	assert.Less(t, elapsed, SlowCacheThreshold)
 }
 

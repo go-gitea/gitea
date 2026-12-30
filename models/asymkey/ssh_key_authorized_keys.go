@@ -91,12 +91,15 @@ func writeAuthorizedStringForKey(key *PublicKey, w io.Writer) (keyValid bool, er
 	}
 
 	// now the key is valid, the code below could only return template/IO related errors
+	escapePath := func(path string) string {
+		return util.ShellEscape(filepath.ToSlash(path))
+	}
 	sbCmd := &strings.Builder{}
 	err = setting.SSH.AuthorizedKeysCommandTemplateTemplate.Execute(sbCmd, map[string]any{
-		"AppPath":     util.ShellEscape(setting.AppPath),
-		"AppWorkPath": util.ShellEscape(setting.AppWorkPath),
-		"CustomConf":  util.ShellEscape(setting.CustomConf),
-		"CustomPath":  util.ShellEscape(setting.CustomPath),
+		"AppPath":     escapePath(setting.AppPath),
+		"AppWorkPath": escapePath(setting.AppWorkPath),
+		"CustomConf":  escapePath(setting.CustomConf),
+		"CustomPath":  escapePath(setting.CustomPath),
 		"Key":         key,
 	})
 	if err != nil {

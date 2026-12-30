@@ -39,21 +39,22 @@ func AvatarHTML(src string, size int, class, name string) template.HTML {
 func (au *AvatarUtils) Avatar(item any, others ...any) template.HTML {
 	size, class := gitea_html.ParseSizeAndClass(avatars.DefaultAvatarPixelSize, avatars.DefaultAvatarClass, others...)
 
+	var user *user_model.User
 	switch t := item.(type) {
 	case *user_model.User:
-		src := t.AvatarLinkWithSize(au.ctx, size*setting.Avatar.RenderedSizeFactor)
-		if src != "" {
-			return AvatarHTML(src, size, class, t.DisplayName())
-		}
+		user = t
 	case *repo_model.Collaborator:
-		src := t.AvatarLinkWithSize(au.ctx, size*setting.Avatar.RenderedSizeFactor)
-		if src != "" {
-			return AvatarHTML(src, size, class, t.DisplayName())
+		if t != nil {
+			user = t.User
 		}
 	case *organization.Organization:
-		src := t.AsUser().AvatarLinkWithSize(au.ctx, size*setting.Avatar.RenderedSizeFactor)
+		user = t.AsUser()
+	}
+
+	if user != nil {
+		src := user.AvatarLinkWithSize(au.ctx, size*setting.Avatar.RenderedSizeFactor)
 		if src != "" {
-			return AvatarHTML(src, size, class, t.AsUser().DisplayName())
+			return AvatarHTML(src, size, class, user.DisplayName())
 		}
 	}
 

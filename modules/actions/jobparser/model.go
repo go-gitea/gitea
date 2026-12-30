@@ -156,11 +156,16 @@ func (j *Job) RunsOnProblem() string {
 
 // RunsOn returns the labels Gitea matches runners against, unescaped like DisplayName.
 func (j *Job) RunsOn() []string {
-	runsOn := model.RunsOnFromNode(j.RawRunsOn)
+	runsOn := model.RunsOnLabelsFromNode(j.RawRunsOn)
 	for i, label := range runsOn {
 		runsOn[i] = unescapeExpressions(label)
 	}
 	return runsOn
+}
+
+// RunsOnGroup is lowercased to match lower_name in SQL, truncating is safe as group names are capped at 200 runes
+func (j *Job) RunsOnGroup() string {
+	return util.TruncateRunes(strings.ToLower(unescapeExpressions(model.RunsOnGroupFromNode(j.RawRunsOn))), 255)
 }
 
 // DisplayName is the name Gitea stores, without the escaping the payload keeps for runners.
@@ -282,7 +287,7 @@ func newJobEvaluator(jobID string, job *Job, gitCtx map[string]any, results map[
 			matrix = matrixes[0]
 		}
 	}
-	return expreval.New(NewInterpeter(jobID, strategy, matrix, model.GithubContextFromMap(gitCtx), results, vars, inputs).Evaluate), nil
+	return NewEvaluator(NewInterpeter(jobID, strategy, matrix, model.GithubContextFromMap(gitCtx), results, vars, inputs)), nil
 }
 
 func EvaluateConcurrency(rc *model.RawConcurrency, jobID string, job *Job, gitCtx map[string]any, results map[string]*JobResult, vars map[string]string, inputs map[string]any) (string, bool, error) {
@@ -464,7 +469,7 @@ func EvaluateJobIfExpression(jobID string, job *Job, gitCtx map[string]any, resu
 	if err := model.ValidateJobCondition(job.If.Value); err != nil { // only a job stored before its conditions were validated
 		return false, fmt.Errorf("job %s: %w, update the workflow and trigger a new run", jobID, err)
 	}
-	evaluator := expreval.New(NewInterpeter(jobID, nil, nil, model.GithubContextFromMap(gitCtx), results, vars, inputs).Evaluate)
+	evaluator := NewEvaluator(NewInterpeter(jobID, nil, nil, model.GithubContextFromMap(gitCtx), results, vars, inputs))
 	return evaluator.EvalBool(job.If.Value, exprparser.DefaultStatusCheckSuccess)
 }
 

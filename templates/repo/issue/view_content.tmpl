@@ -24,7 +24,7 @@
 									{{ctx.Locale.Tr "repo.issues.commented_at" .Issue.HashTag $createdStr}}
 								</span>
 								<span class="text migrate">
-									{{if .Repository.OriginalURL}} ({{ctx.Locale.Tr "repo.migrated_from" .Repository.OriginalURL .Repository.GetOriginalURLHostname}}){{end}}
+									{{if .Repository.SanitizedOriginalURL}} ({{ctx.Locale.Tr "repo.migrated_from" .Repository.SanitizedOriginalURL .Repository.GetOriginalURLHostname}}){{end}}
 								</span>
 							{{else}}
 								<a class="inline-timeline-avatar" href="{{.Issue.Poster.HomeLink}}">
@@ -38,11 +38,11 @@
 						</div>
 						<div class="comment-header-right">
 							{{template "repo/issue/view_content/show_role" dict "ShowRole" .Issue.ShowRole "IgnorePoster" true}}
-							{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_main" "ConvContentItem" .Issue}}
+							{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_main" "ConvContentItem" .Issue "ConvContentCanEdit" $.CanEditIssue}}
 						</div>
 					</div>
 					<div class="ui attached segment comment-body" role="article">
-						<div class="render-content markup" {{if $.CommentContext.CanEdit .Issue.PosterID}}data-can-edit="true"{{end}}>
+						<div class="render-content markup" {{if $.CanEditIssue}}data-can-edit="true"{{end}}>
 							{{if .Issue.RenderedContent}}
 								{{.Issue.RenderedContent}}
 							{{else}}
@@ -71,8 +71,7 @@
 					"PullMergeBoxData" $.PullMergeBoxData
 					"Issue" $.Issue
 					"DeleteBranchLink" $.DeleteBranchLink
-					"HasIssuesOrPullsWritePermission" $.HasIssuesOrPullsWritePermission
-					"IsIssuePoster" $.IsIssuePoster
+					"CanEditIssue" $.CanEditIssue
 					"WorkInProgressPrefix" $.WorkInProgressPrefix
 				)}}
 				{{if $.PullMergeBoxData.ShowPullCommands}}
@@ -92,7 +91,7 @@
 								{{template "repo/issue/comment_tab" .}}
 								<div class="field footer">
 									<div class="flex-text-block tw-justify-end">
-										{{if and (or .HasIssuesOrPullsWritePermission .IsIssuePoster) (not .DisableStatusChange)}}
+										{{if and .CanEditIssue (not .DisableStatusChange)}}
 											{{$btnIconColor := ""}}{{$btnIcon := ""}}{{$btnTextNoComment := ""}}{{$btnTextWithComment := ""}}{{$btnValue := ""}}
 											{{if .Issue.IsClosed}}
 												{{$btnValue = "reopen"}}
@@ -151,6 +150,8 @@
 	{{template "repo/issue/view_content/sidebar" .}}
 </div>
 
+{{template "repo/diff/code_suggestion_modal" dict "HeadCommitID" $.PullHeadCommitID}}
+
 <template id="issue-comment-editor-template">
 	<form class="ui form comment">
 		<div class="field">
@@ -159,6 +160,7 @@
 				"MarkdownEditorContext" (ctx.MiscUtils.MarkdownEditorComment $.Repository)
 				"TextareaName" "content"
 				"DropzoneParentContainer" ".ui.form"
+				"CodeSuggestionButton" .Issue.IsPull
 			)}}
 		</div>
 

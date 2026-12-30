@@ -3,7 +3,12 @@
 
 package setting
 
-import "reflect"
+import (
+	"reflect"
+	"strings"
+
+	"gitea.dev/modules/log"
+)
 
 // GetCronSettings maps the cron subsection to the provided config
 func GetCronSettings(name string, config any) (any, error) {
@@ -29,4 +34,16 @@ func getCronSettings(rootCfg ConfigProvider, name string, config any) (any, erro
 	}
 
 	return config, nil
+}
+
+func CheckCronSections(isTask func(name string) bool) {
+	checkCronSections(CfgProvider, isTask)
+}
+
+func checkCronSections(rootCfg ConfigProvider, isTask func(name string) bool) {
+	for _, section := range rootCfg.Sections() {
+		if name, ok := strings.CutPrefix(section.Name(), "cron."); ok && !isTask(name) {
+			LogStartupProblem(1, log.WARN, "Config section [%s] doesn't match any available cron task and is ignored", section.Name())
+		}
+	}
 }

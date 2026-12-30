@@ -31,6 +31,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/agit"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
@@ -86,10 +87,10 @@ func checkQueueStatus(t *testing.T, state *queueState, entry *QueueEntry, status
 	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: entry.ID, State: want})
 }
 
-func assertRemoved(t *testing.T, pr *issues_model.PullRequest, reason issues_model.MergeQueueRemovalReason) {
+func assertRemoved(t *testing.T, pr *issues_model.PullRequest, reason issues_model.MergeQueueRemovalReason) *issues_model.Comment {
 	t.Helper()
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID})
-	unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePRRemovedFromMergeQueue, Content: string(reason)})
+	return unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePRRemovedFromMergeQueue, Content: string(reason)})
 }
 
 func TestMergeQueueCheckRerunsAndHeadGreen(t *testing.T) {
@@ -114,7 +115,7 @@ func TestMergeQueueCheckRerunsAndHeadGreen(t *testing.T) {
 func TestMergeQueueAllGreen(t *testing.T) {
 	state := queueWithPendingChecks(t)
 	first, next := state.entries[0], state.entries[1]
-	state.rule.MergeQueue = git_model.DefaultMergeQueueConfig()
+	state.rule.MergeQueue = git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())
 	state.rule.MergeQueue.CheckResponseTimeoutMinutes = 180
 
 	require.NoError(t, db.Insert(t.Context(), &actions_model.ActionScopedWorkflowSource{
@@ -134,7 +135,7 @@ func prepareQueuePulls(t *testing.T, branch string, minEntries int) (*git_model.
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	rule := &git_model.ProtectedBranch{
 		Repo: repo, RepoID: repo.ID, RuleName: branch,
-		ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true, MergeQueue: git_model.DefaultMergeQueueConfig()},
+		ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true, MergeQueue: git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())},
 	}
 	rule.MergeQueue.MinEntriesToMerge = minEntries
 	require.NoError(t, db.Insert(ctx, rule))
@@ -149,7 +150,7 @@ func prepareQueuePulls(t *testing.T, branch string, minEntries int) (*git_model.
 
 func enqueuePull(t *testing.T, pr *issues_model.PullRequest, jump bool) *pull_model.MergeQueueEntry {
 	t.Helper()
-	entry, _, err := Enqueue(t.Context(), pr.BaseRepo.MustOwner(t.Context()), pr, jump, "")
+	entry, _, err := Enqueue(t.Context(), pr.BaseRepo.MustOwner(t.Context()), pr, jump, "", false)
 	require.NoError(t, err)
 	return entry
 }
@@ -159,8 +160,8 @@ func TestProcessQueueBuildFailuresAndDisabledPulls(t *testing.T) {
 	const branch = "queue-build-failures"
 	rule, emptyPR, conflictingPR := prepareQueuePulls(t, branch, 1)
 	repo := rule.Repo
-	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{{
-		Ref: git.BranchPrefix + branch, Parent: git.BranchPrefix + emptyPR.HeadBranch,
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{{
+		Ref: git.BranchPrefix + branch, From: git.BranchPrefix + emptyPR.HeadBranch,
 		Files: []git.FastImportFile{{Path: "File-WoW", Content: "conflicting change"}},
 	}}))
 	defer func() { require.NoError(t, git.RemoveRef(ctx, repo, git.BranchPrefix+branch)) }()
@@ -206,11 +207,13 @@ func (events *mergeQueueEvents) MergeGroupChanged(_ctx context.Context, _doer *u
 	}
 }
 
-func failPushesWithConnectionError(t *testing.T, repo *repo_model.Repository) func() {
+const connectionErrorHook = "echo 'error: " + private.InternalServerConnectionError + "' >&2\nexit 1"
+
+func setPreReceiveHook(t *testing.T, repo *repo_model.Repository, script string) func() {
 	t.Helper()
 	hooks := t.TempDir()
 	require.NoError(t, git.ManagedConfigSet(t.Context(), repo, "core.hooksPath", hooks))
-	require.NoError(t, os.WriteFile(filepath.Join(hooks, "pre-receive"), []byte("#!/bin/sh\necho 'Gitea: "+private.InternalServerConnectionError+"' >&2\nexit 1\n"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(hooks, "pre-receive"), []byte("#!/bin/sh\n"+script+"\n"), 0o755))
 	return func() {
 		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithRepo(repo).RunWithStderr(t.Context()))
 	}
@@ -230,7 +233,7 @@ func TestProcessQueueRestoresInterruptedMerge(t *testing.T) {
 	enqueuePull(t, priorityPR, true)
 	queued := enqueuePull(t, regularPR, false)
 	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: regularPR.ID})
-	_, _, err := Enqueue(ctx, owner, regularPR, false, "")
+	_, _, err := Enqueue(ctx, owner, regularPR, false, "", false)
 	require.ErrorIs(t, err, pull_model.ErrAlreadyInMergeQueue)
 	assert.Equal(t, queued.ID, enqueuePull(t, regularPR, true).ID)
 	require.NoError(t, processQueue(ctx, repo.ID, branch))
@@ -247,7 +250,7 @@ func TestProcessQueueRestoresInterruptedMerge(t *testing.T) {
 	events := &mergeQueueEvents{branch: branch}
 	notify_service.RegisterNotifier(events)
 	defer func() { events.branch = "" }()
-	defer failPushesWithConnectionError(t, repo)()
+	defer setPreReceiveHook(t, repo, connectionErrorHook)()
 	require.NoError(t, processQueue(ctx, repo.ID, branch))
 	_, err = db.GetEngine(ctx).ID(entries[1].ID).Cols("created_unix").Update(&pull_model.MergeQueueEntry{CreatedUnix: timeutil.TimeStampNow().AddDuration(-time.Hour)})
 	require.NoError(t, err)
@@ -277,12 +280,32 @@ func TestProcessQueueDropsEntryChangingProtectedFiles(t *testing.T) {
 	enqueuePull(t, pr, false)
 	require.NoError(t, processQueue(ctx, repo.ID, branch))
 
-	defer failPushesWithConnectionError(t, repo)()
+	defer setPreReceiveHook(t, repo, connectionErrorHook)()
 	rule.ProtectedFilePatterns = "file-wow"
 	_, err := db.GetEngine(ctx).ID(rule.ID).Cols("config").Update(rule)
 	require.NoError(t, err)
 	require.NoError(t, processQueue(ctx, repo.ID, branch))
 	assertRemoved(t, pr, issues_model.MergeQueueRemovedNotMergeable)
+}
+
+func TestProcessQueueHookDeclinedGroup(t *testing.T) {
+	ctx := t.Context()
+	const branch = "queue-hook-declined"
+	rule, declinedPR, queuedPR := prepareQueuePulls(t, branch, 2)
+	repo := rule.Repo
+	require.NoError(t, git.CreateBranch(ctx, repo, branch, repo.DefaultBranch))
+	defer func() { require.NoError(t, git.RemoveRef(ctx, repo, git.BranchPrefix+branch)) }()
+	enqueuePull(t, declinedPR, false)
+	enqueuePull(t, queuedPR, false)
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+
+	defer setPreReceiveHook(t, repo, "echo 'invalid commit message' >&2\nexit 1")()
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: declinedPR.ID})
+	defer timeutil.MockSet(time.Now().Add(10 * time.Minute))()
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	assert.Equal(t, "invalid commit message", assertRemoved(t, declinedPR, issues_model.MergeQueueRemovedPushRejected).CommentMetaData.MergeFailureMessage)
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: queuedPR.ID})
 }
 
 func TestProcessQueueMissingHeads(t *testing.T) {
@@ -314,4 +337,13 @@ func TestProcessQueueMissingHeads(t *testing.T) {
 	require.NoError(t, processQueue(ctx, repo.ID, missingRepo.BaseBranch))
 	assertRemoved(t, missingRepo, issues_model.MergeQueueRemovedHeadChanged)
 	assertRemoved(t, missingRef, issues_model.MergeQueueRemovedHeadChanged)
+}
+
+func TestDequeueByActionsUser(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadIssue(t.Context()))
+	pr.Issue.PosterID = user_model.ActionsUserID // opened by another job
+	require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID, EnqueuerID: 2}))
+	require.ErrorIs(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, pr), util.ErrPermissionDenied)
 }

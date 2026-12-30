@@ -12,6 +12,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,6 +82,16 @@ func TestApproveRuns(t *testing.T) {
 		assert.Equal(t, doer.ID, approved[0].ApprovedBy)
 
 		assert.Equal(t, actions_model.StatusWaiting, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: job.ID}).Status)
+	})
+
+	t.Run("a job token can't approve", func(t *testing.T) {
+		run := insertRun(1020, actions_model.StatusCancelled, true, 0)
+		jobDoer := user_model.NewActionsUserWithTaskID(1)
+
+		_, err := ApproveRuns(t.Context(), repo, jobDoer, []int64{run.ID})
+		require.ErrorIs(t, err, util.ErrPermissionDenied)
+		_, err = RerunWorkflowRunJobs(t.Context(), repo, run, jobDoer, nil)
+		require.ErrorIs(t, err, util.ErrPermissionDenied)
 	})
 
 	t.Run("approve skips a job whose if is false", func(t *testing.T) {

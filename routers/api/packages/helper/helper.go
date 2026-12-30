@@ -4,7 +4,6 @@
 package helper
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,10 +18,8 @@ import (
 
 // PackageErrorStatus returns the status to report for a package lookup error
 func PackageErrorStatus(err error) int {
-	if errors.Is(err, util.ErrNotExist) {
-		return http.StatusNotFound
-	}
-	return http.StatusInternalServerError
+	_, status := util.ErrorUnwrapForUser(err)
+	return util.IfZero(status, http.StatusInternalServerError)
 }
 
 // ProcessErrorForUser logs the error and returns a user-error message for the end user.

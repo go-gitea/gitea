@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"gitea.dev/modules/util"
 )
 
 // ErrURISchemeNotSupported represents a scheme error
@@ -43,7 +45,8 @@ func OpenWithClient(uriStr string, client *http.Client) (io.ReadCloser, error) {
 		}
 		return f.Body, nil
 	case "file":
-		return os.Open(u.Path)
+		filePath, _ := util.FileURLToPath(u)
+		return os.Open(filePath)
 	default:
 		return nil, ErrURISchemeNotSupported{Scheme: u.Scheme}
 	}

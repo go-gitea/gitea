@@ -332,7 +332,10 @@ gitea-another 0.99 `+testAnotherGemInfoMd5+`
 	t.Run("DeleteAll", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 		deleteGemPackage(t, testGemName, testGemVersion)
-		deleteGemPackage(t, testAnotherGemName, testAnotherGemVersion)
+		req := NewRequestWithValues(t, "DELETE", root+"/api/v1/gems/yank", map[string]string{"gem_name": testAnotherGemName}).AddBasicAuth(user.Name)
+		MakeRequest(t, req, http.StatusBadRequest)
+		req = NewRequestWithValues(t, "DELETE", root+"/api/v1/gems/yank", map[string]string{"gem_name": testAnotherGemName, "version": testAnotherGemVersion}).AddBasicAuth(user.Name) // as "gem yank" sends it
+		MakeRequest(t, req, http.StatusOK)
 		pvs, err := packages.GetVersionsByPackageType(t.Context(), user.ID, packages.TypeRubyGems)
 		assert.NoError(t, err)
 		assert.Empty(t, pvs)

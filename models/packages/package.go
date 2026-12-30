@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/util"
@@ -23,7 +24,11 @@ var (
 	ErrDuplicatePackage = util.NewAlreadyExistErrorf("package already exists")
 	// ErrPackageNotExist indicates a package not exist error
 	ErrPackageNotExist = util.NewNotExistErrorf("package does not exist")
+
+	ErrNameTooLong = util.NewInvalidArgumentErrorf("package name, version or file name is too long")
 )
+
+const maxNameLength = 255 // SQLite ignores VARCHAR(255), so check only inserts to keep longer stored names usable.
 
 // Type of a package
 type Type string
@@ -221,6 +226,9 @@ func TryInsertPackage(ctx context.Context, p *Package) (*Package, error) {
 	}
 	if has {
 		return existing, ErrDuplicatePackage
+	}
+	if utf8.RuneCountInString(p.Name) > maxNameLength {
+		return nil, ErrNameTooLong
 	}
 	if _, err = e.Insert(p); err != nil {
 		return nil, err

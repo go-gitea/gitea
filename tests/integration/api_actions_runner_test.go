@@ -7,14 +7,19 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 
+	runnerv1 "gitea.dev/actionslib/runner/v1"
+	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/routers/api/actions/runner"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -27,6 +32,136 @@ func TestAPIActionsRunner(t *testing.T) {
 	t.Run("UserRunner", testActionsRunnerUser)
 	t.Run("OwnerRunner", testActionsRunnerOwner)
 	t.Run("RepoRunner", testActionsRunnerRepo)
+	t.Run("RunnerGroups", testActionsRunnerGroups)
+}
+
+func testActionsRunnerGroups(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	const orgGroupsURL, adminGroupsURL = "/api/v1/orgs/org3/actions/runner-groups", "/api/v1/admin/actions/runner-groups"
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeReadOrganization)
+	adminToken := getUserToken(t, "user1", auth_model.AccessTokenScopeReadAdmin)
+	groupRunners := func(groupsURL, token string, groupID int64) map[int64]int64 {
+		req := NewRequestf(t, "GET", "%s/%d/runners", groupsURL, groupID).AddTokenAuth(token)
+		runners := map[int64]int64{}
+		for _, runner := range DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.ActionRunnersResponse{}).Entries {
+			runners[runner.ID] = runner.RunnerGroupID
+		}
+		return runners
+	}
+	assert.Equal(t, map[int64]int64{34347: 0, 34349: 0, 34350: 0}, groupRunners(orgGroupsURL, token, 0))
+	assert.Equal(t, map[int64]int64{34349: 0}, groupRunners(adminGroupsURL, adminToken, 0))
+
+	global, err := actions_model.CreateRunnerGroup(t.Context(), 0, "global-gpu")
+	require.NoError(t, err)
+	require.NoError(t, actions_model.UpdateRunnerGroup(t.Context(), global, false, []int64{3}, []int64{34349}, nil))
+	unused, err := actions_model.CreateRunnerGroup(t.Context(), 0, "unused")
+	require.NoError(t, err)
+	orgGroup, err := actions_model.CreateRunnerGroup(t.Context(), 3, "org-gpu")
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]int64{34349: global.ID}, groupRunners(orgGroupsURL, token, global.ID))
+
+	listGroups := func(url, token string, total int64) map[string]bool {
+		resp := MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(token), http.StatusOK)
+		res := DecodeJSON(t, resp, &api.ActionRunnerGroupsResponse{})
+		assert.Equal(t, total, res.TotalCount)
+		assert.Equal(t, strconv.FormatInt(total, 10), resp.Header().Get("X-Total-Count"))
+		inherited := map[string]bool{}
+		for _, group := range res.Entries {
+			inherited[group.Name] = group.Inherited
+		}
+		return inherited
+	}
+	assert.Equal(t, map[string]bool{"Default": false, "global-gpu": true, "org-gpu": false}, listGroups(orgGroupsURL, token, 3))
+	assert.Equal(t, map[string]bool{"global-gpu": true}, listGroups(orgGroupsURL+"?page=2&limit=1", token, 3))
+	assert.Equal(t, map[string]bool{"Default": false, "global-gpu": true}, listGroups(orgGroupsURL+"?visible_to_repository=repo3", token, 2))
+	assert.Equal(t, map[string]bool{"Default": false, "global-gpu": false, "unused": false}, listGroups(adminGroupsURL, adminToken, 3))
+
+	req := NewRequestf(t, "GET", "%s/%d", orgGroupsURL, global.ID).AddTokenAuth(token)
+	assert.Equal(t, &api.ActionRunnerGroup{
+		ID: global.ID, Name: "global-gpu", Visibility: "selected", Inherited: true, AllowsPublicRepositories: true,
+		RunnersURL: fmt.Sprintf("%s%s/%d/runners", setting.AppURL, orgGroupsURL[1:], global.ID),
+	}, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.ActionRunnerGroup{}))
+	MakeRequest(t, NewRequestf(t, "GET", "%s/%d", orgGroupsURL, unused.ID).AddTokenAuth(token), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "GET", orgGroupsURL+"/global-gpu").AddTokenAuth(token), http.StatusNotFound)
+
+	writeToken := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteOrganization)
+	registrationToken := func(url, token string) string {
+		resp := MakeRequest(t, NewRequest(t, "POST", url).AddTokenAuth(token), http.StatusOK)
+		return DecodeJSON(t, resp, &struct {
+			Token string `json:"token"`
+		}{}).Token
+	}
+	registered, err := (&runner.Service{}).Register(t.Context(), &runnerv1.RegisterRequest{
+		Name:  "org-gpu-runner",
+		Token: registrationToken(fmt.Sprintf("%s/%d/registration-token", orgGroupsURL, orgGroup.ID), writeToken),
+	})
+	require.NoError(t, err)
+	unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: registered.Runner.Id, OwnerID: 3, GroupID: orgGroup.ID})
+	assert.Equal(t, registrationToken("/api/v1/orgs/org3/actions/runners/registration-token", writeToken), registrationToken(orgGroupsURL+"/0/registration-token", writeToken))
+	MakeRequest(t, NewRequestf(t, "POST", "%s/%d/registration-token", orgGroupsURL, global.ID).AddTokenAuth(writeToken), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "POST", orgGroupsURL+"/org-gpu/registration-token").AddTokenAuth(writeToken), http.StatusNotFound) // not the regular token of ID 0
+	adminWriteToken := getUserToken(t, "user1", auth_model.AccessTokenScopeWriteAdmin)
+	assert.NotEmpty(t, registrationToken(fmt.Sprintf("%s/%d/registration-token", adminGroupsURL, global.ID), adminWriteToken))
+
+	for _, opts := range []api.CreateActionRunnerGroupOption{{Name: "bad", Runners: []int64{34349}}, {Name: "bad", Runners: []int64{999999}}} {
+		MakeRequest(t, NewRequestWithJSON(t, "POST", orgGroupsURL, opts).AddTokenAuth(writeToken), http.StatusNotFound)
+	}
+	foreignRepo := api.CreateActionRunnerGroupOption{Name: "bad", SelectedRepositoryIDs: []int64{1}}
+	MakeRequest(t, NewRequestWithJSON(t, "POST", orgGroupsURL, foreignRepo).AddTokenAuth(writeToken), http.StatusForbidden)
+	unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{Name: "bad"})
+	orgRepoURL := fmt.Sprintf("%s/%d/repositories/", orgGroupsURL, orgGroup.ID)
+	MakeRequest(t, NewRequest(t, "PUT", orgRepoURL+"1").AddTokenAuth(writeToken), http.StatusForbidden)
+	MakeRequest(t, NewRequest(t, "PUT", orgRepoURL+"3").AddTokenAuth(getUserToken(t, "user4", auth_model.AccessTokenScopeWriteOrganization)), http.StatusForbidden)
+	MakeRequest(t, NewRequest(t, "GET", orgGroupsURL+"/0/repositories").AddTokenAuth(writeToken), http.StatusNotFound)
+	MakeRequest(t, NewRequestf(t, "DELETE", "%s/%d", orgGroupsURL, global.ID).AddTokenAuth(writeToken), http.StatusNotFound)
+	MakeRequest(t, NewRequestf(t, "DELETE", "%s/%d", adminGroupsURL, orgGroup.ID).AddTokenAuth(adminWriteToken), http.StatusNotFound)
+
+	for _, scope := range []struct {
+		groupsURL, token string
+		runnerID         int64
+	}{
+		{orgGroupsURL, writeToken, 34347},
+		{adminGroupsURL, adminWriteToken, 34349},
+	} {
+		req := NewRequestWithJSON(t, "POST", scope.groupsURL, api.CreateActionRunnerGroupOption{
+			Name: "api", SelectedRepositoryIDs: []int64{3}, Runners: []int64{scope.runnerID},
+		}).AddTokenAuth(scope.token)
+		group := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.ActionRunnerGroup{})
+		assert.Equal(t, api.RunnerGroupVisibilitySelected, group.Visibility)
+		groupURL := fmt.Sprintf("%s/%d", scope.groupsURL, group.ID)
+
+		runnerURL := fmt.Sprintf("%s/runners/%d", groupURL, scope.runnerID)
+		MakeRequest(t, NewRequest(t, "DELETE", runnerURL).AddTokenAuth(scope.token), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "DELETE", runnerURL).AddTokenAuth(scope.token), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "PUT", runnerURL).AddTokenAuth(scope.token), http.StatusNoContent)
+		assert.Equal(t, map[int64]int64{scope.runnerID: group.ID}, groupRunners(scope.groupsURL, scope.token, group.ID))
+
+		reposURL := groupURL + "/repositories"
+		groupRepos := func(query string) (ids []int64) {
+			res := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", reposURL+query).AddTokenAuth(scope.token), http.StatusOK), &api.ActionRunnerGroupRepositoriesResponse{})
+			assert.EqualValues(t, 2, res.TotalCount)
+			for _, repo := range res.Entries {
+				ids = append(ids, repo.ID)
+			}
+			return ids
+		}
+		MakeRequest(t, NewRequest(t, "PUT", reposURL+"/5").AddTokenAuth(scope.token), http.StatusNoContent)
+		assert.Equal(t, []int64{5}, groupRepos("?page=2&limit=1"))
+		MakeRequest(t, NewRequestWithJSON(t, "PUT", reposURL, api.SetActionRunnerGroupRepositoriesOption{SelectedRepositoryIDs: []int64{3, 32}}).AddTokenAuth(scope.token), http.StatusNoContent)
+		assert.ElementsMatch(t, []int64{3, 32}, groupRepos(""))
+		MakeRequest(t, NewRequest(t, "DELETE", reposURL+"/32").AddTokenAuth(scope.token), http.StatusNoContent)
+
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", groupURL, api.EditActionRunnerGroupOption{Visibility: api.RunnerGroupVisibilitySelected}).AddTokenAuth(scope.token), http.StatusOK)
+		unittest.AssertCount(t, &actions_model.ActionRunnerAccess{GroupID: group.ID}, 1)
+		req = NewRequestWithJSON(t, "PATCH", groupURL, api.EditActionRunnerGroupOption{Visibility: api.RunnerGroupVisibilityAll}).AddTokenAuth(scope.token)
+		assert.Equal(t, api.RunnerGroupVisibilityAll, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.ActionRunnerGroup{}).Visibility)
+		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID})
+
+		MakeRequest(t, NewRequest(t, "DELETE", groupURL).AddTokenAuth(scope.token), http.StatusBadRequest)
+		MakeRequest(t, NewRequestWithJSON(t, "PUT", groupURL+"/runners", api.SetActionRunnerGroupRunnersOption{Runners: []int64{}}).AddTokenAuth(scope.token), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "DELETE", groupURL).AddTokenAuth(scope.token), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "GET", groupURL).AddTokenAuth(scope.token), http.StatusNotFound)
+	}
 }
 
 func loginRepoAdmin(t *testing.T, repo *repo_model.Repository) *TestSession {

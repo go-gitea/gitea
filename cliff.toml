@@ -1,4 +1,5 @@
 [git]
+ignore_tags = "-" # prerelease tags
 commit_parsers = [
   { message = "^(chore|ci)(\\([\\w/.-]+\\))?!?: ", skip = true },
   { message = "^feat", group = "Features" },

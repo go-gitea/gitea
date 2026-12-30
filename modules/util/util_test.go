@@ -4,7 +4,9 @@
 package util
 
 import (
+	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -148,6 +150,27 @@ func TestOptionalArg(t *testing.T) {
 	assert.Equal(t, 100, foo(nil, 100))
 	assert.Equal(t, 42, bar(nil))
 	assert.Equal(t, 100, bar(nil, 100))
+}
+
+func TestToInt64UintOverflow(t *testing.T) {
+	v, err := ToInt64(uint64(math.MaxInt64))
+	assert.NoError(t, err)
+	assert.Equal(t, int64(math.MaxInt64), v)
+
+	_, err = ToInt64(uint64(math.MaxInt64) + 1)
+	assert.Error(t, err)
+
+	_, err = ToInt64(^uint64(0))
+	assert.Error(t, err)
+
+	if strconv.IntSize == 64 {
+		_, err = ToInt64(uint(uint64(math.MaxInt64) + 1))
+		assert.Error(t, err)
+	}
+
+	v, err = ToInt64(uint32(math.MaxUint32))
+	assert.NoError(t, err)
+	assert.Equal(t, int64(math.MaxUint32), v)
 }
 
 func TestPathEscapeSegments(t *testing.T) {
