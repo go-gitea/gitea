@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -16,37 +17,29 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/go-webauthn/webauthn/protocol"
-	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// a passkey serves both logins, so their user verification is coupled
+// one credential serves both logins, so their user verification is coupled
 func TestWebAuthnUserVerification(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	session := loginUser(t, "user2")
-	for i, selection := range []protocol.AuthenticatorSelection{
-		{ResidentKey: protocol.ResidentKeyRequirementDiscouraged, UserVerification: protocol.VerificationPreferred},
-		{ResidentKey: protocol.ResidentKeyRequirementRequired, UserVerification: protocol.VerificationRequired},
-	} {
-		req := NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key", "passkey": strconv.Itoa(i)})
-		creation := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
-		assert.Equal(t, selection, creation.Response.AuthenticatorSelection)
-		assert.Equal(t, webauthn.CredentialParametersPQCRecommendedL3(), creation.Response.Parameters)
-	}
+	req := NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key"})
+	creation := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
+	assert.Equal(t, protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementDiscouraged, UserVerification: protocol.VerificationPreferred}, creation.Response.AuthenticatorSelection)
+	assert.Equal(t, webauthn.CredentialParametersPQCRecommendedL3(), creation.Response.Parameters)
 
-	const cborEmptyMap = 0xa0
-	authData := append(make([]byte, 55), cborEmptyMap)
-	authData[32] = byte(protocol.FlagUserPresent | protocol.FlagAttestedCredentialData)
-	attestation, err := webauthncbor.Marshal(map[string]any{"fmt": "none", "attStmt": map[string]any{}, "authData": authData})
-	require.NoError(t, err)
-	req := NewRequestWithJSON(t, "POST", "/user/settings/security/webauthn/register", map[string]any{
-		"id": "AA", "rawId": "AA", "type": "public-key",
-		"response": map[string]any{"clientDataJSON": protocol.URLEncodedBase64("{}"), "attestationObject": protocol.URLEncodedBase64(attestation)},
-	})
-	assert.Contains(t, session.MakeRequest(t, req, http.StatusBadRequest).Body.String(), "Passkeys require a key with a PIN")
+	req = NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key", "passkey": "true"})
+	creation = DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
+	assert.Equal(t, protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementRequired, UserVerification: protocol.VerificationRequired}, creation.Response.AuthenticatorSelection)
+	assert.Equal(t, webauthn.CredentialParametersPQCRecommendedL3(), creation.Response.Parameters)
+
+	unverified := `{"id":"AA","rawId":"AA","type":"public-key","response":{"clientDataJSON":"e30","attestationObject":"o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YVg4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKA"}}`
+	req = NewRequestWithBody(t, "POST", "/user/settings/security/webauthn/register", strings.NewReader(unverified))
+	assert.Contains(t, session.MakeRequest(t, req, http.StatusBadRequest).Body.String(), "This key has no PIN")
 
 	session = loginUserWithPassword(t, "user32", "notpassword") // user32 has a webauthn credential
 	req = NewRequest(t, "GET", "/user/webauthn/assertion")

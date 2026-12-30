@@ -62,13 +62,9 @@ func WebAuthnRegister(ctx *context.Context) {
 		return
 	}
 	exclusions := webauthn.Credentials(credentials.ToCredentials()).CredentialDescriptors()
-	selection := protocol.AuthenticatorSelection{
-		ResidentKey:      protocol.ResidentKeyRequirementDiscouraged, // otherwise whoever sets the first PIN of a key could sign in without password
-		UserVerification: protocol.VerificationPreferred,
-	}
+	selection := protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementDiscouraged, UserVerification: protocol.VerificationPreferred} // if discoverable, a finder of a key without PIN could set one and skip the password
 	if form.Passkey {
-		selection.ResidentKey = protocol.ResidentKeyRequirementRequired
-		selection.UserVerification = protocol.VerificationRequired // Chromium raises "preferred" to credProtect level 3, hiding it from the second factor
+		selection = protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementRequired, UserVerification: protocol.VerificationRequired}
 	}
 	credentialOptions, sessionData, err := wa.WebAuthn.BeginRegistration(webAuthnUser, webauthn.WithExclusions(exclusions), webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()), webauthn.WithAuthenticatorSelection(selection))
 	if err != nil {
@@ -114,7 +110,7 @@ func WebauthnRegisterPost(ctx *context.Context) {
 		return
 	}
 	if sessionData.UserVerification == protocol.VerificationRequired && !parsedResponse.Response.AttestationObject.AuthData.Flags.HasUserVerified() {
-		ctx.JSONError(ctx.Locale.TrString("settings.webauthn_passkey_unverified")) // Firefox ignores the requirement for keys without PIN
+		ctx.JSONError(ctx.Locale.TrString("settings.webauthn_passkey_unverified")) // Firefox ignores "required" without PIN
 		return
 	}
 

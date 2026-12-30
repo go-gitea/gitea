@@ -1,7 +1,6 @@
 <h4 class="ui top attached header">{{ctx.Locale.Tr "settings.webauthn"}}</h4>
 <div class="ui attached segment">
-	<p>{{ctx.Locale.Tr "settings.webauthn_desc" "https://w3c.github.io/webauthn/#webauthn-authenticator"}}{{if .EnablePasskeyAuth}} {{ctx.Locale.Tr "settings.webauthn_passkey_desc"}}{{end}}</p>
-	<p>{{ctx.Locale.Tr "settings.webauthn_key_loss_warning"}} {{ctx.Locale.Tr "settings.webauthn_alternative_tip"}}</p>
+	<p>{{if .EnablePasskeyAuth}}{{ctx.Locale.Tr "settings.webauthn_passkey_desc"}} {{end}}{{ctx.Locale.Tr "settings.webauthn_key_loss_warning"}}</p>
 	{{template "user/auth/webauthn_error" .}}
 	<div class="flex-divided-list items-with-main">
 		{{range .WebAuthnCredentials}}
@@ -33,7 +32,7 @@
 			<label for="nickname">{{ctx.Locale.Tr "settings.webauthn_nickname"}}</label>
 			<input id="nickname" name="nickname" type="text" required>
 		</div>
-		<button type="button" class="ui primary button register-webauthn" value="false">{{svg "octicon-key"}} {{ctx.Locale.Tr "settings.webauthn_register_key"}}</button>
+		<button type="button" class="ui primary button register-webauthn">{{svg "octicon-key"}} {{ctx.Locale.Tr "settings.webauthn_register_key"}}</button>
 		{{if .EnablePasskeyAuth}}
 			<button type="button" class="ui primary button register-webauthn" value="true">{{svg "octicon-key"}} {{ctx.Locale.Tr "settings.webauthn_register_passkey"}}</button>
 		{{end}}
