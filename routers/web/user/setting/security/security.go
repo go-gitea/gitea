@@ -35,6 +35,7 @@ func Security(ctx *context.Context) {
 
 	ctx.Data["Title"] = ctx.Tr("settings.security")
 	ctx.Data["PageIsSettingsSecurity"] = true
+	ctx.Data["EnablePasskeyAuth"] = setting.Service.EnablePasskeyAuth
 
 	loadSecurityData(ctx)
 	if ctx.Written() {

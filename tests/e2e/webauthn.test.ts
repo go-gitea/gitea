@@ -4,9 +4,10 @@ import {apiCreateUser, loginUser, randomString, signInWithPassword} from './util
 
 const signedIn = /^(?!.*\/user\/(login|webauthn))/; // the target of a finished login varies
 
-async function registerKey(page: Page, nickname: string) {
+async function registerKey(page: Page, nickname: string, passkey = true) {
   await page.goto('/user/settings/security');
   await page.getByRole('textbox', {name: 'Nickname'}).fill(nickname);
+  await page.getByRole('checkbox', {name: 'Use as a passkey'}).setChecked(passkey);
   await page.getByRole('button', {name: 'Add Security Key'}).click();
 }
 
@@ -34,7 +35,7 @@ test('security key survives credProtect', async ({page, request, browserName}) =
   await expect(page.getByText('e2e-key')).toBeVisible();
 
   await registerKey(page, 'e2e-key-again');
-  await expect(page.locator('#webauthn-error-msg')).toContainText('already registered');
+  await expect(page.getByText('already registered').filter({visible: true})).toBeVisible();
 
   await signInWithPassword(page, username);
   await expect(page).toHaveURL(signedIn);
@@ -52,12 +53,33 @@ test('security key signs in as second factor and as passkey', async ({page, requ
   await registerKey(page, 'e2e-key');
   await expect(page.getByText('e2e-key')).toBeVisible();
 
+  await registerKey(page, 'e2e-key-again');
+  await expect(page.getByText('already registered').filter({visible: true})).toBeVisible();
+
   await signInWithPassword(page, username);
   await page.waitForURL(signedIn);
 
   await page.context().clearCookies();
   await page.goto('/user/login');
-  await page.getByText('Sign in with a passkey').click();
+  await page.getByRole('button', {name: 'Sign in with a passkey'}).click();
   await expect(page).toHaveURL(signedIn);
   expect((await page.context().cookies()).map((cookie) => cookie.name)).toContain('gitea_remember');
+});
+
+test('touch-only security key signs in as second factor', async ({page, request, browserName}) => {
+  test.skip(browserName !== 'chromium', 'only CDP emulates touch-only keys'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
+
+  const username = `e2e-touch-only-${randomString(8)}`;
+  await apiCreateUser(request, username);
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'u2f', transport: 'usb'}});
+
+  await loginUser(page, username);
+  await registerKey(page, 'e2e-key', false);
+  await expect(page.getByText('e2e-key')).toBeVisible();
+
+  await signInWithPassword(page, username);
+  await expect(page).toHaveURL(signedIn);
 });

@@ -279,13 +279,16 @@ func testUserSettingsSecurity(t *testing.T) {
 		name     string
 		feature  string
 		register bool
+		passkey  bool
 	}{
-		{"credentials disabled", setting.UserFeatureManageCredentials, true},
-		{"mfa disabled", setting.UserFeatureManageMFA, false},
+		{"credentials disabled", setting.UserFeatureManageCredentials, true, true},
+		{"credentials and passkey disabled", setting.UserFeatureManageCredentials, true, false},
+		{"mfa disabled", setting.UserFeatureManageMFA, false, false},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
 			WithDisabledFeatures(t, testCase.feature)
+			defer test.MockVariableValue(&setting.Service.EnablePasskeyAuth, testCase.passkey)()
 
 			session := loginUser(t, "user2")
 			req := NewRequest(t, "GET", "/user/settings/security")
@@ -295,6 +298,7 @@ func testUserSettingsSecurity(t *testing.T) {
 			assertNavbar(t, doc)
 
 			AssertHTMLElement(t, doc, "#register-webauthn", testCase.register)
+			AssertHTMLElement(t, doc, "#webauthn-passkey", testCase.passkey)
 		})
 	}
 

@@ -179,6 +179,9 @@ async function webauthnRegistered(newCredential: any) { // TODO: Credential type
   if (res.status === 409) {
     webAuthnError('duplicated');
     return;
+  } else if (res.status === 400) {
+    webAuthnError('general', (await res.json()).errorMessage);
+    return;
   } else if (res.status !== 201) {
     webAuthnError('unknown');
     return;
@@ -238,6 +241,7 @@ async function webAuthnRegisterRequest() {
 
   const formData = new FormData();
   formData.append('name', elNickname.value);
+  if (document.querySelector<HTMLInputElement>('#webauthn-passkey')?.checked) formData.append('passkey', 'true');
 
   const res = await POST(`${appSubUrl}/user/settings/security/webauthn/request_register`, {
     data: formData,
