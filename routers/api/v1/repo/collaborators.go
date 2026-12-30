@@ -51,15 +51,32 @@ func ListCollaborators(ctx *context.APIContext) {
 	//   in: query
 	//   description: page size of results
 	//   type: integer
+	// - name: affiliation
+	//   in: query
+	//   description: Filter collaborators returned by their affiliation (all, direct, outside)
+	//   type: string
+	//   enum: [all, direct, outside]
+	//   default: all
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/UserList"
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	collaborators, total, err := repo_model.GetCollaborators(ctx, &repo_model.FindCollaborationOptions{
+	affiliation := repo_model.CollaboratorAffiliation(ctx.FormTrim("affiliation"))
+	switch affiliation {
+	case "", repo_model.CollaboratorAffiliationAll:
+		affiliation = repo_model.CollaboratorAffiliationAll
+	case repo_model.CollaboratorAffiliationDirect, repo_model.CollaboratorAffiliationOutside:
+	default:
+		ctx.APIError(http.StatusUnprocessableEntity, "invalid affiliation")
+		return
+	}
+
+	collaborators, total, err := repo_model.FindRepoCollaborators(ctx, &repo_model.FindRepoCollaboratorsOptions{
 		ListOptions: utils.GetListOptions(ctx),
-		RepoID:      ctx.Repo.Repository.ID,
+		Repo:        ctx.Repo.Repository,
+		Affiliation: affiliation,
 		Doer:        ctx.Doer,
 	})
 	if err != nil {
@@ -67,13 +84,8 @@ func ListCollaborators(ctx *context.APIContext) {
 		return
 	}
 
-	users := make([]*api.User, len(collaborators))
-	for i, collaborator := range collaborators {
-		users[i] = convert.ToUser(ctx, collaborator.User, ctx.Doer)
-	}
-
 	ctx.SetTotalCountHeader(total)
-	ctx.JSON(http.StatusOK, users)
+	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, collaborators))
 }
 
 // IsCollaborator check if a user is a collaborator of a repository
@@ -105,7 +117,7 @@ func IsCollaborator(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	_, isCollaborator, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, ctx.PathParam("collaborator"))
+	_, isCollaborator, err := repo_service.GetUserForRepoCollaborator(ctx, ctx.Repo.Repository, ctx.Doer, ctx.PathParam("collaborator"))
 	if err != nil && !user_model.IsErrUserNotExist(err) {
 		ctx.APIErrorInternal(err)
 	} else if isCollaborator {
@@ -263,7 +275,7 @@ func GetRepoPermissions(ctx *context.APIContext) {
 		return
 	}
 
-	collaborator, _, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, collaboratorUsername)
+	collaborator, _, err := repo_service.GetUserForRepoCollaborator(ctx, ctx.Repo.Repository, ctx.Doer, collaboratorUsername)
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.APIError(http.StatusNotFound, err.Error())

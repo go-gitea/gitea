@@ -120,6 +120,114 @@ func IsCollaborator(ctx context.Context, repoID, userID int64) (bool, error) {
 	return db.Exist[Collaboration](ctx, builder.Eq{"repo_id": repoID, "user_id": userID})
 }
 
+type CollaboratorAffiliation string
+
+const (
+	CollaboratorAffiliationAll     CollaboratorAffiliation = "all"
+	CollaboratorAffiliationDirect  CollaboratorAffiliation = "direct"
+	CollaboratorAffiliationOutside CollaboratorAffiliation = "outside"
+)
+
+type FindRepoCollaboratorsOptions struct {
+	db.ListOptions
+	Repo        *Repository
+	Affiliation CollaboratorAffiliation
+	Doer        *user_model.User // optional, a public-only token of the doer limits the result to public users
+}
+
+func (opts *FindRepoCollaboratorsOptions) ToOrders() string {
+	return "`user`.id ASC"
+}
+
+func repoAccessTeamIDsSubQuery(orgID, repoID int64) *builder.Builder {
+	teamRepoSubQuery := builder.Select("team_id").
+		From("team_repo").
+		Where(builder.Eq{"repo_id": repoID})
+
+	teamUnitSubQuery := builder.Select("team_id").
+		From("team_unit").
+		Where(builder.Gt{"access_mode": perm.AccessModeNone})
+
+	return builder.Select("id").
+		From("team").
+		Where(builder.Eq{"org_id": orgID}.
+			And(builder.Or(
+				builder.Eq{"authorize": perm.AccessModeOwner},
+				builder.In("id", teamRepoSubQuery),
+			)).
+			And(builder.Or(
+				builder.Gt{"authorize": perm.AccessModeNone},
+				builder.In("id", teamUnitSubQuery),
+			)))
+}
+
+func (opts *FindRepoCollaboratorsOptions) ToConds() builder.Cond {
+	directSubQuery := builder.Select("user_id").
+		From("collaboration").
+		Where(builder.Eq{"repo_id": opts.Repo.ID})
+
+	var cond builder.Cond
+	switch opts.Affiliation {
+	case CollaboratorAffiliationDirect:
+		cond = builder.In("`user`.id", directSubQuery)
+	case CollaboratorAffiliationOutside:
+		orgMemberSubQuery := builder.Select("uid").
+			From("org_user").
+			Where(builder.Eq{"org_id": opts.Repo.OwnerID})
+		cond = builder.In("`user`.id", directSubQuery).
+			And(builder.NotIn("`user`.id", orgMemberSubQuery))
+	default:
+		if opts.Repo.Owner != nil && opts.Repo.Owner.IsOrganization() {
+			teamMemberSubQuery := builder.Select("uid").
+				From("team_user").
+				Where(builder.In("team_id", repoAccessTeamIDsSubQuery(opts.Repo.OwnerID, opts.Repo.ID)))
+			cond = builder.Or(
+				builder.In("`user`.id", directSubQuery),
+				builder.In("`user`.id", teamMemberSubQuery),
+			)
+		} else {
+			cond = builder.In("`user`.id", directSubQuery)
+		}
+	}
+
+	if user_model.IsPublicOnlyDoer(opts.Doer) {
+		cond = cond.And(builder.Eq{"`user`.visibility": structs.VisibleTypePublic})
+	}
+	return cond
+}
+
+// FindRepoCollaborators returns repository collaborators filtered by affiliation.
+// For organization-owned repositories with affiliation "all", this includes direct collaborators
+// and members of organization teams with access to the repository.
+func FindRepoCollaborators(ctx context.Context, opts *FindRepoCollaboratorsOptions) ([]*user_model.User, int64, error) {
+	if err := opts.Repo.LoadOwner(ctx); err != nil {
+		return nil, 0, fmt.Errorf("FindRepoCollaborators: %w", err)
+	}
+	if opts.Affiliation == CollaboratorAffiliationOutside && !opts.Repo.Owner.IsOrganization() {
+		return []*user_model.User{}, 0, nil
+	}
+	return db.FindAndCount[user_model.User](ctx, opts)
+}
+
+// IsEffectiveCollaborator reports whether userID is a direct collaborator of repo
+// or, for an organization-owned repository, a member of an organization team with access to repo.
+func IsEffectiveCollaborator(ctx context.Context, repo *Repository, userID int64) (bool, error) {
+	isCollab, err := IsCollaborator(ctx, repo.ID, userID)
+	if err != nil || isCollab {
+		return isCollab, err
+	}
+	if err := repo.LoadOwner(ctx); err != nil {
+		return false, fmt.Errorf("IsEffectiveCollaborator: %w", err)
+	}
+	if !repo.Owner.IsOrganization() {
+		return false, nil
+	}
+	return db.GetEngine(ctx).Table("team_user").
+		Where(builder.Eq{"uid": userID}.
+			And(builder.In("team_id", repoAccessTeamIDsSubQuery(repo.OwnerID, repo.ID)))).
+		Exist()
+}
+
 func HasAccessToRepoCodeUnit(ctx context.Context, repo *Repository, userID int64) (bool, error) {
 	if repo.OwnerID == userID {
 		return true, nil

@@ -10087,6 +10087,18 @@
             "description": "page size of results",
             "name": "limit",
             "in": "query"
+          },
+          {
+            "enum": [
+              "all",
+              "direct",
+              "outside"
+            ],
+            "type": "string",
+            "default": "all",
+            "description": "Filter collaborators returned by their affiliation (all, direct, outside)",
+            "name": "affiliation",
+            "in": "query"
           }
         ],
         "responses": {

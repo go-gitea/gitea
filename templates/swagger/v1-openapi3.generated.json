@@ -23072,6 +23072,20 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "description": "Filter collaborators returned by their affiliation (all, direct, outside)",
+            "in": "query",
+            "name": "affiliation",
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "direct",
+                "outside"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {

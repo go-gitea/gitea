@@ -24,12 +24,17 @@ import (
 	"xorm.io/builder"
 )
 
-func GetUserForCollaboration(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, name string) (*user_model.User, bool, error) {
+func getUserForCollaboration(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, name string, includeOrgTeams bool) (*user_model.User, bool, error) {
 	user, err := user_model.GetUserByName(ctx, name)
 	if err != nil {
 		return nil, false, err
 	}
-	isCollaborator, err := repo_model.IsCollaborator(ctx, repo.ID, user.ID)
+	var isCollaborator bool
+	if includeOrgTeams {
+		isCollaborator, err = repo_model.IsEffectiveCollaborator(ctx, repo, user.ID)
+	} else {
+		isCollaborator, err = repo_model.IsCollaborator(ctx, repo.ID, user.ID)
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -37,6 +42,14 @@ func GetUserForCollaboration(ctx context.Context, repo *repo_model.Repository, d
 		return nil, false, user_model.ErrUserNotExist{Name: name}
 	}
 	return user, isCollaborator, nil
+}
+
+func GetUserForCollaboration(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, name string) (*user_model.User, bool, error) {
+	return getUserForCollaboration(ctx, repo, doer, name, false)
+}
+
+func GetUserForRepoCollaborator(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, name string) (*user_model.User, bool, error) {
+	return getUserForCollaboration(ctx, repo, doer, name, true)
 }
 
 func AddOrUpdateCollaborator(ctx context.Context, repo *repo_model.Repository, u *user_model.User, mode perm.AccessMode) error {

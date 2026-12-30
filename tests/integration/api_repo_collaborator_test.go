@@ -11,12 +11,14 @@ import (
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/mailer"
 	sender_service "gitea.dev/services/mailer/sender"
+	org_service "gitea.dev/services/org"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -204,4 +206,149 @@ func TestAPIRepoCollaboratorsPublicOnlyToken(t *testing.T) {
 			assert.Equal(t, "1", total)
 		}
 	}
+}
+
+func TestAPIRepoOrgCollaborators(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	tokenUser2 := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
+
+	listCollaborators := func(t *testing.T, url, token string) ([]string, string) {
+		t.Helper()
+		resp := MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(token), http.StatusOK)
+		users := DecodeJSON(t, resp, []*api.User{})
+		names := make([]string, 0, len(users))
+		for _, u := range users {
+			names = append(names, u.UserName)
+		}
+		return names, resp.Header().Get("X-Total-Count")
+	}
+
+	t.Run("ListOrgRepoCollaboratorsAndAffiliation", func(t *testing.T) {
+		// org3/repo3: user2 is direct + Owners + team1, user4 is team1 only, user15/user28 are in unassigned org3 teams
+		names, total := listCollaborators(t, "/api/v1/repos/org3/repo3/collaborators", tokenUser2)
+		assert.Equal(t, []string{"user2", "user4"}, names)
+		assert.Equal(t, "2", total)
+
+		names, total = listCollaborators(t, "/api/v1/repos/org3/repo3/collaborators?affiliation=all", tokenUser2)
+		assert.Equal(t, []string{"user2", "user4"}, names)
+		assert.Equal(t, "2", total)
+
+		names, total = listCollaborators(t, "/api/v1/repos/org3/repo3/collaborators?affiliation=direct", tokenUser2)
+		assert.Equal(t, []string{"user2"}, names)
+		assert.Equal(t, "1", total)
+
+		names, total = listCollaborators(t, "/api/v1/repos/org3/repo3/collaborators?affiliation=outside", tokenUser2)
+		assert.Empty(t, names)
+		assert.Equal(t, "0", total)
+
+		// org3/repo21: user10 is outside direct collaborator, user2 is Owners team, user15 is test_team
+		names, total = listCollaborators(t, "/api/v1/repos/org3/repo21/collaborators", tokenUser2)
+		assert.Equal(t, []string{"user2", "user10", "user15"}, names)
+		assert.Equal(t, "3", total)
+
+		names, total = listCollaborators(t, "/api/v1/repos/org3/repo21/collaborators?affiliation=direct", tokenUser2)
+		assert.Equal(t, []string{"user10"}, names)
+		assert.Equal(t, "1", total)
+
+		names, total = listCollaborators(t, "/api/v1/repos/org3/repo21/collaborators?affiliation=outside", tokenUser2)
+		assert.Equal(t, []string{"user10"}, names)
+		assert.Equal(t, "1", total)
+
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo21/collaborators?affiliation=invalid").AddTokenAuth(tokenUser2), http.StatusUnprocessableEntity)
+	})
+
+	t.Run("Pagination", func(t *testing.T) {
+		page1, total1 := listCollaborators(t, "/api/v1/repos/org3/repo21/collaborators?page=1&limit=2", tokenUser2)
+		assert.Equal(t, []string{"user2", "user10"}, page1)
+		assert.Equal(t, "3", total1)
+
+		page2, total2 := listCollaborators(t, "/api/v1/repos/org3/repo21/collaborators?page=2&limit=2", tokenUser2)
+		assert.Equal(t, []string{"user15"}, page2)
+		assert.Equal(t, "3", total2)
+	})
+
+	t.Run("IsCollaboratorIncludesOrgTeamMembers", func(t *testing.T) {
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/collaborators/user2").AddTokenAuth(tokenUser2), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/collaborators/user4").AddTokenAuth(tokenUser2), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/collaborators/user15").AddTokenAuth(tokenUser2), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/collaborators/user28").AddTokenAuth(tokenUser2), http.StatusNotFound)
+
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo21/collaborators/user2").AddTokenAuth(tokenUser2), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo21/collaborators/user10").AddTokenAuth(tokenUser2), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo21/collaborators/user15").AddTokenAuth(tokenUser2), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo21/collaborators/user4").AddTokenAuth(tokenUser2), http.StatusNotFound)
+	})
+
+	t.Run("UserOwnedRepoAffiliation", func(t *testing.T) {
+		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo1, user4, perm.AccessModeWrite))
+
+		names, total := listCollaborators(t, "/api/v1/repos/user2/repo1/collaborators", tokenUser2)
+		assert.Equal(t, []string{"user4"}, names)
+		assert.Equal(t, "1", total)
+
+		names, total = listCollaborators(t, "/api/v1/repos/user2/repo1/collaborators?affiliation=direct", tokenUser2)
+		assert.Equal(t, []string{"user4"}, names)
+		assert.Equal(t, "1", total)
+
+		names, total = listCollaborators(t, "/api/v1/repos/user2/repo1/collaborators?affiliation=outside", tokenUser2)
+		assert.Empty(t, names)
+		assert.Equal(t, "0", total)
+	})
+
+	t.Run("UnitSpecificTeams", func(t *testing.T) {
+		org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
+		repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+		user29 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 29})
+		user5 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+
+		unitTeam := &organization.Team{OrgID: org.ID, Name: "issues-only", AccessMode: perm.AccessModeNone}
+		unitTeam.Units = []*organization.TeamUnit{{OrgID: org.ID, Type: unit.TypeIssues, AccessMode: perm.AccessModeRead}}
+		require.NoError(t, org_service.NewTeam(t.Context(), unitTeam))
+		require.NoError(t, org_service.AddTeamMember(t.Context(), unitTeam, user29))
+		require.NoError(t, repo_service.TeamAddRepository(t.Context(), unitTeam, repo3))
+
+		emptyTeam := &organization.Team{OrgID: org.ID, Name: "no-access", AccessMode: perm.AccessModeNone}
+		require.NoError(t, org_service.NewTeam(t.Context(), emptyTeam))
+		require.NoError(t, org_service.AddTeamMember(t.Context(), emptyTeam, user5))
+		require.NoError(t, repo_service.TeamAddRepository(t.Context(), emptyTeam, repo3))
+
+		names, total := listCollaborators(t, "/api/v1/repos/org3/repo3/collaborators", tokenUser2)
+		assert.Equal(t, []string{"user2", "user4", "user29"}, names)
+		assert.Equal(t, "3", total)
+
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/collaborators/user29").AddTokenAuth(tokenUser2), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/collaborators/user5").AddTokenAuth(tokenUser2), http.StatusNotFound)
+	})
+
+	t.Run("PublicOnlyTokenFiltersOrgTeamMembers", func(t *testing.T) {
+		team7 := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 7})
+		limitedUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 33})
+		require.Equal(t, api.VisibleTypeLimited, limitedUser.Visibility)
+		require.NoError(t, org_service.AddTeamMember(t.Context(), team7, limitedUser))
+
+		names, total := listCollaborators(t, "/api/v1/repos/org3/repo21/collaborators", tokenUser2)
+		assert.Contains(t, names, limitedUser.Name)
+		assert.Equal(t, "4", total)
+
+		publicToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopePublicOnly)
+		names, total = listCollaborators(t, "/api/v1/repos/org3/repo21/collaborators", publicToken)
+		assert.NotContains(t, names, limitedUser.Name)
+		assert.Equal(t, []string{"user2", "user10", "user15"}, names)
+		assert.Equal(t, "3", total)
+	})
+
+	t.Run("OutsideAdminCanQueryPrivateTeamMemberPermission", func(t *testing.T) {
+		// org19/big_test_public_mirror_6 (id=27) has private user31 in Owners team (team 6)
+		repo27 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 27})
+		user10 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo27, user10, perm.AccessModeAdmin))
+
+		tokenUser10 := getUserToken(t, user10.Name, auth_model.AccessTokenScopeReadRepository)
+		resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/"+repo27.FullName()+"/collaborators/user31/permission").AddTokenAuth(tokenUser10), http.StatusOK)
+		repoPerm := DecodeJSON(t, resp, &api.RepoCollaboratorPermission{})
+		assert.Equal(t, api.AccessLevelNameOwner, repoPerm.Permission)
+	})
 }
