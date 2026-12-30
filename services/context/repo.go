@@ -726,12 +726,11 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 		}
 	}
 
-	repoBadges, err := repo_model.GetRepoBadges(ctx, repo)
+	repo.Badges, err = repo_model.GetRepoBadges(ctx, repo)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["Badges"] = repoBadges
 }
 
 func repoAssignmentIsHomeOrSettings(ctx *Context, data *repoAssignmentPrepareDataStruct) bool {
