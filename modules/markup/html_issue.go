@@ -204,10 +204,15 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 			issuePath := util.Iif(ref.IsPull, "pulls", "issues")
 			linkHref := fmt.Sprintf("/:root/%s/%s/%s/%s", issueOwner, issueRepo, issuePath, ref.Issue)
 
-			// at the moment, only render the issue index in a full line (or simple line) as icon+title
-			// otherwise it would be too noisy for "take #1 as an example" in a sentence
+			// only render icon+title for whole list items or explicit "#123+" refs, since titles are noisy in prose
 			if node.Parent.DataAtom == atom.Li && refStart < 20 && refEnd == len(node.Data) {
 				link = createIssueLinkContentWithSummary(ctx, linkHref, ref)
+			} else if refEnd < len(node.Data) && node.Data[refEnd] == '+' {
+				link = createIssueLinkContentWithSummary(ctx, linkHref, ref)
+				if link != nil {
+					refEnd++
+					start++
+				}
 			}
 			if link == nil {
 				link = createLink(ctx, linkHref, refText, "ref-issue")
