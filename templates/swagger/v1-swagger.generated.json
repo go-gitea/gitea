@@ -31492,7 +31492,7 @@
       "type": "object",
       "properties": {
         "body": {
-          "description": "The new release notes or description",
+          "description": "The new release notes or description, use null to remove them",
           "type": "string",
           "x-go-name": "Note"
         },

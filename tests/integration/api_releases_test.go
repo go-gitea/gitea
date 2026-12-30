@@ -22,6 +22,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -233,7 +234,7 @@ func TestAPICreateAndUpdateRelease(t *testing.T) {
 	req = NewRequestWithJSON(t, "PATCH", urlStr, &api.EditReleaseOption{
 		TagName:      release.TagName,
 		Title:        release.Title,
-		Note:         "updated",
+		Note:         optional.Some(new("updated")),
 		IsDraft:      &release.IsDraft,
 		IsPrerelease: &release.IsPrerelease,
 		Target:       release.Target,
@@ -249,9 +250,12 @@ func TestAPICreateAndUpdateRelease(t *testing.T) {
 	}
 	unittest.AssertExistsAndLoadBean(t, rel)
 	assert.Equal(t, rel.Note, newRelease.Note)
+	resp = MakeRequest(t, NewRequestWithJSON(t, "PATCH", urlStr, map[string]any{"body": ""}).AddTokenAuth(token), http.StatusOK)
+	assert.Equal(t, "updated", DecodeJSON(t, resp, &api.Release{}).Note)
 	MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/%s", owner.Name, repo.Name), &api.EditRepoOption{HasReleases: new(true), ImmutableReleases: new(true)}).AddTokenAuth(token), http.StatusOK)
 	assert.Equal(t, rel.ID, repo_model.GetLatestReleaseID(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})))
-	MakeRequest(t, NewRequestWithJSON(t, "PATCH", urlStr, &api.EditReleaseOption{MakeLatest: "true"}).AddTokenAuth(token), http.StatusOK)
+	resp = MakeRequest(t, NewRequestWithJSON(t, "PATCH", urlStr, map[string]any{"body": nil, "make_latest": "true"}).AddTokenAuth(token), http.StatusOK)
+	assert.Empty(t, DecodeJSON(t, resp, &api.Release{}).Note)
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID}).IsImmutableReleasesEnabled(t.Context()))
 }
 

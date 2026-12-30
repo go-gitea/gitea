@@ -348,8 +348,10 @@ func EditRelease(ctx *context.APIContext) {
 	if len(form.Title) > 0 {
 		rel.Title = form.Title
 	}
-	if len(form.Note) > 0 {
-		rel.Note = form.Note
+	if note := form.Note.ValueOrDefault(new("")); note == nil {
+		rel.Note = ""
+	} else if *note != "" { // the Go SDK sends "" when the note is not set
+		rel.Note = *note
 	}
 	if form.IsDraft != nil {
 		rel.IsDraft = *form.IsDraft
