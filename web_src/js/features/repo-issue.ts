@@ -244,7 +244,7 @@ export function initRepoPullRequestReview() {
   });
 }
 
-export function initRepoIssueReferenceDropdown(elDropdown: HTMLElement) {
+function initRepoIssueReferenceDropdown(elDropdown: HTMLElement) {
   const form = elDropdown.closest('form')!;
   const dropdown = initDropdown(elDropdown, {
     remote: {
@@ -255,12 +255,19 @@ export function initRepoIssueReferenceDropdown(elDropdown: HTMLElement) {
   dropdown.input!.addEventListener('change', () => form.setAttribute('action', `${appSubUrl}/${dropdown.input!.value}/issues/new`));
 }
 
-export function onConvContentReferenceIssue(el: HTMLElement) {
-  const content = document.querySelector(`#${el.getAttribute('data-target')}`)?.textContent ?? '';
-  const modal = document.querySelector<HTMLDialogElement>('#reference-issue-modal')!;
-  const textarea = modal.querySelector<HTMLTextAreaElement>('textarea[name="content"]')!;
-  textarea.value = `${content}\n\n_Originally posted by @${el.getAttribute('data-poster-username')} in ${el.getAttribute('data-reference')}_`;
-  showModal(modal);
+export function initRepoIssueReferenceIssue() {
+  registerGlobalInitFunc('initRepoIssueReferenceDropdown', initRepoIssueReferenceDropdown);
+  registerGlobalEventFunc('click', 'onConvContentReferenceIssue', (el) => {
+    const target = el.getAttribute('data-target');
+    const content = document.querySelector(`#${target}`)?.textContent ?? '';
+    const poster = el.getAttribute('data-poster-username');
+    const reference = el.getAttribute('data-reference')!;
+    const modalSelector = el.getAttribute('data-modal')!;
+    const modal = document.querySelector<HTMLDialogElement>(modalSelector)!;
+    const textarea = modal.querySelector<HTMLTextAreaElement>('textarea[name="content"]')!;
+    textarea.value = `${content}\n\n_Originally posted by @${poster} in ${reference}_`;
+    showModal(modal);
+  });
 }
 
 export function initRepoIssueWipNewTitle() {

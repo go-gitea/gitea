@@ -12,11 +12,9 @@
 
 		{{if ctx.RootData.IsSigned}}
 			{{if not ctx.RootData.Repository.IsArchived}}
-				{{if ctx.RootData.CommentContext.CanAddComment}}
-					<div class="item" data-global-click="onConvContentQuoteReply" data-shortcut-keys="r" data-shortcut-handler="quoteSelectedReply" data-target="{{$item.HashTag}}-raw">{{ctx.Locale.Tr "repo.issues.context.quote_reply"}}</div>
-				{{end}}
+				{{if ctx.RootData.CommentContext.CanAddComment}}<div class="item" data-global-click="onConvContentQuoteReply" data-shortcut-keys="r" data-shortcut-handler="quoteSelectedReply" data-target="{{$item.HashTag}}-raw">{{ctx.Locale.Tr "repo.issues.context.quote_reply"}}</div>{{end}}
 				{{if not ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled}}
-					<div class="item" data-global-click="onConvContentReferenceIssue" data-target="{{$item.HashTag}}-raw" data-poster-username="{{$item.Poster.Name}}" data-reference="{{$referenceHTMLURL}}">{{ctx.Locale.Tr "repo.issues.context.reference_issue"}}</div>
+					<div class="item reference-issue" data-global-click="onConvContentReferenceIssue" data-target="{{$item.HashTag}}-raw" data-modal="#reference-issue-modal" data-poster-username="{{$item.Poster.Name}}" data-reference="{{$referenceHTMLURL}}">{{ctx.Locale.Tr "repo.issues.context.reference_issue"}}</div>
 				{{end}}
 				{{if $.ConvContentCanEdit}}
 					<div class="divider"></div>

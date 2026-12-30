@@ -451,11 +451,10 @@ type commentContext struct {
 func prepareIssueCommentContext(ctx *context.Context, issue *issues_model.Issue, origin string, view pullFilesView) {
 	issueLink := issue.Link()
 	reviewsLink := issueLink + "/files/reviews"
-	canSuggest := !view.IsCommitView && ctx.Repo.Permission.CanRead(unit.TypeCode)
 	ctx.Data["CommentContext"] = commentContext{
 		NewFormURL:          reviewsLink + "/new_comment?" + string(view.Query),
 		CreateURL:           reviewsLink + "/comments?" + string(view.Query),
-		SuggestionSourceURL: util.Iif(canSuggest, reviewsLink+"/suggestion_source", ""),
+		SuggestionSourceURL: util.Iif(!view.IsCommitView && ctx.Repo.Permission.CanRead(unit.TypeCode), reviewsLink+"/suggestion_source", ""),
 		ConversationURL:     issueLink,
 		PermalinkBaseURL:    issue.HTMLURL(ctx) + util.Iif(origin == "diff", "/files", ""),
 		Origin:              origin,
