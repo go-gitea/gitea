@@ -43,18 +43,21 @@ func isStringAsciiSafe(str string) bool {
 	return true
 }
 
+var detectResultsPool = sync.Pool{New: func() any { return new([]detectResult) }}
+
 // EscapeControlHTML escapes the Unicode control sequences in a provided html document, in memory as views render the EscapeStatus first
 func EscapeControlHTML(html template.HTML, locale translation.Locale, opts ...EscapeOptions) (escaped *EscapeStatus, output template.HTML) {
 	if !setting.UI.AmbiguousUnicodeDetection || isStringAsciiSafe(string(html)) {
 		return &EscapeStatus{}, html
 	}
-	detectResults, _ := detectResultsPool.Get().(*[]detectResult)
-	defer detectResultsPool.Put(detectResults)
-	escaper := &htmlEscaper{escaped: &EscapeStatus{}, locale: locale, ambiguousTables: AmbiguousTablesForLocale(locale), detectResults: detectResults}
+	escaper := &htmlEscaper{escaped: &EscapeStatus{}, locale: locale, ambiguousTables: AmbiguousTablesForLocale(locale)}
 	if len(opts) > 0 {
 		escaper.allowed = opts[0].Allowed
 	}
+	// Reuse the detectResults slice to reduce memory allocation,
+	// a detectResult contains at most "detectWindow" elements
+	escaper.detectResults, _ = detectResultsPool.Get().(*[]detectResult)
+	escaper.detectWindow = 4096
+	defer detectResultsPool.Put(escaper.detectResults)
 	return escaper.escaped, template.HTML(escaper.escape(string(html)))
 }
-
-var detectResultsPool = sync.Pool{New: func() any { return new([]detectResult) }}
