@@ -329,13 +329,13 @@ func testUserSettingsApplications(t *testing.T) {
 
 		before := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{ID: 3, UID: 2})
 
-		values := map[string]string{"id": "3", "expires": "4070908800", "scope-repository": "read:repository"}
+		values := map[string]string{"id": "3", "name": "Renamed", "expires": "4070908800", "scope-repository": "read:repository"}
 		session.MakeRequest(t, NewRequestWithValues(t, "POST", link+"/regenerate", values), http.StatusOK)
 		values["scope-repository"] = ""
 		session.MakeRequest(t, NewRequestWithValues(t, "POST", link+"/regenerate", values), http.StatusBadRequest)
 
 		after := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{ID: 3, UID: 2})
-		assert.Equal(t, before.Name, after.Name)
+		assert.Equal(t, "Renamed", after.Name)
 		assert.Equal(t, auth_model.AccessTokenScopeReadRepository, after.Scope)
 		assert.NotEqual(t, before.TokenHash, after.TokenHash)
 		assert.Empty(t, after.TokenSalt)
@@ -353,7 +353,14 @@ func testUserSettingsApplications(t *testing.T) {
 		values["expires"] = "4070908800"
 		doc := NewHTMLParser(t, session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusOK).Body)
 		token := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{UID: 2, Name: "expiring"})
-		AssertHTMLElement(t, doc, fmt.Sprintf(`button[data-modal-form\.url="%s/regenerate?id=%d"][data-modal-expires="4070908800"][data-modal-scopes="read:user"]`, link, token.ID), 1)
+		AssertHTMLElement(t, doc, fmt.Sprintf(`button[data-modal-form\.url="%s/regenerate?id=%d"][data-modal-expires="4070908800"][data-modal-name="expiring"][data-modal-scopes="read:user"]`, link, token.ID), 1)
+
+		values["id"] = "3"
+		resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", link+"/regenerate", values), http.StatusBadRequest)
+		data := DecodeJSON(t, resp, map[string]any{})
+		assert.Equal(t, translation.NewLocale("en-US").TrString("settings.generate_token_name_duplicate", "expiring"), data["errorMessage"])
+		assert.Equal(t, []any{"name"}, data["errorFields"])
+		unittest.AssertNotExistsBean(t, &auth_model.AccessToken{ID: 3, Name: "expiring"})
 	})
 
 	t.Run("OAuth2", func(t *testing.T) {

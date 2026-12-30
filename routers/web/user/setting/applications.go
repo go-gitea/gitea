@@ -15,7 +15,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
-	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/common"
 	"gitea.dev/services/audit"
@@ -70,7 +69,12 @@ func NewAccessTokensPanel(ctx *context.Context, owner *user_model.User, link str
 	return panel
 }
 
-func parseAccessTokenFields(ctx *context.Context) (scope auth_model.AccessTokenScope, expiresUnix timeutil.TimeStamp, ok bool) {
+func parseAccessTokenFields(ctx *context.Context) *auth_model.AccessToken {
+	form := context.GetFetchActionForm[*forms.NewAccessTokenForm](ctx)
+	if form == nil {
+		return nil
+	}
+
 	var scopeNames []string
 	const accessTokenScopePrefix = "scope-"
 	for k, v := range ctx.FormValues() {
@@ -82,34 +86,35 @@ func parseAccessTokenFields(ctx *context.Context) (scope auth_model.AccessTokenS
 	scope, err := auth_model.AccessTokenScope(strings.Join(scopeNames, ",")).Normalize()
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return "", 0, false
+		return nil
 	}
 	if !scope.HasPermissionScope() {
 		ctx.JSONError(ctx.Tr("settings.at_least_one_permission"))
-		return "", 0, false
+		return nil
 	}
-	expiresUnix, ok = common.ParseExpiresField(ctx)
-	return scope, expiresUnix, ok
+	expiresUnix, ok := common.ParseExpiresField(ctx)
+	if !ok {
+		return nil
+	}
+	return &auth_model.AccessToken{Name: form.Name, Scope: scope, ExpiresUnix: expiresUnix}
+}
+
+func handleAccessTokenError(ctx *context.Context, name string, err error) {
+	if errors.Is(err, util.ErrAlreadyExist) {
+		ctx.JSONErrorWithField(ctx.Tr("settings.generate_token_name_duplicate", name), "name")
+	} else {
+		ctx.ServerErrorAuto(err)
+	}
 }
 
 // CreateAccessToken handles the panel's create form, which posts to the panel link
 func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
-	form := context.GetFetchActionForm[*forms.NewAccessTokenForm](ctx)
-	if form == nil {
+	t := parseAccessTokenFields(ctx)
+	if t == nil {
 		return
 	}
-
-	scope, expiresUnix, ok := parseAccessTokenFields(ctx)
-	if !ok {
-		return
-	}
-
-	t := &auth_model.AccessToken{Name: form.Name, Scope: scope, ExpiresUnix: expiresUnix}
-	if err := auth_service.CreateAccessToken(ctx, ctx.Doer, owner, t); errors.Is(err, util.ErrAlreadyExist) {
-		ctx.JSONErrorWithField(ctx.Tr("settings.generate_token_name_duplicate", t.Name), "name")
-		return
-	} else if err != nil {
-		ctx.ServerErrorAuto(err)
+	if err := auth_service.CreateAccessToken(ctx, ctx.Doer, owner, t); err != nil {
+		handleAccessTokenError(ctx, t.Name, err)
 		return
 	}
 
@@ -155,14 +160,22 @@ func ApplicationsRegenerateToken(ctx *context.Context) {
 
 // RegenerateAccessToken regenerates an access token belonging to owner
 func RegenerateAccessToken(ctx *context.Context, owner *user_model.User) {
-	scope, expiresUnix, ok := parseAccessTokenFields(ctx)
-	if !ok {
+	fields := parseAccessTokenFields(ctx)
+	if fields == nil {
 		return
 	}
-	t, err := auth_model.RegenerateAccessToken(ctx, ctx.FormInt64("id"), owner.ID, scope, expiresUnix)
+	oldToken, err := auth_model.GetAccessTokenByID(ctx, ctx.FormInt64("id"), owner.ID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
+	}
+	t, err := auth_model.RegenerateAccessToken(ctx, oldToken.ID, owner.ID, fields.Name, fields.Scope, fields.ExpiresUnix)
+	if err != nil {
+		handleAccessTokenError(ctx, fields.Name, err)
+		return
+	}
+	if t.Name != oldToken.Name {
+		audit.Record(ctx, audit_model.UserAccessTokenRename, owner, "previous_token", oldToken.Name, "token", t.Name)
 	}
 	audit.Record(ctx, audit_model.UserAccessTokenRegenerate, owner, "token", t.Name, "token_scope", t.Scope)
 

@@ -64,23 +64,26 @@ func NewAccessToken(ctx context.Context, t *AccessToken) error {
 	return err
 }
 
-// RegenerateAccessToken regenerates the token value of an existing access token owned by userID, keeping its name.
-func RegenerateAccessToken(ctx context.Context, id, userID int64, scope AccessTokenScope, expiresUnix timeutil.TimeStamp) (*AccessToken, error) {
-	t := &AccessToken{}
-	has, err := db.GetEngine(ctx).Where("id=? AND uid=?", id, userID).Get(t)
+// RegenerateAccessToken regenerates the token value of an existing access token owned by userID.
+func RegenerateAccessToken(ctx context.Context, id, userID int64, name string, scope AccessTokenScope, expiresUnix timeutil.TimeStamp) (*AccessToken, error) {
+	t, err := GetAccessTokenByID(ctx, id, userID)
 	if err != nil {
 		return nil, err
-	} else if !has {
-		return nil, util.NewNotExistErrorf("access token not found")
 	}
 
+	if t.Name != name {
+		t.Name = name
+		if exist, err := AccessTokenByNameExists(ctx, t); err != nil {
+			return nil, err
+		} else if exist {
+			return nil, util.NewAlreadyExistErrorf("access token name has been used already")
+		}
+	}
 	t.setNewTokenValue()
 	t.Scope = scope
 	t.ExpiresUnix = expiresUnix
-	if _, err := db.GetEngine(ctx).ID(t.ID).Cols("token_hash", "token_salt", "token_last_eight", "scope", "expires_unix").NoAutoTime().Update(t); err != nil {
-		return nil, err
-	}
-	return t, nil
+	_, err = db.GetEngine(ctx).ID(t.ID).Cols("name", "token_hash", "token_salt", "token_last_eight", "scope", "expires_unix").NoAutoTime().Update(t)
+	return t, err
 }
 
 // DisplayPublicOnly whether to display this as a public-only token.
@@ -129,9 +132,9 @@ func VerifyToken(ctx context.Context, bean any, token, salt, hash string) bool {
 	return true
 }
 
-// AccessTokenByNameExists checks if a token name has been used already by a user.
+// AccessTokenByNameExists checks if a token name has been used already by another token of a user.
 func AccessTokenByNameExists(ctx context.Context, token *AccessToken) (bool, error) {
-	return db.GetEngine(ctx).Table("access_token").Where("name = ?", token.Name).And("uid = ?", token.UID).Exist()
+	return db.GetEngine(ctx).Table("access_token").Where("name = ?", token.Name).And("uid = ?", token.UID).And("id != ?", token.ID).Exist()
 }
 
 // ListAccessTokensOptions contain filter options

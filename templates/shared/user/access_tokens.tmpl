@@ -48,7 +48,7 @@
 						</div>
 					</div>
 					<div class="item-trailing">
-						{{template "shared/regenerate_token_button" dict "URL" (print $.Link "/regenerate?id=" $token.ID) "ExpiresUnix" $token.ExpiresUnix "Scopes" $token.Scope}}
+						{{template "shared/regenerate_token_button" dict "URL" (print $.Link "/regenerate?id=" $token.ID) "ExpiresUnix" $token.ExpiresUnix "Name" $token.Name "Scopes" $token.Scope}}
 						<button type="button" class="ui red button link-action" data-modal-confirm="#delete-token" data-url="{{$.Link}}/delete?id={{$token.ID}}">
 							{{svg "octicon-trash"}}
 							{{ctx.Locale.Tr "settings.delete_token"}}
@@ -62,12 +62,7 @@
 		<details {{if not .Tokens}}open{{end}}>
 			<summary><h4 class="ui header tw-inline-block tw-my-2">{{ctx.Locale.Tr "settings.generate_new_token"}}</h4></summary>
 			<form class="ui form ignore-dirty form-fetch-action" action="{{.Link}}" method="post" data-fetch-sync="$body #access-token-panel">
-				<div class="field">
-					<label for="name">{{ctx.Locale.Tr "settings.token_name"}}</label>
-					<input id="name" name="name" required maxlength="255">
-				</div>
-				{{template "shared/expires_field"}}
-				{{template "shared/user/access_token_scopes" .}}
+				{{template "shared/user/access_token_fields" .}}
 				<button type="submit" class="ui primary button">
 					{{ctx.Locale.Tr "settings.generate_token"}}
 				</button>

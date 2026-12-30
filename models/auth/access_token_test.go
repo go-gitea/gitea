@@ -96,9 +96,12 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		unittest.AssertExistsAndLoadBean(t, token)
 
 		// This token must be found by name in the DB now
-		exist, err = auth_model.AccessTokenByNameExists(t.Context(), token)
+		exist, err = auth_model.AccessTokenByNameExists(t.Context(), &auth_model.AccessToken{UID: 3, Name: name})
 		assert.NoError(t, err)
 		assert.True(t, exist)
+		exist, err = auth_model.AccessTokenByNameExists(t.Context(), token)
+		assert.NoError(t, err)
+		assert.False(t, exist)
 
 		user4Token := &auth_model.AccessToken{
 			UID:  4,
@@ -120,10 +123,9 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		assert.Equal(t, "Token A", before.Name)
 
 		expiresUnix := timeutil.TimeStampNow().Add(60)
-		regenerated, err := auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID, before.Scope, expiresUnix)
+		regenerated, err := auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID, before.Name, before.Scope, expiresUnix)
 		assert.NoError(t, err)
 		assert.Equal(t, before.ID, regenerated.ID)
-		assert.Equal(t, before.Name, regenerated.Name)
 		assert.NotEqual(t, before.TokenHash, regenerated.TokenHash)
 		assert.NotEmpty(t, regenerated.Token)
 
@@ -138,12 +140,12 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		assert.Equal(t, before.UpdatedUnix, found.UpdatedUnix)
 
 		// wrong owner
-		_, err = auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID+1, "", 0)
+		_, err = auth_model.RegenerateAccessToken(t.Context(), before.ID, before.UID+1, "", "", 0)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, util.ErrNotExist)
 
 		// nonexistent token
-		_, err = auth_model.RegenerateAccessToken(t.Context(), 100, 100, "", 0)
+		_, err = auth_model.RegenerateAccessToken(t.Context(), 100, 100, "", "", 0)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, util.ErrNotExist)
 

@@ -275,7 +275,7 @@ func TestAdminBotUser(t *testing.T) {
 		unittest.AssertNotExistsBean(t, &auth_model.AccessToken{UID: 2, Name: "not-a-bot"})
 
 		token := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{UID: bot.ID, Name: "ci"})
-		values := map[string]string{"id": strconv.FormatInt(token.ID, 10), "scope-repository": "read:repository"}
+		values := map[string]string{"id": strconv.FormatInt(token.ID, 10), "name": "ci", "scope-repository": "read:repository"}
 		session.MakeRequest(t, NewRequestWithValues(t, "POST", tokenURL+"/regenerate", values), http.StatusOK)
 		assert.NotEqual(t, token.TokenHash, unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{ID: token.ID}).TokenHash)
 		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/-/admin/users/2/access_tokens/regenerate", values), http.StatusBadRequest)

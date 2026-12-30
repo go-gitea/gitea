@@ -1,3 +1,8 @@
+<div class="field">
+	<label>{{ctx.Locale.Tr "settings.token_name"}}</label>
+	<input name="name" required maxlength="255">
+</div>
+{{template "shared/expires_field"}}
 <div data-global-init="initAccessTokenScopes">
 	<input type="hidden" name="scopes">
 	<div class="field">
