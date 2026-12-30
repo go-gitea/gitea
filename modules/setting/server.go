@@ -128,7 +128,7 @@ type serverOptions struct {
 	HTTPPort                   string
 	UseProxyProtocol           bool
 	ProxyProtocolTLSBridging   bool
-	ProxyProtocolHeaderTimeout time.Duration `zero:"allowed"`
+	ProxyProtocolHeaderTimeout time.Duration
 	ProxyProtocolAcceptUnknown bool
 	RedirectOtherPort          bool
 	PortToRedirect             string
@@ -137,8 +137,8 @@ type serverOptions struct {
 	SSLMaxVersion              string
 	SSLCurvePreferences        []string
 	SSLCipherSuites            []string
-	PerWriteTimeout            time.Duration `zero:"allowed"`
-	PerWritePerKbTimeout       time.Duration `zero:"allowed"`
+	PerWriteTimeout            time.Duration
+	PerWritePerKbTimeout       time.Duration
 	UnixSocketPermission       string
 	LocalRootURL               string `ini:"LOCAL_ROOT_URL"`
 	LocalUseProxyProtocol      optional.Option[bool]
@@ -174,16 +174,14 @@ type serverOptions struct {
 	PprofDataPath         string
 	LandingPage           string
 	AllowGracefulRestarts bool
-	GracefulHammerTime    time.Duration `zero:"allowed"`
-	StartupTimeout        time.Duration `zero:"allowed"`
-	StaticCacheTime       time.Duration `zero:"allowed"`
+	GracefulHammerTime    time.Duration
+	StartupTimeout        time.Duration
+	StaticCacheTime       time.Duration
 }
 
 func loadServerOptions(rootCfg ConfigProvider) serverOptions {
 	opts := withDefaults(serverOptions{
 		StaticRootPath: util.IfZero(StaticRootPath, AppWorkPath),
-		AppDataPath:    filepath.Join(AppWorkPath, "data"),
-		PprofDataPath:  filepath.Join(AppWorkPath, "data/tmp/pprof"),
 	}, "server")
 	mustMapSetting(rootCfg, "server", &opts)
 	declareOptions(rootCfg.Section("server"), "DOMAIN") // it is only used by references in other options
@@ -253,12 +251,6 @@ func loadServerFrom(rootCfg ConfigProvider) {
 		} else {
 			CertFile = opts.CertFile
 			KeyFile = opts.KeyFile
-			if len(CertFile) > 0 && !filepath.IsAbs(CertFile) {
-				CertFile = filepath.Join(CustomPath, CertFile)
-			}
-			if len(KeyFile) > 0 && !filepath.IsAbs(KeyFile) {
-				KeyFile = filepath.Join(CustomPath, KeyFile)
-			}
 		}
 		SSLMinimumVersion = opts.SSLMinVersion
 		SSLMaximumVersion = opts.SSLMaxVersion
@@ -326,10 +318,7 @@ func loadServerFrom(rootCfg ConfigProvider) {
 	RedirectorUseProxyProtocol = opts.RedirectorUseProxyProtocol.ValueOrDefault(UseProxyProtocol)
 	StaticRootPath = opts.StaticRootPath
 	StaticCacheTime = opts.StaticCacheTime
-	AppDataPath = opts.AppDataPath
-	if !filepath.IsAbs(AppDataPath) {
-		AppDataPath = filepath.ToSlash(filepath.Join(AppWorkPath, AppDataPath))
-	}
+	AppDataPath = filepath.ToSlash(opts.AppDataPath)
 	if IsInTesting && HasInstallLock(rootCfg) {
 		// FIXME: in testing, the "app data" directory is not correctly initialized before loading settings
 		if _, err := os.Stat(AppDataPath); err != nil {
@@ -355,9 +344,6 @@ func loadServerFrom(rootCfg ConfigProvider) {
 	EnableGzip = opts.EnableGzip
 	EnablePprof = opts.EnablePprof
 	PprofDataPath = opts.PprofDataPath
-	if !filepath.IsAbs(PprofDataPath) {
-		PprofDataPath = filepath.Join(AppWorkPath, PprofDataPath)
-	}
 	checkOverlappedPath("[server].PPROF_DATA_PATH", PprofDataPath)
 
 	switch opts.LandingPage {

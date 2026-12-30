@@ -50,7 +50,7 @@ type serviceSettings struct {
 	RequireCaptchaForLogin                  bool
 	RequireExternalRegistrationCaptcha      bool `ini:"-"`
 	RequireExternalRegistrationPassword     bool
-	CaptchaType                             string `enum:"image,recaptcha,hcaptcha,mcaptcha,cfturnstile"`
+	CaptchaType                             string
 	RecaptchaURL                            string
 	RecaptchaSecret                         string
 	RecaptchaSitekey                        string
@@ -62,7 +62,7 @@ type serviceSettings struct {
 	CfTurnstileSitekey                      string
 	CfTurnstileSecret                       string
 	DefaultKeepEmailPrivate                 bool
-	ForceUserActivityVisibility             string `enum:"public,private"`
+	ForceUserActivityVisibility             string
 	DefaultAllowCreateOrganization          bool
 	DefaultUserIsRestricted                 bool
 	DefaultOrgMemberVisible                 bool
@@ -80,7 +80,7 @@ type serviceSettings struct {
 	EnableNotifyMail                        bool `ini:"-"` // also needs the mail service
 	AutoWatchNewRepos                       bool
 	AutoWatchOnChanges                      bool
-	UserDeleteWithCommentsMaxTime           time.Duration `zero:"allowed"`
+	UserDeleteWithCommentsMaxTime           time.Duration
 	ValidSiteURLSchemes                     []string
 
 	// Explore page settings
@@ -92,9 +92,9 @@ type serviceSettings struct {
 	} `ini:"-"`
 	QoS struct {
 		Enabled             bool
-		MaxInFlightRequests int           `ini:"MAX_INFLIGHT"`
-		MaxWaitingRequests  int           `ini:"MAX_WAITING"`
-		TargetWaitTime      time.Duration `zero:"allowed"`
+		MaxInFlightRequests int `ini:"MAX_INFLIGHT"`
+		MaxWaitingRequests  int `ini:"MAX_WAITING"`
+		TargetWaitTime      time.Duration
 	} `ini:"qos"`
 }
 
@@ -123,8 +123,8 @@ type serviceOptions struct {
 	RequireExternalRegistrationCaptcha optional.Option[bool]
 	DefaultUserVisibility              string
 	AllowedUserVisibilityModes         []string
-	DefaultOrgVisibility               string `enum:"public,limited,private"`
-	DefaultTeamVisibility              string `enum:"public,limited,private"`
+	DefaultOrgVisibility               string
+	DefaultTeamVisibility              string
 	ShowRegistrationButton             optional.Option[bool]
 }
 

@@ -4,6 +4,7 @@
 package setting
 
 import (
+	"path/filepath"
 	"testing"
 
 	"gitea.dev/custom/conf"
@@ -27,7 +28,7 @@ func TestExampleConfig(t *testing.T) {
 	validateLogSettings(CfgProvider)
 	loadSettings()
 	for _, problem := range StartupProblems {
-		assert.Contains(t, problem.Message, "but it only takes effect until the option is saved in admin panel")
+		assert.Contains(t, problem.Message, "Deprecation: ")
 	}
 }
 
@@ -76,4 +77,45 @@ sche_dule = x
 		"Unknown config option `[cron.task].sche_dule` in line 15, it has no effect, did you mean `[cron.task].SCHEDULE`?",
 		"Config section [cron.removed] doesn't match any available cron task and is ignored",
 	}, startupProblemMessages())
+}
+
+func TestExampleAnnotations(t *testing.T) {
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	defer test.MockVariableValue(&AppDataPath, "/data")()
+
+	cfg, err := NewConfigProviderFromData(`
+[cache]
+ADAPTER = other
+[proxy]
+PROXY_URL = http://user:password@[
+[queue]
+DATADIR = my-queues
+[camo]
+ALLWAYS = true
+`)
+	require.NoError(t, err)
+	applyDeprecatedKeys(cfg)
+	loadProxyFrom(cfg)
+	cache := struct{ Adapter string }{"memory"}
+	mustMapSetting(cfg, "cache", &cache)
+
+	assert.Equal(t, "memory", cache.Adapter)
+	assert.Empty(t, Proxy.ProxyURL)
+	assert.Equal(t, filepath.ToSlash(filepath.Join("/data", "my-queues")), GetQueueSettings(cfg, "test").Datadir)
+	assert.True(t, cfg.Section("camo").Key("ALWAYS").MustBool())
+	assert.Equal(t, []string{
+		"Deprecation: config option `[camo].ALLWAYS` present, please use `[camo].ALWAYS` instead",
+		"Invalid config option `[proxy].PROXY_URL`: \"(hidden)\" is not a valid URL, using \"\" instead",
+		"Invalid config option `[cache].ADAPTER`: \"other\" is not one of [\"memory\" \"redis\" \"memcache\" \"twoqueue\"], using \"memory\" instead",
+	}, startupProblemMessages())
+
+	for content, expected := range map[string]string{
+		";;@enumm: a\n;A =":      "line 1: invalid annotation @enumm: \"a\"",
+		";;@validation: b\n;A =": "line 1: unknown validation rule \"b\"",
+		";;@enum: a\n\n;A =":     "line 2: the annotation above has no option",
+		";[a]\n;A =\n;[a]\n;A =": "line 4: [a].A is listed twice",
+	} {
+		_, err := parseExampleConfig(content)
+		assert.EqualError(t, err, expected)
+	}
 }

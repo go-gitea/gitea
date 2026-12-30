@@ -66,7 +66,7 @@ type iniConfigProvider struct {
 	ini             *ini.File
 	loadedFromEmpty bool     // whether the file has not existed previously
 	reported        sync.Map // names of the options which have been reported as invalid
-	options         sync.Map // optionName => *DeclaredOption (or nil) of the options Gitea knows
+	options         sync.Map // optionName => bool, the options Gitea knows and whether they are declared
 }
 
 // iniConfigSection doesn't need to exist in the file, it is created by the first write
@@ -139,7 +139,7 @@ func mustParse[T any](k *iniConfigKey, parse func(string) (T, error), defaultVal
 		return val
 	}
 	val = util.OptionalArg(defaultVal)
-	k.reportInvalid(err.Error(), val)
+	k.reportInvalid(err, val)
 	if len(defaultVal) > 0 {
 		k.setReferenceDefault(fmt.Sprint(val))
 	}
@@ -147,14 +147,14 @@ func mustParse[T any](k *iniConfigKey, parse func(string) (T, error), defaultVal
 }
 
 // reportInvalid reports each option only once, some are read multiple times or by multiple subsections
-func (k *iniConfigKey) reportInvalid(reason string, usedValue any) {
+func (k *iniConfigKey) reportInvalid(reason error, usedValue any) {
 	key := k.find()
 	if key == nil || key.String() == "" {
 		return
 	}
 	name := optionName{key.Section().Name(), key.Name()}
 	if _, reported := k.sec.cfg.reported.LoadOrStore(name, true); !reported {
-		LogStartupProblem(1, log.ERROR, "Invalid config option `%s`: %q %s, using %q instead", name, key.String(), reason, fmt.Sprint(usedValue))
+		LogStartupProblem(1, log.ERROR, "Invalid config option `%s`: %q %v, using %q instead", name, util.Iif(reason == errNotURL, "(hidden)", key.String()), reason, fmt.Sprint(usedValue)) // a URL can contain a password
 	}
 }
 
@@ -200,7 +200,7 @@ func ConfigSectionKeyBool(sec ConfigSection, key string, def ...bool) bool {
 		b, err := strconv.ParseBool(k.String())
 		if iniKey, ok := k.(*iniConfigKey); ok && err != nil {
 			// values like "yes" never worked here, accepting them now could disable a protection by an upgrade
-			iniKey.reportInvalid(`must be "true" or "false"`, false)
+			iniKey.reportInvalid(errors.New(`must be "true" or "false"`), false)
 		}
 		return b
 	}
@@ -222,7 +222,7 @@ func (s *iniConfigSection) Name() string {
 }
 
 func (s *iniConfigSection) HasKey(key string) bool {
-	s.cfg.registerOption(s.name, key, nil)
+	s.cfg.registerOption(s.name, key, false)
 	return s.cfg.ini.Lookup(s.name, key) != nil
 }
 
@@ -238,13 +238,13 @@ func (s *iniConfigSection) NewKey(name, value string) (ConfigKey, error) {
 }
 
 func (s *iniConfigSection) Key(key string) ConfigKey {
-	s.cfg.registerOption(s.name, key, nil)
+	s.cfg.registerOption(s.name, key, false)
 	return &iniConfigKey{sec: s, name: key}
 }
 
 // OwnKey returns nil if the key isn't in this section, parent sections are ignored
 func (s *iniConfigSection) OwnKey(key string) ConfigKey {
-	s.cfg.registerOption(s.name, key, nil)
+	s.cfg.registerOption(s.name, key, false)
 	if sec := s.cfg.ini.Section(s.name); sec != nil && sec.Key(key) != nil {
 		return s.Key(key)
 	}

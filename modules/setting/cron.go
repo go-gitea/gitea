@@ -24,6 +24,7 @@ func getCronSettings(rootCfg ConfigProvider, name string, config any) {
 func CheckCronSections(isTask func(name string) bool) {
 	if p, ok := CfgProvider.(*iniConfigProvider); ok {
 		p.checkCronSections(isTask)
+		p.checkDocumentedOptions()
 	}
 }
 

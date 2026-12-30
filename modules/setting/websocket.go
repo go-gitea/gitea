@@ -17,7 +17,7 @@ const (
 // backend is scoped to websocket messages only, it is not a general-purpose
 // pubsub service.
 type WebsocketConfig struct {
-	PubsubType    string `enum:"memory,redis"`
+	PubsubType    string
 	PubsubConnStr string
 }
 

@@ -30,13 +30,8 @@ type LogGlobalConfig struct {
 var Log LogGlobalConfig
 
 func loadLogGlobalFrom(rootCfg ConfigProvider) {
-	Log = withDefaults(LogGlobalConfig{
-		RootPath: filepath.Join(AppWorkPath, "log"),
-	}, "log")
+	Log = withDefaults(LogGlobalConfig{}, "log")
 	mustMapSetting(rootCfg, "log", &Log)
-	if !filepath.IsAbs(Log.RootPath) {
-		Log.RootPath = filepath.Join(AppWorkPath, Log.RootPath)
-	}
 	Log.RootPath = util.FilePathJoinAbs(Log.RootPath)
 }
 
@@ -121,7 +116,7 @@ type logWriterOptions struct {
 	CompressionLevel int
 	ReconnectOnMsg   bool
 	Reconnect        bool
-	Protocol         string `enum:"tcp,unix,udp"`
+	Protocol         string
 	Addr             string
 }
 

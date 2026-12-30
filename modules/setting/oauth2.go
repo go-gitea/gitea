@@ -4,7 +4,6 @@
 package setting
 
 import (
-	"path/filepath"
 	"sync/atomic"
 
 	"gitea.dev/modules/generate"
@@ -39,9 +38,9 @@ var OAuth2Client = withDefaults(struct {
 	OpenIDConnectScopes    []string `ini:"OPENID_CONNECT_SCOPES" delim:" "`
 	OpenIDConnectLogout    bool     `ini:"OPENID_CONNECT_LOGOUT"`
 	EnableAutoRegistration bool
-	Username               OAuth2UsernameType `enum:"userid,nickname,email,preferred_username"`
+	Username               OAuth2UsernameType
 	UpdateAvatar           bool
-	AccountLinking         OAuth2AccountLinkingType `enum:"disabled,login,auto"`
+	AccountLinking         OAuth2AccountLinkingType
 }{}, "oauth2_client")
 
 var defaultOAuth2Client = OAuth2Client
@@ -88,10 +87,6 @@ func loadOAuth2From(rootCfg ConfigProvider) {
 		if name == "tea" { // tea was renamed to gitea-cli, which kept its OAuth2 client ID
 			OAuth2.DefaultApplications[i] = "gitea-cli"
 		}
-	}
-
-	if !filepath.IsAbs(OAuth2.JWTSigningPrivateKeyFile) {
-		OAuth2.JWTSigningPrivateKeyFile = filepath.Join(AppDataPath, OAuth2.JWTSigningPrivateKeyFile)
 	}
 }
 

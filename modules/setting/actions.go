@@ -24,9 +24,9 @@ var (
 		ArtifactRetentionDays  int64             `ini:"ARTIFACT_RETENTION_DAYS"`
 		ArtifactPreviewMaxSize int64             `ini:"ARTIFACT_PREVIEW_MAX_SIZE"`
 		RunRetentionDays       int64             `ini:"RUN_RETENTION_DAYS"`
-		ZombieTaskTimeout      time.Duration     `ini:"ZOMBIE_TASK_TIMEOUT" zero:"allowed"`
-		EndlessTaskTimeout     time.Duration     `ini:"ENDLESS_TASK_TIMEOUT" zero:"allowed"`
-		AbandonedJobTimeout    time.Duration     `ini:"ABANDONED_JOB_TIMEOUT" zero:"allowed"`
+		ZombieTaskTimeout      time.Duration     `ini:"ZOMBIE_TASK_TIMEOUT"`
+		EndlessTaskTimeout     time.Duration     `ini:"ENDLESS_TASK_TIMEOUT"`
+		AbandonedJobTimeout    time.Duration     `ini:"ABANDONED_JOB_TIMEOUT"`
 		SkipWorkflowStrings    []string          `ini:"SKIP_WORKFLOW_STRINGS"`
 		WorkflowDirs           []string          `ini:"WORKFLOW_DIRS"`
 		ScopedWorkflowDirs     []string          `ini:"SCOPED_WORKFLOW_DIRS"`

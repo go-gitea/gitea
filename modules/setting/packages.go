@@ -8,32 +8,32 @@ type packagesSettings struct {
 	Storage                   *Storage `ini:"-"`
 	Enabled                   bool
 	LimitTotalOwnerCount      int64
-	LimitTotalOwnerSize       int64 `type:"bytes"`
+	LimitTotalOwnerSize       int64
 	MaxDecompressionRatio     int64
-	LimitSizeAlpine           int64 `type:"bytes"`
-	LimitSizeArch             int64 `type:"bytes"`
-	LimitSizeCargo            int64 `type:"bytes"`
-	LimitSizeChef             int64 `type:"bytes"`
-	LimitSizeComposer         int64 `type:"bytes"`
-	LimitSizeConan            int64 `type:"bytes"`
-	LimitSizeConda            int64 `type:"bytes"`
-	LimitSizeContainer        int64 `type:"bytes"`
-	LimitSizeCran             int64 `type:"bytes"`
-	LimitSizeDebian           int64 `type:"bytes"`
-	LimitSizeGeneric          int64 `type:"bytes"`
-	LimitSizeGo               int64 `type:"bytes"`
-	LimitSizeHelm             int64 `type:"bytes"`
-	LimitSizeMaven            int64 `type:"bytes"`
-	LimitSizeNpm              int64 `type:"bytes"`
-	LimitSizeNuGet            int64 `ini:"LIMIT_SIZE_NUGET" type:"bytes"`
-	LimitSizePub              int64 `type:"bytes"`
-	LimitSizePyPI             int64 `ini:"LIMIT_SIZE_PYPI" type:"bytes"`
-	LimitSizeRpm              int64 `type:"bytes"`
-	LimitSizeRubyGems         int64 `ini:"LIMIT_SIZE_RUBYGEMS" type:"bytes"`
-	LimitSizeSwift            int64 `type:"bytes"`
-	LimitSizeVagrant          int64 `type:"bytes"`
-	LimitSizeTerraformState   int64 `type:"bytes"`
-	LimitSizeTerraformModule  int64 `type:"bytes"`
+	LimitSizeAlpine           int64
+	LimitSizeArch             int64
+	LimitSizeCargo            int64
+	LimitSizeChef             int64
+	LimitSizeComposer         int64
+	LimitSizeConan            int64
+	LimitSizeConda            int64
+	LimitSizeContainer        int64
+	LimitSizeCran             int64
+	LimitSizeDebian           int64
+	LimitSizeGeneric          int64
+	LimitSizeGo               int64
+	LimitSizeHelm             int64
+	LimitSizeMaven            int64
+	LimitSizeNpm              int64
+	LimitSizeNuGet            int64 `ini:"LIMIT_SIZE_NUGET"`
+	LimitSizePub              int64
+	LimitSizePyPI             int64 `ini:"LIMIT_SIZE_PYPI"`
+	LimitSizeRpm              int64
+	LimitSizeRubyGems         int64 `ini:"LIMIT_SIZE_RUBYGEMS"`
+	LimitSizeSwift            int64
+	LimitSizeVagrant          int64
+	LimitSizeTerraformState   int64
+	LimitSizeTerraformModule  int64
 	DefaultRPMSignEnabled     bool
 	RetainMavenSnapshotBuilds int
 }

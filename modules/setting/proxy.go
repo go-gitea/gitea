@@ -5,8 +5,6 @@ package setting
 
 import (
 	"net/url"
-
-	"gitea.dev/modules/log"
 )
 
 // Proxy settings
@@ -25,11 +23,6 @@ func loadProxyFrom(rootCfg ConfigProvider) {
 	Proxy = defaultProxy
 	mustMapSetting(rootCfg, "proxy", &Proxy)
 	if Proxy.ProxyURL != "" {
-		var err error
-		Proxy.ProxyURLFixed, err = url.Parse(Proxy.ProxyURL)
-		if err != nil {
-			LogStartupProblem(1, log.ERROR, "Global PROXY_URL is not valid")
-			Proxy.ProxyURL = ""
-		}
+		Proxy.ProxyURLFixed, _ = url.Parse(Proxy.ProxyURL)
 	}
 }

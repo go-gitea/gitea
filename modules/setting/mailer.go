@@ -22,7 +22,7 @@ type Mailer struct {
 	Name                 string              `ini:"NAME"` // only shown on the admin config page
 	SubjectPrefix        string              `ini:"SUBJECT_PREFIX"`
 	OverrideHeader       map[string][]string `ini:"-"`
-	Protocol             string              `ini:"PROTOCOL" enum:"smtp,smtps,smtp+starttls,smtp+unix,sendmail,dummy"`
+	Protocol             string              `ini:"PROTOCOL"`
 	SMTPAddr             string              `ini:"SMTP_ADDR"`
 	SMTPPort             string              `ini:"SMTP_PORT"`
 	EnableHelo           bool                `ini:"ENABLE_HELO"`
@@ -45,7 +45,7 @@ type Mailer struct {
 	SendAsPlainText               bool               `ini:"SEND_AS_PLAIN_TEXT"`
 	SendmailPath                  string             `ini:"SENDMAIL_PATH"`
 	SendmailArgs                  []string           `ini:"-"`
-	SendmailTimeout               time.Duration      `ini:"SENDMAIL_TIMEOUT" zero:"allowed"`
+	SendmailTimeout               time.Duration      `ini:"SENDMAIL_TIMEOUT"`
 	SendmailConvertCRLF           bool               `ini:"SENDMAIL_CONVERT_CRLF"`
 	EmbedAttachmentImages         bool
 }

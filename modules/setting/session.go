@@ -59,7 +59,7 @@ func loadSessionFrom(rootCfg ConfigProvider) {
 	SessionConfig.Maxlifetime = cmp.Or(max(SessionConfig.Maxlifetime, 0), SessionConfig.Gclifetime)
 
 	cookie := struct {
-		SameSite string `enum:"none,lax,strict"`
+		SameSite string
 	}{"lax"}
 	mustMapSetting(rootCfg, "session", &cookie)
 	switch cookie.SameSite {

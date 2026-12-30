@@ -5,8 +5,6 @@ package setting
 
 import (
 	"net/url"
-
-	"gitea.dev/modules/log"
 )
 
 // Webhook settings
@@ -30,11 +28,6 @@ func loadWebhookFrom(rootCfg ConfigProvider) {
 	mustMapSetting(rootCfg, "webhook", &Webhook)
 	Webhook.Types = []string{"gitea", "gogs", "slack", "discord", "dingtalk", "telegram", "msteams", "feishu", "matrix", "wechatwork", "packagist"}
 	if Webhook.ProxyURL != "" {
-		var err error
-		Webhook.ProxyURLFixed, err = url.Parse(Webhook.ProxyURL)
-		if err != nil {
-			LogStartupProblem(1, log.ERROR, "Webhook PROXY_URL is not valid")
-			Webhook.ProxyURL = ""
-		}
+		Webhook.ProxyURLFixed, _ = url.Parse(Webhook.ProxyURL)
 	}
 }

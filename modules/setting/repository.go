@@ -39,7 +39,7 @@ type repositoryPullRequestSettings struct {
 	WorkInProgressPrefixes                   []string
 	CloseKeywords                            []string
 	ReopenKeywords                           []string
-	DefaultMergeStyle                        string `enum:"merge,rebase,rebase-merge,squash,fast-forward-only,manually-merged"`
+	DefaultMergeStyle                        string
 	DefaultMergeMessageCommitsLimit          int
 	DefaultMergeMessageSize                  int
 	DefaultMergeMessageAllAuthors            bool
@@ -48,7 +48,7 @@ type repositoryPullRequestSettings struct {
 	DefaultSquashMergeMessage                string
 	AddCoCommitterTrailers                   bool
 	RetargetChildrenOnMerge                  bool
-	DefaultTitleSource                       string `enum:"first-commit,auto,branch-name"`
+	DefaultTitleSource                       string
 	MergeQueueBranchPrefix                   string
 	DelayCheckForInactiveDays                int
 	DefaultDeleteBranchAfterMerge            bool
@@ -119,7 +119,7 @@ var (
 		DisableMigrations                       bool
 		DisableStars                            bool `ini:"DISABLE_STARS"`
 		DefaultBranch                           string
-		DefaultObjectFormat                     string `enum:"sha1,sha256"`
+		DefaultObjectFormat                     string
 		DisableDownloadSourceArchives           bool
 		AllowForkWithoutMaximumLimit            bool
 		AllowForkIntoSameOwner                  bool
@@ -199,9 +199,6 @@ func loadTrustedX509From(rootCfg ConfigProvider) {
 	trustedCA := opts.TrustedX509CA
 	if trustedCA == "" {
 		return
-	}
-	if !filepath.IsAbs(trustedCA) {
-		trustedCA = filepath.Join(CustomPath, trustedCA)
 	}
 	content, err := os.ReadFile(trustedCA)
 	if err != nil {

@@ -36,20 +36,12 @@ func GetQueueSettings(rootCfg ConfigProvider, name string) QueueSettings {
 	queueSettingsDefault := defaultQueueSettings()
 	cfg := queueSettingsDefault
 	cfg.Name = name
-	if sec, err := rootCfg.GetSection("queue"); err == nil {
-		sec.MapTo(&cfg)
-	}
+	rootCfg.Section("queue").MapTo(&cfg)
 	if sec, err := rootCfg.GetSection("queue." + name); err == nil {
 		sec.MapTo(&cfg)
 		cfg.ConnStr = sec.Key("CONN_STR").String() // an empty value overrides the one of [queue]
 	}
 
-	if cfg.Datadir == "" {
-		cfg.Datadir = queueSettingsDefault.Datadir
-	}
-	if !filepath.IsAbs(cfg.Datadir) {
-		cfg.Datadir = filepath.Join(AppDataPath, cfg.Datadir)
-	}
 	cfg.Datadir = filepath.ToSlash(cfg.Datadir)
 
 	// redis fallback order: [queue]/[queue.name] CONN_STR (already merged above) wins,

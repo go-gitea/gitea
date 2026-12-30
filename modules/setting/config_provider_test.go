@@ -101,27 +101,27 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 }
 
 func TestMapToDuration(t *testing.T) {
-	cfg, err := NewConfigProviderFromData("NEG = -1\nZERO = 0\nHOUR = 1h\n")
+	cfg, err := NewConfigProviderFromData("[actions]\nZOMBIE_TASK_TIMEOUT = -1\nENDLESS_TASK_TIMEOUT = 0\n")
 	assert.NoError(t, err)
 	opts := struct {
-		Neg, Zero, Hour, Missing time.Duration `zero:"allowed"`
-	}{1, 2, 3, 4}
-	cfg.Section("").MapTo(&opts)
-	assert.Equal(t, []time.Duration{-time.Second, 0, time.Hour, 4}, []time.Duration{opts.Neg, opts.Zero, opts.Hour, opts.Missing})
+		ZombieTaskTimeout, EndlessTaskTimeout, AbandonedJobTimeout time.Duration
+	}{1, 2, 3}
+	cfg.Section("actions").MapTo(&opts)
+	assert.Equal(t, []time.Duration{-time.Second, 0, 3}, []time.Duration{opts.ZombieTaskTimeout, opts.EndlessTaskTimeout, opts.AbandonedJobTimeout})
 }
 
 func TestMapToBytes(t *testing.T) {
 	test := func(value string) int64 {
-		cfg, err := NewConfigProviderFromData("[test]")
+		cfg, err := NewConfigProviderFromData("[packages]")
 		assert.NoError(t, err)
-		sec := cfg.Section("test")
-		sec.NewKey("VALUE", value)
+		sec := cfg.Section("packages")
+		sec.NewKey("LIMIT_SIZE_GO", value)
 
 		opts := struct {
-			Value int64 `type:"bytes"`
+			LimitSizeGo int64
 		}{-1}
 		sec.MapTo(&opts)
-		return opts.Value
+		return opts.LimitSizeGo
 	}
 
 	assert.EqualValues(t, -1, test(""))

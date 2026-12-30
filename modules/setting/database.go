@@ -33,12 +33,12 @@ type databaseSettings struct {
 	IterateBufferSize  int
 	LogSQL             bool
 	DBConnectRetries   int           `ini:"DB_RETRIES"`
-	DBConnectBackoff   time.Duration `ini:"DB_RETRY_BACKOFF" zero:"allowed"`
+	DBConnectBackoff   time.Duration `ini:"DB_RETRY_BACKOFF"`
 	MaxIdleConns       int
-	ConnMaxLifetime    time.Duration `zero:"allowed"`
+	ConnMaxLifetime    time.Duration
 	MaxOpenConns       int
 	AutoMigration      bool
-	SlowQueryThreshold time.Duration `zero:"allowed"`
+	SlowQueryThreshold time.Duration
 }
 
 func defaultDatabaseSettings() databaseSettings {

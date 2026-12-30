@@ -274,6 +274,7 @@ func loadSettings() {
 	loadTrustedX509From(CfgProvider)
 	if p, ok := CfgProvider.(*iniConfigProvider); ok {
 		p.reportUnknownOptions()
+		p.checkDocumentedOptions()
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 
 // Cache represents cache settings
 type Cache struct {
-	Adapter  string        `enum:"memory,redis,memcache,twoqueue"`
+	Adapter  string
 	Interval int           // GC
 	Conn     string        `ini:"HOST"`
 	TTL      time.Duration `ini:"ITEM_TTL"`

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -38,7 +39,7 @@ func parseConfigInt(s string) (int64, error) {
 	return v, nil
 }
 
-// MapTo keeps the default of fields without a valid value, field tags: ini (option or section name, "-" skips), delim (of lists), enum (valid values), type:"bytes" (sizes like "10 MiB"), zero:"allowed" (durations which aren't positive)
+// MapTo keeps the default of fields without a valid value, field tags: ini (option or section name, "-" skips), delim (of lists). The rules for the values are the annotations in app.example.ini
 func (s *iniConfigSection) MapTo(v any) {
 	s.mapToStruct(reflect.ValueOf(v).Elem(), true)
 }
@@ -48,6 +49,7 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) {
 		key   *iniConfigKey
 		field reflect.Value
 		tag   reflect.StructTag
+		rules *optionRules
 	}
 	var options []option
 	for tpField, field := range val.Fields() {
@@ -66,15 +68,17 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) {
 			continue
 		}
 		key := &iniConfigKey{sec: s, name: name}
-		if _, err := decodeConfigValue(field.Type(), "", nil, ""); errors.Is(err, errUnsupportedType) {
+		if _, err := decodeConfigValue(field.Type(), "", nil, nil); errors.Is(err, errUnsupportedType) {
 			panic(fmt.Sprintf("[%s].%s: %v %s", s.name, name, err, field.Type())) // a mistake in the code, not in app.ini
 		}
+		rules := util.IfZero(optionRulesOf(s.name, name), &optionRules{})
+		rules.makePathsAbs(field)
 		def, hasDefault := formatConfigValue(field)
-		s.cfg.registerOption(s.name, name, &DeclaredOption{Section: s.name, Key: name, Default: def})
+		s.cfg.registerOption(s.name, name, true)
 		if hasDefault && key.String() == "" && field.Kind() != reflect.Slice {
 			key.setReferenceDefault(def) // the options can refer to each other in any order
 		}
-		options = append(options, option{key, field, tpField.Tag})
+		options = append(options, option{key, field, tpField.Tag, rules})
 	}
 	if !exists {
 		return
@@ -87,16 +91,17 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) {
 		if opt.field.Type() == reflect.TypeFor[[]string]() {
 			items = opt.key.Strings(util.IfZero(opt.tag.Get("delim"), ","))
 		}
-		v, err := decodeConfigValue(opt.field.Type(), opt.key.String(), items, opt.tag)
+		v, err := decodeConfigValue(opt.field.Type(), opt.key.String(), items, opt.rules)
 		if err != nil {
 			def, hasDefault := formatConfigValue(opt.field)
-			opt.key.reportInvalid(err.Error(), def)
+			opt.key.reportInvalid(err, def)
 			if hasDefault {
 				opt.key.setReferenceDefault(def)
 			}
 			continue
 		}
 		opt.field.Set(v)
+		opt.rules.makePathsAbs(opt.field)
 	}
 }
 
@@ -130,10 +135,11 @@ func formatConfigValue(field reflect.Value) (string, bool) {
 	return fmt.Sprint(field.Interface()), true
 }
 
-func decodeConfigValue(tp reflect.Type, str string, items []string, tag reflect.StructTag) (reflect.Value, error) {
+func decodeConfigValue(tp reflect.Type, str string, items []string, rules *optionRules) (reflect.Value, error) {
 	val := reflect.New(tp).Elem()
+	rules = util.IfZero(rules, &optionRules{})
 	if isOptionalType(tp) {
-		elem, err := decodeConfigValue(tp.Elem(), str, items, tag)
+		elem, err := decodeConfigValue(tp.Elem(), str, items, rules)
 		return reflect.Append(val, elem), err
 	}
 	if tp == reflect.TypeFor[time.Duration]() {
@@ -146,8 +152,11 @@ func decodeConfigValue(tp reflect.Type, str string, items []string, tag reflect.
 			return val, errors.New("is not a valid duration")
 		}
 		// for compatibility, a negative number without unit is always valid
-		if tag.Get("zero") != "allowed" && (d == 0 || d < 0 && errNumber != nil) {
+		isCompatible := d < 0 && errNumber == nil
+		if len(rules.validation) == 0 && d <= 0 && !isCompatible {
 			return val, errors.New("is not a positive duration")
+		} else if !rules.isValidNumber(int64(d)) && !isCompatible {
+			return val, rules.validationError()
 		}
 		val.SetInt(int64(d))
 		return val, nil
@@ -162,8 +171,13 @@ func decodeConfigValue(tp reflect.Type, str string, items []string, tag reflect.
 	}
 	switch tp.Kind() {
 	case reflect.String:
-		if enum := tag.Get("enum"); enum != "" && !slices.Contains(strings.Split(enum, ","), str) {
-			return val, fmt.Errorf("is not one of %q", strings.Split(enum, ","))
+		if len(rules.enum) > 0 && !slices.Contains(rules.enum, str) {
+			return val, fmt.Errorf("is not one of %q", rules.enum)
+		}
+		if slices.Contains(rules.validation, "url") {
+			if _, err := url.Parse(str); err != nil {
+				return val, errNotURL
+			}
 		}
 		val.SetString(str)
 	case reflect.Bool:
@@ -173,7 +187,7 @@ func decodeConfigValue(tp reflect.Type, str string, items []string, tag reflect.
 		}
 		val.SetBool(v)
 	case reflect.Int, reflect.Int64:
-		if tag.Get("type") == "bytes" && str != "-1" {
+		if slices.Contains(rules.validation, "size") && !slices.Contains(rules.validation, str) {
 			v, err := util.ParseByteSize(str)
 			if err != nil || v > math.MaxInt64 {
 				return val, errors.New("is not a valid size")
@@ -184,6 +198,9 @@ func decodeConfigValue(tp reflect.Type, str string, items []string, tag reflect.
 		v, err := parseConfigInt(str)
 		if err != nil {
 			return val, err
+		}
+		if !rules.isValidNumber(v) {
+			return val, rules.validationError()
 		}
 		val.SetInt(v)
 	case reflect.Uint32:

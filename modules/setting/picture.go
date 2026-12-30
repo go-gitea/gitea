@@ -19,7 +19,7 @@ var (
 
 	RepoAvatar = withDefaults(struct {
 		Storage       *Storage `ini:"-"`
-		Fallback      string   `ini:"REPOSITORY_AVATAR_FALLBACK" enum:"none,random,image"`
+		Fallback      string   `ini:"REPOSITORY_AVATAR_FALLBACK"`
 		FallbackImage string   `ini:"REPOSITORY_AVATAR_FALLBACK_IMAGE"`
 	}{}, "picture")
 )

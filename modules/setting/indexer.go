@@ -19,7 +19,7 @@ var Indexer = withDefaults(struct {
 	IssueConnStr          string `ini:"ISSUE_INDEXER_CONN_STR"`
 	IssueConnAuth         string `ini:"-"`
 	IssueIndexerName      string
-	StartupTimeout        time.Duration `zero:"allowed"`
+	StartupTimeout        time.Duration
 	RepoIndexerEnabled    bool
 	RepoIndexerRepoTypes  []string
 	RepoType              string `ini:"REPO_INDEXER_TYPE"`

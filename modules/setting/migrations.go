@@ -7,7 +7,7 @@ package setting
 var Migrations = withDefaults(struct {
 	MaxAttempts        int
 	RetryBackoff       int
-	SSHHostKeyChecking string `enum:"accept-new,yes,no"`
+	SSHHostKeyChecking string
 	SkipTLSVerify      bool
 	SSHCommand         string
 }{}, "migrations")

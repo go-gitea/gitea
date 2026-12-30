@@ -44,8 +44,8 @@ type sshSettings struct {
 	TrustedUserCAKeysFile                 string             `ini:"SSH_TRUSTED_USER_CA_KEYS_FILENAME"`
 	TrustedUserCAKeysParsed               []gossh.PublicKey  `ini:"-"`
 	ExposeAnonymous                       bool               `ini:"SSH_EXPOSE_ANONYMOUS"`
-	PerWriteTimeout                       time.Duration      `ini:"SSH_PER_WRITE_TIMEOUT" zero:"allowed"`
-	PerWritePerKbTimeout                  time.Duration      `ini:"SSH_PER_WRITE_PER_KB_TIMEOUT" zero:"allowed"`
+	PerWriteTimeout                       time.Duration      `ini:"SSH_PER_WRITE_TIMEOUT"`
+	PerWritePerKbTimeout                  time.Duration      `ini:"SSH_PER_WRITE_PER_KB_TIMEOUT"`
 	MinimumKeySizeCheck                   bool
 	MinimumKeySizes                       map[string]int `ini:"-"`
 }
@@ -109,12 +109,6 @@ func loadSSHFrom(rootCfg ConfigProvider) {
 	mustMapSetting(rootCfg, "server", &opts)
 	SSH.ListenPort = opts.ListenPort.ValueOrDefault(SSH.Port)
 	SSH.User = util.IfZero(SSH.User, SSH.BuiltinServerUser)
-
-	for i, key := range SSH.ServerHostKeys {
-		if !filepath.IsAbs(key) {
-			SSH.ServerHostKeys[i] = filepath.Join(AppDataPath, key)
-		}
-	}
 
 	// When disable SSH, start builtin server value is ignored.
 	if SSH.Disabled {

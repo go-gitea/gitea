@@ -17,29 +17,11 @@ type optionName [2]string
 
 func (n optionName) String() string { return fmt.Sprintf("[%s].%s", n[0], n[1]) }
 
-// DeclaredOption is an option which is declared by a struct field
-type DeclaredOption struct {
-	Section, Key, Default string
-}
-
 // registerOption remembers which options Gitea knows, to report the unknown ones in app.ini. An option is only declared if it is read by MapTo
-func (p *iniConfigProvider) registerOption(section, key string, declared *DeclaredOption) {
-	name := optionName{section, key}
-	if old, loaded := p.options.LoadOrStore(name, declared); loaded && declared != nil && old.(*DeclaredOption) == nil { //nolint:forcetypeassert // the map has only this type
-		p.options.Store(name, declared)
+func (p *iniConfigProvider) registerOption(section, key string, declared bool) {
+	if _, loaded := p.options.LoadOrStore(optionName{section, key}, declared); loaded && declared {
+		p.options.Store(optionName{section, key}, true)
 	}
-}
-
-// DeclaredOptions returns the options of all settings which have been loaded
-func DeclaredOptions() (options []*DeclaredOption) {
-	if p, ok := CfgProvider.(*iniConfigProvider); ok {
-		for _, v := range p.options.Range {
-			if declared := v.(*DeclaredOption); declared != nil { //nolint:forcetypeassert // the map has only this type
-				options = append(options, declared)
-			}
-		}
-	}
-	return options
 }
 
 // declareOptions is for undocumented options which are only read under some condition, otherwise they would be reported as unknown
@@ -96,7 +78,7 @@ func (p *iniConfigProvider) knownOptions() *knownOptions {
 	for k, declared := range p.options.Range {
 		name := k.(optionName) //nolint:forcetypeassert // the map has only this type
 		section, key := name[0], name[1]
-		if declared.(*DeclaredOption) != nil { //nolint:forcetypeassert // the map has only this type
+		if declared == true {
 			known.sectionsByKey[key] = append(known.sectionsByKey[key], section)
 			known.similarKeys[optionName{section, normalizeKeyName(key)}] = key
 		}

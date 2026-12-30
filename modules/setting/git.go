@@ -37,8 +37,7 @@ var Git = withDefaults(struct {
 		GC      int `ini:"GC"`
 	} `ini:"git.timeout"`
 }{
-	HomePath: "home",
-	GCArgs:   []string{},
+	GCArgs: []string{},
 }, "git")
 
 type GitConfigType struct {
@@ -80,11 +79,7 @@ func loadGitFrom(rootCfg ConfigProvider) {
 		GitConfig.SetOption(key.Name(), key.String())
 	}
 
-	if !filepath.IsAbs(Git.HomePath) {
-		Git.HomePath = filepath.Join(AppDataPath, Git.HomePath)
-	} else {
-		Git.HomePath = filepath.Clean(Git.HomePath)
-	}
+	Git.HomePath = filepath.Clean(Git.HomePath)
 
 	// validate for a integer percentage between 0% and 100%
 	if !regexp.MustCompile(`^([0-9]|[1-9][0-9]|100)%$`).MatchString(Git.DiffRenameSimilarityThreshold) {

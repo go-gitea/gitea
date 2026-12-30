@@ -255,7 +255,7 @@ func newMarkupRenderer(name string, sec ConfigSection) {
 		// Importing other files and other possibly dangerous features should be disabled in the command.
 		RenderCommand        string
 		IsInputFile          bool
-		RenderContentMode    string `enum:"sanitized,no-sanitizer,iframe"`
+		RenderContentMode    string
 		RenderContentSandbox string
 		NeedPostProcess      optional.Option[bool]
 	}{
