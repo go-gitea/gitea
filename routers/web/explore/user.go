@@ -6,7 +6,6 @@ package explore
 import (
 	"net/http"
 
-	"gitea.dev/models/badges"
 	"gitea.dev/models/db"
 	org_model "gitea.dev/models/organization"
 	user_model "gitea.dev/models/user"
@@ -78,37 +77,26 @@ func RenderUserSearch(ctx *context.Context, opts user_model.SearchUserOptions, t
 	}
 
 	opts.Keyword = ctx.FormTrim("q")
-	ctx.Data["BadgeSlug"] = ""
 	if ctx.Data["PageIsExploreOrganizations"] == true {
-		opts.BadgeSlug = ctx.FormTrim("badge")
-		ctx.Data["BadgeSlug"] = opts.BadgeSlug
-		availableBadges, _, err := badges.SearchBadges(ctx, &badges.SearchBadgeOptions{})
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		ctx.Data["Badges"] = availableBadges
+		opts.OrgBadgeSlug = ctx.FormTrim("badge")
 	}
+	ctx.Data["BadgeSlug"] = opts.OrgBadgeSlug
 	opts.OrderBy = orderBy
 	users, count, err := user_model.SearchUsers(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	individuals := make(user_model.UserList, 0, len(users))
-	organizations := make([]*user_model.User, 0, len(users))
-	for _, user := range users {
-		if user.IsOrganization() {
-			organizations = append(organizations, user)
-		} else {
-			individuals = append(individuals, user)
+	if ctx.Data["PageIsExploreOrganizations"] == true {
+		organizations := make([]*user_model.User, 0, len(users))
+		for _, user := range users {
+			if user.IsOrganization() {
+				organizations = append(organizations, user)
+			}
 		}
-	}
-	if err := individuals.LoadBadges(ctx); err != nil {
-		log.Error("Failed loading user badges: %v", err)
-	}
-	if err := org_model.LoadBadges(ctx, organizations); err != nil {
-		log.Error("Failed loading organization badges: %v", err)
+		if err := org_model.LoadBadges(ctx, organizations); err != nil {
+			log.Error("Failed loading organization badges: %v", err)
+		}
 	}
 	if isSitemap {
 		m := sitemap.NewSitemap()

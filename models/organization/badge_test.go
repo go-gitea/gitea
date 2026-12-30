@@ -6,7 +6,7 @@ package organization_test
 import (
 	"testing"
 
-	"gitea.dev/models/badges"
+	badge_model "gitea.dev/models/badge"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -19,8 +19,8 @@ import (
 func TestOrganizationBadges(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
-	badge := &badges.Badge{Slug: "org-test-label", Description: "Organization test label"}
-	assert.NoError(t, badges.CreateBadge(t.Context(), badge))
+	badge := &badge_model.Badge{Slug: "org-test-label", Description: "Organization test label"}
+	assert.NoError(t, badge_model.CreateBadge(t.Context(), badge))
 
 	assert.NoError(t, organization.AddOrgBadge(t.Context(), org, badge))
 	err := organization.AddOrgBadge(t.Context(), org, badge)
@@ -40,8 +40,8 @@ func TestOrganizationBadges(t *testing.T) {
 func TestDeleteBadgeRemovesAllAssignments(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
-	badge := &badges.Badge{Slug: "delete-all-assignments", Description: "Delete assignment test"}
-	assert.NoError(t, badges.CreateBadge(t.Context(), badge))
+	badge := &badge_model.Badge{Slug: "delete-all-assignments", Description: "Delete assignment test"}
+	assert.NoError(t, badge_model.CreateBadge(t.Context(), badge))
 
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
@@ -51,7 +51,7 @@ func TestDeleteBadgeRemovesAllAssignments(t *testing.T) {
 	assert.NoError(t, organization.AddOrgBadge(t.Context(), org, badge))
 	assert.NoError(t, user_model.AddUserBadge(t.Context(), user, badge))
 
-	assert.NoError(t, badges.DeleteBadge(t.Context(), badge))
+	assert.NoError(t, badge_model.DeleteBadge(t.Context(), badge))
 
 	unittest.AssertNotExistsBean(t, &repo_model.RepoBadge{RepoID: repo.ID, BadgeID: badge.ID})
 	unittest.AssertNotExistsBean(t, &organization.OrgBadge{OrgID: org.ID, BadgeID: badge.ID})

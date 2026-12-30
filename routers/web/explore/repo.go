@@ -6,7 +6,6 @@ package explore
 import (
 	"net/http"
 
-	"gitea.dev/models/badges"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/log"
@@ -82,12 +81,6 @@ func RenderRepoSearch(ctx *context.Context, opts *RepoSearchOptions) {
 
 	badgeSlug := ctx.FormTrim("badge")
 	ctx.Data["BadgeSlug"] = badgeSlug
-	availableBadges, _, err := badges.SearchBadges(ctx, &badges.SearchBadgeOptions{})
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.Data["Badges"] = availableBadges
 
 	archived := ctx.FormOptionalBool("archived")
 	ctx.Data["IsArchived"] = archived
@@ -141,10 +134,6 @@ func RenderRepoSearch(ctx *context.Context, opts *RepoSearchOptions) {
 			log.Error("Failed writing sitemap: %v", err)
 		}
 		return
-	}
-
-	if err := repo_model.RepositoryList(repos).LoadBadges(ctx); err != nil {
-		log.Error("Failed loading badges: %v", err)
 	}
 
 	ctx.Data["Keyword"] = keyword

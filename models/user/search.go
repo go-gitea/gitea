@@ -38,7 +38,7 @@ type SearchUserOptions struct {
 	db.ListOptions
 
 	Keyword       string
-	BadgeSlug     string
+	OrgBadgeSlug  string // filters by a badge assigned through org_badge
 	Types         []UserType
 	UID           int64
 	LoginName     string                 // this option should be used only for admin user
@@ -64,8 +64,8 @@ func (opts *SearchUserOptions) ToOrders() string {
 func (opts *SearchUserOptions) toSearchQueryBase(ctx context.Context) db.Session {
 	var cond builder.Cond
 	cond = builder.In("type", opts.Types)
-	if opts.BadgeSlug != "" {
-		cond = cond.And(builder.In("id", builder.Select("org_id").From("org_badge").Join("INNER", "badge", "badge.id = org_badge.badge_id").Where(builder.Eq{"badge.slug": opts.BadgeSlug})))
+	if opts.OrgBadgeSlug != "" {
+		cond = cond.And(builder.In("id", builder.Select("org_id").From("org_badge").Join("INNER", "badge", "badge.id = org_badge.badge_id").Where(builder.Eq{"badge.slug": opts.OrgBadgeSlug})))
 	}
 
 	if len(opts.Keyword) > 0 {

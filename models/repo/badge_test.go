@@ -6,7 +6,7 @@ package repo_test
 import (
 	"testing"
 
-	"gitea.dev/models/badges"
+	badge_model "gitea.dev/models/badge"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -19,8 +19,8 @@ import (
 func TestRepositoryBadges(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	badge := &badges.Badge{Slug: "repo-test-label", Description: "Repository test label"}
-	assert.NoError(t, badges.CreateBadge(t.Context(), badge))
+	badge := &badge_model.Badge{Slug: "repo-test-label", Description: "Repository test label"}
+	assert.NoError(t, badge_model.CreateBadge(t.Context(), badge))
 
 	assert.NoError(t, repo_model.AddRepoBadge(t.Context(), repo, badge))
 	err := repo_model.AddRepoBadge(t.Context(), repo, badge)
@@ -55,8 +55,8 @@ func TestRepositoryBadges(t *testing.T) {
 func TestSearchRepositoriesByBadge(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	badge := &badges.Badge{Slug: "repo-search-label", Description: "Repository search label"}
-	assert.NoError(t, badges.CreateBadge(t.Context(), badge))
+	badge := &badge_model.Badge{Slug: "repo-search-label", Description: "Repository search label"}
+	assert.NoError(t, badge_model.CreateBadge(t.Context(), badge))
 	assert.NoError(t, repo_model.AddRepoBadge(t.Context(), repo, badge))
 
 	filtered, filteredCount, err := repo_model.SearchRepository(t.Context(), repo_model.SearchRepoOptions{

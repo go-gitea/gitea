@@ -4,6 +4,7 @@
 		{{if .PageIsExploreRepositories}}<input type="hidden" name="only_show_relevant" value="{{.OnlyShowRelevant}}">{{end}}
 		{{if .TabName}}<input type="hidden" name="tab" value="{{.TabName}}">{{end}}
 		{{if .TopicOnly}}<input type="hidden" name="topic" value="{{.TopicOnly}}">{{end}}
+		{{if .BadgeSlug}}<input type="hidden" name="badge" value="{{.BadgeSlug}}">{{end}}
 		<div class="ui fluid action input tw-flex-1">
 			{{template "shared/search/input" dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "search.repo_kind")}}
 			{{template "shared/search/button"}}
@@ -29,17 +30,6 @@
 				<div class="divider"></div>
 				<label class="item"><input type="radio" name="private" {{if .IsPrivate.Value}}checked{{end}} value="1"> {{ctx.Locale.Tr "filter.private"}}</label>
 				<label class="item"><input type="radio" name="private" {{if (not (.IsPrivate.ValueOrDefault true))}}checked{{end}} value="0"> {{ctx.Locale.Tr "filter.public"}}</label>
-				{{if .PageIsExploreRepositories}}
-					<div class="divider"></div>
-					<label class="item">{{ctx.Locale.Tr "explore.reputation_label"}}
-						<select name="badge">
-							<option value="">{{ctx.Locale.Tr "filter.clear"}}</option>
-							{{range .Badges}}
-								<option value="{{.Slug}}" {{if eq $.BadgeSlug .Slug}}selected{{end}}>{{.Slug}}</option>
-							{{end}}
-						</select>
-					</label>
-				{{end}}
 			</div>
 		</div>
 		<!-- Sort -->

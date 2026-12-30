@@ -1,7 +1,7 @@
 // Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-package badges
+package badge
 
 import (
 	"context"
@@ -18,7 +18,6 @@ type Badge struct {
 	ID          int64  `xorm:"pk autoincr"`
 	Slug        string `xorm:"UNIQUE"`
 	Description string
-	Color       string
 	ImageURL    string
 }
 
@@ -62,7 +61,7 @@ func GetBadge(ctx context.Context, slug string) (*Badge, error) {
 
 // UpdateBadge updates a badge based on its slug.
 func UpdateBadge(ctx context.Context, badge *Badge) error {
-	_, err := db.GetEngine(ctx).Where("slug=?", badge.Slug).Cols("description", "color", "image_url").Update(badge)
+	_, err := db.GetEngine(ctx).Where("slug=?", badge.Slug).Cols("description", "image_url").Update(badge)
 	return err
 }
 
@@ -127,4 +126,31 @@ func (opts *SearchBadgeOptions) ToOrders() string {
 // SearchBadges returns badges based on the provided SearchBadgeOptions options
 func SearchBadges(ctx context.Context, opts *SearchBadgeOptions) ([]*Badge, int64, error) {
 	return db.FindAndCount[Badge](ctx, opts)
+}
+
+// entityBadge is an internal row type joining a badge mapping table to badge.
+type entityBadge struct {
+	EntityID int64 `xorm:"entity_id"`
+	Badge    `xorm:"extends"`
+}
+
+// GetBadgesMap loads badges assigned to the given entities through a badge
+// mapping table such as "repo_badge" or "org_badge", keyed by entity ID.
+func GetBadgesMap(ctx context.Context, mappingTable, entityColumn string, entityIDs []int64) (map[int64][]*Badge, error) {
+	badgesMap := make(map[int64][]*Badge, len(entityIDs))
+	if len(entityIDs) == 0 {
+		return badgesMap, nil
+	}
+	rows := make([]*entityBadge, 0, len(entityIDs))
+	if err := db.GetEngine(ctx).Table(mappingTable).
+		Select("`badge`.*, `"+mappingTable+"`.`"+entityColumn+"` AS entity_id").
+		Join("INNER", "badge", "`badge`.id = `"+mappingTable+"`.badge_id").
+		In("`"+mappingTable+"`.`"+entityColumn+"`", entityIDs).
+		Find(&rows); err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		badgesMap[row.EntityID] = append(badgesMap[row.EntityID], &row.Badge)
+	}
+	return badgesMap, nil
 }

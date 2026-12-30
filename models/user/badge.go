@@ -6,7 +6,7 @@ package user
 import (
 	"context"
 
-	"gitea.dev/models/badges"
+	badge_model "gitea.dev/models/badge"
 	"gitea.dev/models/db"
 	"gitea.dev/modules/util"
 
@@ -34,13 +34,13 @@ func init() {
 }
 
 // GetUserBadges returns the user's badges.
-func GetUserBadges(ctx context.Context, u *User) ([]*badges.Badge, int64, error) {
+func GetUserBadges(ctx context.Context, u *User) ([]*badge_model.Badge, int64, error) {
 	sess := db.GetEngine(ctx).
 		Select("`badge`.*").
 		Join("INNER", "user_badge", "`user_badge`.badge_id=badge.id").
 		Where("user_badge.user_id=?", u.ID)
 
-	b := make([]*badges.Badge, 0, 8)
+	b := make([]*badge_model.Badge, 0, 8)
 	count, err := sess.FindAndCount(&b)
 	return b, count, err
 }
@@ -78,12 +78,12 @@ func CountBadgeUsers(ctx context.Context, slug string) (int64, error) {
 }
 
 // AddUserBadge adds a badge to a user.
-func AddUserBadge(ctx context.Context, u *User, badge *badges.Badge) error {
-	return AddUserBadges(ctx, u, []*badges.Badge{badge})
+func AddUserBadge(ctx context.Context, u *User, badge *badge_model.Badge) error {
+	return AddUserBadges(ctx, u, []*badge_model.Badge{badge})
 }
 
 // AddUserBadges adds badges to a user.
-func AddUserBadges(ctx context.Context, u *User, bdgs []*badges.Badge) error {
+func AddUserBadges(ctx context.Context, u *User, bdgs []*badge_model.Badge) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		for _, badge := range bdgs {
 			// hydrate badge and check if it exists
@@ -118,12 +118,12 @@ func AddUserBadges(ctx context.Context, u *User, bdgs []*badges.Badge) error {
 }
 
 // RemoveUserBadge removes a badge from a user.
-func RemoveUserBadge(ctx context.Context, u *User, badge *badges.Badge) error {
-	return RemoveUserBadges(ctx, u, []*badges.Badge{badge})
+func RemoveUserBadge(ctx context.Context, u *User, badge *badge_model.Badge) error {
+	return RemoveUserBadges(ctx, u, []*badge_model.Badge{badge})
 }
 
 // RemoveUserBadges removes specific badges from a user.
-func RemoveUserBadges(ctx context.Context, u *User, bdgs []*badges.Badge) error {
+func RemoveUserBadges(ctx context.Context, u *User, bdgs []*badge_model.Badge) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		if len(bdgs) == 0 {
 			return nil

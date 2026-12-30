@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"gitea.dev/models/auth"
-	"gitea.dev/models/badges"
+	badge_model "gitea.dev/models/badge"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/unittest"
@@ -233,14 +233,14 @@ func TestSearchUsers(t *testing.T) {
 func TestSearchOrganizationsByBadge(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	org := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
-	badge := &badges.Badge{Slug: "org-search-label", Description: "Organization search label"}
-	assert.NoError(t, badges.CreateBadge(t.Context(), badge))
+	badge := &badge_model.Badge{Slug: "org-search-label", Description: "Organization search label"}
+	assert.NoError(t, badge_model.CreateBadge(t.Context(), badge))
 	assert.NoError(t, organization.AddOrgBadge(t.Context(), (*organization.Organization)(org), badge))
 
 	filtered, filteredCount, err := user_model.SearchUsers(t.Context(), user_model.SearchUserOptions{
-		Types:     []user_model.UserType{user_model.UserTypeOrganization},
-		BadgeSlug: badge.Slug,
-		OrderBy:   "id ASC",
+		Types:        []user_model.UserType{user_model.UserTypeOrganization},
+		OrgBadgeSlug: badge.Slug,
+		OrderBy:      "id ASC",
 		ListOptions: db.ListOptions{
 			ListAll: true,
 		},

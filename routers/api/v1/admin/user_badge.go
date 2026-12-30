@@ -6,12 +6,11 @@ package admin
 import (
 	"net/http"
 
-	"gitea.dev/models/badges"
+	badge_model "gitea.dev/models/badge"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 // ListUserBadges lists all badges belonging to a user
@@ -40,7 +39,7 @@ func ListUserBadges(ctx *context.APIContext) {
 	}
 
 	ctx.SetTotalCountHeader(maxResults)
-	ctx.JSON(http.StatusOK, convert.ToBadges(badgeList))
+	ctx.JSON(http.StatusOK, &badgeList)
 }
 
 // AddUserBadges add badges to a user
@@ -113,11 +112,11 @@ func DeleteUserBadges(ctx *context.APIContext) {
 	ctx.Status(http.StatusNoContent)
 }
 
-func prepareBadgesForReplaceOrAdd(form api.UserBadgeOption) []*badges.Badge {
-	badgesList := make([]*badges.Badge, len(form.BadgeSlugs))
-	for i, badge := range form.BadgeSlugs {
-		badgesList[i] = &badges.Badge{
-			Slug: badge,
+func prepareBadgesForReplaceOrAdd(form api.UserBadgeOption) []*badge_model.Badge {
+	badgesList := make([]*badge_model.Badge, len(form.BadgeSlugs))
+	for i, slug := range form.BadgeSlugs {
+		badgesList[i] = &badge_model.Badge{
+			Slug: slug,
 		}
 	}
 	return badgesList

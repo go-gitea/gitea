@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"gitea.dev/models/badges"
+	badge_model "gitea.dev/models/badge"
 	"gitea.dev/models/db"
 	org_model "gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
@@ -41,7 +41,7 @@ func Badges(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("admin.badges")
 	ctx.Data["PageIsAdminBadges"] = true
 
-	RenderBadgeSearch(ctx, &badges.SearchBadgeOptions{
+	RenderBadgeSearch(ctx, &badge_model.SearchBadgeOptions{
 		ListOptions: db.ListOptions{
 			Page:     max(ctx.FormInt("page"), 1),
 			PageSize: setting.UI.Admin.UserPagingNum,
@@ -66,14 +66,13 @@ func NewBadgePost(ctx *context.Context) {
 		return
 	}
 
-	b := &badges.Badge{
+	b := &badge_model.Badge{
 		Slug:        form.Slug,
 		Description: form.Description,
-		Color:       form.Color,
 		ImageURL:    form.ImageURL,
 	}
 
-	if err := badges.CreateBadge(ctx, b); err != nil {
+	if err := badge_model.CreateBadge(ctx, b); err != nil {
 		if errors.Is(err, util.ErrAlreadyExist) {
 			ctx.JSONError(ctx.Tr("admin.badges.slug_been_taken"))
 		} else {
@@ -88,8 +87,8 @@ func NewBadgePost(ctx *context.Context) {
 	ctx.JSONRedirect(setting.AppSubURL + "/-/admin/badges/slug/" + url.PathEscape(b.Slug))
 }
 
-func prepareBadgeInfo(ctx *context.Context) *badges.Badge {
-	b, err := badges.GetBadge(ctx, ctx.PathParam("badge_slug"))
+func prepareBadgeInfo(ctx *context.Context) *badge_model.Badge {
+	b, err := badge_model.GetBadge(ctx, ctx.PathParam("badge_slug"))
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) {
 			ctx.Redirect(setting.AppSubURL + "/-/admin/badges")
@@ -111,11 +110,15 @@ func ViewBadge(ctx *context.Context) {
 		return
 	}
 
-	count, err := user_model.CountBadgeUsers(ctx, badge.Slug)
+	users, count, err := user_model.GetBadgeUsers(ctx, &user_model.GetBadgeUsersOptions{
+		ListOptions: db.ListOptions{Page: 1, PageSize: setting.UI.Admin.UserPagingNum},
+		BadgeSlug:   badge.Slug,
+	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	ctx.Data["Users"] = users
 	ctx.Data["UsersTotal"] = int(count)
 
 	repoCount, err := repo_model.CountBadgeRepos(ctx, badge.Slug)
@@ -160,11 +163,10 @@ func EditBadgePost(ctx *context.Context) {
 		return
 	}
 
-	b.Color = form.Color
 	b.ImageURL = form.ImageURL
 	b.Description = form.Description
 
-	if err := badges.UpdateBadge(ctx, b); err != nil {
+	if err := badge_model.UpdateBadge(ctx, b); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -177,13 +179,13 @@ func EditBadgePost(ctx *context.Context) {
 
 // DeleteBadge response for deleting a badge
 func DeleteBadge(ctx *context.Context) {
-	b, err := badges.GetBadge(ctx, ctx.PathParam("badge_slug"))
+	b, err := badge_model.GetBadge(ctx, ctx.PathParam("badge_slug"))
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	if err = badges.DeleteBadge(ctx, b); err != nil {
+	if err = badge_model.DeleteBadge(ctx, b); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -223,7 +225,7 @@ func BadgeUsersPost(ctx *context.Context) {
 		return
 	}
 
-	if redirectIfAddBadgeFailed(ctx, user_model.AddUserBadge(ctx, u, &badges.Badge{Slug: ctx.PathParam("badge_slug")}), "admin.badges.user_already_has") {
+	if redirectIfAddBadgeFailed(ctx, user_model.AddUserBadge(ctx, u, &badge_model.Badge{Slug: ctx.PathParam("badge_slug")}), "admin.badges.user_already_has") {
 		return
 	}
 
@@ -246,7 +248,7 @@ func DeleteBadgeUser(ctx *context.Context) {
 			return
 		}
 	}
-	if err := user_model.RemoveUserBadge(ctx, user, &badges.Badge{Slug: ctx.PathParam("badge_slug")}); err == nil {
+	if err := user_model.RemoveUserBadge(ctx, user, &badge_model.Badge{Slug: ctx.PathParam("badge_slug")}); err == nil {
 		ctx.Flash.Success(ctx.Tr("admin.badges.user_remove_success"))
 	} else {
 		ctx.ServerErrorAuto(err)
@@ -301,7 +303,7 @@ func BadgeReposPost(ctx *context.Context) {
 		return
 	}
 
-	if redirectIfAddBadgeFailed(ctx, repo_model.AddRepoBadge(ctx, repo, &badges.Badge{Slug: ctx.PathParam("badge_slug")}), "admin.badges.repo_already_has") {
+	if redirectIfAddBadgeFailed(ctx, repo_model.AddRepoBadge(ctx, repo, &badge_model.Badge{Slug: ctx.PathParam("badge_slug")}), "admin.badges.repo_already_has") {
 		return
 	}
 
@@ -323,7 +325,7 @@ func DeleteBadgeRepo(ctx *context.Context) {
 			return
 		}
 	}
-	if err := repo_model.RemoveRepoBadge(ctx, repo, &badges.Badge{Slug: ctx.PathParam("badge_slug")}); err == nil {
+	if err := repo_model.RemoveRepoBadge(ctx, repo, &badge_model.Badge{Slug: ctx.PathParam("badge_slug")}); err == nil {
 		ctx.Flash.Success(ctx.Tr("admin.badges.repo_remove_success"))
 	} else {
 		ctx.ServerErrorAuto(err)
@@ -361,7 +363,7 @@ func BadgeOrgsPost(ctx *context.Context) {
 		return
 	}
 
-	if redirectIfAddBadgeFailed(ctx, org_model.AddOrgBadge(ctx, org, &badges.Badge{Slug: ctx.PathParam("badge_slug")}), "admin.badges.org_already_has") {
+	if redirectIfAddBadgeFailed(ctx, org_model.AddOrgBadge(ctx, org, &badge_model.Badge{Slug: ctx.PathParam("badge_slug")}), "admin.badges.org_already_has") {
 		return
 	}
 
@@ -383,7 +385,7 @@ func DeleteBadgeOrg(ctx *context.Context) {
 			return
 		}
 	}
-	if err := org_model.RemoveOrgBadge(ctx, org, &badges.Badge{Slug: ctx.PathParam("badge_slug")}); err == nil {
+	if err := org_model.RemoveOrgBadge(ctx, org, &badge_model.Badge{Slug: ctx.PathParam("badge_slug")}); err == nil {
 		ctx.Flash.Success(ctx.Tr("admin.badges.org_remove_success"))
 	} else {
 		ctx.ServerErrorAuto(err)
@@ -393,9 +395,9 @@ func DeleteBadgeOrg(ctx *context.Context) {
 	ctx.JSONRedirect(badgeOrgsURL)
 }
 
-func RenderBadgeSearch(ctx *context.Context, opts *badges.SearchBadgeOptions, tplName templates.TplName) {
+func RenderBadgeSearch(ctx *context.Context, opts *badge_model.SearchBadgeOptions, tplName templates.TplName) {
 	var (
-		badgesList []*badges.Badge
+		badgesList []*badge_model.Badge
 		count      int64
 		err        error
 		orderBy    db.SearchOrderBy
@@ -425,7 +427,7 @@ func RenderBadgeSearch(ctx *context.Context, opts *badges.SearchBadgeOptions, tp
 	opts.Keyword = ctx.FormTrim("q")
 	opts.OrderBy = orderBy
 	if len(opts.Keyword) == 0 || isKeywordValid(opts.Keyword) {
-		badgesList, count, err = badges.SearchBadges(ctx, opts)
+		badgesList, count, err = badge_model.SearchBadges(ctx, opts)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
