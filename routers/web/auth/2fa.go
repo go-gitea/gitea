@@ -141,7 +141,7 @@ func TwoFactorScratchPost(ctx *context.Context) {
 	// Validate the passcode with the stored TOTP secret.
 	if twofa.VerifyScratchToken(form.Token) {
 		// Invalidate the scratch token.
-		_, err = twofa.GenerateScratchToken()
+		token, err := twofa.GenerateScratchToken()
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -161,7 +161,7 @@ func TwoFactorScratchPost(ctx *context.Context) {
 		if !finishTwoFactorSignIn(ctx, u, remember) {
 			return
 		}
-		ctx.Flash.Info(ctx.Tr("auth.twofa_scratch_used"))
+		ctx.Flash.Info(ctx.Tr("auth.twofa_scratch_used", token))
 		ctx.Redirect(setting.AppSubURL + "/user/settings/security")
 		return
 	}
