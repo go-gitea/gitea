@@ -371,6 +371,7 @@ func TestCantMergeWorkInProgress(t *testing.T) {
 		wipToggleButtonCount := htmlDoc.Find(`.merge-section > .item button[data-global-init="initPullRequestWipToggle"]`).Length()
 		assert.Equal(t, 1, wipToggleButtonCount)
 		assert.Equal(t, 1, htmlDoc.Find(`.pull-merge-box .merge-box-detail:contains("This pull request is blocked because it changes a protected file.")`).Length())
+		assert.Contains(t, htmlDoc.Find(".pull-merge-box .item-title").Text(), "There is no key available to sign this commit.")
 		mergeForm := parsePullMergeFormProps(t, htmlDoc)
 		assert.False(t, mergeForm.CanMergeNow)
 		assert.False(t, mergeForm.ShowAutoMerge)

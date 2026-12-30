@@ -31,6 +31,9 @@
 					>{{ctx.Locale.Tr "repo.pulls.merge_queue.remove"}}</button>
 				{{end}}
 			</div>
+			{{if $mergeBoxData.SigningSection}}
+				<div class="item">{{template "repo/issue/view_content/pull_merge_section" (dict "MergeBoxSection" $mergeBoxData.SigningSection)}}</div>
+			{{end}}
 			{{if $mergeBoxData.BlockedSection}}
 				<div class="item">{{template "repo/issue/view_content/pull_merge_section" (dict "MergeBoxSection" $mergeBoxData.BlockedSection)}}</div>
 			{{end}}
