@@ -55,6 +55,9 @@ func TestAPIActionsVariables(t *testing.T) {
 			resp = MakeRequest(t, NewRequest(t, "GET", scope.url).AddTokenAuth(scope.token), http.StatusOK)
 			assert.Equal(t, []*api.ActionVariable{expected}, DecodeJSON(t, resp, []*api.ActionVariable{}))
 
+			createVariable("OTHER_VAR", http.StatusCreated)
+			updateVariable("renamed_var", "other_var", http.StatusConflict)
+
 			MakeRequest(t, NewRequest(t, "DELETE", scope.url+"/renamed_var").AddTokenAuth(scope.token), http.StatusNoContent)
 			MakeRequest(t, NewRequest(t, "DELETE", scope.url+"/renamed_var").AddTokenAuth(scope.token), http.StatusNotFound)
 		})
