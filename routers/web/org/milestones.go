@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	tplOrgMilestones     templates.TplName = "org/milestones/list"
-	tplOrgMilestoneNew   templates.TplName = "org/milestones/new"
+	tplOrgMilestones      templates.TplName = "org/milestones/list"
+	tplOrgMilestoneNew    templates.TplName = "org/milestones/new"
 	tplOrgMilestoneIssues templates.TplName = "org/milestones/view"
 )
 
