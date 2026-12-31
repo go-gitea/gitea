@@ -1,0 +1,21 @@
+diff --git a/examples/jsm/libs/fflate.module.js b/examples/jsm/libs/fflate.module.js
+index 06383895963036ad297dc51421e6b2d1910f5df7..723b7c76c4aac7fdbceb2b94ab2899d6e4748ea1 100644
+--- a/examples/jsm/libs/fflate.module.js
++++ b/examples/jsm/libs/fflate.module.js
+@@ -1835,7 +1835,7 @@ var zh = function (d, b, z) {
+ // read zip64 extra field
+ var z64e = function (d, b) {
+     for (; b2(d, b) != 1; b += 4 + b2(d, b + 2))
+-        ;
++        if (b >= d.length) err(13);
+     return [b8(d, b + 12), b8(d, b + 4), b8(d, b + 20)];
+ };
+ // extra field length
+@@ -2654,6 +2654,7 @@ export function unzipSync(data, opts) {
+     for (var i = 0; i < c; ++i) {
+         var _a = zh(data, o, z), c_2 = _a[0], sc = _a[1], su = _a[2], fn = _a[3], no = _a[4], off = _a[5], b = slzh(data, off);
+         o = no;
++        if (o > data.length) err(13);
+         if (!fltr || fltr({
+             name: fn,
+             size: sc,

@@ -3,3 +3,8 @@ updateNotifier: false
 ignoreScripts: true
 minimumReleaseAge: 0
 verifyDepsBeforeRun: false
+# GHSA-px8p-9vwx-vf98 in fflate and the copy in three, remove once online-3d-viewer requires fixed versions
+overrides:
+  'online-3d-viewer>fflate': 0.8.4
+patchedDependencies:
+  three@0.176.0: patches/three@0.176.0.patch
