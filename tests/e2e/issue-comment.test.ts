@@ -125,7 +125,13 @@ test('toggle tasks in preview and after save', async ({page, request}) => {
   await expect(editor).toHaveValue(body('[x]', '[ ]', '- [ ] Verify input\n- [ ] Record result'));
 
   await issueBody.getByRole('button', {name: 'Save', exact: true}).click();
-  await issueBody.getByRole('listitem').filter({hasText: 'Record result'}).getByRole('checkbox').check();
+  const recordResult = issueBody.getByRole('listitem').filter({hasText: 'Record result'}).getByRole('checkbox');
+  await expect(recordResult).toBeVisible();
+  await page.route(`**/issues/${index}/content`, (route) => route.fulfill({status: 400, json: {errorMessage: 'Update failed'}}), {times: 1});
+  await recordResult.click();
+  await expect(page.getByText('Update failed')).toBeVisible();
+  await expect(recordResult).not.toBeChecked();
+  await recordResult.check();
   await expect(issueBody.getByText(body('[x]', '[ ]', '- [ ] Verify input\n- [x] Record result'), {exact: true})).toBeAttached();
   await issueBody.getByRole('listitem').filter({hasText: 'HTML item'}).getByRole('checkbox').check();
   const updatedBody = body('[x]', '[x]', '- [ ] Verify input\n- [x] Record result');

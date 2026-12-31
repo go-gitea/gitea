@@ -34881,6 +34881,16 @@
           "x-go-enum-desc": "open StateOpen pr is opened\nclosed StateClosed pr is closed",
           "x-go-name": "State"
         },
+        "status_check_state": {
+          "description": "The combined state of the latest status checks, null if there are none",
+          "type": "string",
+          "enum": [
+            "pending",
+            "success",
+            "failure"
+          ],
+          "x-go-name": "StatusCheckState"
+        },
         "title": {
           "description": "The title of the pull request",
           "type": "string",

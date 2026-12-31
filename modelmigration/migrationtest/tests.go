@@ -106,7 +106,7 @@ func InsertBeansWithExplicitIDs(t *testing.T, table string, beans ...any) {
 
 func mainTest(m *testing.M) int {
 	testlogger.Init()
-	workPath, err := setting.PrepareIntegrationTestConfig()
+	workPath, err := setting.PrepareIntegrationTestConfig("0", "0")
 	if err != nil {
 		return testlogger.MainErrorf("Unable to prepare integration test config: %v", err)
 	}
