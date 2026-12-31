@@ -20,6 +20,9 @@ func SearchCandidates(ctx *context.Context) {
 	if ctx.FormBool("orgs") {
 		searchUserTypes = append(searchUserTypes, user_model.UserTypeOrganization)
 	}
+	if ctx.FormBool("bots") {
+		searchUserTypes = append(searchUserTypes, user_model.UserTypeBot)
+	}
 	users, _, err := user_model.SearchUsers(ctx, user_model.SearchUserOptions{
 		Actor:       ctx.Doer,
 		Keyword:     ctx.FormTrim("q"),
