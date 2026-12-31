@@ -329,3 +329,38 @@ func TestWebhookDeliverSpecificTypes(t *testing.T) {
 		})
 	}
 }
+
+func TestWebhookDeliverDoesNotFollowPostRedirect(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	var requests []string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		if r.URL.Path == "/webhook" {
+			http.Redirect(w, r, "/landing", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(s.Close)
+
+	hook := &webhook_model.Webhook{
+		RepoID:      3,
+		URL:         s.URL + "/webhook",
+		ContentType: webhook_model.ContentTypeJSON,
+		IsActive:    true,
+		Type:        webhook_module.GITEA,
+	}
+	assert.NoError(t, webhook_model.CreateWebhook(t.Context(), hook))
+	hookTask, err := webhook_model.CreateHookTask(t.Context(), &webhook_model.HookTask{
+		HookID:         hook.ID,
+		EventType:      webhook_module.HookEventPush,
+		PayloadVersion: 2,
+	})
+	assert.NoError(t, err)
+
+	assert.NoError(t, Deliver(t.Context(), hookTask))
+	assert.False(t, hookTask.IsSucceed)
+	assert.Equal(t, http.StatusFound, hookTask.ResponseInfo.Status)
+	assert.Equal(t, []string{"POST /webhook"}, requests)
+}

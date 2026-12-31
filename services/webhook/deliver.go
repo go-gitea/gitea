@@ -299,7 +299,16 @@ func Init() error {
 
 	base := policy.DefaultHTTPTransport()
 	base.TLSClientConfig = &tls.Config{InsecureSkipVerify: setting.Webhook.SkipTLSVerify}
-	webhookHTTPClient = &http.Client{Timeout: timeout, Transport: egress.NewWebhookPolicy().WrapTransport(base)}
+	webhookHTTPClient = &http.Client{
+		Timeout:   timeout,
+		Transport: egress.NewWebhookPolicy().WrapTransport(base),
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) > 0 && req.Response != nil && req.Response.StatusCode >= 300 && req.Response.StatusCode <= 303 && via[0].Method != http.MethodGet && via[0].Method != http.MethodHead {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
 
 	hookQueue = queue.CreateUniqueQueue(graceful.GetManager().ShutdownContext(), "webhook_sender", handler)
 	if hookQueue == nil {
