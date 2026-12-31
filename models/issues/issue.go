@@ -279,7 +279,18 @@ func (issue *Issue) loadAllReactions(ctx context.Context) (err error) {
 func (issue *Issue) LoadMilestone(ctx context.Context) (err error) {
 	if !issue.isMilestoneLoaded && (issue.Milestone == nil || issue.Milestone.ID != issue.MilestoneID) && issue.MilestoneID > 0 {
 		issue.Milestone, err = GetMilestoneByRepoID(ctx, issue.RepoID, issue.MilestoneID)
-		if err != nil && !IsErrMilestoneNotExist(err) {
+		if IsErrMilestoneNotExist(err) {
+			// the milestone may belong to the organization owning the repository
+			err = nil
+			if repoErr := issue.LoadRepo(ctx); repoErr == nil && issue.Repo != nil {
+				if orgMilestone, orgErr := GetMilestoneByRepoOrOrg(ctx, issue.Repo, issue.MilestoneID); orgErr == nil {
+					issue.Milestone = orgMilestone
+				} else if !IsErrMilestoneNotExist(orgErr) {
+					err = orgErr
+				}
+			}
+		}
+		if err != nil {
 			return fmt.Errorf("getMilestoneByRepoID [repo_id: %d, milestone_id: %d]: %w", issue.RepoID, issue.MilestoneID, err)
 		}
 		issue.isMilestoneLoaded = true
