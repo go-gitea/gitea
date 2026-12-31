@@ -215,7 +215,7 @@ func DeleteMilestone(ctx *context.Context) {
 func MilestoneIssuesAndPulls(ctx *context.Context) {
 	milestoneID := ctx.PathParamInt64("id")
 	projectIDs := parseProjectIDsFromQuery(ctx)
-	milestone, err := issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, milestoneID)
+	milestone, err := issues_model.GetMilestoneByRepoOrOrg(ctx, ctx.Repo.Repository, milestoneID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

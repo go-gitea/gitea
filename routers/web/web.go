@@ -1150,6 +1150,19 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			})
 		}, reqAnyRepoUnitAccess(unit.TypeProjects, perm.AccessModeRead, true), individualPermsChecker)
 
+		m.Group("/milestones", func() {
+			m.Get("", org.Milestones)
+			m.Get("/{id}", org.MilestoneIssues)
+			m.Group("", func() {
+				m.Get("/new", org.NewMilestone)
+				m.Post("/new", org.NewMilestonePost)
+				m.Get("/{id}/edit", org.EditMilestone)
+				m.Post("/{id}/edit", org.EditMilestonePost)
+				m.Post("/{id}/{action:open|close}", org.ChangeMilestoneStatus)
+				m.Post("/delete", org.DeleteMilestone)
+			}, context.OrgAssignment(context.OrgAssignmentOptions{RequireOwner: true}))
+		})
+
 		m.Group("", func() {
 			m.Get("/code", user.CodeSearch)
 		}, reqAnyRepoUnitAccess(unit.TypeCode, perm.AccessModeRead, false), individualPermsChecker)

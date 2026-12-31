@@ -20,6 +20,11 @@
 				{{end}}
 			</a>
 			{{end}}
+			{{if .CanReadMilestones}}
+			<a class="{{if .PageIsOrgMilestones}}active {{end}}item" href="{{$.Org.HomeLink}}/-/milestones">
+				{{svg "octicon-milestone"}} {{ctx.Locale.Tr "repo.milestones"}}
+			</a>
+			{{end}}
 			{{if and .IsPackageEnabled .CanReadPackages}}
 			<a class="{{if .IsPackagesPage}}active {{end}}item" href="{{$.Org.HomeLink}}/-/packages">
 				{{svg "octicon-package"}} {{ctx.Locale.Tr "packages.title"}}

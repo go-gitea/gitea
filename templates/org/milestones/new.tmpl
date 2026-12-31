@@ -1,0 +1,54 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content organization new milestone">
+	{{template "org/header" .}}
+	<div class="ui container">
+		<h2 class="ui dividing header">
+			{{if .PageIsEditMilestone}}
+				{{ctx.Locale.Tr "repo.milestones.edit"}}
+				<div class="sub header">{{ctx.Locale.Tr "repo.milestones.edit_subheader"}}</div>
+			{{else}}
+				{{ctx.Locale.Tr "repo.milestones.new"}}
+				<div class="sub header">{{ctx.Locale.Tr "repo.milestones.new_subheader"}}</div>
+			{{end}}
+		</h2>
+		{{template "base/alert" .}}
+		<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
+			<div class="field">
+				<label>{{ctx.Locale.Tr "repo.milestones.title"}}</label>
+				<input name="title" placeholder="{{ctx.Locale.Tr "repo.milestones.title"}}" value="{{.title}}" autofocus required maxlength="50">
+			</div>
+			<div class="field">
+				<label>
+					{{ctx.Locale.Tr "repo.milestones.due_date"}}
+					<button type="button" class="interact-fg" id="milestone-clear-deadline">{{ctx.Locale.Tr "repo.milestones.clear"}}</button>
+				</label>
+				<input type="date" name="deadline" class="tw-w-auto" value="{{.deadline}}" placeholder="{{ctx.Locale.Tr "repo.issues.due_date_form"}}">
+			</div>
+			<div class="field">
+				<label>{{ctx.Locale.Tr "repo.milestones.desc"}}</label>
+				{{$markdownEditorContext := or (ctx.MiscUtils.MarkdownEditorComment $.Repository) (ctx.MiscUtils.MarkdownEditorGeneral $.ContextUser)}}
+				{{template "shared/combomarkdowneditor" (dict
+					"MarkdownEditorContext" $markdownEditorContext
+					"TextareaName" "content"
+					"TextareaContent" .content
+					"TextareaPlaceholder" (ctx.Locale.Tr "repo.milestones.desc")
+				)}}
+			</div>
+			<div class="flex-text-block tw-justify-end">
+				{{if .PageIsEditMilestone}}
+					<a class="ui primary basic button" href="{{$.OrgLink}}/-/milestones">
+						{{ctx.Locale.Tr "repo.milestones.cancel"}}
+					</a>
+					<button type="submit" class="ui primary button">
+						{{ctx.Locale.Tr "repo.milestones.modify"}}
+					</button>
+				{{else}}
+					<button type="submit" class="ui primary button">
+						{{ctx.Locale.Tr "repo.milestones.create"}}
+					</button>
+				{{end}}
+			</div>
+		</form>
+	</div>
+</div>
+{{template "base/footer" .}}
