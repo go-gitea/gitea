@@ -257,7 +257,7 @@ func TestTransferOwnershipUnassignsOrgMilestones(t *testing.T) {
 	require.NoError(t, issues_model.UpdateIssueCols(ctx, &issues_model.Issue{ID: 16, MilestoneID: milestone.ID}, "milestone_id"))
 	require.NoError(t, issues_model.UpdateMilestoneCounters(ctx, milestone.ID))
 	stored := unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{ID: milestone.ID})
-	require.EqualValues(t, 1, stored.NumIssues)
+	require.Equal(t, 1, stored.NumIssues)
 
 	// repo32 is transferred to user10 (pending transfer fixture 3)
 	require.NoError(t, AcceptTransferOwnership(ctx, repo, doer))

@@ -300,7 +300,7 @@ func MilestoneIssues(ctx *context.Context) {
 		}
 	}
 
-	issueList := issues_model.IssueList(issues)
+	issueList := issues
 	if err := issueList.LoadAttributes(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
