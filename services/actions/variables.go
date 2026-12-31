@@ -12,8 +12,22 @@ import (
 	secret_service "gitea.dev/services/secrets"
 )
 
-func CreateVariable(ctx context.Context, scope actions_model.BelongingScope, name, data, description string) (*actions_model.ActionVariable, error) {
+func checkVariableName(ctx context.Context, scope actions_model.BelongingScope, name string, excludeID int64) error {
 	if err := secret_service.ValidateName(name); err != nil {
+		return err
+	}
+	vars, err := actions_model.FindVariables(ctx, actions_model.FindVariablesOpts{BelongingScope: scope, Name: name})
+	if err != nil {
+		return err
+	}
+	if len(vars) != 0 && vars[0].ID != excludeID {
+		return util.NewAlreadyExistErrorf("variable name already exists")
+	}
+	return nil
+}
+
+func CreateVariable(ctx context.Context, scope actions_model.BelongingScope, name, data, description string) (*actions_model.ActionVariable, error) {
+	if err := checkVariableName(ctx, scope, name, 0); err != nil {
 		return nil, err
 	}
 
@@ -27,7 +41,8 @@ func CreateVariable(ctx context.Context, scope actions_model.BelongingScope, nam
 }
 
 func UpdateVariableNameData(ctx context.Context, variable *actions_model.ActionVariable) (bool, error) {
-	if err := secret_service.ValidateName(variable.Name); err != nil {
+	scope := util.Iif(variable.RepoID != 0, actions_model.BelongingScopeRepo(variable.RepoID), actions_model.BelongingScopeOwner(variable.OwnerID))
+	if err := checkVariableName(ctx, scope, variable.Name, variable.ID); err != nil {
 		return false, err
 	}
 

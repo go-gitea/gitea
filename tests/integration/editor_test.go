@@ -120,16 +120,11 @@ func testEditorProtectedBranch(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, resp.Code)
 	assert.Equal(t, `Cannot commit to protected branch "master".`, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
 
+	assert.Equal(t, "Duplicate rule name", test.ParseJSONError(
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/settings/branches/edit", map[string]string{"rule_name": "master"}), http.StatusBadRequest).Body.Bytes()).ErrorMessage)
+
 	// Change "master" branch to mark files under "docs/" as unprotected
-	req = NewRequestWithValues(t, "POST", "/user2/repo1/settings/branches/edit", map[string]string{
-		"rule_name":                 "master",
-		"protected_file_patterns":   "",
-		"unprotected_file_patterns": "docs/*.md",
-		"enable_push":               "true",
-	})
-	session.MakeRequest(t, req, http.StatusOK)
-	flashMsg = session.GetCookieFlashMessage()
-	assert.Equal(t, `Branch protection for rule "master" has been updated.`, flashMsg.SuccessMsg)
+	doProtectBranchExt(APITestContext{Username: "user2", Reponame: "repo1", Session: session}, "master", doProtectBranchOptions{UnprotectedFilePatterns: "docs/*.md"})(t)
 
 	resp = testEditorActionPostRequest(t, session, "/user2/repo1/_new/master/docs/new.md", map[string]string{"tree_path": "docs/new.md", "commit_choice": "direct"})
 	assert.Equal(t, http.StatusOK, resp.Code)

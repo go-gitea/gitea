@@ -546,6 +546,9 @@ func (g *GiteaLocalUploader) CreateComments(ctx context.Context, comments ...*ba
 					cm.MilestoneID = g.milestones[title]
 				}
 			}
+			if oldTitle, ok := comment.Meta["OldMilestoneTitle"].(string); ok {
+				cm.OldMilestoneID = g.milestones[oldTitle]
+			}
 			if cm.MilestoneID == 0 && cm.OldMilestoneID == 0 {
 				continue
 			}

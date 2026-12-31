@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +177,7 @@ func TestAPIViewPulls(t *testing.T) {
 			"":                                            {2, 5},
 			"state=closed":                                {3},
 			"state=all":                                   {2, 3, 5},
+			"state=all&labels=1&labels=2&labels=4":        {2},
 			"state=all&base_branch=branch2":               {5},
 			"state=all&base=branch2":                      {5},
 			"state=all&head=branch2":                      {3},
@@ -187,7 +189,9 @@ func TestAPIViewPulls(t *testing.T) {
 			"state=all&head=user2/repo-not-exist:branch2": {},
 		} {
 			req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls?%s", owner.Name, repo.Name, query).AddTokenAuth(ctx.Token)
-			listed := DecodeJSON(t, ctx.Session.MakeRequest(t, req, http.StatusOK), []*api.PullRequest{})
+			resp := ctx.Session.MakeRequest(t, req, http.StatusOK)
+			assert.Equal(t, strconv.Itoa(len(want)), resp.Header().Get("X-Total-Count"), query)
+			listed := DecodeJSON(t, resp, []*api.PullRequest{})
 			indexes := make([]int64, 0, len(listed))
 			for _, pr := range listed {
 				indexes = append(indexes, pr.Index)
@@ -332,7 +336,12 @@ func TestAPIMergePull(t *testing.T) {
 		t.Run("Normal", func(t *testing.T) {
 			newBranch := "test-pull-1"
 			prDTO := createTestBranchPR(t, newBranch)
+			issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Index: prDTO.Index})
+			_, err := issues_model.CreateIssueStopwatch(t.Context(), owner, issue)
+			require.NoError(t, err)
 			performMerge(t, prDTO.Index, map[string]any{"do": "merge", "delete_branch_after_merge": false})
+			unittest.AssertNotExistsBean(t, &issues_model.Stopwatch{IssueID: issue.ID, UserID: owner.ID})
+			unittest.AssertExistsAndLoadBean(t, &issues_model.TrackedTime{IssueID: issue.ID, UserID: owner.ID})
 			checkBranchExists(t, newBranch, http.StatusOK)
 			// try to merge again, make sure we cannot perform a merge on the same PR
 			performMerge(t, prDTO.Index, map[string]any{"do": "merge"}, http.StatusMethodNotAllowed)

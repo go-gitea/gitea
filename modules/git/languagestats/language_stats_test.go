@@ -27,6 +27,20 @@ func TestRepository_GetLanguageStats(t *testing.T) {
 	}, stats)
 }
 
+func TestGetLanguageStatsDataOnly(t *testing.T) {
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
+		{Ref: "refs/heads/main", Files: []git.FastImportFile{{Path: "schema.sql", Content: "SELECT 1;"}}},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	stats, err := GetLanguageStats(t.Context(), gitRepo, "main")
+	require.NoError(t, err)
+	assert.Empty(t, stats)
+}
+
 func TestMergeLanguageStats(t *testing.T) {
 	assert.Equal(t, map[string]int64{
 		"PHP":    1,

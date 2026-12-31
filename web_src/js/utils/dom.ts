@@ -316,6 +316,7 @@ export function generateElemId(prefix: string = ''): string {
 export type ActivePageTimerOptions = {
   once?: boolean;
   interval: () => number; // if it returns 0, the timer is stopped
+  hiddenInterval?: number; // minimum interval while the page is hidden, without it the timer pauses
   callback: () => Promise<void>;
 };
 
@@ -329,13 +330,9 @@ export class ActivePageTimer {
   constructor(opts: ActivePageTimerOptions) {
     this.opts = opts;
     this.onVisibilityChange = () => {
-      if (!this.startTime) return;
+      this.clearSysTimer();
       const interval = this.opts.interval();
-      if (document.hidden) {
-        this.clearSysTimer();
-      } else if (interval) {
-        this.startSysTimer(interval);
-      }
+      if (interval) this.startSysTimer(interval);
     };
   }
 
@@ -356,10 +353,14 @@ export class ActivePageTimer {
       this.startTime = Date.now();
       document.addEventListener('visibilitychange', this.onVisibilityChange);
     }
-    if (!document.hidden) this.startSysTimer(interval);
+    this.startSysTimer(interval);
   }
 
   private startSysTimer(interval: number) {
+    if (document.hidden) {
+      if (!this.opts.hiddenInterval) return;
+      interval = Math.max(interval, this.opts.hiddenInterval);
+    }
     const remaining = interval - (Date.now() - this.startTime!);
     if (remaining <= 0) {
       this.handler();

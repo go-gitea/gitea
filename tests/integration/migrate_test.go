@@ -175,6 +175,9 @@ done
 				mux.HandleFunc("/gitea/test_repo.wiki.git/", func(w http.ResponseWriter, _ *http.Request) {
 					http.Error(w, "wiki not found", http.StatusNotFound)
 				})
+				mux.HandleFunc("/api/v1/repos/gitea/test_repo/issues/{index}/timeline", func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = w.Write([]byte("[]"))
+				})
 				gitHandler := func(dir, prefix string) http.HandlerFunc {
 					return func(w http.ResponseWriter, r *http.Request) {
 						handler := &cgi.Handler{

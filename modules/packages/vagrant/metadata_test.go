@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -68,17 +69,17 @@ func TestParseMetadataFromBox(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			content, err := json.Marshal(map[string]string{
+			content, err := json.Marshal(map[string]any{
 				"description": description,
 				"author":      author,
+				"authors":     []string{"ignored"},
 				"website":     projectURL,
 				"repository":  repositoryURL,
 			})
 			assert.NoError(t, err)
 
 			metadata, err := parse(content)
-			assert.NotNil(t, metadata)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			assert.Equal(t, author, metadata.Author)
 			assert.Equal(t, description, metadata.Description)

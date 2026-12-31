@@ -80,6 +80,10 @@ test('matchEmoji', () => {
   expect(['uk', 'raised_hand'].map((query) => matchEmoji(query)[0])).toEqual(['gb', 'hand']);
 });
 
+test('matchEmoji custom', () => {
+  expect(matchEmoji('gitea_lo')).toEqual(['Gitea_Logo']);
+});
+
 test('matchMention', async () => {
   vi.mocked(GET).mockResolvedValue({ok: true, json: () => Promise.resolve(testMentions)} as Response);
   expect(await matchMention('/any-mentions', '')).toEqual(testMentions.slice(0, 6));

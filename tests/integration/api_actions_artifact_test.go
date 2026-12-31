@@ -252,6 +252,7 @@ func TestActionsArtifactUpload(t *testing.T) {
 				// upload artifact chunk
 				req = NewRequestWithBody(t, "PUT", url, strings.NewReader(file.Content)).
 					AddTokenAuth("8061e833a55f6fc0157c98b883e91fcfeeb1a71a").
+					SetHeader("Content-Type", "application/x-www-form-urlencoded").
 					SetHeader("Content-Range", "bytes 0-1023/1024").
 					SetHeader("Content-Encoding", "video/mp4,text/html").
 					SetHeader("x-tfs-filelength", "1024").
