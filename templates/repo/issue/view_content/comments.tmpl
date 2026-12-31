@@ -1,5 +1,5 @@
 {{template "base/alert"}}
-{{range $comment := .Issue.Comments}}
+{{range $comment := .TimelineComments}}
 	{{if call $.ShouldShowCommentType .Type}}
 		{{$createdStr:= DateUtils.TimeSince .CreatedUnix}}
 

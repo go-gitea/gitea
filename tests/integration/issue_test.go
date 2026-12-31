@@ -238,6 +238,42 @@ func TestIssueViews(t *testing.T) {
 		MakeRequest(t, req, http.StatusOK)
 	})
 
+	t.Run("ViewIssueTimelineOrder", func(t *testing.T) {
+		timelineCommentIDs := func(session *TestSession, link string) []string {
+			req := NewRequest(t, "GET", link)
+			resp := session.MakeRequest(t, req, http.StatusOK)
+			htmlDoc := NewHTMLParser(t, resp.Body)
+			assert.Len(t, htmlDoc.doc.Find(".issue-timeline-toolbar .menu .item").Nodes, 2)
+			ids := []string{}
+			htmlDoc.doc.Find(".issue-content-left > .comment-list > [id]").Each(func(_ int, sel *goquery.Selection) {
+				id := sel.AttrOr("id", "")
+				if strings.HasPrefix(id, "issuecomment-") {
+					ids = append(ids, id)
+				}
+			})
+			return ids
+		}
+
+		issueLink := "/user2/repo1/issues/1"
+		ascending := []string{"issuecomment-1", "issuecomment-2", "issuecomment-3"}
+		descending := slices.Clone(ascending)
+		slices.Reverse(descending)
+
+		emptySession := emptyTestSession(t)
+		assert.Equal(t, ascending, timelineCommentIDs(emptySession, issueLink))
+		session := loginUser(t, "user2")
+		assert.Equal(t, descending, timelineCommentIDs(session, issueLink+"?timeline-order=desc"))
+		assert.Equal(t, descending, timelineCommentIDs(session, issueLink))
+		assert.Equal(t, ascending, timelineCommentIDs(session, issueLink+"?timeline-order=asc"))
+
+		pullLink := "/user2/repo1/pulls/3"
+		pullAscending := []string{"issuecomment-10", "issuecomment-11"}
+		pullDescending := slices.Clone(pullAscending)
+		slices.Reverse(pullDescending)
+		assert.Equal(t, pullAscending, timelineCommentIDs(emptySession, pullLink))
+		assert.Equal(t, pullDescending, timelineCommentIDs(emptySession, pullLink+"?timeline-order=desc"))
+	})
+
 	t.Run("IssueReferenceURL", func(t *testing.T) {
 		session := loginUser(t, "user2")
 

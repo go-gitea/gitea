@@ -287,6 +287,27 @@ func handleViewIssueRedirectExternal(ctx *context.Context) {
 	}
 }
 
+const (
+	issueTimelineOrderAsc  = "asc"
+	issueTimelineOrderDesc = "desc"
+)
+
+func prepareIssueViewTimelineOrder(ctx *context.Context) {
+	timelineOrder := ctx.FormString("timeline-order")
+	if timelineOrder != issueTimelineOrderAsc && timelineOrder != issueTimelineOrderDesc {
+		timelineOrder = issueTimelineOrderAsc
+		if ctx.IsSigned {
+			timelineOrder, _ = user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyIssueTimelineOrder, issueTimelineOrderAsc)
+			if timelineOrder != issueTimelineOrderAsc && timelineOrder != issueTimelineOrderDesc {
+				timelineOrder = issueTimelineOrderAsc
+			}
+		}
+	} else if ctx.IsSigned {
+		_ = user_model.SetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyIssueTimelineOrder, timelineOrder)
+	}
+	ctx.Data["IssueTimelineOrder"] = timelineOrder
+}
+
 // ViewIssue render issue view page
 func ViewIssue(ctx *context.Context) {
 	handleViewIssueRedirectExternal(ctx)
@@ -339,6 +360,7 @@ func ViewIssue(ctx *context.Context) {
 		return
 	}
 	combineXRefComments(issue)
+	prepareIssueViewTimelineOrder(ctx)
 
 	ctx.Data["Title"] = fmt.Sprintf("#%d - %s", issue.Index, emoji.ReplaceAliases(issue.Title))
 
@@ -771,6 +793,13 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 
 	// Combine multiple label assignments into a single comment
 	combineLabelComments(issue)
+
+	timelineComments := issue.Comments
+	if ctx.Data["IssueTimelineOrder"] == issueTimelineOrderDesc {
+		timelineComments = slices.Clone(issue.Comments)
+		slices.Reverse(timelineComments)
+	}
+	ctx.Data["TimelineComments"] = timelineComments
 
 	var hiddenCommentTypes *big.Int
 	if ctx.IsSigned {
