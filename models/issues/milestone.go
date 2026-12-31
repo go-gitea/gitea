@@ -23,6 +23,7 @@ import (
 type ErrMilestoneNotExist struct {
 	ID     int64
 	RepoID int64
+	OrgID  int64
 	Name   string
 }
 
@@ -33,6 +34,12 @@ func IsErrMilestoneNotExist(err error) bool {
 }
 
 func (err ErrMilestoneNotExist) Error() string {
+	if err.OrgID > 0 {
+		if len(err.Name) > 0 {
+			return fmt.Sprintf("milestone does not exist [name: %s, org_id: %d]", err.Name, err.OrgID)
+		}
+		return fmt.Sprintf("milestone does not exist [id: %d, org_id: %d]", err.ID, err.OrgID)
+	}
 	if len(err.Name) > 0 {
 		return fmt.Sprintf("milestone does not exist [name: %s, repo_id: %d]", err.Name, err.RepoID)
 	}
@@ -43,10 +50,14 @@ func (err ErrMilestoneNotExist) Unwrap() error {
 	return util.ErrNotExist
 }
 
-// Milestone represents a milestone of repository.
+// Milestone represents a milestone of a repository or an organization.
+// A repository milestone has RepoID set, an organization milestone has
+// OrgID set and can be assigned to issues in all repositories of the
+// organization.
 type Milestone struct {
 	ID              int64                  `xorm:"pk autoincr"`
 	RepoID          int64                  `xorm:"INDEX"`
+	OrgID           int64                  `xorm:"INDEX"`
 	Repo            *repo_model.Repository `xorm:"-"`
 	Name            string
 	Content         string        `xorm:"TEXT"`
@@ -97,6 +108,12 @@ func (m *Milestone) AfterLoad() {
 	}
 }
 
+// IsOrgMilestone returns whether the milestone belongs to an organization
+// instead of a single repository.
+func (m *Milestone) IsOrgMilestone() bool {
+	return m.OrgID > 0
+}
+
 // State returns string representation of milestone status.
 func (m *Milestone) State() api.StateType {
 	if m.IsClosed {
@@ -105,7 +122,7 @@ func (m *Milestone) State() api.StateType {
 	return api.StateOpen
 }
 
-// NewMilestone creates new milestone of repository.
+// NewMilestone creates a new milestone of a repository or an organization.
 func NewMilestone(ctx context.Context, m *Milestone) (err error) {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		m.Name = strings.TrimSpace(m.Name)
@@ -114,7 +131,9 @@ func NewMilestone(ctx context.Context, m *Milestone) (err error) {
 			return err
 		}
 
-		_, err = db.Exec(ctx, "UPDATE `repository` SET num_milestones = num_milestones + 1 WHERE id = ?", m.RepoID)
+		if m.RepoID > 0 {
+			_, err = db.Exec(ctx, "UPDATE `repository` SET num_milestones = num_milestones + 1 WHERE id = ?", m.RepoID)
+		}
 		return err
 	})
 }
@@ -161,7 +180,7 @@ func UpdateMilestone(ctx context.Context, m *Milestone, oldIsClosed bool) error 
 		}
 
 		// if IsClosed changed, update milestone numbers of repository
-		if oldIsClosed != m.IsClosed {
+		if oldIsClosed != m.IsClosed && m.RepoID > 0 {
 			if err := updateRepoMilestoneNum(ctx, m.RepoID); err != nil {
 				return err
 			}
@@ -235,7 +254,13 @@ func changeMilestoneStatus(ctx context.Context, m *Milestone, isClosed bool) err
 		m.ClosedDateUnix = timeutil.TimeStampNow()
 	}
 
-	count, err := db.GetEngine(ctx).ID(m.ID).Where("repo_id = ? AND is_closed = ?", m.RepoID, !isClosed).Cols("is_closed", "closed_date_unix").Update(m)
+	sess := db.GetEngine(ctx).ID(m.ID)
+	if m.OrgID > 0 {
+		sess = sess.Where("org_id = ?", m.OrgID)
+	} else {
+		sess = sess.Where("repo_id = ?", m.RepoID)
+	}
+	count, err := sess.Where("is_closed = ?", !isClosed).Cols("is_closed", "closed_date_unix").Update(m)
 	if err != nil {
 		return err
 	}
@@ -247,7 +272,10 @@ func changeMilestoneStatus(ctx context.Context, m *Milestone, isClosed bool) err
 		return err
 	}
 
-	return updateRepoMilestoneNum(ctx, m.RepoID)
+	if m.RepoID > 0 {
+		return updateRepoMilestoneNum(ctx, m.RepoID)
+	}
+	return nil
 }
 
 // DeleteMilestoneByRepoID deletes a milestone from a repository.
@@ -287,6 +315,75 @@ func DeleteMilestoneByRepoID(ctx context.Context, repoID, id int64) error {
 		repo.NumClosedMilestones = int(numClosedMilestones)
 
 		if _, err = db.GetEngine(ctx).ID(repo.ID).Cols("num_milestones, num_closed_milestones").Update(repo); err != nil {
+			return err
+		}
+
+		_, err = db.Exec(ctx, "UPDATE `issue` SET milestone_id = 0 WHERE milestone_id = ?", m.ID)
+		return err
+	})
+}
+
+// HasMilestoneByOrgID returns if the milestone exists in the organization.
+func HasMilestoneByOrgID(ctx context.Context, orgID, id int64) (bool, error) {
+	return db.GetEngine(ctx).ID(id).Where("org_id=?", orgID).Exist(new(Milestone))
+}
+
+// GetMilestoneByOrgID returns the milestone in an organization.
+func GetMilestoneByOrgID(ctx context.Context, orgID, id int64) (*Milestone, error) {
+	m := new(Milestone)
+	has, err := db.GetEngine(ctx).ID(id).Where("org_id=?", orgID).Get(m)
+	if err != nil {
+		return nil, err
+	} else if !has {
+		return nil, ErrMilestoneNotExist{ID: id, OrgID: orgID}
+	}
+	return m, nil
+}
+
+// GetMilestoneByOrgIDANDName returns a milestone if one exists by name and organization
+func GetMilestoneByOrgIDANDName(ctx context.Context, orgID int64, name string) (*Milestone, error) {
+	var mile Milestone
+	has, err := db.GetEngine(ctx).Where("org_id=? AND name=?", orgID, name).Get(&mile)
+	if err != nil {
+		return nil, err
+	}
+	if !has {
+		return nil, ErrMilestoneNotExist{Name: name, OrgID: orgID}
+	}
+	return &mile, nil
+}
+
+// ChangeMilestoneStatusByOrgIDAndID changes a milestone open/closed status if the milestone ID is in the organization.
+func ChangeMilestoneStatusByOrgIDAndID(ctx context.Context, orgID, milestoneID int64, isClosed bool) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		m := &Milestone{
+			ID:    milestoneID,
+			OrgID: orgID,
+		}
+
+		has, err := db.GetEngine(ctx).ID(milestoneID).Where("org_id = ?", orgID).Get(m)
+		if err != nil {
+			return err
+		} else if !has {
+			return ErrMilestoneNotExist{ID: milestoneID, OrgID: orgID}
+		}
+
+		return changeMilestoneStatus(ctx, m, isClosed)
+	})
+}
+
+// DeleteMilestoneByOrgID deletes a milestone from an organization.
+func DeleteMilestoneByOrgID(ctx context.Context, orgID, id int64) error {
+	m, err := GetMilestoneByOrgID(ctx, orgID, id)
+	if err != nil {
+		if IsErrMilestoneNotExist(err) {
+			return nil
+		}
+		return err
+	}
+
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		if _, err = db.DeleteByID[Milestone](ctx, m.ID); err != nil {
 			return err
 		}
 
