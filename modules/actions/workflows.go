@@ -413,7 +413,11 @@ func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *g
 	case // pull_request_review_comment
 		webhook_module.HookEventPullRequestReviewComment:
 		reviewCommentPayload := payloadAs[*api.PullRequestPayload](payload, inputEvent)
-		if matchPullRequestReviewCommentEvent(reviewCommentPayload, evt) {
+		matchReview := matchPullRequestReviewCommentEvent
+		if evt.Name == GithubEventPullRequestReview { // a comment review also triggers pull_request_review
+			matchReview = matchPullRequestReviewEvent
+		}
+		if matchReview(reviewCommentPayload, evt) {
 			return detectMatched
 		}
 		return detectNotApplicable
