@@ -74,6 +74,8 @@ func EnumeratePackages(ctx *context.Context) {
 		HashMD5       string   `json:"md5"`
 		HashSHA256    string   `json:"sha256"`
 		Size          int64    `json:"size"`
+
+		TrackFeatures json.Value `json:"track_features,omitempty"`
 	}
 
 	type RepoData struct {
@@ -158,6 +160,7 @@ func EnumeratePackages(ctx *context.Context) {
 			HashMD5:       pfd.Blob.HashMD5,
 			HashSHA256:    pfd.Blob.HashSHA256,
 			Size:          pfd.Blob.Size,
+			TrackFeatures: fileMetadata.TrackFeatures,
 		}
 
 		if fileMetadata.IsCondaPackage {

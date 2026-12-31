@@ -34,7 +34,7 @@ var currentEngine db.EngineMigration
 
 func initMigrationTest(t *testing.T) func() {
 	testlogger.Init()
-	workPath, err := setting.PrepareIntegrationTestConfig()
+	workPath, err := setting.PrepareIntegrationTestConfig("0", "0")
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if !t.Failed() {
