@@ -15,11 +15,9 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/routers/common"
+	shared_user "gitea.dev/routers/web/shared/user"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
-	shared_user "gitea.dev/routers/web/shared/user"
-
-	"xorm.io/builder"
 )
 
 const (
@@ -256,37 +254,50 @@ func MilestoneIssues(ctx *context.Context) {
 	ctx.Data["State"] = state
 
 	page := max(ctx.FormInt("page"), 1)
-	repoCond := builder.And(
-		builder.Eq{"owner_id": ctx.ContextUser.ID},
-		repo_model.AccessibleRepositoryCondition(ctx.Doer, unit.TypeIssues),
-	)
+	repoIDs, _, err := repo_model.SearchRepositoryIDs(ctx, repo_model.SearchRepoOptions{
+		Actor:       ctx.Doer,
+		OwnerID:     ctx.ContextUser.ID,
+		Private:     true,
+		UnitType:    unit.TypeIssues,
+		Archived:    optional.Some(false),
+		Collaborate: optional.Some(false),
+	})
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	opts := &issues_model.IssuesOptions{
 		Paginator:    &db.ListOptions{Page: page, PageSize: setting.UI.IssuePagingNum},
-		RepoCond:     repoCond,
+		RepoIDs:      repoIDs,
 		MilestoneIDs: []int64{milestone.ID},
 		IsClosed:     isClosed,
 		SortType:     "latest",
 		Doer:         ctx.Doer,
 	}
 
-	issues, err := issues_model.Issues(ctx, opts)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	total, err := issues_model.CountIssues(ctx, opts)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	stats, err := issues_model.GetIssueStats(ctx, &issues_model.IssuesOptions{
-		RepoCond:     repoCond,
-		MilestoneIDs: []int64{milestone.ID},
-		Doer:         ctx.Doer,
-	})
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	var issues issues_model.IssueList
+	var total int64
+	stats := &issues_model.IssueStats{}
+	if len(repoIDs) > 0 {
+		issues, err = issues_model.Issues(ctx, opts)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		total, err = issues_model.CountIssues(ctx, opts)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		stats, err = issues_model.GetIssueStats(ctx, &issues_model.IssuesOptions{
+			RepoIDs:      repoIDs,
+			MilestoneIDs: []int64{milestone.ID},
+			Doer:         ctx.Doer,
+		})
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
 	}
 
 	issueList := issues_model.IssueList(issues)
