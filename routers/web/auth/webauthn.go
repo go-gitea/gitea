@@ -146,7 +146,7 @@ func WebAuthnPasskeyLogin(ctx *context.Context) {
 	}
 
 	dbCred.SignCount = cred.Authenticator.SignCount
-	if err := dbCred.UpdateSignCount(ctx); err != nil {
+	if err := dbCred.UpdatePasskeySignCount(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}

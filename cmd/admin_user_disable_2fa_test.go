@@ -41,7 +41,7 @@ func TestDisableTwoFactorCommand(t *testing.T) {
 		require.NoError(t, auth_model.NewTwoFactor(ctx, tf))
 
 		// Register a WebAuthn credential.
-		_, err = auth_model.CreateCredential(ctx, user.ID, "test-key", &webauthn.Credential{ID: []byte("test-cred-id")})
+		_, err = auth_model.CreateCredential(ctx, user.ID, "test-key", &webauthn.Credential{ID: []byte("test-cred-id")}, false)
 		require.NoError(t, err)
 
 		has, err := auth_model.HasTwoFactorOrWebAuthn(ctx, user.ID)

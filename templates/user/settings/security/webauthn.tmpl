@@ -3,44 +3,16 @@
 	<p>{{ctx.Locale.Tr "settings.webauthn_desc" "https://w3c.github.io/webauthn/#webauthn-authenticator"}}</p>
 	<p>{{ctx.Locale.Tr "settings.webauthn_key_loss_warning"}} {{ctx.Locale.Tr "settings.webauthn_alternative_tip"}}</p>
 	{{template "user/auth/webauthn_error" .}}
-	<div class="flex-divided-list items-with-main">
-		{{range .WebAuthnCredentials}}
-			<div class="item">
-				<div class="item-leading">
-					{{svg "octicon-key" 32}}
-				</div>
-				<div class="item-main">
-					<div class="item-title">{{.Name}}</div>
-					<div class="item-body">
-						<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort .CreatedUnix)}}</i>
-					</div>
-				</div>
-				<div class="item-trailing">
-					<button type="button" class="ui button show-modal" data-modal="#rename-webauthn-nickname" data-modal-id="{{.ID}}" data-modal-name="{{.Name}}">
-					{{ctx.Locale.Tr "rename"}}
-					</button>
-					<button type="button" class="ui red button link-action" data-modal-confirm="#delete-registration" data-url="{{$.Link}}/webauthn/delete?id={{.ID}}">
-					{{ctx.Locale.Tr "remove"}}
-					</button>
-				</div>
-			</div>
-		{{end}}
-	</div>
+	{{template "user/settings/security/webauthn_list" (dict "Link" .Link "Credentials" .SecurityKeys "Icon" "octicon-key" "DeleteModal" "#delete-registration")}}
 </div>
 <div class="ui attached segment">
-	<div class="ui form">
+	<form class="ui form register-webauthn">
 		<div class="required field">
 			<label for="nickname">{{ctx.Locale.Tr "settings.webauthn_nickname"}}</label>
-			<input id="nickname" name="nickname" type="text" required>
+			<input id="nickname" name="name" type="text" maxlength="255" required>
 		</div>
-		{{if .EnablePasskeyAuth}}
-			<div class="field">
-				<label class="gt-checkbox"><input id="webauthn-passkey" type="checkbox"> {{ctx.Locale.Tr "settings.webauthn_passkey"}}</label>
-				<p class="help">{{ctx.Locale.Tr "settings.webauthn_passkey_desc"}}</p>
-			</div>
-		{{end}}
-		<button type="button" id="register-webauthn" class="ui primary button">{{svg "octicon-key"}} {{ctx.Locale.Tr "settings.webauthn_register_key"}}</button>
-	</div>
+		<button type="submit" class="ui primary button">{{svg "octicon-key"}} {{ctx.Locale.Tr "settings.webauthn_register_key"}}</button>
+	</form>
 	<dialog class="modal-dialog" id="rename-webauthn-nickname">
 		<div class="header">
 			{{svg "octicon-pencil"}}

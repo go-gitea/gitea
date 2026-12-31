@@ -1,5 +1,5 @@
 import {encodeURLEncodedBase64, decodeURLEncodedBase64} from '../utils.ts';
-import {hideElem, showElem} from '../utils/dom.ts';
+import {hideElem, queryElems, showElem} from '../utils/dom.ts';
 import {errorMessage} from '../modules/errors.ts';
 import {GET, POST} from '../modules/fetch.ts';
 
@@ -176,8 +176,8 @@ async function webauthnRegistered(newCredential: any) { // TODO: Credential type
     },
   });
 
-  if (res.status === 409) {
-    webAuthnError('duplicated');
+  if (res.status === 400) {
+    webAuthnError('general', (await res.json()).errorMessage);
     return;
   } else if (res.status !== 201) {
     webAuthnError('unknown');
@@ -218,34 +218,28 @@ function detectWebAuthnSupport(): ErrorType | null {
 }
 
 export function initUserAuthWebAuthnRegister() {
-  const elRegister = document.querySelector<HTMLInputElement>('#register-webauthn');
-  if (!elRegister) return;
-
   const errorType = detectWebAuthnSupport();
-  if (errorType) {
-    webAuthnError(errorType);
-    elRegister.disabled = true;
-    return;
-  }
-  elRegister.addEventListener('click', async (e) => {
-    e.preventDefault();
-    await webAuthnRegisterRequest();
+  queryElems<HTMLFormElement>(document, '.register-webauthn', (elForm) => {
+    if (errorType) {
+      webAuthnError(errorType);
+      elForm.querySelector('button')!.disabled = true;
+      return;
+    }
+    elForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      elForm.prepend(...hideElem('#webauthn-error'));
+      await webAuthnRegisterRequest(elForm);
+    });
   });
 }
 
-async function webAuthnRegisterRequest() {
-  const elNickname = document.querySelector<HTMLInputElement>('#nickname')!;
-
-  const formData = new FormData();
-  formData.append('name', elNickname.value);
-  if (document.querySelector<HTMLInputElement>('#webauthn-passkey')?.checked) formData.append('is_passkey', 'true');
-
+async function webAuthnRegisterRequest(elForm: HTMLFormElement) {
   const res = await POST(`${appSubUrl}/user/settings/security/webauthn/request_register`, {
-    data: formData,
+    data: new FormData(elForm),
   });
 
-  if (res.status === 409) {
-    webAuthnError('duplicated');
+  if (res.status === 400) {
+    webAuthnError('general', (await res.json()).errorMessage);
     return;
   } else if (!res.ok) {
     webAuthnError('unknown');
@@ -253,7 +247,6 @@ async function webAuthnRegisterRequest() {
   }
 
   const options = await res.json();
-  elNickname.closest('div.field')!.classList.remove('error');
 
   options.publicKey.challenge = decodeURLEncodedBase64(options.publicKey.challenge);
   options.publicKey.user.id = decodeURLEncodedBase64(options.publicKey.user.id);

@@ -38,12 +38,12 @@ func TestWebAuthnCredentials(t *testing.T) {
 	})
 
 	t.Run("CreateCredential", func(t *testing.T) {
-		res, err := auth_model.CreateCredential(t.Context(), 1, "WebAuthn Created Credential", &webauthn.Credential{ID: []byte("Test")})
+		res, err := auth_model.CreateCredential(t.Context(), 1, "WebAuthn Created Credential", &webauthn.Credential{ID: []byte("Test")}, true)
 		assert.NoError(t, err)
 		assert.Equal(t, "WebAuthn Created Credential", res.Name)
 		assert.Equal(t, []byte("Test"), res.CredentialID)
 
-		unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{Name: "WebAuthn Created Credential", UserID: 1})
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{Name: "WebAuthn Created Credential", UserID: 1}).IsPasskey)
 	})
 }
 

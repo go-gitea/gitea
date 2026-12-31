@@ -1,0 +1,23 @@
+<div class="flex-divided-list items-with-main">
+	{{range $credential := .Credentials}}
+		<div class="item">
+			<div class="item-leading">
+				{{svg $.Icon 32}}
+			</div>
+			<div class="item-main">
+				<div class="item-title">{{$credential.Name}}</div>
+				<div class="item-body">
+					<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort $credential.CreatedUnix)}}</i>
+				</div>
+			</div>
+			<div class="item-trailing">
+				<button type="button" class="ui button show-modal" data-modal="#rename-webauthn-nickname" data-modal-id="{{$credential.ID}}" data-modal-name="{{$credential.Name}}">
+				{{ctx.Locale.Tr "rename"}}
+				</button>
+				<button type="button" class="ui red button link-action" data-modal-confirm="{{$.DeleteModal}}" data-url="{{$.Link}}/webauthn/delete?id={{$credential.ID}}">
+				{{ctx.Locale.Tr "remove"}}
+				</button>
+			</div>
+		</div>
+	{{end}}
+</div>

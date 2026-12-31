@@ -492,7 +492,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		newWebAuthnUser := func(t *testing.T, name string) *user_model.User {
 			u := &user_model.User{Name: name, Email: name + "@example.com"}
 			require.NoError(t, user_model.CreateUser(t.Context(), u, &user_model.Meta{}))
-			_, err := auth_model.CreateCredential(t.Context(), u.ID, "test-key", &webauthn.Credential{ID: []byte(name)})
+			_, err := auth_model.CreateCredential(t.Context(), u.ID, "test-key", &webauthn.Credential{ID: []byte(name)}, false)
 			require.NoError(t, err)
 			return u
 		}

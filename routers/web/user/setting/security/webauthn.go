@@ -45,7 +45,7 @@ func WebAuthnRegister(ctx *context.Context) {
 		return
 	}
 	if cred != nil {
-		ctx.HTTPError(http.StatusConflict, "Name already taken")
+		ctx.JSONError(ctx.Locale.TrString("settings.webauthn_nickname_been_used"))
 		return
 	}
 
@@ -106,9 +106,20 @@ func WebauthnRegisterPost(ctx *context.Context) {
 		_ = ctx.Session.Delete("webauthnRegistration")
 	}()
 
+	parsedResponse, err := protocol.ParseCredentialCreationResponse(ctx.Req)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	isPasskey := sessionData.UserVerification == protocol.VerificationRequired
+	if isPasskey && !parsedResponse.Response.AttestationObject.AuthData.Flags.HasUserVerified() {
+		ctx.JSONError(ctx.Locale.TrString("settings.passkey_unverified")) // Firefox ignores "required" without PIN
+		return
+	}
+
 	// Verify that the challenge succeeded
 	webAuthnUser := wa.NewWebAuthnUser(ctx, ctx.Doer)
-	cred, err := wa.WebAuthn.FinishRegistration(webAuthnUser, *sessionData, ctx.Req)
+	cred, err := wa.WebAuthn.CreateCredential(webAuthnUser, *sessionData, parsedResponse)
 	if err != nil {
 		if pErr, ok := err.(*protocol.Error); ok {
 			log.Error("Unable to finish registration due to error: %v\nDevInfo: %s", pErr, pErr.DevInfo)
@@ -123,12 +134,12 @@ func WebauthnRegisterPost(ctx *context.Context) {
 		return
 	}
 	if dbCred != nil {
-		ctx.HTTPError(http.StatusConflict, "Name already taken")
+		ctx.JSONError(ctx.Locale.TrString("settings.webauthn_nickname_been_used"))
 		return
 	}
 
 	// Create the credential
-	dbCred, err = auth.CreateCredential(ctx, ctx.Doer.ID, name, cred)
+	dbCred, err = auth.CreateCredential(ctx, ctx.Doer.ID, name, cred, isPasskey)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
