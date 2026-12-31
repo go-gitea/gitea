@@ -3,7 +3,7 @@
 	<p>{{ctx.Locale.Tr "settings.webauthn_desc" "https://w3c.github.io/webauthn/#webauthn-authenticator"}}</p>
 	<p>{{ctx.Locale.Tr "settings.webauthn_key_loss_warning"}} {{ctx.Locale.Tr "settings.webauthn_alternative_tip"}}</p>
 	{{template "user/auth/webauthn_error" .}}
-	{{template "user/settings/security/webauthn_list" (dict "Link" .Link "Credentials" .SecurityKeys "Icon" "octicon-key" "DeleteModal" "#delete-registration")}}
+	{{template "user/settings/security/webauthn_list" (dict "Link" .Link "Credentials" .SecurityKeys "Icon" "octicon-key" "DeleteHeader" (ctx.Locale.Tr "settings.webauthn_delete_key") "DeleteContent" (ctx.Locale.Tr "settings.webauthn_delete_key_desc"))}}
 </div>
 <div class="ui attached segment">
 	<form class="ui form register-webauthn">
@@ -26,15 +26,5 @@
 			</div>
 			{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm")}}
 		</form>
-	</dialog>
-	<dialog class="modal-dialog" id="delete-registration">
-		<div class="header">
-			{{svg "octicon-trash"}}
-			{{ctx.Locale.Tr "settings.webauthn_delete_key"}}
-		</div>
-		<div class="content">
-			<p>{{ctx.Locale.Tr "settings.webauthn_delete_key_desc"}}</p>
-		</div>
-		{{template "base/modal_actions_confirm" .}}
 	</dialog>
 </div>

@@ -176,8 +176,8 @@ async function webauthnRegistered(newCredential: any) { // TODO: Credential type
     },
   });
 
-  if (res.status === 400) {
-    webAuthnError('general', (await res.json()).errorMessage);
+  if (res.status === 409) {
+    webAuthnError('duplicated');
     return;
   } else if (res.status !== 201) {
     webAuthnError('unknown');
@@ -238,8 +238,8 @@ async function webAuthnRegisterRequest(elForm: HTMLFormElement) {
     data: new FormData(elForm),
   });
 
-  if (res.status === 400) {
-    webAuthnError('general', (await res.json()).errorMessage);
+  if (res.status === 409) {
+    webAuthnError('duplicated');
     return;
   } else if (!res.ok) {
     webAuthnError('unknown');

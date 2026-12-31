@@ -83,7 +83,7 @@ func loadSecurityData(ctx *context.Context) {
 	}
 	var passkeys, securityKeys auth_model.WebAuthnCredentialList
 	for _, credential := range credentials {
-		if credential.IsPasskey && setting.Service.EnablePasskeyAuth {
+		if credential.Type == auth_model.WebAuthnCredentialTypePasskey && setting.Service.EnablePasskeyAuth {
 			passkeys = append(passkeys, credential)
 		} else {
 			securityKeys = append(securityKeys, credential)

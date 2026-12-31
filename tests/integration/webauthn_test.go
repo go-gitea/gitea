@@ -8,12 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
-	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
@@ -37,10 +35,6 @@ func TestWebAuthnUserVerification(t *testing.T) {
 	creation = DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
 	assert.Equal(t, protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementRequired, UserVerification: protocol.VerificationRequired}, creation.Response.AuthenticatorSelection)
 
-	unverified := `{"id":"AA","rawId":"AA","type":"public-key","response":{"clientDataJSON":"e30","attestationObject":"o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YVg4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKA"}}`
-	req = NewRequestWithBody(t, "POST", "/user/settings/security/webauthn/register", strings.NewReader(unverified))
-	assert.Equal(t, "This key needs a PIN to be used as a passkey.", test.ParseJSONError(session.MakeRequest(t, req, http.StatusBadRequest).Body.Bytes()).ErrorMessage)
-
 	session = loginUserWithPassword(t, "user32", "notpassword") // user32 has a webauthn credential
 	req = NewRequest(t, "GET", "/user/webauthn/assertion")
 	secondFactor := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialAssertion{})
@@ -60,19 +54,14 @@ func TestWebAuthnRename(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	session := loginUser(t, "user2")
-	cred, err := auth_model.CreateCredential(t.Context(), 2, "My credential", &webauthn.Credential{ID: []byte("mine")}, false)
+	cred, err := auth_model.CreateCredential(t.Context(), 2, "My credential", auth_model.WebAuthnCredentialTypeSecurityKey, &webauthn.Credential{ID: []byte("mine")})
 	require.NoError(t, err)
-	_, err = auth_model.CreateCredential(t.Context(), 2, "Other credential", &webauthn.Credential{ID: []byte("other")}, true)
+	_, err = auth_model.CreateCredential(t.Context(), 2, "Other credential", auth_model.WebAuthnCredentialTypePasskey, &webauthn.Credential{ID: []byte("other")})
 	require.NoError(t, err)
 
-	loadPage := func(passkeys, securityKeys int) *HTMLDoc {
-		htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/security"), http.StatusOK).Body)
-		AssertHTMLElement(t, htmlDoc, `[data-modal-confirm="#delete-passkey"]`, passkeys)
-		AssertHTMLElement(t, htmlDoc, `[data-modal-confirm="#delete-registration"]`, securityKeys)
-		return htmlDoc
-	}
-
-	htmlDoc := loadPage(1, 1)
+	htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/security"), http.StatusOK).Body)
+	AssertHTMLElement(t, htmlDoc, ".item-leading .octicon-passkey-fill", 1)
+	AssertHTMLElement(t, htmlDoc, ".item-leading .octicon-key", 1)
 	AssertHTMLElement(t, htmlDoc, `#rename-webauthn-nickname form[action$="/webauthn/rename"]`, true)
 	assert.Equal(t, "My credential", htmlDoc.Find(fmt.Sprintf(`[data-modal="#rename-webauthn-nickname"][data-modal-id="%d"]`, cred.ID)).AttrOr("data-modal-name", ""))
 
@@ -88,17 +77,10 @@ func TestWebAuthnRename(t *testing.T) {
 	unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{ID: cred.ID, Name: "RENAMED credential"})
 
 	resp := rename(cred.ID, "other CREDENTIAL", http.StatusConflict)
-	assert.Equal(t, "This nickname is already in use.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+	assert.Equal(t, "A security key with the same nickname already exists.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
 	unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{ID: cred.ID, Name: "RENAMED credential"})
-
-	req := NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "other CREDENTIAL"})
-	resp = session.MakeRequest(t, req, http.StatusBadRequest)
-	assert.Equal(t, "This nickname is already in use.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
 
 	rename(cred.ID, "  ", http.StatusBadRequest)
 	rename(1, "Stolen credential", http.StatusNotFound)
 	unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{ID: 1, UserID: 32, Name: "WebAuthn credential"})
-
-	defer test.MockVariableValue(&setting.Service.EnablePasskeyAuth, false)()
-	loadPage(0, 2)
 }

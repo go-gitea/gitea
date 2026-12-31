@@ -1,20 +1,20 @@
 <div class="flex-divided-list items-with-main">
-	{{range $credential := .Credentials}}
+	{{range .Credentials}}
 		<div class="item">
 			<div class="item-leading">
 				{{svg $.Icon 32}}
 			</div>
 			<div class="item-main">
-				<div class="item-title">{{$credential.Name}}</div>
+				<div class="item-title">{{.Name}}</div>
 				<div class="item-body">
-					<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort $credential.CreatedUnix)}}</i>
+					<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort .CreatedUnix)}}</i>
 				</div>
 			</div>
 			<div class="item-trailing">
-				<button type="button" class="ui button show-modal" data-modal="#rename-webauthn-nickname" data-modal-id="{{$credential.ID}}" data-modal-name="{{$credential.Name}}">
+				<button type="button" class="ui button show-modal" data-modal="#rename-webauthn-nickname" data-modal-id="{{.ID}}" data-modal-name="{{.Name}}">
 				{{ctx.Locale.Tr "rename"}}
 				</button>
-				<button type="button" class="ui red button link-action" data-modal-confirm="{{$.DeleteModal}}" data-url="{{$.Link}}/webauthn/delete?id={{$credential.ID}}">
+				<button type="button" class="ui red button link-action" data-modal-confirm-header="{{$.DeleteHeader}}" data-modal-confirm-content="{{$.DeleteContent}}" data-url="{{$.Link}}/webauthn/delete?id={{.ID}}">
 				{{ctx.Locale.Tr "remove"}}
 				</button>
 			</div>

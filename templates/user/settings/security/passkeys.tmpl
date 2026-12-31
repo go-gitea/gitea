@@ -1,25 +1,15 @@
 <h4 class="ui top attached header">{{ctx.Locale.Tr "settings.passkeys"}}</h4>
 <div class="ui attached segment">
 	<p>{{ctx.Locale.Tr "settings.passkeys_desc"}}</p>
-	{{template "user/settings/security/webauthn_list" (dict "Link" .Link "Credentials" .Passkeys "Icon" "octicon-passkey-fill" "DeleteModal" "#delete-passkey")}}
+	{{template "user/settings/security/webauthn_list" (dict "Link" .Link "Credentials" .Passkeys "Icon" "octicon-passkey-fill" "DeleteHeader" (ctx.Locale.Tr "settings.passkey_delete") "DeleteContent" (ctx.Locale.Tr "settings.passkey_delete_desc"))}}
 </div>
 <div class="ui attached segment">
 	<form class="ui form register-webauthn">
 		<input type="hidden" name="is_passkey" value="true">
 		<div class="required field">
-			<label for="passkey-nickname">{{ctx.Locale.Tr "settings.webauthn_nickname"}}</label>
-			<input id="passkey-nickname" name="name" type="text" maxlength="255" required>
+			<label>{{ctx.Locale.Tr "settings.webauthn_nickname"}}</label>
+			<input name="name" type="text" maxlength="255" required>
 		</div>
 		<button type="submit" class="ui primary button">{{svg "octicon-passkey-fill"}} {{ctx.Locale.Tr "settings.passkey_add"}}</button>
 	</form>
-	<dialog class="modal-dialog" id="delete-passkey">
-		<div class="header">
-			{{svg "octicon-trash"}}
-			{{ctx.Locale.Tr "settings.passkey_delete"}}
-		</div>
-		<div class="content">
-			<p>{{ctx.Locale.Tr "settings.passkey_delete_desc"}}</p>
-		</div>
-		{{template "base/modal_actions_confirm" .}}
-	</dialog>
 </div>
