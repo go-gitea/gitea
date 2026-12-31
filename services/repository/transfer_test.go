@@ -4,12 +4,14 @@
 package repository
 
 import (
+	"path/filepath"
 	"sync"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -234,4 +236,34 @@ func TestRepositoryTransferRejection(t *testing.T) {
 	err = AcceptTransferOwnership(t.Context(), repo, doer)
 	assert.Error(t, err)
 	assert.True(t, IsRepositoryLimitReached(err))
+}
+
+func TestTransferOwnershipUnassignsOrgMilestones(t *testing.T) {
+	registerNotifier()
+
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32})
+
+	// repo32 has no on-disk repository in the test fixtures, create an empty one for the transfer
+	require.NoError(t, repo.LoadOwner(ctx))
+	require.NoError(t, git.InitRepositoryLocal(ctx, filepath.Join(setting.RepoRootPath, gitrepo.RepoCodeGitRepoRelativePath(repo.OwnerName, repo.Name)), true, "sha1", ""))
+
+	// an org3 milestone assigned to issue 16 in repo32 (owned by org3)
+	milestone := &issues_model.Milestone{OrgID: 3, Name: "org3 transfer milestone"}
+	require.NoError(t, issues_model.NewMilestone(ctx, milestone))
+	require.NoError(t, issues_model.UpdateIssueCols(ctx, &issues_model.Issue{ID: 16, MilestoneID: milestone.ID}, "milestone_id"))
+	require.NoError(t, issues_model.UpdateMilestoneCounters(ctx, milestone.ID))
+	stored := unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{ID: milestone.ID})
+	require.EqualValues(t, 1, stored.NumIssues)
+
+	// repo32 is transferred to user10 (pending transfer fixture 3)
+	require.NoError(t, AcceptTransferOwnership(ctx, repo, doer))
+
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 16})
+	assert.Zero(t, issue.MilestoneID)
+	stored = unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{ID: milestone.ID})
+	assert.Zero(t, stored.NumIssues)
 }

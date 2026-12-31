@@ -26,6 +26,8 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
 	notify_service "gitea.dev/services/notify"
+
+	"xorm.io/builder"
 )
 
 type LimitReachedError struct{ Limit int }
@@ -316,6 +318,28 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 						com.type = ? AND issue.repo_id = ? AND ((label.org_id = 0 AND issue.repo_id != label.repo_id) OR (label.repo_id = 0 AND label.org_id != ?))
 		) AS il_too)`, issues_model.CommentTypeLabel, repo.ID, newOwner.ID); err != nil {
 			return fmt.Errorf("Unable to remove old org label comments: %w", err)
+		}
+
+		// Unassign milestones that belong to another organization from the repository's issues
+		milestoneIDs, err := db.FindIDs(ctx, "milestone", "milestone.id", builder.And(
+			builder.Gt{"milestone.org_id": 0},
+			builder.Neq{"milestone.org_id": newOwner.ID},
+			builder.In("milestone.id", builder.Select("issue.milestone_id").From("issue").Where(builder.Eq{"issue.repo_id": repo.ID})),
+		))
+		if err != nil {
+			return fmt.Errorf("Unable to get old org milestones: %w", err)
+		}
+		for _, milestoneID := range milestoneIDs {
+			if _, err := sess.Exec("UPDATE `issue` SET milestone_id=0 WHERE repo_id=? AND milestone_id=?", repo.ID, milestoneID); err != nil {
+				return fmt.Errorf("Unable to unassign old org milestone: %w", err)
+			}
+			if _, err := sess.Exec("DELETE FROM comment WHERE type=? AND milestone_id=? AND issue_id IN (SELECT id FROM issue WHERE repo_id=?)",
+				issues_model.CommentTypeMilestone, milestoneID, repo.ID); err != nil {
+				return fmt.Errorf("Unable to remove old org milestone comments: %w", err)
+			}
+			if err := issues_model.UpdateMilestoneCounters(ctx, milestoneID); err != nil {
+				return fmt.Errorf("Unable to update org milestone counters: %w", err)
+			}
 		}
 	}
 
