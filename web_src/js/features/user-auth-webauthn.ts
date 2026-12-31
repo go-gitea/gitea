@@ -238,7 +238,6 @@ async function webAuthnRegisterRequest() {
 
   const formData = new FormData();
   formData.append('name', elNickname.value);
-  if (document.querySelector<HTMLInputElement>('#webauthn-passkey')?.checked) formData.append('is_passkey', 'true');
 
   const res = await POST(`${appSubUrl}/user/settings/security/webauthn/request_register`, {
     data: formData,

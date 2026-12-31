@@ -4,10 +4,9 @@ import {apiCreateUser, loginUser, randomString, signInWithPassword} from './util
 
 const signedIn = /^(?!.*\/user\/(login|webauthn))/; // the target of a finished login varies
 
-async function registerKey(page: Page, nickname: string, isPasskey = true) {
+async function registerKey(page: Page, nickname: string) {
   await page.goto('/user/settings/security');
   await page.getByRole('textbox', {name: 'Nickname'}).fill(nickname);
-  await page.getByRole('checkbox', {name: 'Use as a passkey'}).setChecked(isPasskey);
   await page.getByRole('button', {name: 'Add Security Key'}).click();
 }
 
@@ -74,7 +73,7 @@ test('touch-only security key signs in as second factor', async ({page, request,
   await cdp.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'u2f', transport: 'usb'}});
 
   await loginUser(page, username);
-  await registerKey(page, 'e2e-key', false);
+  await registerKey(page, 'e2e-key');
   await expect(page.getByText('e2e-key')).toBeVisible();
 
   await signInWithPassword(page, username);

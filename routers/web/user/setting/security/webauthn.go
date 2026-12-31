@@ -16,7 +16,6 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
@@ -64,10 +63,8 @@ func WebAuthnRegister(ctx *context.Context) {
 	}
 	exclusions := webauthn.Credentials(credentials.ToCredentials()).CredentialDescriptors()
 	credentialOptions, sessionData, err := wa.WebAuthn.BeginRegistration(webAuthnUser, webauthn.WithExclusions(exclusions), webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()), webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
-		// if discoverable, a finder of a key without PIN could set one and skip the password
-		ResidentKey: util.Iif(form.IsPasskey, protocol.ResidentKeyRequirementRequired, protocol.ResidentKeyRequirementDiscouraged),
-		// for passkeys, anything else makes Chromium raise it to credProtect level 3, hiding it from the second factor
-		UserVerification: util.Iif(form.IsPasskey, protocol.VerificationRequired, protocol.VerificationPreferred),
+		ResidentKey:      protocol.ResidentKeyRequirementPreferred, // with "required", Chromium would raise it to credProtect level 3, hiding it from the second factor
+		UserVerification: protocol.VerificationPreferred,
 	}))
 	if err != nil {
 		ctx.ServerErrorAuto(err)

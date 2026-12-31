@@ -295,8 +295,7 @@ type TwoFactorScratchAuthForm struct {
 // WebauthnRegistrationForm for reserving an WebAuthn name
 type WebauthnRegistrationForm struct {
 	middleware.FormDefaultValidator
-	Name      string `binding:"TrimSpace;MaxSize(255)"`
-	IsPasskey bool
+	Name string `binding:"TrimSpace;MaxSize(255)"`
 }
 
 // WebauthnRenameForm for renaming a WebAuthn credential
