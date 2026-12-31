@@ -46,3 +46,9 @@ func TestSet(t *testing.T) {
 	assert.Equal(t, 2, n)
 	assert.ElementsMatch(t, []string{"a"}, s.Values())
 }
+
+func TestSetUnionNilReceiver(t *testing.T) {
+	var nilSet Set[string]
+	assert.ElementsMatch(t, []string{"a", "b"}, nilSet.Union(SetOf("a"), SetOf("b")).Values())
+	assert.Empty(t, nilSet.Union(nil))
+}
