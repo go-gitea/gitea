@@ -26,12 +26,12 @@ func TestWebAuthnUserVerification(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	session := loginUser(t, "user2")
-	req := NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key"})
+	req := NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key", "type": "security-key"})
 	creation := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
 	assert.Equal(t, protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementDiscouraged, UserVerification: protocol.VerificationPreferred}, creation.Response.AuthenticatorSelection)
 	assert.Equal(t, webauthn.CredentialParametersPQCRecommendedL3(), creation.Response.Parameters)
 
-	req = NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key", "is_passkey": "true"})
+	req = NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key", "type": "passkey"})
 	creation = DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
 	assert.Equal(t, protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementRequired, UserVerification: protocol.VerificationRequired}, creation.Response.AuthenticatorSelection)
 
@@ -60,8 +60,8 @@ func TestWebAuthnRename(t *testing.T) {
 	require.NoError(t, err)
 
 	htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/security"), http.StatusOK).Body)
-	AssertHTMLElement(t, htmlDoc, ".item-leading .octicon-passkey-fill", 1)
-	AssertHTMLElement(t, htmlDoc, ".item-leading .octicon-key", 1)
+	AssertHTMLElement(t, htmlDoc, `[data-modal-confirm-header="Remove Passkey"]`, 1)
+	AssertHTMLElement(t, htmlDoc, `[data-modal-confirm-header="Remove Security Key"]`, 1)
 	AssertHTMLElement(t, htmlDoc, `#rename-webauthn-nickname form[action$="/webauthn/rename"]`, true)
 	assert.Equal(t, "My credential", htmlDoc.Find(fmt.Sprintf(`[data-modal="#rename-webauthn-nickname"][data-modal-id="%d"]`, cred.ID)).AttrOr("data-modal-name", ""))
 

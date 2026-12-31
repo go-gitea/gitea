@@ -919,7 +919,6 @@
   "settings.twofa_enrolled": "Your account has been successfully enrolled. Store your single-use recovery key (%s) in a safe place, as it will not be shown again.",
   "settings.twofa_failed_get_secret": "Failed to get secret.",
   "settings.passkeys": "Passkeys",
-  "settings.passkeys_desc": "Sign in with your fingerprint, face or device PIN instead of your password. Passkeys also work as a second factor.",
   "settings.passkey_add": "Add Passkey",
   "settings.passkey_delete": "Remove Passkey",
   "settings.passkey_delete_desc": "If you remove a passkey, you can no longer sign in with it. Continue?",

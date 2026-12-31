@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"strings"
 
+	auth_model "gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
@@ -295,8 +296,8 @@ type TwoFactorScratchAuthForm struct {
 // WebauthnRegistrationForm for reserving an WebAuthn name
 type WebauthnRegistrationForm struct {
 	middleware.FormDefaultValidator
-	Name      string `binding:"TrimSpace;MaxSize(255)"`
-	IsPasskey bool
+	Name string `binding:"TrimSpace;MaxSize(255)"`
+	Type auth_model.WebAuthnCredentialType
 }
 
 // WebauthnRenameForm for renaming a WebAuthn credential

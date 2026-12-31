@@ -3,10 +3,11 @@
 	<p>{{ctx.Locale.Tr "settings.webauthn_desc" "https://w3c.github.io/webauthn/#webauthn-authenticator"}}</p>
 	<p>{{ctx.Locale.Tr "settings.webauthn_key_loss_warning"}} {{ctx.Locale.Tr "settings.webauthn_alternative_tip"}}</p>
 	{{template "user/auth/webauthn_error" .}}
-	{{template "user/settings/security/webauthn_list" (dict "Link" .Link "Credentials" .SecurityKeys "Icon" "octicon-key" "DeleteHeader" (ctx.Locale.Tr "settings.webauthn_delete_key") "DeleteContent" (ctx.Locale.Tr "settings.webauthn_delete_key_desc"))}}
+	{{template "user/settings/security/webauthn_list" (dict "Link" .Link "Credentials" .SecurityKeys "DeleteHeader" (ctx.Locale.Tr "settings.webauthn_delete_key") "DeleteContent" (ctx.Locale.Tr "settings.webauthn_delete_key_desc"))}}
 </div>
 <div class="ui attached segment">
-	<form class="ui form register-webauthn">
+	<form class="ui form" id="register-webauthn">
+		<input type="hidden" name="type" value="security-key">
 		<div class="required field">
 			<label for="nickname">{{ctx.Locale.Tr "settings.webauthn_nickname"}}</label>
 			<input id="nickname" name="name" type="text" maxlength="255" required>

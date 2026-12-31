@@ -40,11 +40,11 @@ func IsErrWebAuthnCredentialNotExist(err error) bool {
 	return ok
 }
 
-type WebAuthnCredentialType int
+type WebAuthnCredentialType string
 
 const (
-	WebAuthnCredentialTypeSecurityKey WebAuthnCredentialType = iota
-	WebAuthnCredentialTypePasskey
+	WebAuthnCredentialTypeSecurityKey WebAuthnCredentialType = "security-key"
+	WebAuthnCredentialTypePasskey     WebAuthnCredentialType = "passkey"
 )
 
 // WebAuthnCredential represents the WebAuthn credential data for a public-key
@@ -60,7 +60,7 @@ type WebAuthnCredential struct {
 	AAGUID          []byte
 	SignCount       uint32 `xorm:"BIGINT"`
 	CloneWarning    bool
-	Type            WebAuthnCredentialType `xorm:"NOT NULL DEFAULT 0"`
+	Type            WebAuthnCredentialType `xorm:"VARCHAR(20) NOT NULL DEFAULT 'security-key'"`
 	CreatedUnix     timeutil.TimeStamp     `xorm:"INDEX created"`
 	UpdatedUnix     timeutil.TimeStamp     `xorm:"INDEX updated"`
 }

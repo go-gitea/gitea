@@ -219,7 +219,7 @@ function detectWebAuthnSupport(): ErrorType | null {
 
 export function initUserAuthWebAuthnRegister() {
   const errorType = detectWebAuthnSupport();
-  queryElems<HTMLFormElement>(document, '.register-webauthn', (elForm) => {
+  queryElems<HTMLFormElement>(document, '#register-passkey, #register-webauthn', (elForm) => {
     if (errorType) {
       webAuthnError(errorType);
       elForm.querySelector('button')!.disabled = true;
