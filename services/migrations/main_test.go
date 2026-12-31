@@ -237,6 +237,7 @@ func assertReviewEqual(t *testing.T, expected, actual *base.Review) {
 	assert.WithinDuration(t, expected.CreatedAt, actual.CreatedAt, 10*time.Second)
 	assert.Equal(t, expected.State, actual.State, "State")
 	assert.Equal(t, expected.Dismissed, actual.Dismissed, "Dismissed")
+	assert.Equal(t, expected.Stale, actual.Stale, "Stale")
 	assertReviewCommentsEqual(t, expected.Comments, actual.Comments)
 }
 

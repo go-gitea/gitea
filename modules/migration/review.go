@@ -43,6 +43,7 @@ type Review struct {
 	CreatedAt    time.Time `yaml:"created_at"`
 	State        string
 	Dismissed    bool
+	Stale        bool `yaml:"stale"`
 	Comments     []*ReviewComment
 }
 

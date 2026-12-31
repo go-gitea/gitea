@@ -821,6 +821,7 @@ func (g *GiteaDownloader) GetReviews(ctx context.Context, reviewable base.Review
 				CreatedAt:    pr.Submitted,
 				State:        string(pr.State),
 				Dismissed:    pr.Dismissed,
+				Stale:        pr.Stale,
 				Comments:     reviewComments,
 			}
 			switch pr.State {
