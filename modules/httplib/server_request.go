@@ -98,15 +98,16 @@ func getRequestScheme(req *http.Request) string {
 		return proto
 	}
 	if s := req.Header.Get("Front-End-Https"); s != "" {
-		return util.Iif(s == "on", "https", "http")
+		return util.Iif(strings.EqualFold(strings.TrimSpace(s), "on"), "https", "http")
 	}
 	if s := req.Header.Get("X-Forwarded-Ssl"); s != "" {
-		return util.Iif(s == "on", "https", "http")
+		return util.Iif(strings.EqualFold(strings.TrimSpace(s), "on"), "https", "http")
 	}
 	return ""
 }
 
 func parseForwardedProtoValue(val string) (string, bool) {
+	val = strings.ToLower(strings.TrimSpace(val))
 	if val == "http" || val == "https" {
 		return val, true
 	}
