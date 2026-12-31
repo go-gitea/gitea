@@ -54,7 +54,7 @@ func ParseMetadataFromBox(r packages.SizedReader) (*Metadata, error) {
 
 // ParseInfoFile parses a info.json file to retrieve the metadata of a Vagrant package
 func ParseInfoFile(r io.Reader) (*Metadata, error) {
-	var values map[string]string
+	var values map[string]any
 	if err := jsonlimit.DecodeWithLimit(r, packages.MaxMetadataSize, &values); err != nil {
 		return nil, err
 	}
@@ -62,7 +62,11 @@ func ParseInfoFile(r io.Reader) (*Metadata, error) {
 	m := &Metadata{}
 
 	// There is no defined format for this file, just try the common keys
-	for k, v := range values {
+	for k, value := range values {
+		v, ok := value.(string)
+		if !ok {
+			continue
+		}
 		switch strings.ToLower(k) {
 		case "description":
 			fallthrough
