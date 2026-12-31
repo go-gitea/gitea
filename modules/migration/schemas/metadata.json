@@ -32,8 +32,8 @@
                             "type": "object",
                             "required": ["size", "download_count"],
                             "properties": {
-                                "size": {"type": "integer"},
-                                "download_count": {"type": "integer"}
+                                "size": {"type": ["integer", "null"]},
+                                "download_count": {"type": ["integer", "null"]}
                             }
                         }
                     }

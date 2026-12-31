@@ -4,8 +4,10 @@
 package migrations
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,6 +81,34 @@ func TestDumpValidationRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRestoreReleaseAssetWithNullMetadata(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	ctx := t.Context()
+	dir := t.TempDir()
+	require.NoError(t, git.InitRepositoryLocal(ctx, filepath.Join(dir, "git"), true, "sha1", "main"))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "repo.yml"), []byte("name: example\n"), 0o600))
+	dumper, err := NewRepositoryDumper(ctx, dir, "", "", base.MigrateOptions{ReleaseAssets: true})
+	require.NoError(t, err)
+	require.NoError(t, dumper.CreateReleases(ctx, &base.Release{
+		TagName: "v1",
+		Assets: []*base.ReleaseAsset{{
+			Name: "pkg.bin",
+			DownloadFunc: func() (io.ReadCloser, error) {
+				return io.NopCloser(strings.NewReader("data")), nil
+			},
+		}},
+	}))
+	dumper.Close()
+
+	const name = "restore-null-asset"
+	require.NoError(t, RestoreRepository(ctx, dir, "user2", name, []string{"releases", "release_assets"}, true))
+	repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, "user2", name)
+	require.NoError(t, err)
+	asset := unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{RepoID: repo.ID, Name: "pkg.bin"})
+	require.EqualValues(t, 4, asset.Size)
+	require.Zero(t, asset.DownloadCount)
+}
+
 func TestDumpValidationBeforeCreatingDestination(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	ctx := t.Context()
@@ -119,6 +149,8 @@ func TestValidateSelectedDumpMetadata(t *testing.T) {
 	}{
 		{"label.yml", "- color: red", base.MigrateOptions{Labels: true}},
 		{"release.yml", "- tag_name: v1\n  assets: [{name: pkg}]", base.MigrateOptions{Releases: true}},
+		{"release.yml", "- tag_name: v1\n  assets: [{size: 1.5, download_count: null}]", base.MigrateOptions{Releases: true}},
+		{"release.yml", "- tag_name: v1\n  assets: [{size: null, download_count: 1.5}]", base.MigrateOptions{Releases: true}},
 		{"pull_request.yml", "- title: missing number", base.MigrateOptions{PullRequests: true}},
 		{"comments/1.yml", "- content: missing issue_index", base.MigrateOptions{Issues: true, Comments: true}},
 		{"comments/2.yml", "- content: missing issue_index", base.MigrateOptions{PullRequests: true, Comments: true}},
