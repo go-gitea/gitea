@@ -17,12 +17,15 @@ import (
 func changeMilestoneAssign(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, oldMilestoneID int64) error {
 	// Only check if milestone exists if we don't remove it.
 	if issue.MilestoneID > 0 {
-		has, err := issues_model.HasMilestoneByRepoID(ctx, issue.RepoID, issue.MilestoneID)
+		if err := issue.LoadRepo(ctx); err != nil {
+			return err
+		}
+		has, err := issues_model.HasMilestoneByRepoOrOrg(ctx, issue.Repo, issue.MilestoneID)
 		if err != nil {
-			return fmt.Errorf("HasMilestoneByRepoID: %w", err)
+			return fmt.Errorf("HasMilestoneByRepoOrOrg: %w", err)
 		}
 		if !has {
-			return errors.New("HasMilestoneByRepoID: issue doesn't exist")
+			return errors.New("HasMilestoneByRepoOrOrg: milestone doesn't exist")
 		}
 	}
 

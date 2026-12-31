@@ -393,7 +393,7 @@ func UpdateIssueMilestone(ctx *context.Context) {
 		issue.MilestoneID = milestoneID
 		if milestoneID > 0 {
 			var err error
-			issue.Milestone, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, milestoneID)
+			issue.Milestone, err = issues_model.GetMilestoneByRepoOrOrg(ctx, ctx.Repo.Repository, milestoneID)
 			if err != nil {
 				ctx.ServerErrorAuto(err)
 				return

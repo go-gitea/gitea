@@ -155,6 +155,56 @@ func GetMilestoneByRepoID(ctx context.Context, repoID, id int64) (*Milestone, er
 	return m, nil
 }
 
+// BelongsToRepoOrOwnerOrg returns whether the milestone can be used in the
+// given repository: it is either the repository's own milestone or a
+// milestone of the organization owning the repository.
+func (m *Milestone) BelongsToRepoOrOwnerOrg(repo *repo_model.Repository) bool {
+	return m.RepoID == repo.ID || (repo.OwnerID > 0 && m.OrgID == repo.OwnerID)
+}
+
+// GetMilestoneByRepoOrOrg returns the milestone if it belongs to the
+// repository or to the organization owning the repository.
+func GetMilestoneByRepoOrOrg(ctx context.Context, repo *repo_model.Repository, id int64) (*Milestone, error) {
+	m, exist, err := db.GetByID[Milestone](ctx, id)
+	if err != nil {
+		return nil, err
+	} else if !exist || !m.BelongsToRepoOrOwnerOrg(repo) {
+		return nil, ErrMilestoneNotExist{ID: id, RepoID: repo.ID}
+	}
+	return m, nil
+}
+
+// GetMilestoneByRepoOrOrgANDName returns a milestone by name if it belongs
+// to the repository or to the organization owning the repository.
+func GetMilestoneByRepoOrOrgANDName(ctx context.Context, repo *repo_model.Repository, name string) (*Milestone, error) {
+	var mile Milestone
+	cond := builder.Cond(builder.Eq{"repo_id": repo.ID})
+	if repo.OwnerID > 0 {
+		cond = builder.Or(cond, builder.Eq{"org_id": repo.OwnerID})
+	}
+	has, err := db.GetEngine(ctx).Where("name=?", name).And(cond).Get(&mile)
+	if err != nil {
+		return nil, err
+	}
+	if !has {
+		return nil, ErrMilestoneNotExist{Name: name, RepoID: repo.ID}
+	}
+	return &mile, nil
+}
+
+// HasMilestoneByRepoOrOrg returns if the milestone exists in the repository
+// or in the organization owning the repository.
+func HasMilestoneByRepoOrOrg(ctx context.Context, repo *repo_model.Repository, milestoneID int64) (bool, error) {
+	_, err := GetMilestoneByRepoOrOrg(ctx, repo, milestoneID)
+	if err != nil {
+		if IsErrMilestoneNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // GetMilestoneByRepoIDANDName return a milestone if one exist by name and repo
 func GetMilestoneByRepoIDANDName(ctx context.Context, repoID int64, name string) (*Milestone, error) {
 	var mile Milestone
