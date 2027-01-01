@@ -428,6 +428,7 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 		session.KeyUID:                  u.ID,
 		session.KeyPasswordSalt:         u.Salt,
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
+		session.KeyOAuth2SkipTwoFactor:  ctx.GetContextValue(session.KeyOAuth2SkipTwoFactor) == true,
 	}); err != nil {
 		ctx.ServerErrorAuto(err)
 		return

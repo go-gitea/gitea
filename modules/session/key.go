@@ -12,6 +12,8 @@ const (
 
 	KeyUserHasTwoFactorAuth = "userHasTwoFactorAuth"
 
+	KeyOAuth2SkipTwoFactor = "oauth2SkipTwoFactor"
+
 	KeyDashboardTab = "dashboardTab"
 
 	KeyOAuth2PendingSignIn = "oauth2PendingSignIn"

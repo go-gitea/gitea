@@ -53,9 +53,10 @@ type Context struct {
 
 	Link string // current request URL (without query string)
 
-	Doer        *user_model.User // current signed-in user
-	IsSigned    bool
-	IsBasicAuth bool
+	Doer                      *user_model.User // current signed-in user
+	IsSigned                  bool
+	IsBasicAuth               bool
+	LoginSourceSkipsTwoFactor bool
 
 	ContextUser *user_model.User // the user which is being visited, in most cases it differs from Doer
 
@@ -175,8 +176,6 @@ func Contexter() func(next http.Handler) http.Handler {
 
 			ctx.Data["SystemConfig"] = setting.Config()
 
-			ctx.Data["ShowTwoFactorRequiredMessage"] = ctx.DoerNeedTwoFactorAuth()
-
 			// FIXME: do we really always need these setting? There should be someway to have to avoid having to always set these
 			ctx.Data["DisableMigrations"] = setting.Repository.DisableMigrations
 			ctx.Data["DisableStars"] = setting.Repository.DisableStars
@@ -193,7 +192,8 @@ func (ctx *Context) DoerNeedTwoFactorAuth() bool {
 	if !setting.TwoFactorAuthEnforced {
 		return false
 	}
-	return ctx.Session.Get(session.KeyUserHasTwoFactorAuth) == false
+	return ctx.Session.Get(session.KeyUserHasTwoFactorAuth) == false &&
+		ctx.Session.Get(session.KeyOAuth2SkipTwoFactor) != true && !ctx.LoginSourceSkipsTwoFactor
 }
 
 // HasError returns true if error occurs in form validation.

@@ -426,6 +426,7 @@ func (pending *pendingOAuth2) signIn(ctx *context.Context, u *user_model.User, s
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	ctx.SetContextValue(session.KeyOAuth2SkipTwoFactor, skipTwoFactor)
 	handleSignIn(ctx, u, remember)
 }
 

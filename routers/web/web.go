@@ -172,6 +172,14 @@ func newWebAuthMiddleware() *AuthMiddleware {
 			// ensure the session uid is deleted
 			_ = ctx.Session.Delete(session.KeyUID)
 		}
+		if ctx.DoerNeedTwoFactorAuth() {
+			ctx.LoginSourceSkipsTwoFactor, err = auth_service.LoginSourceSkipsLocalTwoFactor(ctx, ctx.Doer)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+		}
+		ctx.Data["ShowTwoFactorRequiredMessage"] = ctx.DoerNeedTwoFactorAuth()
 	}
 	return webAuth
 }

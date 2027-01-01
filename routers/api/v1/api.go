@@ -237,7 +237,14 @@ func doerNeedTwoFactorAuth(ctx gocontext.Context, doer *user_model.User) (bool, 
 	if err != nil {
 		return false, err
 	}
-	return !has, nil
+	if has {
+		return false, nil
+	}
+	skip, err := auth.LoginSourceSkipsLocalTwoFactor(ctx, doer)
+	if err != nil {
+		return false, err
+	}
+	return !skip, nil
 }
 
 func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.APIContext) {
