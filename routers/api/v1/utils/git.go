@@ -24,7 +24,7 @@ type RefCommit struct {
 // ResolveRefCommit resolve ref to a commit if it exists.
 // inputRef may be a short branch/tag name, a commit ID, or a fully-qualified
 // git ref (e.g. refs/heads/main, refs/tags/v1.0) for GitHub client compatibility.
-func ResolveRefCommit(ctx reqctx.RequestContext, repo *repo_model.Repository, inputRef string, minCommitIDLen ...int) (_ *RefCommit, err error) {
+func ResolveRefCommit(ctx reqctx.RequestContext, repo *repo_model.Repository, inputRef string) (_ *RefCommit, err error) {
 	refCommit := RefCommit{InputRef: inputRef}
 
 	var testRefBranch, testRefTag git.RefName
@@ -52,7 +52,7 @@ func ResolveRefCommit(ctx reqctx.RequestContext, repo *repo_model.Repository, in
 		}
 	}
 	if refCommit.RefName == "" {
-		if git.IsStringValidObjectID(git.ObjectFormatFromName(repo.ObjectFormatName), inputRef, minCommitIDLen...) {
+		if git.IsStringValidObjectID(git.ObjectFormatFromName(repo.ObjectFormatName), inputRef, 4) { // git doesn't abbreviate to less than 4
 			refCommit.RefName = git.RefNameFromCommit(inputRef)
 		}
 	}
@@ -69,6 +69,9 @@ func ResolveRefCommit(ctx reqctx.RequestContext, repo *repo_model.Repository, in
 		return nil, err
 	}
 	refCommit.CommitID = refCommit.Commit.ID.String()
+	if !refCommit.RefName.IsBranch() && !refCommit.RefName.IsTag() {
+		refCommit.RefName = git.RefNameFromCommit(refCommit.CommitID) // web links don't accept every short commit ID
+	}
 	return &refCommit, nil
 }
 
