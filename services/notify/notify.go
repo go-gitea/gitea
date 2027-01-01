@@ -113,6 +113,15 @@ func DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model
 	}
 }
 
+// IssueChangeLock notifies that an issue was locked or unlocked
+func IssueChangeLock(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.IssueChangeLock(ctx, doer, issue)
+	}
+}
+
 // MergePullRequest notifies merge pull request to notifiers
 func MergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
 	defer recoverPanic()
