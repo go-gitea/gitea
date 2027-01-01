@@ -18,6 +18,7 @@ func TestWechatworkPayload(t *testing.T) {
 		pl, err := wechatworkConvertor{}.Push(pushTestPayloadWithCommitMessage(multiBlock))
 		require.NoError(t, err)
 		assert.Contains(t, pl.Markdown.Content, `<font color="info">`+singleBlock+`</font>`)
+		assert.Contains(t, pl.Markdown.Content, "2 new commits")
 	})
 
 	t.Run("PullRequest", func(t *testing.T) {

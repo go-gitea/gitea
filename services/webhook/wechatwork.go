@@ -14,6 +14,7 @@ import (
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
 )
 
@@ -80,10 +81,8 @@ func (wc wechatworkConvertor) Fork(p *api.ForkPayload) (WechatworkPayload, error
 
 // Push implements PayloadConvertor Push method
 func (wc wechatworkConvertor) Push(p *api.PushPayload) (WechatworkPayload, error) {
-	var (
-		branchName = git.RefName(p.Ref).ShortName()
-		commitDesc string
-	)
+	branchName := git.RefName(p.Ref).ShortName()
+	commitDesc := util.Iif(p.TotalCommits == 1, "1 new commit", fmt.Sprintf("%d new commits", p.TotalCommits))
 
 	title := fmt.Sprintf("# %s:%s <font color=\"warning\">  %s  </font>", p.Repo.FullName, branchName, commitDesc)
 

@@ -16,6 +16,7 @@ import (
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
 )
 
@@ -71,10 +72,8 @@ func (fc feishuConvertor) Fork(p *api.ForkPayload) (FeishuPayload, error) {
 
 // Push implements PayloadConvertor Push method
 func (fc feishuConvertor) Push(p *api.PushPayload) (FeishuPayload, error) {
-	var (
-		branchName = git.RefName(p.Ref).ShortName()
-		commitDesc string
-	)
+	branchName := git.RefName(p.Ref).ShortName()
+	commitDesc := util.Iif(p.TotalCommits == 1, "1 new commit", fmt.Sprintf("%d new commits", p.TotalCommits))
 
 	var text strings.Builder
 	fmt.Fprintf(&text, "[%s:%s] %s\r\n", p.Repo.FullName, branchName, commitDesc)
