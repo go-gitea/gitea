@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -116,5 +117,22 @@ func TestSyncBranchesToDBDefaultBranch(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, headBranch)
 		})
+	}
+}
+
+func TestIsReservedMergeQueueBranchName(t *testing.T) {
+	oldPrefix := setting.Repository.PullRequest.MergeQueueBranchPrefix
+	setting.Repository.PullRequest.MergeQueueBranchPrefix = "gitea-merge-queue/"
+	t.Cleanup(func() { setting.Repository.PullRequest.MergeQueueBranchPrefix = oldPrefix })
+
+	for _, name := range []string{"gitea-merge-queue", "gitea-merge-queue/main/pr-1"} {
+		if !isReservedMergeQueueBranchName(name) {
+			t.Fatalf("expected %q to be reserved", name)
+		}
+	}
+	for _, name := range []string{"main", "feature/gitea-merge-queue", "gitea-merge-queue-2"} {
+		if isReservedMergeQueueBranchName(name) {
+			t.Fatalf("expected %q not to be reserved", name)
+		}
 	}
 }
