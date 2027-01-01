@@ -21,9 +21,6 @@ func transformCodeSuggestion(ctx *markup.RenderContext, fenced *ast.FencedCodeBl
 		return
 	}
 	replacement := string(fenced.Lines().Value(source))
-	if replacement == "\n" { // clearing the prefilled code deletes the lines
-		replacement = ""
-	}
 	ctx.CodeSuggestions = append(ctx.CodeSuggestions, replacement)
 	if ctx.RenderOptions.CodeSuggestion == nil {
 		return

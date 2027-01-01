@@ -33,7 +33,12 @@ func TestValidateSuggestionLinesKeepsFileFormat(t *testing.T) {
 	}{
 		{1, "A\n", "A\r\n"},
 		{2, "B\nB2\n", "B\r\nB2\r\n"},
+		{2, "", ""},
+		{2, "\n", "\r\n"},
+		{2, "\n\n", "\r\n\r\n"},
 		{3, "C\nC2\n", "C\r\nC2"},
+		{3, "\n", "\r\n"},
+		{3, "C\n\n", "C\r\n\r\n"},
 	} {
 		edit, err := validateSuggestionLines([]byte(head), c.line, c.line, c.suggestion)
 		require.NoError(t, err)

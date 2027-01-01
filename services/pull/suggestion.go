@@ -184,11 +184,11 @@ func validateSuggestionLines(head []byte, startLine, endLine int64, suggestion s
 	lines := head[start:end]
 	replacement := []byte(suggestion)
 	if len(replacement) != 0 {
-		replacement = bytes.TrimSuffix(replacement, []byte("\n"))
 		eolSource := head // the last line of a file can have no line ending
 		if head[end-1] == '\n' {
-			replacement = append(replacement, '\n')
 			eolSource = lines
+		} else if suggestion != "\n" && !bytes.HasSuffix(replacement, []byte("\n\n")) { // a final blank line needs its own newline
+			replacement = bytes.TrimSuffix(replacement, []byte("\n"))
 		}
 		if bytes.Contains(eolSource, []byte("\r\n")) {
 			replacement = bytes.ReplaceAll(replacement, []byte("\n"), []byte("\r\n"))
