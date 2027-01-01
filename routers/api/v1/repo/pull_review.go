@@ -5,12 +5,14 @@ package repo
 
 import (
 	"cmp"
+	stdCtx "context"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	audit_model "gitea.dev/models/audit"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
@@ -645,22 +647,19 @@ func CreatePullReview(ctx *context.APIContext) {
 		opts.CommitID = headCommitID
 	}
 
-	// create review comments
-	for _, c := range opts.Comments {
-		if _, err := pull_service.CreateCodeComment(ctx,
-			ctx.Doer,
-			ctx.Repo.GitRepo,
-			pr.Issue,
-			reviewCommentLines(c),
-			c.Body,
-			c.Path,
-			true, // pending review
-			opts.CommitID,
-			nil,
-		); err != nil {
-			ctx.APIErrorAuto(err)
-			return
+	// Only the diff can tell whether a range across both sides is in order.
+	err = db.WithTx(ctx, func(txCtx stdCtx.Context) error {
+		for _, c := range opts.Comments {
+			if _, err := pull_service.CreateCodeComment(txCtx, ctx.Doer, ctx.Repo.GitRepo, pr.Issue,
+				reviewCommentLines(c), c.Body, c.Path, true, opts.CommitID, nil); err != nil {
+				return err
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
 	}
 
 	// create review and associate all pending review comments

@@ -182,9 +182,18 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		}
 		oldHead := headCommit.ID.String()
 		commentWithoutCommit := &issues_model.Comment{Type: issues_model.CommentTypeCode, PosterID: doer.ID, IssueID: issue.ID, TreePath: treePath, Line: 1}
-		require.NoError(t, db.Insert(ctx, commentWithoutCommit))
+		legacy := &issues_model.Comment{
+			Type: issues_model.CommentTypeCode, PosterID: doer.ID, IssueID: issue.ID, TreePath: treePath, Line: 4,
+			CommentMetaData: &issues_model.CommentMetaData{CodeCommitID: oldHead, CodeStartLine: -2},
+		}
+		require.NoError(t, db.Insert(ctx, commentWithoutCommit, legacy))
 		belowLongLine := create("long-line.txt", 1, 1, oldHead)
 		moved, partlyChanged, changed := create(treePath, 5, 17, oldHead), create(treePath, 2, 4, oldHead), create(treePath, 3, 3, oldHead)
+		mixed := create(treePath, 2, -1, "") // the push deletes base 1 before the additions
+		mixedChanged := create(treePath, 3, -3, "")
+		fromLeft, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, issues_model.CodeLines{StartCommitID: lineCommitID.String(), Start: -8, End: 17}, "test", treePath, true, oldHead, nil)
+		require.NoError(t, err)
+		assert.Contains(t, mixed.Patch, "+head 2\n base 1")
 		oldSide := create(treePath, -8, -10, lineCommitID.String())
 		assert.Equal(t, issues_model.CodeLines{CommitID: mergeBase.String(), Start: -13, End: -15}, oldSide.CodeLines())
 
@@ -204,6 +213,16 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		assert.Equal(t, issues_model.CodeLines{CommitID: oldHead, Start: 5, End: 17}, moved.OriginalCodeLines())
 		assert.Nil(t, moved.CommentMetaData.CodeBeforeChange)
 		assert.True(t, changed.Invalidated)
+		assert.Equal(t, issues_model.CodeLines{CommitID: newHead, Start: -2, End: 5}, reload(legacy).CodeLines())
+		mixed = reload(mixed)
+		assert.False(t, mixed.Invalidated)
+		assert.Equal(t, issues_model.CodeLines{StartCommitID: newHead, Start: 3, CommitID: mergeBase.String(), End: -1}, mixed.CodeLines())
+		assert.Equal(t, issues_model.CodeLines{StartCommitID: oldHead, Start: 2, CommitID: mergeBase.String(), End: -1}, mixed.OriginalCodeLines())
+		assert.True(t, reload(mixedChanged).Invalidated)
+		assert.Equal(t, issues_model.CodeLines{StartCommitID: mergeBase.String(), Start: -13, CommitID: newHead, End: 18}, reload(fromLeft).CodeLines())
+		mixedReply, err := pull_service.ReplyToCodeComment(ctx, doer, issue, mixed, "reply", mergeBase.String(), nil)
+		require.NoError(t, err)
+		assert.Equal(t, mixed.CodeLines(), mixedReply.CodeLines())
 		assert.False(t, reload(oldSide).Invalidated)
 		assert.EqualValues(t, 2, reload(belowLongLine).Line)
 

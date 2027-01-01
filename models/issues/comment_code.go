@@ -144,7 +144,7 @@ func (c *Comment) RenderContent(ctx context.Context, repo *repo_model.Repository
 	if c.CommentMetaData != nil && c.CommentMetaData.CodeBeforeChange != nil {
 		lines = *c.CommentMetaData.CodeBeforeChange
 	}
-	if c.Type == CommentTypeCode && (lines.Start < 0) == (lines.End < 0) {
+	if c.Type == CommentTypeCode && !lines.CrossesSides() {
 		rctx.RenderOptions.CodeSuggestion = &markup.CodeSuggestionAnchor{
 			CommitID: lines.CommitID, FilePath: c.TreePath, StartLine: uint64(max(lines.Start, -lines.Start)), EndLine: uint64(max(lines.End, -lines.End)),
 		}

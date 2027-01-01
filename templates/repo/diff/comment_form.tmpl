@@ -4,7 +4,7 @@
 {{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived) -}}
 {{if $canAddComment}}
 	{{$lines := $comment.CodeLines}}
-	{{$canSuggest := and (or $root.IsShowingAllCommits (not $root.PageIsPullFiles)) (gt $lines.Start 0) $lines.CommitID ($root.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
+	{{$canSuggest := and (or $root.IsShowingAllCommits (not $root.PageIsPullFiles)) $lines.CanSuggest $lines.CommitID ($root.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
 	<form class="ui form {{if $replyReviewComment}}tw-hidden comment-form{{end}}" action="{{$root.Issue.Link}}/files/reviews/comments?{{$root.PullFilesQuery}}" method="post"
 		{{if $canSuggest}}data-code-suggestion-source-url="{{$root.Issue.Link}}/files/reviews/suggestion_source?{{QueryBuild "path" $comment.TreePath "start_line" $lines.Start "line" $lines.End "commit_id" $lines.CommitID}}"{{end}}>
 		<input type="hidden" name="origin" value="{{if $root.PageIsPullFiles}}diff{{else}}timeline{{end}}">

@@ -27,7 +27,7 @@ const (
 
 // GetRawDiff dumps diff results of repository in given commit ID to io.Writer.
 func GetRawDiff(ctx context.Context, repo *Repository, commitID string, diffType RawDiffType, writer io.Writer) (retErr error) {
-	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, "", commitID, diffType, nil)
+	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, "", commitID, diffType, nil, nil)
 	if err != nil {
 		return fmt.Errorf("getRepoRawDiffForFileCmd: %w", err)
 	}
@@ -36,10 +36,10 @@ func GetRawDiff(ctx context.Context, repo *Repository, commitID string, diffType
 
 // GetFileDiffCutAroundLine cuts the old or new part of the diff of a file around a specific line number
 func GetFileDiffCutAroundLine(
-	ctx context.Context, repo *Repository, startCommit, endCommit string, paths []string,
+	ctx context.Context, repo *Repository, startCommit, endCommit string, paths []string, whitespace gitcmd.TrustedCmdArgs,
 	line int64, old bool, numbersOfLine int, startLine int64,
 ) (ret string, retErr error) {
-	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, startCommit, endCommit, RawDiffNormal, paths)
+	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, startCommit, endCommit, RawDiffNormal, paths, whitespace)
 	if err != nil {
 		return "", fmt.Errorf("getRepoRawDiffForFileCmd: %w", err)
 	}
@@ -97,10 +97,10 @@ func GetFileDiffHunks(ctx context.Context, repo *Repository, startCommit, endCom
 	return hunks, err
 }
 
-func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit, endCommit string, diffType RawDiffType, files []string) (*gitcmd.Command, error) {
+func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit, endCommit string, diffType RawDiffType, files []string, whitespace gitcmd.TrustedCmdArgs) (*gitcmd.Command, error) {
 	files = util.SliceRemoveAll(files, "")
 	if diffType == RawDiffNormal && startCommit != "" {
-		return fileDiffCommand(repo, startCommit, endCommit, files, nil), nil
+		return fileDiffCommand(repo, startCommit, endCommit, files, whitespace), nil
 	}
 	commit, err := repo.GetCommit(ctx, endCommit)
 	if err != nil {
@@ -111,7 +111,7 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 	switch diffType {
 	case RawDiffNormal:
 		if parent, err := commit.ParentID(0); err == nil {
-			return fileDiffCommand(repo, parent.String(), endCommit, files, nil), nil
+			return fileDiffCommand(repo, parent.String(), endCommit, files, whitespace), nil
 		}
 		cmd.AddArguments("show").AddDynamicArguments(endCommit).AddDashesAndLiteralPaths(files...)
 	case RawDiffPatch:
@@ -183,7 +183,7 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 	// end is the end of the hunk ...
 	// currentLine is the line number on the side of the searched line (differentiated by old)
 	// otherLine is the line number on the opposite side of the searched line (differentiated by old)
-	var begin, end, currentLine, otherLine int64
+	var begin, end, currentLine, otherLine, offset int64
 	var headerLines int
 
 	inHunk := false
@@ -215,10 +215,14 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 			} else {
 				begin, end, otherLine = section.NewStart, section.NewCount, section.OldStart
 			}
-			if begin <= line && line < begin+end {
+			if begin > line {
+				break
+			}
+			if line < begin+end {
 				hunk = append(hunk, lof)
 				currentLine = begin
-				continue
+			} else {
+				offset += section.NewCount - section.OldCount
 			}
 		} else if len(hunk) > headerLines {
 			hunk = append(hunk, lof)
@@ -248,7 +252,13 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 		return "", fmt.Errorf("CutDiffAroundLine: scan: %w", err)
 	}
 
-	// No hunk found
+	if currentLine == 0 { // expanded context between hunks
+		otherLine = line + 1 + util.Iif(old, offset, -offset)
+	}
+	// otherLine is the next line on the opposite side.
+	if startLine != 0 && (old && startLine >= otherLine || !old && -startLine >= otherLine) {
+		return "", util.ErrorWrap(util.ErrUnprocessableContent, "invalid code comment range")
+	}
 	if currentLine == 0 {
 		return "", nil
 	}

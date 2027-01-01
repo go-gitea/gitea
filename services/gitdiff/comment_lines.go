@@ -49,25 +49,32 @@ func FollowCodeLinesInDiff(ctx context.Context, gitRepo *git.Repository, comment
 
 	lines = comment.CodeLines()
 	commitID, hunks, err := hunksFor(lines.End, lines.CommitID)
+	var startHunks []git.FileDiffHunk
+	if err == nil && lines.StartCommitID != "" && before != "" && after != "" {
+		lines.StartCommitID, startHunks, err = hunksFor(lines.Start, lines.StartCommitID)
+	}
 	if git.IsErrNotExist(err) || gitcmd.IsStderr(err, gitcmd.StderrBadObject) {
 		return issues_model.CodeLines{}, false, nil
 	} else if err != nil {
 		return issues_model.CodeLines{}, false, err
 	}
 	sign := util.Iif[int64](lines.End < 0, -1, 1)
-	startLine, endLine, intact := followCodeRange(hunks, sign*lines.Start, sign*lines.End)
-	return issues_model.CodeLines{CommitID: commitID, Start: sign * startLine, End: sign * endLine}, intact, nil
+	start, end, intact := followCodeRange(hunks, startHunks, sign*lines.Start, sign*lines.End)
+	lines.Start, lines.End, lines.CommitID = sign*start, sign*end, commitID
+	return lines, intact, nil
 }
 
-func followCodeRange(hunks []git.FileDiffHunk, oldStartLine, oldEndLine int64) (startLine, endLine int64, intact bool) {
-	startLine, endLine = oldStartLine, followCodeLine(hunks, oldEndLine)
-	if oldStartLine > 0 { // the start of a range across both sides refers to the merge base
+func followCodeRange(hunks, startHunks []git.FileDiffHunk, oldStartLine, oldEndLine int64) (startLine, endLine int64, intact bool) {
+	endLine = followCodeLine(hunks, oldEndLine)
+	if oldStartLine < 0 { // the start belongs to the other commit
+		startLine = -followCodeLine(startHunks, -oldStartLine)
+	} else {
 		startLine = followCodeLine(hunks, oldStartLine)
 	}
 	if startLine == 0 || endLine == 0 {
 		return 0, 0, false
 	}
-	return startLine, endLine, !slices.ContainsFunc(hunks, func(hunk git.FileDiffHunk) bool {
+	return startLine, endLine, oldStartLine < 0 || !slices.ContainsFunc(hunks, func(hunk git.FileDiffHunk) bool {
 		return hunk.OldStart <= oldEndLine && hunk.OldStart+hunk.OldCount > oldStartLine
 	})
 }

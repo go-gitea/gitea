@@ -521,7 +521,7 @@ func TestFollowCodeRange(t *testing.T) {
 		{5, 6, 0, 0, false},
 		{8, 10, 0, 0, false},
 	} {
-		start, end, intact := followCodeRange(hunks, c.start, c.end)
+		start, end, intact := followCodeRange(hunks, nil, c.start, c.end)
 		assert.Equal(t, []any{c.newStart, c.newEnd, c.intact}, []any{start, end, intact}, "range %d to %d", c.start, c.end)
 	}
 }
@@ -585,8 +585,8 @@ func TestGeneratePatchForUnchangedLineFromReader(t *testing.T) {
 		wantErr      bool
 	}{
 		{
-			name:         "single line with context",
-			content:      "line1\nline2\nline3\nline4\nline5\n",
+			name:         "context after a long line",
+			content:      strings.Repeat("a", 70*1024) + "\nline2\nline3\nline4\nline5\n",
 			treePath:     "test.txt",
 			line:         3,
 			contextLines: 1,
@@ -668,6 +668,13 @@ func TestGeneratePatchForUnchangedLineFromReader(t *testing.T) {
 `,
 		},
 		{
+			name:         "past end of file",
+			content:      "line1\n",
+			line:         2,
+			contextLines: 1,
+			wantErr:      true,
+		},
+		{
 			name:         "empty file",
 			content:      "",
 			treePath:     "empty.txt",
@@ -723,16 +730,19 @@ func TestCalculateHiddenCommentIDsForLine(t *testing.T) {
 			expected: nil,
 		},
 		{
-			name: "negative line numbers (left side)",
+			name: "both sides with different line numbers",
 			sectionInfo: &DiffLineSectionInfo{
+				LastLeftIdx:  20,
+				LeftIdx:      30,
 				LastRightIdx: 10,
 				RightIdx:     20,
 			},
 			lineComments: map[int64]issues_model.CommentList{
-				-15: {{ID: 100}}, // Left-side comment, should NOT be counted
-				15:  {{ID: 101}}, // Right-side comment, should be counted
+				-15: {{ID: 100}},
+				15:  {{ID: 101}},
+				-25: {{ID: 102}},
 			},
-			expected: []int64{101}, // Only right-side comment
+			expected: []int64{101, 102},
 		},
 		{
 			name: "boundary conditions - normal expansion (both boundaries exclusive)",

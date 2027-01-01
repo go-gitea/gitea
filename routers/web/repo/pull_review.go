@@ -49,7 +49,7 @@ type pullFilesView struct {
 }
 
 func preparePullFilesView(ctx *context.Context, beforeCommitID, afterCommitID string, isAllCommits bool) pullFilesView {
-	query := templates.QueryBuild("before_commit_id", beforeCommitID, "after_commit_id", afterCommitID, "all_commits", isAllCommits)
+	query := templates.QueryBuild("before_commit_id", beforeCommitID, "after_commit_id", afterCommitID, "all_commits", isAllCommits, "whitespace", GetWhitespaceBehavior(ctx))
 	ctx.Data["PageIsPullFiles"] = afterCommitID != ""
 	ctx.Data["BeforeCommitID"] = beforeCommitID
 	ctx.Data["AfterCommitID"] = afterCommitID
@@ -59,6 +59,7 @@ func preparePullFilesView(ctx *context.Context, beforeCommitID, afterCommitID st
 }
 
 func restorePullFilesView(ctx *context.Context) pullFilesView {
+	ctx.Data["WhitespaceBehavior"] = ctx.FormString("whitespace")
 	return preparePullFilesView(ctx, ctx.FormString("before_commit_id"), ctx.FormString("after_commit_id"), ctx.FormBool("all_commits"))
 }
 
@@ -80,9 +81,6 @@ func RenderNewCodeCommentForm(ctx *context.Context) {
 	ctx.Data["CurrentReview"] = currentReview
 	view := restorePullFilesView(ctx)
 	startLine, line := ctx.FormInt64("start_line"), ctx.FormInt64("line")
-	if startLine < 0 && line > 0 && view.IsCommitView {
-		startLine = line // ranges across both sides start in the merge base, not in the displayed commit
-	}
 	ctx.Data["NewReviewComment"] = &issues_model.Comment{
 		TreePath: ctx.FormString("path"),
 		Line:     line,
@@ -156,8 +154,11 @@ func createCodeCommentFromForm(ctx *context.Context, issue *issues_model.Issue, 
 		return pull_service.ReplyToCodeComment(ctx, ctx.Doer, issue, parent, form.Content, form.CodeCommitID, attachments)
 	}
 	lines := issues_model.CodeLines{CommitID: form.CodeCommitID, Start: form.StartLine, End: form.Line}
+	if lines.Start < 0 && lines.End > 0 {
+		lines.StartCommitID = ctx.FormString("before_commit_id")
+	}
 	return pull_service.CreateCodeComment(ctx, ctx.Doer, ctx.Repo.GitRepo, issue, lines, form.Content, form.TreePath,
-		!form.SingleReview, ctx.FormString("after_commit_id"), attachments)
+		!form.SingleReview, ctx.FormString("after_commit_id"), attachments, ctx.FormString("whitespace"))
 }
 
 // UpdateResolveConversation add or remove an Conversation resolved mark

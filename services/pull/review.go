@@ -64,12 +64,8 @@ func checkInvalidation(ctx context.Context, c *issues_model.Comment, repo *repo_
 }
 
 func syncCodeComment(ctx context.Context, gitRepo *git.Repository, mergeBase string, comment *issues_model.Comment, headCommitID string) error {
-	commitID := util.Iif(comment.Line < 0, mergeBase, headCommitID)
-	if comment.CodeCommitID() == commitID {
-		return nil
-	}
 	lines, intact, err := gitdiff.FollowCodeLinesInDiff(ctx, gitRepo, comment, mergeBase, headCommitID)
-	if err != nil {
+	if err != nil || lines == comment.CodeLines() {
 		return err
 	}
 	comment.MoveCodeLines(lines, intact)
@@ -170,7 +166,7 @@ func ReplyToCodeComment(ctx context.Context, doer *user_model.User, issue *issue
 
 // CreateCodeComment starts a conversation on a code line in the current pending review, creating it if necessary.
 // When pendingReview=false the review gets submitted.
-func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, issue *issues_model.Issue, lines issues_model.CodeLines, content, treePath string, pendingReview bool, latestCommitID string, attachments []string) (_ *issues_model.Comment, err error) {
+func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, issue *issues_model.Issue, lines issues_model.CodeLines, content, treePath string, pendingReview bool, latestCommitID string, attachments []string, whitespace ...string) (_ *issues_model.Comment, err error) {
 	if latestCommitID != "" {
 		fullCommitID, err := gitRepo.ConvertToGitID(ctx, latestCommitID)
 		if err != nil {
@@ -208,7 +204,7 @@ func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.
 			return nil, err
 		}
 		// add the code comment to the pending review
-		return createCodeComment(ctx, &opts, curReview, latestCommitID)
+		return createCodeComment(ctx, &opts, curReview, latestCommitID, util.OptionalArg(whitespace))
 	})
 	if err != nil {
 		return nil, err
@@ -242,7 +238,7 @@ func checkReviewerNotBlocked(ctx context.Context, doer *user_model.User, issue *
 	return util.ErrorWrapTranslatable(user_model.ErrBlockedUser, "repo.issues.comment.blocked_user")
 }
 
-func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOptions, review *issues_model.Review, latestCommitID string) (*issues_model.Comment, error) {
+func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOptions, review *issues_model.Review, latestCommitID, whitespace string) (*issues_model.Comment, error) {
 	opts.ReviewID = review.ID
 	line, treePath, issue := opts.CodeLines.End, opts.TreePath, opts.Issue
 	if err := issue.LoadPullRequest(ctx); err != nil {
@@ -288,13 +284,15 @@ func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOpti
 		}
 		return fallback
 	}
-	beforeCommitID, afterCommitID := pr.MergeBase, displayedCommit(latestCommitID, headCommitID)
+	leftCommitID := util.Iif(line < 0, opts.CodeLines.CommitID, opts.CodeLines.StartCommitID)
+	beforeCommitID := displayedCommit(leftCommitID, pr.MergeBase)
+	afterCommitID := displayedCommit(latestCommitID, headCommitID)
 	opts.CommitSHA = cmp.Or(opts.CommitSHA, afterCommitID)
-	if line < 0 {
-		beforeCommitID = displayedCommit(opts.CodeLines.CommitID, pr.MergeBase)
-	}
 	opts.CodeLines.CommitID = util.Iif(line < 0, beforeCommitID, afterCommitID)
-	opts.Patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, beforeCommitID, afterCommitID, treePath, opts.CodeLines)
+	if opts.CodeLines.CrossesSides() {
+		opts.CodeLines.StartCommitID = util.Iif(line < 0, afterCommitID, beforeCommitID)
+	}
+	opts.Patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, beforeCommitID, afterCommitID, treePath, opts.CodeLines, whitespace)
 	if err != nil {
 		return nil, err
 	}
