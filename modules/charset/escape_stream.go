@@ -23,12 +23,12 @@ type htmlEscaper struct {
 
 	inTagMath bool // MathML operators like U+2212 are intended and wrapping them breaks the math layout
 
-	detectResults []detectResult
-	written       int // content before this offset has been written to out
-	out           strings.Builder
-}
+	detectResults *[]detectResult
+	detectWindow  int // bounds the detection results of long text parts, it should not make "position uint16" overflow.
 
-const detectWindowRunes = 4096 // bounds the detection results of long text parts
+	written int // content before this offset has been written to out
+	out     strings.Builder
+}
 
 func (e *htmlEscaper) escape(content string) string {
 	for pos := 0; pos < len(content); {
@@ -66,22 +66,23 @@ func (e *htmlEscaper) escapeText(content string, start, end int) {
 		results := e.detectRunes(content[start:end])
 		e.analyzeDetectResults(results)
 		lastResult := results[len(results)-1]
-		isLastWindow := start+lastResult.position+lastResult.runeSize == end
+		isLastWindow := start+int(lastResult.position)+int(lastResult.runeSize) == end
 		emitEnd := len(results)
 		if !isLastWindow {
 			emitEnd -= longSentenceDetectionLimit
 		}
 		for _, res := range results[skip:emitEnd] {
 			if res.needEscape {
-				e.out.WriteString(content[e.written : start+res.position])
+				pos := start + int(res.position)
+				e.out.WriteString(content[e.written:pos])
 				e.writeEscapedRune(res)
-				e.written = start + res.position + res.runeSize
+				e.written = pos + int(res.runeSize)
 			}
 		}
 		if isLastWindow {
 			return
 		}
-		start += results[emitEnd-longSentenceDetectionLimit].position
+		start += int(results[emitEnd-longSentenceDetectionLimit].position)
 	}
 }
 
@@ -209,17 +210,18 @@ func (e *htmlEscaper) writeControlRune(r rune) {
 	)
 }
 
+// detectResult stores the analyzing result of each rune in the input string, make it as compact as possible to reduce memory usage
 type detectResult struct {
 	runeChar   rune
-	runeType   int
-	runeSize   int
-	position   int
 	confusable rune
+	runeType   uint8
+	runeSize   uint8
 	needEscape bool
+	position   uint16
 }
 
 const (
-	runeTypeBasic int = iota
+	runeTypeBasic uint8 = iota
 	runeTypeBroken
 	runeTypeNonASCII
 	runeTypeAmbiguous
@@ -228,12 +230,12 @@ const (
 )
 
 func (e *htmlEscaper) detectRunes(data string) []detectResult {
-	results := slices.Grow(e.detectResults[:0], min(len(data), detectWindowRunes))
+	results := slices.Grow((*e.detectResults)[:0], min(len(data), e.detectWindow))
 	invisibleRangeTable := globalVars().invisibleRangeTable
 	safeBytes := asciiSafeBytes()
-	for pos := 0; pos < len(data) && len(results) < detectWindowRunes; {
+	for pos := 0; pos < len(data) && len(results) < e.detectWindow; {
 		r, runeSize := utf8.DecodeRuneInString(data[pos:])
-		res := detectResult{runeChar: r, runeSize: runeSize, position: pos}
+		res := detectResult{runeChar: r, runeSize: uint8(runeSize), position: uint16(pos)}
 		pos += runeSize
 
 		switch {
@@ -260,6 +262,6 @@ func (e *htmlEscaper) detectRunes(data string) []detectResult {
 		}
 		results = append(results, res)
 	}
-	e.detectResults = results
+	*e.detectResults = results
 	return results
 }
