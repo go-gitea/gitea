@@ -66,6 +66,8 @@ type Metadata struct {
 	RequireDev  map[string]string `json:"require-dev,omitempty"`
 	Suggest     map[string]string `json:"suggest,omitempty"`
 	Provide     map[string]string `json:"provide,omitempty"`
+	Conflict    map[string]string `json:"conflict,omitempty"`
+	Replace     map[string]string `json:"replace,omitempty"`
 }
 
 // Licenses represents the licenses of a Composer package
