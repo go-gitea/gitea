@@ -306,6 +306,7 @@ func TestGiteaDownloadRepo(t *testing.T) {
 			CreatedAt:    time.Date(2020, 9, 1, 17, 6, 47, 0, time.UTC),
 			State:        base.ReviewStateChangesRequested,
 			Dismissed:    true,
+			Stale:        true,
 			Content:      "I think this needs some changes",
 		},
 		{

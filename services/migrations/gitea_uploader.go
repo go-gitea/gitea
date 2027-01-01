@@ -863,6 +863,8 @@ func (g *GiteaLocalUploader) CreateReviews(ctx context.Context, reviews ...*base
 			Type:        convertReviewState(review.State),
 			IssueID:     issue.ID,
 			Content:     review.Content,
+			CommitID:    review.CommitID,
+			Stale:       review.Stale,
 			Official:    review.Official,
 			Dismissed:   review.Dismissed,
 			CreatedUnix: timeutil.TimeStamp(review.CreatedAt.Unix()),
