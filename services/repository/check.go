@@ -69,8 +69,8 @@ func maintainRepository(ctx context.Context, repo *repo_model.Repository, eager 
 	if ctx.Err() != nil {
 		return db.ErrCancelledf("before maintenance of %s", repo.FullName())
 	}
-	maintainGitRepository(ctx, repo.WikiStorageRepo(), eager)
-	if maintainGitRepository(ctx, repo, eager) {
+	maintainGitRepository(ctx, repo, true, eager)
+	if maintainGitRepository(ctx, repo, false, eager) {
 		if err := repo_module.UpdateRepoSize(ctx, repo); err != nil {
 			reportMaintenanceFailure("Failed to update the size of %s: %v", repo.LogString(), err)
 		}
@@ -78,14 +78,20 @@ func maintainRepository(ctx context.Context, repo *repo_model.Repository, eager 
 	return nil
 }
 
-func maintainGitRepository(ctx context.Context, gitRepo git.RepositoryFacade, eager bool) (changed bool) {
+func maintainGitRepository(ctx context.Context, repo *repo_model.Repository, isWiki, eager bool) (changed bool) {
+	var gitRepo git.RepositoryFacade = repo
+	if isWiki {
+		gitRepo = repo.WikiStorageRepo()
+	}
 	if exist, err := git.IsRepositoryExist(ctx, gitRepo); !exist {
 		if err != nil {
 			log.Error("Failed to check %s: %v", gitRepo.LogString(), err)
 		}
 		return false
 	}
-	changed, err := git.MaintainRepository(ctx, gitRepo, eager)
+	changed, err := git.MaintainRepository(ctx, gitRepo, eager, func(repack func() error) error {
+		return repackWithBackoff(ctx, repo.ID, isWiki, repack)
+	})
 	if ctx.Err() != nil {
 		return false
 	}
@@ -93,6 +99,17 @@ func maintainGitRepository(ctx context.Context, gitRepo git.RepositoryFacade, ea
 		reportMaintenanceFailure("Failed to maintain %s: %v", gitRepo.LogString(), err)
 	}
 	return changed
+}
+
+// repackWithBackoff records the attempt before running it, because running out of memory may kill Gitea as well.
+func repackWithBackoff(ctx context.Context, repoID int64, isWiki bool, repack func() error) error {
+	if started, err := repo_model.StartRepackAttempt(ctx, repoID, isWiki); err != nil || !started {
+		return err
+	}
+	if err := repack(); err != nil {
+		return err
+	}
+	return repo_model.DeleteRepackAttempt(ctx, repoID, isWiki)
 }
 
 func reportMaintenanceFailure(format string, args ...any) {

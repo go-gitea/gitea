@@ -78,8 +78,9 @@ func TestMaintainRepository(t *testing.T) {
 		}
 		require.NoError(t, ForceFastImport(t.Context(), repo, commits))
 	}
+	runRepack := func(repack func() error) error { return repack() }
 	maintain := func(eager bool) maintenanceStats {
-		changed, err := MaintainRepository(t.Context(), repo, eager)
+		changed, err := MaintainRepository(t.Context(), repo, eager, runRepack)
 		require.NoError(t, err)
 		assert.True(t, changed)
 		stats, _, err := scanRepository(repoPath)
@@ -92,7 +93,7 @@ func TestMaintainRepository(t *testing.T) {
 	timestampPath := filepath.Join(repoPath, fullRepackTimestampFile)
 	cancelledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := MaintainRepository(cancelledCtx, repo, true)
+	_, err := MaintainRepository(cancelledCtx, repo, true, runRepack)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.NoFileExists(t, timestampPath)
 
@@ -104,19 +105,7 @@ func TestMaintainRepository(t *testing.T) {
 
 	importPack("c", 1)
 	importPack("d", 1)
-	require.NoError(t, gitcmd.NewCommand("config", "pack.window", "invalid").WithDir(repoPath).Run(t.Context()))
-	_, err = MaintainRepository(t.Context(), repo, false)
-	require.ErrorContains(t, err, "pack.window")
-	require.NoError(t, gitcmd.NewCommand("config", "--unset", "pack.window").WithDir(repoPath).Run(t.Context()))
-	changed, err := MaintainRepository(t.Context(), repo, false)
-	require.NoError(t, err)
-	assert.False(t, changed) // the failed repack is not retried yet
-
-	failedTimestampPath := filepath.Join(repoPath, failedRepackTimestampFile)
-	failedTime := time.Now().Add(-failedRepackRetryPeriod - time.Hour)
-	require.NoError(t, os.Chtimes(failedTimestampPath, failedTime, failedTime))
 	stats = maintain(false)
-	assert.NoFileExists(t, failedTimestampPath)
 	assert.Zero(t, stats.untrackedPacks)
 	assert.FileExists(t, filepath.Join(repoPath, "objects/info/commit-graphs/commit-graph-chain"))
 

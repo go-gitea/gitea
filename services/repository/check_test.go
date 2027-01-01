@@ -5,18 +5,22 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	system_model "gitea.dev/models/system"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/builder"
 )
 
 func TestMaintainRepository(t *testing.T) {
@@ -37,7 +41,7 @@ func TestMaintainRepository(t *testing.T) {
 
 	cancelledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
-	assert.False(t, maintainGitRepository(cancelledCtx, repo, false))
+	assert.False(t, maintainGitRepository(cancelledCtx, repo, false, false))
 	unittest.AssertNotExistsBean(t, notice, failed)
 
 	require.NoError(t, maintainRepository(t.Context(), repo, false))
@@ -45,4 +49,32 @@ func TestMaintainRepository(t *testing.T) {
 		assert.NoFileExists(t, lock)
 	}
 	unittest.AssertExistsAndLoadBean(t, notice, failed)
+}
+
+func TestRepackWithBackoff(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	errRepack := errors.New("repack failed")
+	runs := 0
+	repack := func(isWiki bool, result error) error {
+		return repackWithBackoff(t.Context(), 1, isWiki, func() error {
+			runs++
+			unittest.AssertCountByCond(t, "repo_repack_attempt", builder.Eq{"repo_id": 1, "is_wiki": isWiki}, 1) // recorded before running
+			return result
+		})
+	}
+
+	require.ErrorIs(t, repack(false, errRepack), errRepack)
+	require.NoError(t, repack(false, nil))
+	assert.Equal(t, 1, runs) // not retried yet
+
+	require.NoError(t, repack(true, nil)) // the wiki is independent
+	assert.Equal(t, 2, runs)
+	unittest.AssertCountByCond(t, "repo_repack_attempt", builder.Eq{"repo_id": 1}, 1)
+
+	_, err := db.GetEngine(t.Context()).Where("repo_id = ?", 1).NoAutoTime().Cols("created_unix").
+		Update(&repo_model.RepoRepackAttempt{CreatedUnix: timeutil.TimeStampNow().AddDuration(-25 * time.Hour)})
+	require.NoError(t, err)
+	require.NoError(t, repack(false, nil))
+	assert.Equal(t, 3, runs)
+	unittest.AssertCountByCond(t, "repo_repack_attempt", builder.Eq{"repo_id": 1}, 0)
 }

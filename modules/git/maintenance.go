@@ -31,13 +31,11 @@ const (
 	fullRepackPeriod = 5 * 24 * time.Hour
 	looseObjectLimit = 1024
 
-	failedRepackRetryPeriod = 24 * time.Hour
-
-	fullRepackTimestampFile   = ".gitea-full-repack-timestamp"
-	failedRepackTimestampFile = ".gitea-failed-repack-timestamp"
+	fullRepackTimestampFile = ".gitea-full-repack-timestamp"
 )
 
-func MaintainRepository(ctx context.Context, repo RepositoryFacade, eager bool) (changed bool, _ error) {
+// MaintainRepository calls guardRepack when a geometric repack is needed, it decides whether to run it.
+func MaintainRepository(ctx context.Context, repo RepositoryFacade, eager bool, guardRepack func(repack func() error) error) (changed bool, _ error) {
 	repoPath := gitrepo.RepoLocalPath(repo)
 	stats, changed, err := scanRepository(repoPath)
 	if err = errors.Join(err, ctx.Err()); err != nil {
@@ -56,12 +54,12 @@ func MaintainRepository(ctx context.Context, repo RepositoryFacade, eager bool) 
 		return true, errors.Join(timestampErr, run(gitcmd.NewCommand("gc").AddArguments(gitcmd.ToTrustedCmdArgs(setting.Git.GCArgs)...)))
 	}
 	if stats.needsGeometricRepack() {
-		failedTimestampPath := filepath.Join(repoPath, failedRepackTimestampFile)
-		timestampErr := os.WriteFile(failedTimestampPath, nil, 0o644) // before the repack runs, running out of memory may kill Gitea as well
-		if err = run(gitcmd.NewCommand("repack", "-d", "-l", "--geometric=2", "--write-midx", "--no-write-bitmap-index")); err == nil {
-			err = errors.Join(os.Remove(failedTimestampPath), run(gitcmd.NewCommand("commit-graph", "write", "--reachable", "--split")))
-		}
-		err = errors.Join(timestampErr, err)
+		err = guardRepack(func() error {
+			if err := run(gitcmd.NewCommand("repack", "-d", "-l", "--geometric=2", "--write-midx", "--no-write-bitmap-index")); err != nil {
+				return err
+			}
+			return run(gitcmd.NewCommand("commit-graph", "write", "--reachable", "--split"))
+		})
 	}
 	if stats.needsRefPacking() {
 		err = errors.Join(err, run(gitcmd.NewCommand("pack-refs", "--all")))
@@ -74,7 +72,6 @@ type maintenanceStats struct {
 	untrackedPacks   int // packs added since the last geometric repack wrote the multi-pack-index
 	packsSize        int64
 	lastFullRepack   time.Time
-	lastFailedRepack time.Time // of the geometric repack
 	looseObjects     int
 	looseRefs        int
 	packedRefsSize   int64
@@ -118,9 +115,6 @@ func scanRepository(repoPath string) (stats maintenanceStats, removed bool, _ er
 	})
 	if info, err := os.Lstat(filepath.Join(repoPath, fullRepackTimestampFile)); !failed(err) {
 		stats.lastFullRepack = info.ModTime()
-	}
-	if info, err := os.Lstat(filepath.Join(repoPath, failedRepackTimestampFile)); !failed(err) {
-		stats.lastFailedRepack = info.ModTime()
 	}
 
 	objectsPath := filepath.Join(repoPath, "objects")
@@ -219,8 +213,7 @@ func (stats maintenanceStats) needsFullRepack() bool {
 }
 
 func (stats maintenanceStats) needsGeometricRepack() bool {
-	needed := stats.looseObjects > looseObjectLimit || float64(stats.untrackedPacks) > max(2, math.Log(float64(stats.packsSize)/1024/1024)/math.Log(1.8))
-	return needed && time.Since(stats.lastFailedRepack) > failedRepackRetryPeriod
+	return stats.looseObjects > looseObjectLimit || float64(stats.untrackedPacks) > max(2, math.Log(float64(stats.packsSize)/1024/1024)/math.Log(1.8))
 }
 
 func (stats maintenanceStats) needsRefPacking() bool {
