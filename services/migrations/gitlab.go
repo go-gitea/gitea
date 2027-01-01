@@ -654,11 +654,6 @@ func (g *GitlabDownloader) GetPullRequests(ctx context.Context, page, perPage in
 			mergeCommitSHA = pr.SquashCommitSHA
 		}
 
-		var locked bool
-		if pr.State == "locked" {
-			locked = true
-		}
-
 		var milestone string
 		if pr.Milestone != nil {
 			milestone = pr.Milestone.Title
@@ -693,12 +688,13 @@ func (g *GitlabDownloader) GetPullRequests(ctx context.Context, page, perPage in
 			Milestone:      milestone,
 			State:          pr.State,
 			Created:        *pr.CreatedAt,
+			Updated:        *pr.UpdatedAt,
 			Closed:         closeTime,
 			Labels:         labels,
 			Merged:         merged,
 			MergeCommitSHA: mergeCommitSHA,
 			MergedTime:     mergeTime,
-			IsLocked:       locked,
+			IsLocked:       pr.DiscussionLocked,
 			Reactions:      g.awardsToReactions(reactions),
 			Head: base.PullRequestBranch{
 				Ref:       pr.SourceBranch,

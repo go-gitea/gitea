@@ -268,6 +268,7 @@ func TestGitlabDownloadRepo(t *testing.T) {
 			PosterName: "patdyn",
 			State:      "closed",
 			Created:    time.Date(2025, 11, 25, 9, 21, 42, 628000000, time.UTC),
+			Updated:    time.Date(2025, 11, 25, 13, 46, 43, 471000000, time.UTC),
 			Labels:     []*base.Label{},
 			Reactions:  []*base.Reaction{},
 			PatchURL:   mockServer.URL + "/gitea/test_repo/-/merge_requests/4.patch",
@@ -300,6 +301,7 @@ func TestGitlabDownloadRepo(t *testing.T) {
 			PosterName: "oliverpool",
 			State:      "closed",
 			Created:    time.Date(2024, 9, 3, 7, 52, 8, 78000000, time.UTC),
+			Updated:    time.Date(2024, 9, 3, 8, 9, 34, 155000000, time.UTC),
 			Labels:     []*base.Label{},
 			Reactions: []*base.Reaction{{
 				UserID:   2005797,
