@@ -901,8 +901,11 @@ func preparePullReviewType(ctx *context.APIContext, pr *issues_model.PullRequest
 
 	case api.ReviewStateComment:
 		return issues_model.ReviewTypeComment
-	default:
+	case api.ReviewStatePending, "":
 		return issues_model.ReviewTypePending
+	default:
+		ctx.APIError(http.StatusUnprocessableEntity, "review event must be one of APPROVED, PENDING, COMMENT, REQUEST_CHANGES")
+		return issues_model.ReviewTypeUnknown
 	}
 }
 

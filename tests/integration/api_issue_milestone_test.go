@@ -51,6 +51,12 @@ func TestAPIIssuesMilestone(t *testing.T) {
 	apiMilestone2 := DecodeJSON(t, resp, &structs.Milestone{})
 	assert.EqualValues(t, "closed", apiMilestone2.State)
 
+	req = NewRequestWithJSON(t, "PATCH", urlStr, map[string]any{"state": "Closed"}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
+	req = NewRequestWithJSON(t, "PATCH", urlStr, map[string]any{"state": ""}).AddTokenAuth(token)
+	resp = MakeRequest(t, req, http.StatusOK)
+	assert.Equal(t, structs.StateClosed, DecodeJSON(t, resp, &structs.Milestone{}).State)
+
 	for _, dueOn := range []any{"", nil} {
 		req = NewRequestWithJSON(t, "PATCH", urlStr, map[string]any{"due_on": dueOn}).AddTokenAuth(token)
 		resp = MakeRequest(t, req, http.StatusOK)

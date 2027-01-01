@@ -45,7 +45,7 @@ type CreateMilestoneOption struct {
 	Deadline optional.Option[*string] `json:"due_on,omitzero"`
 	// enum: ["open","closed"]
 	// State indicates the initial state of the milestone
-	State string `json:"state"`
+	State string `json:"state" binding:"In(open,closed)"`
 }
 
 // EditMilestoneOption options for editing a milestone
@@ -56,7 +56,7 @@ type EditMilestoneOption struct {
 	Description *string `json:"description"`
 	// State indicates the updated state of the milestone
 	// enum: ["open","closed"]
-	State *string `json:"state"`
+	State *string `json:"state" binding:"In(open,closed)"`
 	// Deadline is the due date for the milestone, use null or empty string to remove the deadline
 	// swagger:strfmt date-time
 	Deadline optional.Option[*string] `json:"due_on,omitzero"`

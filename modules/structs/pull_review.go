@@ -106,6 +106,7 @@ type PullReviewComment struct {
 
 // CreatePullReviewOptions are options to create a pull request review
 type CreatePullReviewOptions struct {
+	// REQUEST_REVIEW is only a review state and is not accepted here
 	Event    ReviewStateType           `json:"event"`
 	Body     string                    `json:"body"`
 	CommitID string                    `json:"commit_id"`
@@ -139,6 +140,7 @@ type CreatePullReviewCommentReplyOptions struct {
 
 // SubmitPullReviewOptions are options to submit a pending pull request review
 type SubmitPullReviewOptions struct {
+	// REQUEST_REVIEW is only a review state and is not accepted here
 	Event ReviewStateType `json:"event"`
 	Body  string          `json:"body"`
 }

@@ -223,7 +223,7 @@ func EditMilestone(ctx *context.APIContext) {
 	}
 
 	oldIsClosed := milestone.IsClosed
-	if form.State != nil {
+	if form.State != nil && *form.State != "" {
 		milestone.IsClosed = *form.State == string(api.StateClosed)
 	}
 
