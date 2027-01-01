@@ -79,7 +79,7 @@ func runHTTPRedirector() {
 	_, _, finished := process.GetManager().AddTypedContext(graceful.GetManager().HammerContext(), "Web: HTTP Redirector", process.SystemProcessType, true)
 	defer finished()
 
-	source := fmt.Sprintf("%s:%s", setting.HTTPAddr, setting.PortToRedirect)
+	source := net.JoinHostPort(setting.HTTPAddr, setting.PortToRedirect)
 	dest := strings.TrimSuffix(setting.AppURL, "/")
 	log.Info("Redirecting: %s to %s", source, dest)
 
@@ -302,13 +302,8 @@ func setPort(port string) error {
 	case setting.FCGI:
 	case setting.FCGIUnix:
 	default:
-		defaultLocalURL := string(setting.Protocol) + "://"
-		if setting.HTTPAddr == "0.0.0.0" {
-			defaultLocalURL += "localhost"
-		} else {
-			defaultLocalURL += setting.HTTPAddr
-		}
-		defaultLocalURL += ":" + setting.HTTPPort + "/"
+		localHost := util.Iif(setting.HTTPAddr == "0.0.0.0", "localhost", setting.HTTPAddr)
+		defaultLocalURL := string(setting.Protocol) + "://" + net.JoinHostPort(localHost, setting.HTTPPort) + "/"
 
 		// Save LOCAL_ROOT_URL if port changed
 		rootCfg := setting.CfgProvider
