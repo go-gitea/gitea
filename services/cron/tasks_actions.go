@@ -17,6 +17,7 @@ func initActionsTasks() {
 	}
 	registerStopZombieTasks()
 	registerStopEndlessTasks()
+	registerRecoverStalledPendingJobs()
 	registerCancelAbandonedJobs()
 	registerScheduleTasks()
 	registerActionsCleanup()
@@ -50,6 +51,15 @@ func registerCancelAbandonedJobs() {
 		Schedule:   "@every 6h",
 	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 		return actions_service.CancelAbandonedJobs(ctx)
+	})
+}
+
+func registerRecoverStalledPendingJobs() {
+	RegisterTaskFatal("recover_stalled_pending_jobs", &BaseConfig{
+		Enabled:  true,
+		Schedule: "@every 5m",
+	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+		return actions_service.RecoverStalledPendingJobs(ctx)
 	})
 }
 
