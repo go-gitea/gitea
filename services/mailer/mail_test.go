@@ -189,6 +189,29 @@ func TestMailParticipantsOnMentionCustomWatch(t *testing.T) {
 	assert.NotContains(t, recipients, allWatcher.Email)
 }
 
+func TestMailsSkipRepoIgnorers(t *testing.T) {
+	doer, repo, _, _ := prepareMailerTest(t)
+	var recipients []string
+	defer test.MockVariableValue(&SendAsync, func(msgs ...*sender_service.Message) {
+		for _, msg := range msgs {
+			recipients = append(recipients, msg.To)
+		}
+	})()
+
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	ignorer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	require.NoError(t, repo_model.WatchRepoWithOptions(t.Context(), ignorer, repo, repo_model.WatchOptions{Mode: repo_model.WatchModeDont}))
+
+	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 2, Repo: repo, Poster: doer})
+	require.NoError(t, pull.LoadPullRequest(t.Context()))
+	comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: 4, Issue: pull})
+	comment.Poster = doer
+	users := []*user_model.User{user, ignorer}
+	require.NoError(t, SendIssueAssignedMail(t.Context(), pull, doer, "", comment, users))
+	require.NoError(t, MailMentionsComment(t.Context(), pull.PullRequest, comment, users))
+	assert.Equal(t, []string{user.Email, user.Email}, recipients)
+}
+
 func TestMailsSkipBots(t *testing.T) {
 	doer, repo, issue, comment := prepareMailerTest(t)
 	comment.Poster = doer

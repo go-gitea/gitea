@@ -210,9 +210,15 @@ func SendIssueAssignedMail(ctx context.Context, issue *issues_model.Issue, doer 
 		return err
 	}
 
+	ids, err := repo_model.GetRepoIgnorersIDs(ctx, issue.RepoID)
+	if err != nil {
+		return fmt.Errorf("SendIssueAssignedMail: unable to get the users ignoring repository %d: %w", issue.RepoID, err)
+	}
+	ignorers := container.SetOf(ids...)
+
 	langMap := make(map[string][]*user_model.User)
 	for _, user := range recipients {
-		if !user.IsMailable() {
+		if !user.IsMailable() || ignorers.Contains(user.ID) {
 			continue
 		}
 		langMap[user.Language] = append(langMap[user.Language], user)
