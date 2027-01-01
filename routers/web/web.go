@@ -219,7 +219,8 @@ func verifyAuthWithOptionsWeb(options *common.VerifyOptions) func(ctx *context.C
 			return
 		}
 
-		if !options.SignOutRequired && !options.DisableCrossOriginProtection {
+		// sign-out-required routes need it too, a cross-origin post to the sign-in form would sign the visitor in as the attacker
+		if !options.DisableCrossOriginProtection {
 			if err := crossOriginProtection.Check(ctx.Req); err != nil {
 				http.Error(ctx.Resp, err.Error(), http.StatusForbidden)
 				return
