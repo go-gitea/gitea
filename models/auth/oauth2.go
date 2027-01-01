@@ -340,11 +340,11 @@ func UpdateOAuth2Application(ctx context.Context, opts UpdateOAuth2ApplicationOp
 			return nil, err
 		}
 		if app.UID != opts.UserID {
-			return nil, errors.New("UID mismatch")
+			return nil, ErrOAuthApplicationNotFound{ID: opts.ID}
 		}
 		builtinApps := BuiltinApplications()
 		if _, builtin := builtinApps[app.ClientID]; builtin {
-			return nil, fmt.Errorf("failed to edit OAuth2 application: application is locked: %s", app.ClientID)
+			return nil, util.NewPermissionDeniedErrorf("failed to edit OAuth2 application: application is locked: %s", app.ClientID)
 		}
 
 		app.Name = opts.Name
@@ -402,9 +402,12 @@ func DeleteOAuth2Application(ctx context.Context, id, userid int64) error {
 		if err != nil {
 			return err
 		}
+		if app.UID != userid {
+			return ErrOAuthApplicationNotFound{ID: id}
+		}
 		builtinApps := BuiltinApplications()
 		if _, builtin := builtinApps[app.ClientID]; builtin {
-			return fmt.Errorf("failed to delete OAuth2 application: application is locked: %s", app.ClientID)
+			return util.NewPermissionDeniedErrorf("failed to delete OAuth2 application: application is locked: %s", app.ClientID)
 		}
 		return deleteOAuth2Application(ctx, id, userid)
 	})

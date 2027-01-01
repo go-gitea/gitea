@@ -8,10 +8,12 @@ import (
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -62,6 +64,18 @@ func TestOAuth2AuthorizationCode(t *testing.T) {
 
 func TestOAuth2ApplicationAndGrant(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	t.Run("ModifyForbidden", func(t *testing.T) {
+		_, err := auth_model.UpdateOAuth2Application(t.Context(), auth_model.UpdateOAuth2ApplicationOptions{ID: 1, UserID: 2})
+		assert.ErrorIs(t, err, util.ErrNotExist)
+
+		builtin := &auth_model.OAuth2Application{ClientID: "a4792ccc-144e-407e-86c9-5e7d8d9c3269"}
+		require.NoError(t, db.Insert(t.Context(), builtin))
+		_, err = auth_model.UpdateOAuth2Application(t.Context(), auth_model.UpdateOAuth2ApplicationOptions{ID: builtin.ID})
+		assert.ErrorIs(t, err, util.ErrPermissionDenied)
+		assert.ErrorIs(t, auth_model.DeleteOAuth2Application(t.Context(), builtin.ID, 0), util.ErrPermissionDenied)
+		assert.ErrorIs(t, auth_model.DeleteOAuth2Application(t.Context(), builtin.ID, 1), util.ErrNotExist)
+	})
 
 	t.Run("GetOAuth2ApplicationByClientID", func(t *testing.T) {
 		app, err := auth_model.GetOAuth2ApplicationByClientID(t.Context(), "da7da3ba-9a13-4167-856f-3899de0b0138")

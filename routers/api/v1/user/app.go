@@ -17,12 +17,12 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
+	"gitea.dev/routers/api/v1/shared"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/audit"
 	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
-	"gitea.dev/services/forms"
 )
 
 // ListAccessTokens list all the access tokens
@@ -206,33 +206,7 @@ func CreateOauth2Application(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	data := web.GetForm[*api.CreateOAuth2ApplicationOptions](ctx)
-	if invalidURI := forms.DetectInvalidOAuth2ApplicationRedirectURI(data.RedirectURIs); invalidURI != "" {
-		ctx.APIError(http.StatusBadRequest, "invalid redirect URI: "+invalidURI)
-		return
-	}
-	app, err := auth_model.CreateOAuth2Application(ctx, auth_model.CreateOAuth2ApplicationOptions{
-		Name:                       data.Name,
-		UserID:                     ctx.Doer.ID,
-		RedirectURIs:               data.RedirectURIs,
-		ConfidentialClient:         data.ConfidentialClient,
-		SkipSecondaryAuthorization: data.SkipSecondaryAuthorization,
-		EnableDeviceFlow:           data.EnableDeviceFlow,
-	})
-	if err != nil {
-		ctx.APIError(http.StatusBadRequest, "error creating oauth2 application")
-		return
-	}
-	secret, err := app.GenerateClientSecret(ctx)
-	if err != nil {
-		ctx.APIError(http.StatusBadRequest, "error creating application secret")
-		return
-	}
-	app.ClientSecret = secret
-
-	audit.Record(ctx, audit_model.UserOAuth2ApplicationAdd, ctx.Doer, "oauth2_application", app.Name)
-
-	ctx.JSON(http.StatusCreated, convert.ToOAuth2Application(app))
+	shared.CreateOAuth2Application(ctx, ctx.Doer)
 }
 
 // ListOauth2Applications list all the Oauth2 application
@@ -255,23 +229,7 @@ func ListOauth2Applications(ctx *context.APIContext) {
 	//   "200":
 	//     "$ref": "#/responses/OAuth2ApplicationList"
 
-	apps, total, err := db.FindAndCount[auth_model.OAuth2Application](ctx, auth_model.FindOAuth2ApplicationsOptions{
-		ListOptions: utils.GetListOptions(ctx),
-		OwnerID:     ctx.Doer.ID,
-	})
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	apiApps := make([]*api.OAuth2Application, len(apps))
-	for i := range apps {
-		apiApps[i] = convert.ToOAuth2Application(apps[i])
-		apiApps[i].ClientSecret = "" // Hide secret on application list
-	}
-
-	ctx.SetTotalCountHeader(total)
-	ctx.JSON(http.StatusOK, &apiApps)
+	shared.ListOAuth2Applications(ctx, ctx.Doer)
 }
 
 // DeleteOauth2Application delete OAuth2 Application
@@ -293,28 +251,8 @@ func DeleteOauth2Application(ctx *context.APIContext) {
 	//     "$ref": "#/responses/empty"
 	//   default:
 	//     "$ref": "#/responses/error"
-	appID := ctx.PathParamInt64("id")
-	app, err := auth_model.GetOAuth2ApplicationByID(ctx, appID)
-	if err != nil {
-		if auth_model.IsErrOAuthApplicationNotFound(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return
-	}
-	if err := auth_model.DeleteOAuth2Application(ctx, appID, ctx.Doer.ID); err != nil {
-		if auth_model.IsErrOAuthApplicationNotFound(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return
-	}
 
-	audit.Record(ctx, audit_model.UserOAuth2ApplicationRemove, ctx.Doer, "oauth2_application", app.Name)
-
-	ctx.Status(http.StatusNoContent)
+	shared.DeleteOAuth2Application(ctx, ctx.Doer)
 }
 
 // GetOauth2Application get OAuth2 Application
@@ -336,24 +274,8 @@ func GetOauth2Application(ctx *context.APIContext) {
 	//     "$ref": "#/responses/OAuth2Application"
 	//   default:
 	//     "$ref": "#/responses/error"
-	appID := ctx.PathParamInt64("id")
-	app, err := auth_model.GetOAuth2ApplicationByID(ctx, appID)
-	if err != nil {
-		if auth_model.IsErrOauthClientIDInvalid(err) || auth_model.IsErrOAuthApplicationNotFound(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return
-	}
-	if app.UID != ctx.Doer.ID {
-		ctx.APIErrorNotFound()
-		return
-	}
 
-	app.ClientSecret = ""
-
-	ctx.JSON(http.StatusOK, convert.ToOAuth2Application(app))
+	shared.GetOAuth2Application(ctx, ctx.Doer)
 }
 
 // UpdateOauth2Application update OAuth2 Application
@@ -380,39 +302,6 @@ func UpdateOauth2Application(ctx *context.APIContext) {
 	//     "$ref": "#/responses/OAuth2Application"
 	//   default:
 	//     "$ref": "#/responses/error"
-	appID := ctx.PathParamInt64("id")
 
-	data := web.GetForm[*api.CreateOAuth2ApplicationOptions](ctx)
-	if invalidURI := forms.DetectInvalidOAuth2ApplicationRedirectURI(data.RedirectURIs); invalidURI != "" {
-		ctx.APIError(http.StatusBadRequest, "invalid redirect URI: "+invalidURI)
-		return
-	}
-
-	app, err := auth_model.UpdateOAuth2Application(ctx, auth_model.UpdateOAuth2ApplicationOptions{
-		Name:                       data.Name,
-		UserID:                     ctx.Doer.ID,
-		ID:                         appID,
-		RedirectURIs:               data.RedirectURIs,
-		ConfidentialClient:         data.ConfidentialClient,
-		EnableDeviceFlow:           data.EnableDeviceFlow,
-		SkipSecondaryAuthorization: data.SkipSecondaryAuthorization,
-	})
-	if err != nil {
-		if auth_model.IsErrOauthClientIDInvalid(err) || auth_model.IsErrOAuthApplicationNotFound(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return
-	}
-	app.ClientSecret, err = app.GenerateClientSecret(ctx)
-	if err != nil {
-		ctx.APIError(http.StatusBadRequest, "error updating application secret")
-		return
-	}
-
-	audit.Record(ctx, audit_model.UserOAuth2ApplicationUpdate, ctx.Doer, "oauth2_application", app.Name)
-	audit.Record(ctx, audit_model.UserOAuth2ApplicationSecret, ctx.Doer, "oauth2_application", app.Name)
-
-	ctx.JSON(http.StatusOK, convert.ToOAuth2Application(app))
+	shared.UpdateOAuth2Application(ctx, ctx.Doer)
 }

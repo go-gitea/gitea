@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -136,4 +137,63 @@ func testAPIUpdateOAuth2Application(t *testing.T) {
 	assert.Equal(t, expectedApp.RedirectURIs, appBody.RedirectURIs)
 	assert.Equal(t, expectedApp.ConfidentialClient, appBody.ConfidentialClient)
 	unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Application{ID: expectedApp.ID, Name: expectedApp.Name})
+}
+
+func TestAPIOwnerOAuth2Applications(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	const adminURL, orgURL, userURL = "/api/v1/admin/applications/oauth2", "/api/v1/orgs/org3/applications/oauth2", "/api/v1/user/applications/oauth2"
+	adminToken := getUserToken(t, "user1", auth_model.AccessTokenScopeAll)
+	ownerToken := getUserToken(t, "user2", auth_model.AccessTokenScopeAll)
+	body := &api.CreateOAuth2ApplicationOptions{Name: "test-app", RedirectURIs: []string{"https://example.com"}, ConfidentialClient: true}
+
+	testCRUD := func(t *testing.T, baseURL, token string, ownerID int64, otherURLs ...string) {
+		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", baseURL, body).AddTokenAuth(token), http.StatusCreated)
+		created := DecodeJSON(t, resp, &api.OAuth2Application{})
+		app := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Application{ID: created.ID})
+		assert.Equal(t, ownerID, app.UID)
+		assert.True(t, app.ValidateClientSecret([]byte(created.ClientSecret)))
+
+		resp = MakeRequest(t, NewRequest(t, "GET", baseURL).AddTokenAuth(token), http.StatusOK)
+		apps := DecodeJSON(t, resp, api.OAuth2ApplicationList{})
+		assert.Equal(t, strconv.Itoa(unittest.GetCount(t, &auth_model.OAuth2Application{}, unittest.Cond("uid = ?", ownerID))), resp.Header().Get("X-Total-Count"))
+		assert.Equal(t, created.ID, apps[0].ID)
+		for _, listed := range apps {
+			assert.Empty(t, listed.ClientSecret)
+		}
+
+		appPath := fmt.Sprintf("/%d", created.ID)
+		resp = MakeRequest(t, NewRequest(t, "GET", baseURL+appPath).AddTokenAuth(token), http.StatusOK)
+		got := DecodeJSON(t, resp, &api.OAuth2Application{})
+		assert.Equal(t, created.ClientID, got.ClientID)
+		assert.Empty(t, got.ClientSecret)
+
+		for _, otherURL := range otherURLs {
+			MakeRequest(t, NewRequest(t, "GET", otherURL+appPath).AddTokenAuth(token), http.StatusNotFound)
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", otherURL+appPath, body).AddTokenAuth(token), http.StatusNotFound)
+			MakeRequest(t, NewRequest(t, "DELETE", otherURL+appPath).AddTokenAuth(token), http.StatusNotFound)
+		}
+
+		edit := *body
+		edit.Name = "renamed-app"
+		resp = MakeRequest(t, NewRequestWithJSON(t, "PATCH", baseURL+appPath, &edit).AddTokenAuth(token), http.StatusOK)
+		updated := DecodeJSON(t, resp, &api.OAuth2Application{})
+		app = unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Application{ID: created.ID, Name: edit.Name})
+		assert.True(t, app.ValidateClientSecret([]byte(updated.ClientSecret)))
+
+		MakeRequest(t, NewRequest(t, "DELETE", baseURL+appPath).AddTokenAuth(token), http.StatusNoContent)
+		unittest.AssertNotExistsBean(t, &auth_model.OAuth2Application{ID: created.ID})
+	}
+	t.Run("Admin", func(t *testing.T) { testCRUD(t, adminURL, adminToken, 0, orgURL, userURL) })
+	t.Run("OrgOwner", func(t *testing.T) { testCRUD(t, orgURL, ownerToken, 3, userURL) })
+	t.Run("OrgSiteAdmin", func(t *testing.T) {
+		testCRUD(t, orgURL, adminToken, 3, adminURL, "/api/v1/orgs/org17/applications/oauth2")
+	})
+
+	MakeRequest(t, NewRequest(t, "GET", adminURL).AddTokenAuth(ownerToken), http.StatusForbidden)
+	MakeRequest(t, NewRequest(t, "GET", orgURL).AddTokenAuth(getUserToken(t, "user4", auth_model.AccessTokenScopeAll)), http.StatusForbidden)
+
+	defer test.MockVariableValue(&setting.OAuth2.Enabled, false)()
+	MakeRequest(t, NewRequest(t, "GET", orgURL).AddTokenAuth(ownerToken), http.StatusForbidden)
+	MakeRequest(t, NewRequest(t, "GET", adminURL).AddTokenAuth(adminToken), http.StatusForbidden)
 }

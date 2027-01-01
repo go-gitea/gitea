@@ -626,6 +626,16 @@ func reqWebhooksEnabled() func(ctx *context.APIContext) {
 	}
 }
 
+// reqOAuth2Enabled requires the OAuth2 provider to be enabled by admin.
+func reqOAuth2Enabled() func(ctx *context.APIContext) {
+	return func(ctx *context.APIContext) {
+		if !setting.OAuth2.Enabled {
+			ctx.APIError(http.StatusForbidden, "oauth2 provider disabled by administrator")
+			return
+		}
+	}
+}
+
 // reqStarsEnabled requires Starring to be enabled in the config.
 func reqStarsEnabled() func(ctx *context.APIContext) {
 	return func(ctx *context.APIContext) {
@@ -1865,6 +1875,13 @@ func Routes() *web.Router {
 					})
 				})
 			}, reqToken(), reqOrgOwnership(), reqWebhooksEnabled())
+			m.Group("/applications/oauth2", func() {
+				m.Combo("").Get(org.ListOAuth2Applications).
+					Post(bind(api.CreateOAuth2ApplicationOptions{}), org.CreateOAuth2Application)
+				m.Combo("/{id}").Get(org.GetOAuth2Application).
+					Patch(bind(api.CreateOAuth2ApplicationOptions{}), org.UpdateOAuth2Application).
+					Delete(org.DeleteOAuth2Application)
+			}, reqToken(), reqOrgOwnership(), reqOAuth2Enabled())
 			m.Group("/avatar", func() {
 				m.Post("", bind(api.UpdateUserAvatarOption{}), org.UpdateAvatar)
 				m.Delete("", org.DeleteAvatar)
@@ -1942,6 +1959,13 @@ func Routes() *web.Router {
 				m.Get("", admin.GetAllEmails)
 				m.Get("/search", admin.SearchEmail)
 			})
+			m.Group("/applications/oauth2", func() {
+				m.Combo("").Get(admin.ListOAuth2Applications).
+					Post(bind(api.CreateOAuth2ApplicationOptions{}), admin.CreateOAuth2Application)
+				m.Combo("/{id}").Get(admin.GetOAuth2Application).
+					Patch(bind(api.CreateOAuth2ApplicationOptions{}), admin.UpdateOAuth2Application).
+					Delete(admin.DeleteOAuth2Application)
+			}, reqOAuth2Enabled())
 			m.Group("/hooks", func() {
 				m.Combo("").Get(admin.ListHooks).
 					Post(bind(api.CreateHookOption{}), admin.CreateHook)
