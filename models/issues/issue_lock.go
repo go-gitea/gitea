@@ -48,7 +48,9 @@ func updateIssueLock(ctx context.Context, opts *IssueLockOptions, lock bool) err
 	}
 
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		if err := UpdateIssueCols(ctx, opts.Issue, "is_locked"); err != nil {
+		changed, err := db.GetEngine(ctx).ID(opts.Issue.ID).Where("is_locked = ?", !lock).
+			Cols("is_locked").Update(opts.Issue)
+		if err != nil || changed == 0 {
 			return err
 		}
 
@@ -59,7 +61,7 @@ func updateIssueLock(ctx context.Context, opts *IssueLockOptions, lock bool) err
 			Type:    commentType,
 			Content: opts.Reason,
 		}
-		_, err := CreateComment(ctx, opt)
+		_, err = CreateComment(ctx, opt)
 		return err
 	})
 }

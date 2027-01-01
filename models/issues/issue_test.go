@@ -333,6 +333,39 @@ func TestIssue_ClearLabels(t *testing.T) {
 	}
 }
 
+func TestIssueStateEvents(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	load := func() *issues_model.Issue {
+		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
+		require.NoError(t, issue.LoadRepo(ctx))
+		return issue
+	}
+
+	// Two requests can read the same state before either writes.
+	for _, lock := range []bool{true, false} {
+		change, event := issues_model.UnlockIssue, issues_model.CommentTypeUnlock
+		if lock {
+			change, event = issues_model.LockIssue, issues_model.CommentTypeLock
+		}
+		for _, issue := range []*issues_model.Issue{load(), load()} {
+			require.NoError(t, change(ctx, &issues_model.IssueLockOptions{Issue: issue, Doer: doer}))
+		}
+		assert.Equal(t, lock, load().IsLocked)
+		unittest.AssertCount(t, &issues_model.Comment{IssueID: 1, Type: event}, 1)
+	}
+
+	issue := load()
+	for range 2 {
+		require.NoError(t, issues_model.PinIssue(ctx, issue, doer))
+	}
+	unittest.AssertCount(t, &issues_model.IssuePin{IssueID: issue.ID}, 1)
+	unittest.AssertCount(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypePin}, 1)
+	require.NoError(t, issues_model.UnpinIssue(ctx, issue, doer))
+	unittest.AssertCount(t, &issues_model.IssuePin{IssueID: issue.ID}, 0)
+}
+
 func TestUpdateIssueCols(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{})

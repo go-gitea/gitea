@@ -4,6 +4,7 @@
 		{{/* Pin issue */}}
 		{{if or .PinEnabled .Issue.IsPinned}}
 			<form class="form-fetch-action single-button-form" method="post" {{if $.NewPinAllowed}}action="{{.Issue.Link}}/pin"{{else}}data-tooltip-content="{{ctx.Locale.Tr "repo.issues.max_pinned"}}"{{end}}>
+				<input type="hidden" name="unpin" value="{{.Issue.IsPinned}}">
 				<button type="submit" class="fluid ui button {{if not $.NewPinAllowed}}disabled{{end}}">
 					{{if not .Issue.IsPinned}}
 						{{svg "octicon-pin"}}

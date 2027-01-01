@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -60,6 +61,15 @@ func GetIssuePinsByIssueIDs(ctx context.Context, issueIDs []int64) ([]IssuePin, 
 // Pin pins a Issue
 func PinIssue(ctx context.Context, issue *Issue, user *user_model.User) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
+		// Serialize pin attempts before checking for an existing pin and assigning its position.
+		if _, err := db.GetEngine(ctx).ID(issue.RepoID).NoAutoTime().
+			SetExpr("owner_id", "owner_id").Update(new(repo_model.Repository)); err != nil {
+			return err
+		}
+		if _, err := GetIssuePin(ctx, issue); !db.IsErrNotExist(err) {
+			return err
+		}
+
 		pinnedIssuesNum, err := getPinnedIssuesNum(ctx, issue.RepoID, issue.IsPull)
 		if err != nil {
 			return err
