@@ -5,6 +5,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -69,8 +70,8 @@ func maintainRepository(ctx context.Context, repo *repo_model.Repository, eager 
 	if ctx.Err() != nil {
 		return db.ErrCancelledf("before maintenance of %s", repo.FullName())
 	}
-	maintainGitRepository(ctx, repo.WikiStorageRepo(), eager)
-	if maintainGitRepository(ctx, repo, eager) {
+	maintainGitRepository(ctx, repo, true, eager)
+	if maintainGitRepository(ctx, repo, false, eager) {
 		if err := repo_module.UpdateRepoSize(ctx, repo); err != nil {
 			reportMaintenanceFailure("Failed to update the size of %s: %v", repo.LogString(), err)
 		}
@@ -78,14 +79,20 @@ func maintainRepository(ctx context.Context, repo *repo_model.Repository, eager 
 	return nil
 }
 
-func maintainGitRepository(ctx context.Context, gitRepo git.RepositoryFacade, eager bool) (changed bool) {
+func maintainGitRepository(ctx context.Context, repo *repo_model.Repository, isWiki, eager bool) (changed bool) {
+	var gitRepo git.RepositoryFacade = repo
+	if isWiki {
+		gitRepo = repo.WikiStorageRepo()
+	}
 	if exist, err := git.IsRepositoryExist(ctx, gitRepo); !exist {
 		if err != nil {
 			log.Error("Failed to check %s: %v", gitRepo.LogString(), err)
 		}
 		return false
 	}
-	changed, err := git.MaintainRepository(ctx, gitRepo, eager)
+	changed, err := git.MaintainRepository(ctx, gitRepo, eager, func(work func() error) error {
+		return runMaintenance(ctx, repo.ID, isWiki, eager, work)
+	})
 	if ctx.Err() != nil {
 		return false
 	}
@@ -93,6 +100,15 @@ func maintainGitRepository(ctx context.Context, gitRepo git.RepositoryFacade, ea
 		reportMaintenanceFailure("Failed to maintain %s: %v", gitRepo.LogString(), err)
 	}
 	return changed
+}
+
+// runMaintenance records the start before running work, because running out of memory may kill Gitea as well.
+func runMaintenance(ctx context.Context, repoID int64, isWiki, force bool, work func() error) error {
+	if started, err := repo_model.StartMaintenance(ctx, repoID, isWiki, force); err != nil || !started {
+		return err
+	}
+	err := work()
+	return errors.Join(err, repo_model.FinishMaintenance(ctx, repoID, isWiki, err))
 }
 
 func reportMaintenanceFailure(format string, args ...any) {

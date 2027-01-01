@@ -34,7 +34,8 @@ const (
 	fullRepackTimestampFile = ".gitea-full-repack-timestamp"
 )
 
-func MaintainRepository(ctx context.Context, repo RepositoryFacade, eager bool) (changed bool, _ error) {
+// MaintainRepository passes expensive work to guard, which decides whether to run it.
+func MaintainRepository(ctx context.Context, repo RepositoryFacade, eager bool, guard func(work func() error) error) (changed bool, _ error) {
 	repoPath := gitrepo.RepoLocalPath(repo)
 	stats, changed, err := scanRepository(repoPath)
 	if err = errors.Join(err, ctx.Err()); err != nil {
@@ -49,13 +50,19 @@ func MaintainRepository(ctx context.Context, repo RepositoryFacade, eager bool) 
 		return nil
 	}
 	if eager || stats.needsFullRepack() {
-		timestampErr := os.WriteFile(filepath.Join(repoPath, fullRepackTimestampFile), nil, 0o644) // before "git gc" runs, so a failing one waits for the next period like in Gitaly
-		return true, errors.Join(timestampErr, run(gitcmd.NewCommand("gc").AddArguments(gitcmd.ToTrustedCmdArgs(setting.Git.GCArgs)...)))
+		err = guard(func() error {
+			timestampErr := os.WriteFile(filepath.Join(repoPath, fullRepackTimestampFile), nil, 0o644) // before "git gc" runs, so a failing one waits for the next period like in Gitaly
+			return errors.Join(timestampErr, run(gitcmd.NewCommand("gc").AddArguments(gitcmd.ToTrustedCmdArgs(setting.Git.GCArgs)...)))
+		})
+		return changed, err
 	}
 	if stats.needsGeometricRepack() {
-		if err = run(gitcmd.NewCommand("repack", "-d", "-l", "--geometric=2", "--write-midx", "--no-write-bitmap-index")); err == nil {
-			err = run(gitcmd.NewCommand("commit-graph", "write", "--reachable", "--split"))
-		}
+		err = guard(func() error {
+			if err := run(gitcmd.NewCommand("repack", "-d", "-l", "--geometric=2", "--write-midx", "--no-write-bitmap-index")); err != nil {
+				return err
+			}
+			return run(gitcmd.NewCommand("commit-graph", "write", "--reachable", "--split"))
+		})
 	}
 	if stats.needsRefPacking() {
 		err = errors.Join(err, run(gitcmd.NewCommand("pack-refs", "--all")))

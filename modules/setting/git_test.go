@@ -4,6 +4,7 @@
 package setting
 
 import (
+	"strconv"
 	"testing"
 
 	"gitea.dev/modules/test"
@@ -31,14 +32,21 @@ a.b = 1
 	assert.Equal(t, "1", GitConfig.Options["a.b"])
 	assert.Equal(t, "histogram", GitConfig.Options["diff.algorithm"])
 	assert.Equal(t, "false", GitConfig.Options["maintenance.auto"])
+	assert.Equal(t, "50m", GitConfig.GetOption("core.bigFileThreshold"))
+	assert.Equal(t, "100m", GitConfig.GetOption("pack.windowMemory"))
+	packThreads, err := strconv.Atoi(GitConfig.GetOption("pack.threads"))
+	assert.NoError(t, err)
+	assert.Positive(t, packThreads) // 0 would make git use all CPUs
 
 	cfg, err = NewConfigProviderFromData(`
 [git.config]
 diff.algorithm = other
+pack.windowMemory = 1g
 `)
 	assert.NoError(t, err)
 	loadGitFrom(cfg)
 	assert.Equal(t, "other", GitConfig.Options["diff.algorithm"])
+	assert.Equal(t, "1g", GitConfig.GetOption("pack.windowMemory"))
 }
 
 func TestGitReflog(t *testing.T) {
