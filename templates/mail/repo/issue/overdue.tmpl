@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<head>
+	{{template "mail/base/head" .Subject}}
+</head>
+
+<body>
+	<p>{{.Subject}}:</p>
+	<ul>
+	{{range $issue := .Issues}}
+		<li><a href="{{$issue.HTMLURL}}">{{$issue.Ref}}</a> {{$issue.Title}} ({{$.locale.Tr "mail.issue.overdue.due_on" $issue.DueDate}})</li>
+	{{end}}
+	</ul>
+	{{if .IsTruncated}}
+	<p>{{.locale.Tr "mail.issue.overdue.truncated" (len .Issues)}} <a href="{{AppUrl}}issues?type=assigned&sort=nearduedate">{{.locale.Tr "issues"}}</a>, <a href="{{AppUrl}}pulls?type=assigned&sort=nearduedate">{{.locale.Tr "pull_requests"}}</a></p>
+	{{end}}
+	{{template "mail/base/footer"}}
+</body>
+</html>

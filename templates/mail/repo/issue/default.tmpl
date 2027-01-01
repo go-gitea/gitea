@@ -40,6 +40,8 @@
 			{{.locale.Tr "mail.issue.action.review_dismissed" .Doer.DisplayNameWithFullName .Comment.Review.Reviewer.DisplayNameWithFullName}}
 		{{else if eq .ActionName "ready_for_review"}}
 			{{.locale.Tr "mail.issue.action.ready_for_review" .Doer.DisplayNameWithFullName}}
+		{{else if eq .ActionName "due_reminder"}}
+			{{.locale.Tr "mail.issue.action.due_reminder" .Issue.Index .Issue.Title .Issue.DeadlineUnix.FormatDate}}
 		{{end}}
 
 		{{- if eq .Body ""}}

@@ -63,6 +63,7 @@ const (
 	ActionPullReviewDismissed                             // 25
 	ActionPullRequestReadyForReview                       // 26
 	ActionAutoMergePullRequest                            // 27
+	ActionIssueDueReminder                                // 28
 )
 
 func (at ActionType) String() string {
@@ -121,6 +122,8 @@ func (at ActionType) String() string {
 		return "pull_request_ready_for_review"
 	case ActionAutoMergePullRequest:
 		return "auto_merge_pull_request"
+	case ActionIssueDueReminder:
+		return "issue_due_reminder" // only used for mails
 	default:
 		return "action-" + strconv.Itoa(int(at))
 	}

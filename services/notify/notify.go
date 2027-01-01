@@ -291,6 +291,24 @@ func IssueChangeMilestone(ctx context.Context, doer *user_model.User, issue *iss
 	}
 }
 
+// IssueDueReminder notifies that an issue or pull request is due soon to notifiers
+func IssueDueReminder(ctx context.Context, issue *issues_model.Issue) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.IssueDueReminder(ctx, issue)
+	}
+}
+
+// IssuesOverdueReminder notifies that total issues and pull requests of the assignee are overdue to notifiers, issues are the longest overdue ones
+func IssuesOverdueReminder(ctx context.Context, assignee *user_model.User, issues issues_model.IssueList, total int64) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.IssuesOverdueReminder(ctx, assignee, issues, total)
+	}
+}
+
 // IssueChangeContent notifies change content to notifiers
 func IssueChangeContent(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, oldContent string) {
 	defer recoverPanic()

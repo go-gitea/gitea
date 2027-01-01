@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/updatechecker"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
+	issue_service "gitea.dev/services/issue"
 	repo_service "gitea.dev/services/repository"
 	user_service "gitea.dev/services/user"
 )
@@ -205,6 +206,33 @@ func registerRebuildIssueIndexer() {
 	})
 }
 
+func registerSendDueReminders() {
+	type SendDueRemindersConfig struct {
+		BaseConfig
+		DaysBefore int
+	}
+	RegisterTaskFatal("send_due_reminders", &SendDueRemindersConfig{
+		BaseConfig: BaseConfig{
+			Enabled:    false,
+			RunAtStart: false,
+			Schedule:   "50 0 * * *",
+		},
+		DaysBefore: 1,
+	}, func(ctx context.Context, _ *user_model.User, config *SendDueRemindersConfig) error {
+		return issue_service.SendDueReminders(ctx, config.DaysBefore)
+	})
+}
+
+func registerSendOverdueReminders() {
+	RegisterTaskFatal("send_overdue_reminders", &BaseConfig{
+		Enabled:    false,
+		RunAtStart: false,
+		Schedule:   "50 0 * * 1",
+	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+		return issue_service.SendOverdueReminders(ctx)
+	})
+}
+
 func initExtendedTasks() {
 	registerDeleteInactiveUsers()
 	registerRewriteAllPublicKeys()
@@ -219,4 +247,6 @@ func initExtendedTasks() {
 	registerDeleteOldSystemNotices()
 	registerGCLFS()
 	registerRebuildIssueIndexer()
+	registerSendDueReminders()
+	registerSendOverdueReminders()
 }

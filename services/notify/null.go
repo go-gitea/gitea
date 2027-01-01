@@ -98,6 +98,12 @@ func (*NullNotifier) DeleteRelease(ctx context.Context, doer *user_model.User, r
 func (*NullNotifier) IssueChangeMilestone(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, oldMilestoneID int64) {
 }
 
+func (*NullNotifier) IssueDueReminder(ctx context.Context, issue *issues_model.Issue) {
+}
+
+func (*NullNotifier) IssuesOverdueReminder(ctx context.Context, assignee *user_model.User, issues issues_model.IssueList, total int64) {
+}
+
 func (*NullNotifier) IssueChangeContent(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, oldContent string) {
 }
 

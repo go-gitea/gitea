@@ -5,6 +5,7 @@
 package mailer
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 
@@ -17,10 +18,15 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/templates"
+	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
+	sender_service "gitea.dev/services/mailer/sender"
 )
 
 const MailBatchSize = 100 // batch size used in mailIssueCommentBatch
+
+const mailIssuesOverdue templates.TplName = "mail/repo/issue/overdue"
 
 // mailIssueCommentToParticipants can be used for both new issue creation and comment.
 // This function sends two list of emails:
@@ -231,5 +237,88 @@ func SendIssueAssignedMail(ctx context.Context, issue *issues_model.Issue, doer 
 		}
 		SendAsync(msgs...)
 	}
+	return nil
+}
+
+// mailIssueDueReminder reminds the assignees that the issue or pull request is due soon
+func mailIssueDueReminder(ctx context.Context, issue *issues_model.Issue) error {
+	assigneeIDs, err := issues_model.GetAssigneeIDsByIssue(ctx, issue.ID)
+	if err != nil {
+		return err
+	}
+	assignees, err := user_model.GetMailableUsersByIDs(ctx, assigneeIDs, false)
+	if err != nil {
+		return err
+	}
+	if len(assignees) == 0 {
+		return nil
+	}
+
+	if err := issue.LoadRepo(ctx); err != nil {
+		return err
+	}
+	if err := issue.LoadPoster(ctx); err != nil {
+		return err
+	}
+
+	ignorers, err := repo_model.GetRepoIgnorersIDs(ctx, issue.RepoID)
+	if err != nil {
+		return err
+	}
+	unwatchers, err := issues_model.GetIssueWatchersIDs(ctx, issue.ID, false)
+	if err != nil {
+		return err
+	}
+	excluded := container.SetOf(ignorers...)
+	excluded.AddMultiple(unwatchers...)
+
+	return mailIssueCommentBatch(ctx, &mailComment{
+		Issue:      issue,
+		Doer:       issue.Poster, // nobody triggers the reminder, but the mail needs a sender
+		ActionType: activities_model.ActionIssueDueReminder,
+	}, assignees, excluded, false, nil)
+}
+
+type overdueMailIssue struct {
+	HTMLURL string
+	Ref     string
+	Title   string
+	DueDate string
+}
+
+// mailIssuesOverdueReminder sends the assignee one mail listing their overdue issues and pull requests
+func mailIssuesOverdueReminder(ctx context.Context, assignee *user_model.User, issues issues_model.IssueList, total int64) error {
+	recipients, err := user_model.GetMailableUsersByIDs(ctx, []int64{assignee.ID}, false)
+	if err != nil || len(recipients) == 0 {
+		return err
+	}
+
+	mailIssues := make([]overdueMailIssue, 0, len(issues))
+	for _, issue := range issues {
+		mailIssues = append(mailIssues, overdueMailIssue{
+			HTMLURL: issue.HTMLURL(ctx),
+			Ref:     fmt.Sprintf("%s#%d", issue.Repo.FullName(), issue.Index),
+			Title:   issue.Title,
+			DueDate: issue.DeadlineUnix.FormatDate(),
+		})
+	}
+
+	locale := translation.NewLocale(assignee.Language)
+	data := map[string]any{
+		"locale":      locale,
+		"Language":    locale.Language(),
+		"Issues":      mailIssues,
+		"IsTruncated": total > int64(len(issues)),
+	}
+	subject := renderMailSubject(mailIssuesOverdue, data, string(locale.TrN(total, "mail.issue.overdue.subject_1", "mail.issue.overdue.subject_n", total)))
+
+	var content bytes.Buffer
+	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&content, string(mailIssuesOverdue), data); err != nil {
+		return err
+	}
+
+	msg := sender_service.NewMessage(assignee.EmailTo(), subject, content.String())
+	msg.Info = fmt.Sprintf("UID: %d, overdue issues", assignee.ID)
+	SendAsync(msg)
 	return nil
 }
