@@ -203,8 +203,11 @@ func addTime(ctx context.Context, user *user_model.User, issue *Issue, amount in
 		UserID:  user.ID,
 		Time:    amount,
 		Created: created,
+
+		CreatedUnix: created.Unix(),
 	}
-	return tt, db.Insert(ctx, tt)
+	_, err := db.GetEngine(ctx).NoAutoTime().Insert(tt) // xorm would set CreatedUnix to the current time
+	return tt, err
 }
 
 // TotalTimesForEachUser returns the spent time in seconds for each user by an issue
