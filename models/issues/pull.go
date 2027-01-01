@@ -642,6 +642,21 @@ func GetPullRequestByBaseHeadInfo(ctx context.Context, baseID, headID int64, bas
 	return pr, nil
 }
 
+// GetOpenOrMergedPullRequestsByIndexes returns the repository's pull requests with the given indexes that are open or merged
+func GetOpenOrMergedPullRequestsByIndexes(ctx context.Context, repoID int64, indexes []int64) (PullRequestList, error) {
+	pulls := make(PullRequestList, 0, len(indexes))
+	if len(indexes) == 0 {
+		return pulls, nil
+	}
+	return pulls, db.GetEngine(ctx).
+		Join("INNER", "issue", "issue.id = pull_request.issue_id").
+		Where("pull_request.base_repo_id = ?", repoID).
+		In("pull_request.`index`", indexes).
+		And(builder.Or(builder.Eq{"issue.is_closed": false}, builder.Eq{"pull_request.has_merged": true})).
+		OrderBy("pull_request.`index` DESC").
+		Find(&pulls)
+}
+
 // GetAllUnmergedAgitPullRequestByPoster get all unmerged agit flow pull request
 // By poster id.
 func GetAllUnmergedAgitPullRequestByPoster(ctx context.Context, uid int64) ([]*PullRequest, error) {

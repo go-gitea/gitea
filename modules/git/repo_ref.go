@@ -44,6 +44,26 @@ func (repo *Repository) ListOccurrences(ctx context.Context, refType, commitSHA 
 	return parseTags(refs), nil
 }
 
+// ListPullIndexesContaining lists the indexes of the pull requests whose head ref (refs/pull/<index>/head) contains
+// the commit, at most limit of them, the most recently committed first
+func (repo *Repository) ListPullIndexesContaining(ctx context.Context, commitSHA string, limit int) ([]int64, error) {
+	stdout, _, err := gitcmd.NewCommand("for-each-ref", "--format=%(refname)", "--sort=-committerdate").
+		AddOptionFormat("--count=%d", limit).
+		AddOptionValues("--contains", commitSHA).
+		AddArguments(PullPrefix + "*" + pullSuffix).
+		WithRepo(repo).RunStdString(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var indexes []int64
+	for ref := range strings.FieldsSeq(stdout) {
+		if index, ok := RefName(ref).PullIndex(); ok {
+			indexes = append(indexes, index)
+		}
+	}
+	return indexes, nil
+}
+
 func parseBranches(refs []string) []string {
 	results := make([]string, 0, len(refs))
 	for _, ref := range refs {
