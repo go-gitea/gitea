@@ -748,6 +748,13 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 		} else {
 			log.Error("Cannot determine the merge base for PR #%d in %s/%s. Not enough information", pr.Number, g.repoOwner, g.repoName)
 		}
+	} else if pr.Head.SHA != "" {
+		mergeBase, err := git.MergeBase(ctx, g.repo, pr.Base.SHA, pr.Head.SHA)
+		if err != nil {
+			log.Warn("Cannot determine the merge base for PR #%d in %s/%s, using %s. Error: %v", pr.Number, g.repoOwner, g.repoName, pr.Base.SHA, err)
+		} else {
+			pr.Base.SHA = mergeBase
+		}
 	}
 
 	if pr.Created.IsZero() {
