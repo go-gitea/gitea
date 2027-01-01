@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
@@ -19,7 +20,6 @@ import (
 	"net/http"
 	"path"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -202,7 +202,7 @@ func getAuthorizationData(req *http.Request) ([]byte, error) {
 
 	tmp := make([]string, len(valueList))
 	for k, v := range valueList {
-		if k > len(tmp) {
+		if k < 1 || k > len(tmp) {
 			return nil, errors.New("invalid X-Ops-Authorization headers")
 		}
 		tmp[k-1] = v
@@ -260,26 +260,28 @@ func verifyDataNew(signature, data []byte, pub *rsa.PublicKey, algo crypto.Hash)
 }
 
 func verifyDataOld(signature, data []byte, pub *rsa.PublicKey) error {
-	c := new(big.Int)
-	m := new(big.Int)
-	m.SetBytes(signature)
-	e := big.NewInt(int64(pub.E))
-	c.Exp(m, e, pub.N)
-
-	out := c.Bytes()
-
-	skip := 0
-	for i := 2; i < len(out); i++ {
-		if i+1 >= len(out) {
-			break
-		}
-		if out[i] == 0xFF && out[i+1] == 0 {
-			skip = i + 2
-			break
-		}
+	// sign-v1.0 and sign-v1.1 sign the canonical request without hashing it, so the recovered
+	// block has to be unpadded here. Rebuild the only block PKCS#1 v1.5 type 1 permits and compare
+	// it whole: anything else would leave the padding unauthenticated.
+	k := pub.Size()
+	if len(signature) != k || len(data) > k-11 {
+		return errors.New("could not verify signature")
 	}
 
-	if !slices.Equal(out[skip:], data) {
+	m := new(big.Int).SetBytes(signature)
+	if m.Cmp(pub.N) >= 0 {
+		return errors.New("could not verify signature")
+	}
+	block := m.Exp(m, big.NewInt(int64(pub.E)), pub.N).FillBytes(make([]byte, k))
+
+	expected := make([]byte, k)
+	expected[1] = 0x01
+	for i := 2; i < k-len(data)-1; i++ {
+		expected[i] = 0xFF
+	}
+	copy(expected[k-len(data):], data)
+
+	if subtle.ConstantTimeCompare(block, expected) != 1 {
 		return errors.New("could not verify signature")
 	}
 
