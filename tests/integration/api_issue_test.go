@@ -536,6 +536,23 @@ func testAPISearchIssuesWithLabels(t *testing.T) {
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
 	assert.Empty(t, apiIssues)
+
+	query.Del("exclude_labels")
+	query.Set("labels", "orglabel4,does-not-exist")
+	link.RawQuery = query.Encode()
+	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
+	resp = MakeRequest(t, req, http.StatusOK)
+	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
+	if assert.Len(t, apiIssues, 1) {
+		assert.EqualValues(t, 2, apiIssues[0].ID)
+	}
+
+	query.Set("labels", "does-not-exist")
+	link.RawQuery = query.Encode()
+	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
+	resp = MakeRequest(t, req, http.StatusOK)
+	assert.JSONEq(t, "[]", resp.Body.String())
+	assert.Equal(t, "0", resp.Header().Get("X-Total-Count"))
 }
 
 func testAPIIssueContentVersion(t *testing.T) {

@@ -155,9 +155,9 @@ func SearchIssues(ctx *context.APIContext) {
 
 	keyword := ctx.FormTrim("q")
 
+	labels := ctx.FormTrim("labels")
 	var includedAnyLabels []int64
 	{
-		labels := ctx.FormTrim("labels")
 		var includedLabelNames []string
 		if len(labels) > 0 {
 			includedLabelNames = strings.Split(labels, ",")
@@ -242,6 +242,12 @@ func SearchIssues(ctx *context.APIContext) {
 		if ctx.FormBool("reviewed") {
 			searchOpt.ReviewedID = optional.Some(ctxUserID)
 		}
+	}
+
+	if labels != "" && len(includedAnyLabels) == 0 {
+		ctx.SetTotalCountHeader(0)
+		ctx.JSON(http.StatusOK, []*api.Issue{})
+		return
 	}
 
 	ids, total, err := issue_indexer.SearchIssues(ctx, searchOpt)
