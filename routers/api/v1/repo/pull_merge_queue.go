@@ -113,7 +113,8 @@ func AddPullRequestToMergeQueue(ctx *context.APIContext) {
 		ctx.APIError(http.StatusUnprocessableEntity, "the base branch does not require a merge queue")
 		return
 	}
-	if !checkPullMergeable(ctx, pr, pull_service.MergeCheckTypeGeneral, pb.MergeQueue.MergeMethod, false) {
+	headCommitID, ok := checkPullMergeable(ctx, pr, pull_service.MergeCheckTypeGeneral, pb.MergeQueue.MergeMethod, false)
+	if !ok {
 		return
 	}
 	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, ctx.Doer, nil, ctx.Repo.Repository, pr)
@@ -121,7 +122,7 @@ func AddPullRequestToMergeQueue(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	entry, added, err := mergequeue.Enqueue(ctx, ctx.Doer, pr, form.Jump, form.HeadCommitID, deleteBranchAfterMerge)
+	entry, added, err := mergequeue.Enqueue(ctx, ctx.Doer, pr, form.Jump, util.IfZero(form.HeadCommitID, headCommitID), deleteBranchAfterMerge)
 	if err != nil {
 		writeMergeError(ctx, err)
 		return

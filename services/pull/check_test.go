@@ -17,6 +17,7 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
@@ -111,7 +112,7 @@ func TestCheckSigningRequirementsHeadCommits(t *testing.T) {
 	require.ErrorIs(t, check(), ErrHeadCommitsNotAllVerified)
 }
 
-func TestCheckPullMergeableStyle(t *testing.T) {
+func TestCheckPullMergeable(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
@@ -123,12 +124,19 @@ func TestCheckPullMergeableStyle(t *testing.T) {
 	perm, err := access_model.GetDoerRepoPermission(ctx, pr.BaseRepo, doer)
 	require.NoError(t, err)
 
-	check := func() error {
-		return CheckPullMergeable(ctx, doer, &perm, pr, MergeCheckTypeAuto, repo_model.MergeStyleMerge, false)
+	check := func() (string, error) {
+		return CheckPullMergeable(ctx, doer, &perm, pr, MergeCheckTypeGeneral, repo_model.MergeStyleMerge, false)
 	}
-	require.ErrorAs(t, check(), &ErrInvalidMergeStyle{})
-	require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true}}))
-	require.NoError(t, check())
+	_, err = check()
+	require.ErrorAs(t, err, &ErrInvalidMergeStyle{})
+
+	headRefCommitID := "985f0301dba5e7b34be866819cd15ad3d8f508ee"
+	pr.HeadBranch = "master"
+	require.NoError(t, db.Insert(ctx, &git_model.CommitStatus{RepoID: pr.BaseRepoID, SHA: headRefCommitID, Index: 1, Context: "ci", State: commitstatus.CommitStatusSuccess}))
+	require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, EnableStatusCheck: true, StatusCheckContexts: []string{"ci"}, RequireMergeQueue: true}))
+	headCommitID, err := check()
+	require.NoError(t, err)
+	assert.Equal(t, headRefCommitID, headCommitID)
 }
 
 func TestMarkPullRequestAsMergeable(t *testing.T) {

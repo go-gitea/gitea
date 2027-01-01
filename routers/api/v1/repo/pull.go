@@ -891,11 +891,11 @@ func getPullRequestToMerge(ctx *context.APIContext) *issues_model.PullRequest {
 	return pr
 }
 
-func checkPullMergeable(ctx *context.APIContext, pr *issues_model.PullRequest, checkType pull_service.MergeCheckType, style repo_model.MergeStyle, force bool) bool {
-	err := pull_service.CheckPullMergeable(ctx, ctx.Doer, &ctx.Repo.Permission, pr, checkType, style, force)
+func checkPullMergeable(ctx *context.APIContext, pr *issues_model.PullRequest, checkType pull_service.MergeCheckType, style repo_model.MergeStyle, force bool) (headCommitID string, ok bool) {
+	headCommitID, err := pull_service.CheckPullMergeable(ctx, ctx.Doer, &ctx.Repo.Permission, pr, checkType, style, force)
 	switch {
 	case err == nil:
-		return true
+		return headCommitID, true
 	case errors.Is(err, pull_service.ErrIsClosed):
 		ctx.APIErrorNotFound()
 	case errors.Is(err, pull_service.ErrNoPermissionToMerge):
@@ -911,7 +911,7 @@ func checkPullMergeable(ctx *context.APIContext, pr *issues_model.PullRequest, c
 	default:
 		ctx.APIErrorInternal(err)
 	}
-	return false
+	return "", false
 }
 
 func writeMergeError(ctx *context.APIContext, err error) {
@@ -993,9 +993,11 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 
 	// start with merging by checking
-	if !checkPullMergeable(ctx, pr, mergeCheckType, repo_model.MergeStyle(form.Do), form.ForceMerge) {
+	headCommitID, ok := checkPullMergeable(ctx, pr, mergeCheckType, repo_model.MergeStyle(form.Do), form.ForceMerge)
+	if !ok {
 		return
 	}
+	form.HeadCommitID = util.IfZero(form.HeadCommitID, headCommitID)
 
 	// handle manually-merged mark
 	if manuallyMerged {
