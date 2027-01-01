@@ -4,6 +4,7 @@
 package migrations
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -542,6 +543,7 @@ func (d *OneDevDownloader) GetPullRequests(ctx context.Context, page, perPage in
 	for _, pr := range rawPullRequests {
 		var mergePreview struct {
 			TargetHeadCommitHash string `json:"targetHeadCommitHash"`
+			LandingCommitHash    string `json:"landingCommitHash"`
 			HeadCommitHash       string `json:"headCommitHash"`
 			MergeStrategy        string `json:"mergeStrategy"`
 			MergeCommitHash      string `json:"mergeCommitHash"`
@@ -590,7 +592,7 @@ func (d *OneDevDownloader) GetPullRequests(ctx context.Context, page, perPage in
 			},
 			Base: base.PullRequestBranch{
 				Ref:      pr.TargetBranch,
-				SHA:      mergePreview.TargetHeadCommitHash,
+				SHA:      cmp.Or(mergePreview.LandingCommitHash, mergePreview.TargetHeadCommitHash),
 				RepoName: d.repoPath,
 			},
 			ForeignIndex:  pr.ID,
