@@ -109,6 +109,8 @@ func TestForgejoDownloadRepo(t *testing.T) {
 	assert.True(t, reviews[0].Dismissed)
 	require.Len(t, reviews[0].Comments, 1)
 	assert.Equal(t, "fix this", reviews[0].Comments[0].Content)
+	assert.Equal(t, 1, reviews[0].Comments[0].Line)
+	assert.Equal(t, "bob", reviews[0].Comments[0].PosterName)
 	assert.Equal(t, base.ReviewStateCommented, reviews[1].State)
 	assert.False(t, reviews[1].Dismissed)
 }

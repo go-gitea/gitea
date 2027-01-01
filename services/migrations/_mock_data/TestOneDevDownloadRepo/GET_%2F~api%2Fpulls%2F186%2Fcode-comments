@@ -1,0 +1,6 @@
+Content-Type: application/json;charset=utf-8
+
+[
+  {"id":1,"content":"Keep these lines","createDate":"2021-08-10T00:00:00Z","userId":317,"resolved":true,"replyCount":1,"mark":{"commitHash":"f32b0a9dfd09a60f616f29158f772cedd89942d2","path":"README.md","range":{"fromRow":0,"toRow":2}},"compareContext":{"oldCommitHash":"f32b0a9dfd09a60f616f29158f772cedd89942d2","newCommitHash":"343deffe3526b9bc84e873743ff7f6e6d8b827c0"}},
+  {"id":2,"content":"Clarify this","createDate":"2021-08-10T00:00:00Z","userId":317,"resolved":false,"replyCount":0,"mark":{"commitHash":"0123456789abcdef0123456789abcdef01234567","path":"new.txt","range":{"fromRow":4,"toRow":4}},"compareContext":{"oldCommitHash":"f32b0a9dfd09a60f616f29158f772cedd89942d2","newCommitHash":"0123456789abcdef0123456789abcdef01234567"}}
+]

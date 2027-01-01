@@ -52,19 +52,29 @@ func (r *Review) GetExternalName() string { return r.ReviewerName }
 // GetExternalID ExternalUserMigrated interface
 func (r *Review) GetExternalID() int64 { return r.ReviewerID }
 
-// ReviewComment represents a review comment
+// ReviewComment represents a review comment, negative lines are on the old side of the diff
 type ReviewComment struct {
-	ID        int64
-	InReplyTo int64 `yaml:"in_reply_to"`
-	Content   string
-	TreePath  string `yaml:"tree_path"`
-	DiffHunk  string `yaml:"diff_hunk"`
-	Position  int
-	Line      int
-	CommitID  string `yaml:"commit_id"`
-	PosterID  int64  `yaml:"poster_id"`
-	Resolved  bool   // the conversation of this (first) comment is resolved
-	Reactions []*Reaction
-	CreatedAt time.Time `yaml:"created_at"`
-	UpdatedAt time.Time `yaml:"updated_at"`
+	ID                int64
+	InReplyTo         int64 `yaml:"in_reply_to"` // an earlier comment of the conversation
+	Content           string
+	TreePath          string `yaml:"tree_path"`
+	DiffHunk          string `yaml:"diff_hunk"`  // around the original line
+	StartLine         int    `yaml:"start_line"` // only for multiple lines
+	Line              int    // in the current diff, 0 if the source only has the original one
+	OriginalStartLine int    `yaml:"original_start_line"`
+	OriginalLine      int    `yaml:"original_line"` // in CommitID, 0 if the source only has the current one
+	CommitID          string `yaml:"commit_id"`     // the head the comment was written on
+	Outdated          bool   // the source says that the original line is gone
+	PosterID          int64  `yaml:"poster_id"`
+	PosterName        string `yaml:"poster_name"`
+	Resolved          bool   // only used on the first comment of a conversation
+	Reactions         []*Reaction
+	CreatedAt         time.Time `yaml:"created_at"`
+	UpdatedAt         time.Time `yaml:"updated_at"`
 }
+
+// GetExternalName ExternalUserMigrated interface
+func (c *ReviewComment) GetExternalName() string { return c.PosterName }
+
+// GetExternalID ExternalUserMigrated interface
+func (c *ReviewComment) GetExternalID() int64 { return c.PosterID }

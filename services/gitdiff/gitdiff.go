@@ -13,9 +13,11 @@ import (
 	"io"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -1600,12 +1602,33 @@ func CommentAsDiff(ctx context.Context, c *issues_model.Comment) (*Diff, error) 
 
 const maxCodeCommentRangeLines = 140 // the patch of a range is stored and highlighted on every view, longer ones keep their last lines
 
+func codeCommentPatchRange(lines issues_model.CodeLines) (startLine int64, numbersOfLine int) {
+	if lines.Start == 0 || lines.Start == lines.End {
+		return 0, setting.UI.CodeCommentLines
+	}
+	return lines.Start, maxCodeCommentRangeLines
+}
+
+var codeCommentHunkRegexp = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^@@ -\d+(,\d+)? \+\d+(,\d+)? @@.*(\n[-+ \\].*)+$`)
+})
+
+// GetCodeCommentPatchFromHunk is GetCodeCommentPatch for a hunk which contains the lines, empty if that is malformed
+func GetCodeCommentPatchFromHunk(treePath, hunk string, lines issues_model.CodeLines) string {
+	hunk = strings.TrimSuffix(hunk, "\n")
+	if !codeCommentHunkRegexp().MatchString(hunk) {
+		return ""
+	}
+	startLine, numbersOfLine := codeCommentPatchRange(lines)
+	diff := fmt.Sprintf("diff --git %[1]q %[2]q\n--- %[1]q\n+++ %[2]q\n%[3]s", "a/"+treePath, "b/"+treePath, hunk)
+	patch, _ := git.CutDiffAroundLine(strings.NewReader(diff), max(lines.End, -lines.End), lines.End < 0, numbersOfLine, startLine)
+	return patch
+}
+
 // GetCodeCommentPatch returns the code snippet stored with a code comment
 func GetCodeCommentPatch(ctx context.Context, gitRepo *git.Repository, mergeBase, headCommitID, treePath string, lines issues_model.CodeLines) (string, error) {
-	line, startLine, numbersOfLine := lines.End, lines.Start, maxCodeCommentRangeLines
-	if startLine == 0 || startLine == line {
-		startLine, numbersOfLine = 0, setting.UI.CodeCommentLines
-	}
+	line := lines.End
+	startLine, numbersOfLine := codeCommentPatchRange(lines)
 	patch, err := git.GetFileDiffCutAroundLine(ctx, gitRepo, mergeBase, headCommitID, treePath,
 		max(line, -line), line < 0, numbersOfLine, startLine,
 	)

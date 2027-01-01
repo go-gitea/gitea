@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 
 	"github.com/hashicorp/go-version"
 )
@@ -131,6 +132,9 @@ func (d *OneDevDownloader) callAPI(ctx context.Context, endpoint string, paramet
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return util.NewNotExistErrorf("OneDev has no %s", endpoint)
+	}
 	return json.NewDecoder(resp.Body).Decode(result)
 }
 
@@ -605,6 +609,26 @@ func (d *OneDevDownloader) GetPullRequests(ctx context.Context, page, perPage in
 	return pullRequests, len(pullRequests) == 0, nil
 }
 
+type onedevCodeComment struct {
+	ID         int64     `json:"id"`
+	Content    string    `json:"content"`
+	Date       time.Time `json:"createDate"`
+	UserID     int64     `json:"userId"`
+	Resolved   bool      `json:"resolved"`
+	ReplyCount int       `json:"replyCount"`
+	Mark       struct {
+		CommitHash string `json:"commitHash"`
+		Path       string `json:"path"`
+		Range      *struct {
+			FromRow int `json:"fromRow"`
+			ToRow   int `json:"toRow"`
+		} `json:"range"`
+	} `json:"mark"`
+	CompareContext struct {
+		NewCommitHash string `json:"newCommitHash"`
+	} `json:"compareContext"`
+}
+
 // GetReviews returns pull requests reviews
 func (d *OneDevDownloader) GetReviews(ctx context.Context, reviewable base.Reviewable) ([]*base.Review, error) {
 	rawReviews := make([]struct {
@@ -642,6 +666,54 @@ func (d *OneDevDownloader) GetReviews(ctx context.Context, reviewable base.Revie
 			Content:      content,
 			State:        state,
 		})
+	}
+
+	var rawComments []onedevCodeComment
+	err = d.callAPI(ctx, fmt.Sprintf("/~api/pulls/%d/code-comments", reviewable.GetForeignIndex()), nil, &rawComments)
+	if err != nil && !errors.Is(err, util.ErrNotExist) { // added in OneDev 16.8
+		return nil, err
+	}
+	for _, source := range rawComments {
+		poster := d.tryGetUser(ctx, source.UserID)
+		comment := &base.ReviewComment{
+			ID:         source.ID,
+			Content:    source.Content,
+			TreePath:   source.Mark.Path,
+			CommitID:   source.CompareContext.NewCommitHash,
+			PosterID:   poster.ID,
+			PosterName: poster.Name,
+			Resolved:   source.Resolved,
+			CreatedAt:  source.Date,
+			UpdatedAt:  source.Date,
+		}
+		if rows := source.Mark.Range; rows != nil {
+			sign := util.Iif(source.Mark.CommitHash == source.CompareContext.NewCommitHash, 1, -1)
+			comment.OriginalStartLine, comment.OriginalLine = sign*(rows.FromRow+1), sign*(rows.ToRow+1)
+		}
+		reviews = append(reviews, newCommentReview(reviewable.GetLocalIndex(), comment))
+
+		if source.ReplyCount <= 0 {
+			continue
+		}
+		var replies []struct {
+			Date    time.Time `json:"date"`
+			Content string    `json:"content"`
+			UserID  int64     `json:"userId"`
+		}
+		if err := d.callAPI(ctx, fmt.Sprintf("/~api/code-comments/%d/replies", source.ID), nil, &replies); err != nil {
+			return nil, err
+		}
+		for _, reply := range replies {
+			poster := d.tryGetUser(ctx, reply.UserID)
+			reviews = append(reviews, newCommentReview(reviewable.GetLocalIndex(), &base.ReviewComment{
+				InReplyTo:  source.ID,
+				Content:    reply.Content,
+				PosterID:   poster.ID,
+				PosterName: poster.Name,
+				CreatedAt:  reply.Date,
+				UpdatedAt:  reply.Date,
+			}))
+		}
 	}
 
 	return reviews, nil

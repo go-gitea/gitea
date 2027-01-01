@@ -483,32 +483,9 @@ func (g *GithubDownloaderV3) convertGithubIssue(ctx context.Context, issue *gith
 		labels = append(labels, convertGithubLabel(l))
 	}
 
-	// get reactions
-	var reactions []*base.Reaction
-	if !g.SkipReactions && (issue.Reactions == nil || issue.Reactions.TotalCount == nil || issue.Reactions.GetTotalCount() > 0) {
-		for i := 1; ; i++ {
-			g.waitAndPickClient(ctx)
-			res, resp, err := g.getClient().Reactions.ListIssueReactions(ctx, g.repoOwner, g.repoName, issue.GetNumber(), &github.ListReactionOptions{
-				ListOptions: github.ListOptions{
-					Page:    i,
-					PerPage: perPage,
-				},
-			})
-			g.setRateFromResponse(resp)
-			if err != nil {
-				return nil, err
-			}
-			if len(res) == 0 {
-				break
-			}
-			for _, reaction := range res {
-				reactions = append(reactions, &base.Reaction{
-					UserID:   reaction.User.GetID(),
-					UserName: reaction.User.GetLogin(),
-					Content:  reaction.GetContent(),
-				})
-			}
-		}
+	reactions, err := getGithubReactions(ctx, g, issue.GetNumber(), perPage, issue.Reactions, (*github.ReactionsService).ListIssueReactions)
+	if err != nil {
+		return nil, err
 	}
 
 	var assignees []string
@@ -585,34 +562,10 @@ func (g *GithubDownloaderV3) getComments(ctx context.Context, commentable base.C
 			return nil, fmt.Errorf("error while listing repos: %w", err)
 		}
 		for _, comment := range comments {
-			// get reactions
-			var reactions []*base.Reaction
-			if !g.SkipReactions && mayHaveReactions(comment.Reactions) {
-				for i := 1; ; i++ {
-					g.waitAndPickClient(ctx)
-					res, resp, err := g.getClient().Reactions.ListIssueCommentReactions(ctx, g.repoOwner, g.repoName, comment.GetID(), &github.ListReactionOptions{
-						ListOptions: github.ListOptions{
-							Page:    i,
-							PerPage: g.maxPerPage,
-						},
-					})
-					g.setRateFromResponse(resp)
-					if err != nil {
-						return nil, err
-					}
-					if len(res) == 0 {
-						break
-					}
-					for _, reaction := range res {
-						reactions = append(reactions, &base.Reaction{
-							UserID:   reaction.User.GetID(),
-							UserName: reaction.User.GetLogin(),
-							Content:  reaction.GetContent(),
-						})
-					}
-				}
+			reactions, err := getGithubReactions(ctx, g, comment.GetID(), g.maxPerPage, comment.Reactions, (*github.ReactionsService).ListIssueCommentReactions)
+			if err != nil {
+				return nil, err
 			}
-
 			allComments = append(allComments, &base.Comment{
 				IssueIndex:  commentable.GetLocalIndex(),
 				Index:       comment.GetID(),
@@ -662,32 +615,9 @@ func (g *GithubDownloaderV3) GetAllComments(ctx context.Context, page, perPage i
 
 	log.Trace("Request get comments %d/%d, but in fact get %d, next page is %d", perPage, page, len(comments), resp.NextPage)
 	for _, comment := range comments {
-		// get reactions
-		var reactions []*base.Reaction
-		if !g.SkipReactions && mayHaveReactions(comment.Reactions) {
-			for i := 1; ; i++ {
-				g.waitAndPickClient(ctx)
-				res, resp, err := g.getClient().Reactions.ListIssueCommentReactions(ctx, g.repoOwner, g.repoName, comment.GetID(), &github.ListReactionOptions{
-					ListOptions: github.ListOptions{
-						Page:    i,
-						PerPage: g.maxPerPage,
-					},
-				})
-				g.setRateFromResponse(resp)
-				if err != nil {
-					return nil, false, err
-				}
-				if len(res) == 0 {
-					break
-				}
-				for _, reaction := range res {
-					reactions = append(reactions, &base.Reaction{
-						UserID:   reaction.User.GetID(),
-						UserName: reaction.User.GetLogin(),
-						Content:  reaction.GetContent(),
-					})
-				}
-			}
+		reactions, err := getGithubReactions(ctx, g, comment.GetID(), g.maxPerPage, comment.Reactions, (*github.ReactionsService).ListIssueCommentReactions)
+		if err != nil {
+			return nil, false, err
 		}
 		idx := strings.LastIndex(*comment.IssueURL, "/")
 		issueIndex, _ := strconv.ParseInt((*comment.IssueURL)[idx+1:], 10, 64)
@@ -749,7 +679,7 @@ func (g *GithubDownloaderV3) convertGithubPullRequest(ctx context.Context, pr *g
 		labels = append(labels, convertGithubLabel(l))
 	}
 
-	reactions, err := g.getIssueReactions(ctx, pr.GetNumber(), perPage, nil)
+	reactions, err := getGithubReactions(ctx, g, pr.GetNumber(), perPage, nil, (*github.ReactionsService).ListIssueReactions)
 	if err != nil {
 		return nil, err
 	}
@@ -793,22 +723,17 @@ func (g *GithubDownloaderV3) convertGithubPullRequest(ctx context.Context, pr *g
 	}, nil
 }
 
-func mayHaveReactions(reactions *github.Reactions) bool {
-	return reactions == nil || reactions.TotalCount == nil || *reactions.TotalCount > 0
-}
-
-func (g *GithubDownloaderV3) getIssueReactions(ctx context.Context, number, perPage int, rollup *github.Reactions) ([]*base.Reaction, error) {
-	if g.SkipReactions || !mayHaveReactions(rollup) {
+func getGithubReactions[ID int | int64](ctx context.Context, g *GithubDownloaderV3, id ID, perPage int, rollup *github.Reactions,
+	list func(*github.ReactionsService, context.Context, string, string, ID, *github.ListReactionOptions) ([]*github.Reaction, *github.Response, error),
+) ([]*base.Reaction, error) {
+	if g.SkipReactions || rollup != nil && rollup.TotalCount != nil && *rollup.TotalCount == 0 {
 		return nil, nil
 	}
 	var reactions []*base.Reaction
-	for i := 1; ; i++ {
+	for page := 1; ; page++ {
 		g.waitAndPickClient(ctx)
-		res, resp, err := g.getClient().Reactions.ListIssueReactions(ctx, g.repoOwner, g.repoName, number, &github.ListReactionOptions{
-			ListOptions: github.ListOptions{
-				Page:    i,
-				PerPage: perPage,
-			},
+		res, resp, err := list(g.getClient().Reactions, ctx, g.repoOwner, g.repoName, id, &github.ListReactionOptions{
+			ListOptions: github.ListOptions{Page: page, PerPage: perPage},
 		})
 		g.setRateFromResponse(resp)
 		if err != nil {
@@ -841,52 +766,32 @@ func convertGithubReview(r *github.PullRequestReview) *base.Review {
 	}
 }
 
-func (g *GithubDownloaderV3) convertGithubReviewComments(ctx context.Context, cs []*github.PullRequestComment) ([]*base.ReviewComment, error) {
-	rcs := make([]*base.ReviewComment, 0, len(cs))
-	for _, c := range cs {
-		// get reactions
-		var reactions []*base.Reaction
-		if !g.SkipReactions && mayHaveReactions(c.Reactions) {
-			for i := 1; ; i++ {
-				g.waitAndPickClient(ctx)
-				res, resp, err := g.getClient().Reactions.ListPullRequestCommentReactions(ctx, g.repoOwner, g.repoName, c.GetID(), &github.ListReactionOptions{
-					ListOptions: github.ListOptions{
-						Page:    i,
-						PerPage: g.maxPerPage,
-					},
-				})
-				g.setRateFromResponse(resp)
-				if err != nil {
-					return nil, err
-				}
-				if len(res) == 0 {
-					break
-				}
-				for _, reaction := range res {
-					reactions = append(reactions, &base.Reaction{
-						UserID:   reaction.User.GetID(),
-						UserName: reaction.User.GetLogin(),
-						Content:  reaction.GetContent(),
-					})
-				}
-			}
-		}
-
-		rcs = append(rcs, &base.ReviewComment{
-			ID:        c.GetID(),
-			InReplyTo: c.GetInReplyTo(),
-			Content:   c.GetBody(),
-			TreePath:  c.GetPath(),
-			DiffHunk:  c.GetDiffHunk(),
-			Position:  c.GetPosition(),
-			CommitID:  c.GetCommitID(),
-			PosterID:  c.GetUser().GetID(),
-			Reactions: reactions,
-			CreatedAt: c.GetCreatedAt().Time,
-			UpdatedAt: c.GetUpdatedAt().Time,
-		})
+func (g *GithubDownloaderV3) convertGithubReviewComment(ctx context.Context, source *github.PullRequestComment, headSHA string) (*base.ReviewComment, error) {
+	reactions, err := getGithubReactions(ctx, g, source.GetID(), g.maxPerPage, source.Reactions, (*github.ReactionsService).ListPullRequestCommentReactions)
+	if err != nil {
+		return nil, err
 	}
-	return rcs, nil
+	comment := &base.ReviewComment{
+		ID:         source.GetID(),
+		InReplyTo:  source.GetInReplyTo(),
+		Content:    source.GetBody(),
+		TreePath:   source.GetPath(),
+		DiffHunk:   source.GetDiffHunk(),
+		CommitID:   source.GetOriginalCommitID(),
+		PosterID:   source.GetUser().GetID(),
+		PosterName: source.GetUser().GetLogin(),
+		Reactions:  reactions,
+		CreatedAt:  source.GetCreatedAt().Time,
+		UpdatedAt:  source.GetUpdatedAt().Time,
+	}
+	if source.GetSubjectType() != "file" {
+		comment.Outdated = source.Line == nil
+		if source.GetCommitID() == headSHA { // otherwise GitHub has not mapped the comment to the current diff
+			comment.StartLine, comment.Line = signedLines(source.GetStartLine(), source.GetLine(), source.GetStartSide(), source.GetSide())
+		}
+		comment.OriginalStartLine, comment.OriginalLine = signedLines(source.GetOriginalStartLine(), source.GetOriginalLine(), source.GetStartSide(), source.GetSide())
+	}
+	return comment, nil
 }
 
 // GetReviews returns pull requests review
@@ -895,62 +800,71 @@ func (g *GithubDownloaderV3) GetReviews(ctx context.Context, reviewable base.Rev
 	if g.SkipReviews {
 		return allReviews, nil
 	}
+	pr, ok := reviewable.(*base.PullRequest)
+	if !ok {
+		return nil, fmt.Errorf("GetReviews: unexpected type %T", reviewable)
+	}
+	number := int(reviewable.GetForeignIndex())
+	issueIndex := reviewable.GetLocalIndex()
 	opt := &github.ListOptions{
 		PerPage: g.maxPerPage,
 	}
 	// Get approve/request change reviews
 	for {
 		g.waitAndPickClient(ctx)
-		reviews, resp, err := g.getClient().PullRequests.ListReviews(ctx, g.repoOwner, g.repoName, int(reviewable.GetForeignIndex()), opt)
+		reviews, resp, err := g.getClient().PullRequests.ListReviews(ctx, g.repoOwner, g.repoName, number, opt)
 		g.setRateFromResponse(resp)
 		if err != nil {
-			return nil, fmt.Errorf("error while listing repos: %w", err)
+			return nil, fmt.Errorf("GetReviews: list reviews: %w", err)
 		}
 		for _, review := range reviews {
-			r := convertGithubReview(review)
-			r.IssueIndex = reviewable.GetLocalIndex()
-			// retrieve all review comments
-			opt2 := &github.ListOptions{
-				PerPage: g.maxPerPage,
-			}
-			for {
-				g.waitAndPickClient(ctx)
-				reviewComments, resp, err := g.getClient().PullRequests.ListReviewComments(ctx, g.repoOwner, g.repoName, int(reviewable.GetForeignIndex()), review.GetID(), opt2)
-				g.setRateFromResponse(resp)
-				if err != nil {
-					return nil, fmt.Errorf("error while listing repos: %w", err)
-				}
-
-				cs, err := g.convertGithubReviewComments(ctx, reviewComments)
-				if err != nil {
-					return nil, err
-				}
-				r.Comments = append(r.Comments, cs...)
-				if resp.NextPage == 0 {
-					break
-				}
-				opt2.Page = resp.NextPage
-			}
-			allReviews = append(allReviews, r)
+			converted := convertGithubReview(review)
+			converted.IssueIndex = issueIndex
+			allReviews = append(allReviews, converted)
 		}
 		if resp.NextPage == 0 {
 			break
 		}
 		opt.Page = resp.NextPage
 	}
+
+	commentsByReviewID := make(map[int64][]*base.ReviewComment)
+	commentOptions := &github.PullRequestListCommentsOptions{ListOptions: github.ListOptions{PerPage: g.maxPerPage}}
+	for {
+		g.waitAndPickClient(ctx)
+		comments, resp, err := g.getClient().PullRequests.ListComments(ctx, g.repoOwner, g.repoName, number, commentOptions)
+		g.setRateFromResponse(resp)
+		if err != nil {
+			return nil, fmt.Errorf("GetReviews: list review comments: %w", err)
+		}
+		for _, source := range comments {
+			comment, err := g.convertGithubReviewComment(ctx, source, pr.Head.SHA)
+			if err != nil {
+				return nil, err
+			}
+			reviewID := source.GetPullRequestReviewID()
+			commentsByReviewID[reviewID] = append(commentsByReviewID[reviewID], comment)
+		}
+		if resp.NextPage == 0 {
+			break
+		}
+		commentOptions.Page = resp.NextPage
+	}
+	allReviews = attachReviewComments(issueIndex, allReviews, commentsByReviewID)
+
 	// Get requested reviews
 	g.waitAndPickClient(ctx)
-	reviewers, resp, err := g.getClient().PullRequests.ListReviewers(ctx, g.repoOwner, g.repoName, int(reviewable.GetForeignIndex()))
+	reviewers, resp, err := g.getClient().PullRequests.ListReviewers(ctx, g.repoOwner, g.repoName, number)
 	g.setRateFromResponse(resp)
 	if err != nil {
-		return nil, fmt.Errorf("error while listing repos: %w", err)
+		return nil, fmt.Errorf("GetReviews: list requested reviewers: %w", err)
 	}
 	for _, user := range reviewers.Users {
 		r := &base.Review{
 			ReviewerID:   user.GetID(),
 			ReviewerName: user.GetLogin(),
 			State:        base.ReviewStateRequestReview,
-			IssueIndex:   reviewable.GetLocalIndex(),
+			IssueIndex:   issueIndex,
 		}
 		allReviews = append(allReviews, r)
 	}

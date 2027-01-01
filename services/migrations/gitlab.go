@@ -4,6 +4,7 @@
 package migrations
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -371,6 +372,7 @@ func (g *GitlabDownloader) GetReleases(ctx context.Context) ([]*base.Release, er
 
 type gitlabIssueContext struct {
 	IsMergeRequest bool
+	diffReviews    []*base.Review
 }
 
 // GetIssues returns issues according start and limit
@@ -450,7 +452,7 @@ func (g *GitlabDownloader) GetIssues(ctx context.Context, page, perPage int) ([]
 			IsLocked:     issue.DiscussionLocked,
 			Updated:      *issue.UpdatedAt,
 			ForeignIndex: issue.IID,
-			Context:      gitlabIssueContext{IsMergeRequest: false},
+			Context:      &gitlabIssueContext{},
 		})
 	}
 
@@ -460,12 +462,13 @@ func (g *GitlabDownloader) GetIssues(ctx context.Context, page, perPage int) ([]
 // GetComments returns comments according issueNumber
 // TODO: figure out how to transfer comment reactions
 func (g *GitlabDownloader) GetComments(ctx context.Context, commentable base.Commentable) ([]*base.Comment, bool, error) {
-	context, ok := commentable.GetContext().(gitlabIssueContext)
+	issueCtx, ok := commentable.GetContext().(*gitlabIssueContext)
 	if !ok {
 		return nil, false, fmt.Errorf("unexpected context: %+v", commentable.GetContext())
 	}
 
 	allComments := make([]*base.Comment, 0, g.maxPerPage)
+	var diffReviews []*base.Review
 
 	var page int64 = 1
 
@@ -473,7 +476,7 @@ func (g *GitlabDownloader) GetComments(ctx context.Context, commentable base.Com
 		var comments []*gitlab.Discussion
 		var resp *gitlab.Response
 		var err error
-		if !context.IsMergeRequest {
+		if !issueCtx.IsMergeRequest {
 			comments, resp, err = g.client.Discussions.ListIssueDiscussions(g.repoID, commentable.GetForeignIndex(), &gitlab.ListIssueDiscussionsOptions{
 				ListOptions: gitlab.ListOptions{
 					Page:    page,
@@ -492,9 +495,16 @@ func (g *GitlabDownloader) GetComments(ctx context.Context, commentable base.Com
 		if err != nil {
 			return nil, false, fmt.Errorf("error while listing comments: %v %w", g.repoID, err)
 		}
-		for _, comment := range comments {
-			for _, note := range comment.Notes {
-				if !note.Internal { // Gitea can't restrict a comment to project members
+		for _, discussion := range comments {
+			for _, note := range discussion.Notes {
+				if note.Internal { // Gitea can't restrict a comment to project members
+					continue
+				}
+				if position := note.Position; issueCtx.IsMergeRequest && !note.System && position != nil && (position.PositionType == "text" || position.PositionType == "file") {
+					diffReviews = append(diffReviews, newCommentReview(
+						commentable.GetLocalIndex(), gitlabReviewComment(note, discussion.Notes[0].ID),
+					))
+				} else {
 					allComments = append(allComments, g.convertNoteToComment(commentable.GetLocalIndex(), note))
 				}
 			}
@@ -510,7 +520,7 @@ func (g *GitlabDownloader) GetComments(ctx context.Context, commentable base.Com
 		var stateEvents []*gitlab.StateEvent
 		var resp *gitlab.Response
 		var err error
-		if context.IsMergeRequest {
+		if issueCtx.IsMergeRequest {
 			stateEvents, resp, err = g.client.ResourceStateEvents.ListMergeStateEvents(g.repoID, commentable.GetForeignIndex(), &gitlab.ListStateEventsOptions{
 				ListOptions: gitlab.ListOptions{
 					Page:    page,
@@ -562,7 +572,35 @@ func (g *GitlabDownloader) GetComments(ctx context.Context, commentable base.Com
 		page = resp.NextPage
 	}
 
+	issueCtx.diffReviews = diffReviews
 	return allComments, true, nil
+}
+
+func gitlabReviewComment(note *gitlab.Note, rootID int64) *base.ReviewComment {
+	position := note.Position
+	comment := &base.ReviewComment{
+		ID:         note.ID,
+		Content:    note.Body,
+		TreePath:   position.NewPath,
+		CommitID:   position.HeadSHA,
+		PosterID:   note.Author.ID,
+		PosterName: note.Author.Username,
+		CreatedAt:  *note.CreatedAt,
+		Resolved:   note.Resolved,
+	}
+	if note.ID != rootID {
+		comment.InReplyTo = rootID
+	}
+	if note.UpdatedAt != nil {
+		comment.UpdatedAt = *note.UpdatedAt
+	}
+	if position.PositionType == "text" {
+		comment.OriginalLine = int(cmp.Or(position.NewLine, -position.OldLine))
+		if position.LineRange != nil && position.LineRange.StartRange != nil {
+			comment.OriginalStartLine = int(cmp.Or(position.LineRange.StartRange.NewLine, -position.LineRange.StartRange.OldLine))
+		}
+	}
+	return comment
 }
 
 var targetBranchChangeRegexp = sync.OnceValue(func() *regexp.Regexp {
@@ -715,7 +753,7 @@ func (g *GitlabDownloader) GetPullRequests(ctx context.Context, page, perPage in
 			},
 			PatchURL:      pr.WebURL + ".patch",
 			ForeignIndex:  pr.IID,
-			Context:       gitlabIssueContext{IsMergeRequest: true},
+			Context:       &gitlabIssueContext{IsMergeRequest: true},
 			IsDraft:       pr.Draft,
 			HeadUntrusted: pr.SourceProjectID != pr.TargetProjectID,
 		})
@@ -729,11 +767,15 @@ func (g *GitlabDownloader) GetPullRequests(ctx context.Context, page, perPage in
 
 // GetReviews returns pull requests review
 func (g *GitlabDownloader) GetReviews(ctx context.Context, reviewable base.Reviewable) ([]*base.Review, error) {
+	var reviews []*base.Review
+	if issueCtx, ok := reviewable.GetContext().(*gitlabIssueContext); ok {
+		reviews = issueCtx.diffReviews
+	}
 	approvals, resp, err := g.client.MergeRequestApprovals.GetConfiguration(g.repoID, reviewable.GetForeignIndex(), gitlab.WithContext(ctx))
 	if err != nil {
 		if resp != nil && resp.StatusCode == http.StatusNotFound {
 			log.Error(fmt.Sprintf("GitlabDownloader: while migrating a error occurred: '%s'", err.Error()))
-			return []*base.Review{}, nil
+			return reviews, nil
 		}
 		return nil, err
 	}
@@ -747,7 +789,6 @@ func (g *GitlabDownloader) GetReviews(ctx context.Context, reviewable base.Revie
 		createdAt = time.Now()
 	}
 
-	reviews := make([]*base.Review, 0, len(approvals.ApprovedBy))
 	for _, user := range approvals.ApprovedBy {
 		if user.User == nil {
 			continue

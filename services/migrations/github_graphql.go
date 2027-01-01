@@ -37,6 +37,7 @@ const (
 	graphQLLabelPageSize         = 30
 	graphQLAssigneePageSize      = 30
 	graphQLReviewRequestPageSize = 50
+	graphQLReviewThreadPageSize  = 10 // GitHub charges by requested nodes, more are rare
 )
 
 const (
@@ -493,10 +494,10 @@ type gqlIssuesResponse struct {
 }
 
 type gqlPrefetched struct {
-	index      int64
-	comments   []*base.Comment
-	commentIDs []string
-	reviews    []*base.Review
+	index           int64
+	comments        []*base.Comment
+	reviews         []*base.Review
+	reactionTargets map[string]*[]*base.Reaction
 }
 
 func (g *GithubGraphQLDownloader) getIssuesGraphQL(ctx context.Context, page, perPage int) ([]*base.Issue, bool, error) {
@@ -566,42 +567,47 @@ func (g *GithubGraphQLDownloader) convertGraphQLIssue(ctx context.Context, node 
 	}
 
 	prefetched := &gqlPrefetched{index: node.Number}
+	if !g.SkipReactions {
+		prefetched.reactionTargets = make(map[string]*[]*base.Reaction)
+	}
 	issue.Context = prefetched
 	prefetchedByNodeID[node.ID] = prefetched
 	if node.Comments.PageInfo.HasNextPage {
 		prefetched.comments, err = g.getComments(ctx, issue)
 		return issue, err
 	}
-	for _, comment := range node.Comments.Nodes {
-		prefetched.commentIDs = append(prefetched.commentIDs, comment.ID)
-		prefetched.comments = append(prefetched.comments, &base.Comment{
+	for _, source := range node.Comments.Nodes {
+		comment := &base.Comment{
 			IssueIndex: node.Number,
-			Index:      comment.DatabaseID,
-			PosterID:   comment.Author.DatabaseID,
-			PosterName: comment.Author.Login,
-			Content:    comment.Body,
-			Created:    comment.CreatedAt,
-			Updated:    comment.UpdatedAt,
-		})
+			Index:      source.DatabaseID,
+			PosterID:   source.Author.DatabaseID,
+			PosterName: source.Author.Login,
+			Content:    source.Body,
+			Created:    source.CreatedAt,
+			Updated:    source.UpdatedAt,
+		}
+		prefetched.comments = append(prefetched.comments, comment)
+		if !g.SkipReactions {
+			prefetched.reactionTargets[source.ID] = &comment.Reactions
+		}
 	}
 	return issue, nil
 }
 
 func (g *GithubGraphQLDownloader) enrichGraphQLPage(ctx context.Context, prefetchedByNodeID map[string]*gqlPrefetched) error {
 	if !g.SkipReactions {
-		comments := map[string]*base.Comment{}
+		targets := map[string]*[]*base.Reaction{}
 		for _, prefetched := range prefetchedByNodeID {
-			for i, id := range prefetched.commentIDs {
-				comments[id] = prefetched.comments[i]
-			}
+			maps.Copy(targets, prefetched.reactionTargets)
+			prefetched.reactionTargets = nil
 		}
-		for batch := range slices.Chunk(slices.Sorted(maps.Keys(comments)), graphQLNodeBatchSize) {
+		for batch := range slices.Chunk(slices.Sorted(maps.Keys(targets)), graphQLNodeBatchSize) {
 			reactions, err := g.fetchNodeReactions(ctx, batch)
 			if err != nil {
 				return err
 			}
 			for id, reaction := range reactions {
-				comments[id].Reactions = reaction
+				*targets[id] = reaction
 			}
 		}
 	}

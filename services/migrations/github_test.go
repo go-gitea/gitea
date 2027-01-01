@@ -535,7 +535,7 @@ func TestGitHubDownloadRepo(t *testing.T) {
 		},
 	}, reviews)
 
-	reviews, err = downloader.GetReviews(ctx, &base.PullRequest{Number: 4, ForeignIndex: 4})
+	reviews, err = downloader.GetReviews(ctx, &base.PullRequest{Number: 4, ForeignIndex: 4, Head: base.PullRequestBranch{SHA: "2be9101c543658591222acbee3eb799edfc3853d"}})
 	assert.NoError(t, err)
 	assertReviewsEqual(t, []*base.Review{
 		{
@@ -548,15 +548,17 @@ func TestGitHubDownloadRepo(t *testing.T) {
 			State:        base.ReviewStateApproved,
 			Comments: []*base.ReviewComment{
 				{
-					ID:        363017488,
-					Content:   "This is a good pull request.",
-					TreePath:  "README.md",
-					DiffHunk:  "@@ -1,2 +1,4 @@\n # test_repo\n Test repository for testing migration from github to gitea\n+",
-					Position:  3,
-					CommitID:  "2be9101c543658591222acbee3eb799edfc3853d",
-					PosterID:  81045,
-					CreatedAt: time.Date(2020, 1, 4, 5, 33, 6, 0, time.UTC),
-					UpdatedAt: time.Date(2020, 1, 4, 5, 33, 18, 0, time.UTC),
+					ID:           363017488,
+					Content:      "This is a good pull request.",
+					TreePath:     "README.md",
+					DiffHunk:     "@@ -1,2 +1,4 @@\n # test_repo\n Test repository for testing migration from github to gitea\n+",
+					Line:         3,
+					OriginalLine: 3,
+					CommitID:     "2be9101c543658591222acbee3eb799edfc3853d",
+					PosterID:     81045,
+					PosterName:   "lunny",
+					CreatedAt:    time.Date(2020, 1, 4, 5, 33, 6, 0, time.UTC),
+					UpdatedAt:    time.Date(2020, 1, 4, 5, 33, 18, 0, time.UTC),
 				},
 			},
 		},
@@ -580,25 +582,66 @@ func TestGitHubDownloadRepo(t *testing.T) {
 			State:        base.ReviewStateCommented,
 			Comments: []*base.ReviewComment{
 				{
-					ID:        363029944,
-					Content:   "test a single comment.",
-					TreePath:  "LICENSE",
-					DiffHunk:  "@@ -19,3 +19,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n SOFTWARE.\n+",
-					Position:  4,
-					CommitID:  "2be9101c543658591222acbee3eb799edfc3853d",
-					PosterID:  81045,
-					CreatedAt: time.Date(2020, 1, 4, 11, 21, 41, 0, time.UTC),
-					UpdatedAt: time.Date(2020, 1, 4, 11, 21, 41, 0, time.UTC),
+					ID:           363029944,
+					Content:      "test a single comment.",
+					TreePath:     "LICENSE",
+					DiffHunk:     "@@ -19,3 +19,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n SOFTWARE.\n+",
+					Line:         22,
+					OriginalLine: 22,
+					CommitID:     "2be9101c543658591222acbee3eb799edfc3853d",
+					PosterID:     81045,
+					PosterName:   "lunny",
+					CreatedAt:    time.Date(2020, 1, 4, 11, 21, 41, 0, time.UTC),
+					UpdatedAt:    time.Date(2020, 1, 4, 11, 21, 41, 0, time.UTC),
 				},
 			},
 		},
 	}, reviews)
 }
 
-func TestConvertGithubDismissedReview(t *testing.T) {
-	review := convertGithubReview(&github.PullRequestReview{State: new("DISMISSED")})
-	assert.Equal(t, base.ReviewStateCommented, review.State)
-	assert.True(t, review.Dismissed)
+func TestGithubReviewCommentPages(t *testing.T) {
+	downloader := newGithubTestDownloader(t, func(writer http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/api/v3/repos/o/r/pulls/7/reviews":
+			_, _ = writer.Write([]byte(`[{"id":90,"state":"DISMISSED"}]`))
+		case "/api/v3/repos/o/r/pulls/7/comments":
+			assert.Equal(t, "2", request.URL.Query().Get("per_page"))
+			switch request.URL.Query().Get("page") {
+			case "":
+				writer.Header().Set("Link", `<https://api.github.com/repos/o/r/pulls/7/comments?page=2&per_page=2>; rel="next"`)
+				_, _ = writer.Write([]byte(`[
+					{"id":1,"line":null,"original_line":4,"side":"LEFT","user":{"id":17,"login":"legacy"}},
+					{"id":2,"pull_request_review_id":90,"start_line":6,"line":8,"start_side":"LEFT","side":"RIGHT",
+						"original_start_line":5,"original_line":7,"commit_id":"head","original_commit_id":"original"}
+				]`))
+			case "2":
+				_, _ = writer.Write([]byte(`[{"id":4,"pull_request_review_id":90,"line":9,"original_line":7,"side":"RIGHT","commit_id":"older","original_commit_id":"original"},
+					{"id":3,"pull_request_review_id":90,"subject_type":"file","line":1,"original_line":1,"side":"RIGHT","path":"README.md"}]`))
+			default:
+				http.NotFound(writer, request)
+			}
+		case "/api/v3/repos/o/r/pulls/7/requested_reviewers":
+			_, _ = writer.Write([]byte(`{"users":[{"id":18,"login":"pending"}]}`))
+		default:
+			http.NotFound(writer, request)
+		}
+	}).GithubDownloaderV3
+	downloader.maxPerPage = 2
+	downloader.SkipReactions = true
+	reviews, err := downloader.GetReviews(t.Context(), &base.PullRequest{Number: 8, ForeignIndex: 7, Head: base.PullRequestBranch{SHA: "head"}})
+	require.NoError(t, err)
+	assert.Equal(t, []*base.Review{
+		{
+			IssueIndex: 8, ReviewerID: 17, ReviewerName: "legacy", State: base.ReviewStateCommented,
+			Comments: []*base.ReviewComment{{ID: 1, OriginalLine: -4, Outdated: true, PosterID: 17, PosterName: "legacy"}},
+		},
+		{ID: 90, IssueIndex: 8, State: base.ReviewStateCommented, Dismissed: true, Comments: []*base.ReviewComment{
+			{ID: 2, StartLine: -6, Line: 8, OriginalStartLine: -5, OriginalLine: 7, CommitID: "original"},
+			{ID: 4, OriginalLine: 7, CommitID: "original"},
+			{ID: 3, TreePath: "README.md"},
+		}},
+		{IssueIndex: 8, ReviewerID: 18, ReviewerName: "pending", State: base.ReviewStateRequestReview},
+	}, reviews)
 }
 
 func TestGithubFormatCloneURL(t *testing.T) {

@@ -110,26 +110,34 @@ type bitbucketPullRequest struct {
 	ClosedOn     time.Time              `json:"closed_on"` // zero while open; updated_on also moves on later activity
 }
 
+type bitbucketInline struct {
+	Path         string `json:"path"`
+	From         int    `json:"from"`
+	To           int    `json:"to"`
+	StartFrom    int    `json:"start_from"`
+	StartTo      int    `json:"start_to"`
+	ContextLines string `json:"context_lines"`
+}
+
 type bitbucketComment struct {
+	ID      int64 `json:"id"`
 	Content struct {
 		Raw string `json:"raw"`
 	} `json:"content"`
-	User    bitbucketUser `json:"user"`
-	Created time.Time     `json:"created_on"`
-	Updated time.Time     `json:"updated_on"`
-	Deleted bool          `json:"deleted"`
-	Inline  *struct {
-		Path string `json:"path"`
-		From int    `json:"from"`
-		To   int    `json:"to"`
-	} `json:"inline"`
-	Parent     *struct{} `json:"parent"`
+	User    bitbucketUser    `json:"user"`
+	Created time.Time        `json:"created_on"`
+	Updated time.Time        `json:"updated_on"`
+	Deleted bool             `json:"deleted"`
+	Inline  *bitbucketInline `json:"inline"`
+	Parent  struct {
+		ID int64 `json:"id"`
+	} `json:"parent"`
+	Links struct {
+		Code struct {
+			Href string `json:"href"`
+		} `json:"code"`
+	} `json:"links"`
 	Resolution *struct{} `json:"resolution"`
-}
-
-// isLineComment is false for file comments, which carry neither line
-func (c *bitbucketComment) isLineComment() bool {
-	return c.Inline != nil && (c.Inline.From > 0 || c.Inline.To > 0)
 }
 
 // bitbucketPRContext carries what GetComments and GetReviews share, so the comments of each pull request are fetched once
@@ -236,16 +244,24 @@ func (b *BitbucketDownloader) pullRequestComments(ctx context.Context, reviewabl
 	comments := make([]bitbucketComment, 0, prCtx.pr.CommentCount)
 	for page := 1; ; page++ {
 		var resp bitbucketPage[bitbucketComment]
-		query := url.Values{"pagelen": {"100"}, "page": {strconv.Itoa(page)}}
+		query := url.Values{"pagelen": {"100"}, "page": {strconv.Itoa(page)}, "fields": {"+values.inline.context_lines"}}
 		if err := b.doAPI(ctx, fmt.Sprintf("/pullrequests/%d/comments", prCtx.pr.ID), query, &resp); err != nil {
 			return nil, err
 		}
 		comments = append(comments, resp.Values...)
 		if resp.Next == "" {
-			prCtx.comments = comments
-			return prCtx, nil
+			break
 		}
 	}
+	inlineByID := make(map[int64]*bitbucketInline)
+	for i := range comments {
+		if comments[i].Inline == nil {
+			comments[i].Inline = inlineByID[comments[i].Parent.ID] // replies come without it
+		}
+		inlineByID[comments[i].ID] = comments[i].Inline
+	}
+	prCtx.comments = comments
+	return prCtx, nil
 }
 
 func (b *BitbucketDownloader) GetComments(ctx context.Context, commentable base.Commentable) ([]*base.Comment, bool, error) {
@@ -255,12 +271,8 @@ func (b *BitbucketDownloader) GetComments(ctx context.Context, commentable base.
 	}
 	comments := make([]*base.Comment, 0, len(prCtx.comments))
 	for _, comment := range prCtx.comments {
-		if comment.Deleted || comment.isLineComment() {
+		if comment.Deleted || comment.Inline != nil {
 			continue
-		}
-		content := comment.Content.Raw
-		if comment.Inline != nil {
-			content = fmt.Sprintf("Comment on `%s`:\n\n%s", comment.Inline.Path, content)
 		}
 		comments = append(comments, &base.Comment{
 			IssueIndex: commentable.GetLocalIndex(),
@@ -268,10 +280,32 @@ func (b *BitbucketDownloader) GetComments(ctx context.Context, commentable base.
 			PosterName: bitbucketUserName(comment.User),
 			Created:    comment.Created,
 			Updated:    comment.Updated,
-			Content:    content,
+			Content:    comment.Content.Raw,
 		})
 	}
 	return comments, true, nil
+}
+
+func (c *bitbucketComment) toReviewComment() *base.ReviewComment {
+	diffURL, _, _ := strings.Cut(c.Links.Code.Href, "..") // ends in "/diff/workspace/repo:head..base?path=file"
+	comment := &base.ReviewComment{
+		ID:                c.ID,
+		InReplyTo:         c.Parent.ID,
+		Content:           c.Content.Raw,
+		TreePath:          c.Inline.Path,
+		OriginalStartLine: cmp.Or(c.Inline.StartTo, -c.Inline.StartFrom),
+		OriginalLine:      cmp.Or(c.Inline.To, -c.Inline.From),
+		CommitID:          diffURL[strings.LastIndex(diffURL, ":")+1:],
+		PosterID:          bitbucketUserID(c.User),
+		PosterName:        bitbucketUserName(c.User),
+		CreatedAt:         c.Created,
+		UpdatedAt:         c.Updated,
+		Resolved:          c.Resolution != nil,
+	}
+	if _, hunk, found := strings.Cut(c.Inline.ContextLines, "\n@@ "); found {
+		comment.DiffHunk = "@@ " + hunk
+	}
+	return comment
 }
 
 func (b *BitbucketDownloader) GetReviews(ctx context.Context, reviewable base.Reviewable) ([]*base.Review, error) {
@@ -282,25 +316,9 @@ func (b *BitbucketDownloader) GetReviews(ctx context.Context, reviewable base.Re
 
 	var reviews []*base.Review
 	for _, comment := range prCtx.comments {
-		if comment.Deleted || !comment.isLineComment() {
-			continue
+		if !comment.Deleted && comment.Inline != nil {
+			reviews = append(reviews, newCommentReview(reviewable.GetLocalIndex(), comment.toReviewComment()))
 		}
-		// every comment becomes its own review so that replies keep their author
-		reviews = append(reviews, &base.Review{
-			IssueIndex:   reviewable.GetLocalIndex(),
-			ReviewerID:   bitbucketUserID(comment.User),
-			ReviewerName: bitbucketUserName(comment.User),
-			CreatedAt:    comment.Created,
-			State:        base.ReviewStateCommented,
-			Comments: []*base.ReviewComment{{
-				Content:   comment.Content.Raw,
-				TreePath:  comment.Inline.Path,
-				Line:      cmp.Or(comment.Inline.To, -comment.Inline.From), // a negative line addresses the old side of the diff
-				CommitID:  prCtx.pr.Source.Commit.Hash,
-				UpdatedAt: comment.Updated,
-				Resolved:  comment.Parent == nil && comment.Resolution != nil,
-			}},
-		})
 	}
 
 	for _, participant := range prCtx.pr.Participants {

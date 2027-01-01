@@ -80,8 +80,8 @@ func TestIsMigrateURLAllowedForService(t *testing.T) {
 
 func TestMigrateRepositoryIssueData(t *testing.T) {
 	for repoComments, want := range map[bool][]string{
-		false: {"issues [1 2]", "comments [1 2]", "issues [3]", "comments [3]", "pulls [4]", "comments [4]", "reviews [4]"},
-		true:  {"issues [1 2]", "issues [3]", "pulls [4]", "reviews [4]", "comments [1]", "comments [4]"},
+		false: {"issues [1 2]", "comments [1 2]", "issues [3]", "comments [3]", "pulls [4]", "comments [4]", "reviews [4 4 4]"},
+		true:  {"issues [1 2]", "issues [3]", "pulls [4]", "reviews [4 4 4]", "comments [1]", "comments [4]"},
 	} {
 		migration := &issueMigration{repoComments: repoComments}
 		assert.NoError(t, migrateRepositoryIssueData(t.Context(), migration, migration, base.MigrateOptions{Issues: true, PullRequests: true, Comments: true}, base.NilMessenger))
@@ -116,7 +116,8 @@ func (m *issueMigration) GetAllComments(_ctx context.Context, page, _perPage int
 }
 
 func (m *issueMigration) GetReviews(_ctx context.Context, item base.Reviewable) ([]*base.Review, error) {
-	return []*base.Review{{IssueIndex: item.GetLocalIndex()}}, nil
+	index := item.GetLocalIndex()
+	return []*base.Review{{IssueIndex: index}, {IssueIndex: index}, {IssueIndex: index}}, nil
 }
 
 func (m *issueMigration) CreateIssues(_ctx context.Context, issues ...*base.Issue) error {

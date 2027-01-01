@@ -6,7 +6,6 @@ package migrations
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	base "gitea.dev/modules/migration"
@@ -14,15 +13,26 @@ import (
 
 const graphQLPRFields = "mergedAt isDraft mergeCommit{oid} headRefName headRefOid baseRefName baseRefOid headRepository{name url} headRepositoryOwner{login} baseRepository{name owner{login}}"
 
-var graphQLPRDiscussion = fmt.Sprintf(`
-        reviews(first:50){%[1]s nodes{
-          databaseId state body createdAt submittedAt author{%[2]s} commit{oid}
-          comments(first:50){%[1]s nodes{databaseId body path diffHunk position commit{oid} author{%[2]s} createdAt updatedAt replyTo{databaseId}}}
-        }}
-        reviewRequests(first:%[3]d){%[1]s nodes{requestedReviewer{%[4]s}}}`,
-	gqlPageInfoFields, gqlActorFields, graphQLReviewRequestPageSize, gqlReviewerFields)
+const (
+	gqlReviewFields        = "databaseId state body createdAt submittedAt author{" + gqlActorFields + "} commit{oid}"
+	gqlReviewCommentFields = "id databaseId body path diffHunk author{" + gqlActorFields + "} createdAt updatedAt " +
+		"line startLine originalLine originalStartLine originalCommit{oid} pullRequestReview{databaseId}"
+	gqlReviewThreadFields = "id isResolved isOutdated subjectType diffSide startDiffSide " +
+		"comments(first:50){" + gqlPageInfoFields + " nodes{" + gqlReviewCommentFields + "}}"
+)
 
-var graphQLReviewRequestsSweepQuery = nodeConnQuery("PullRequest", "reviewRequests", "requestedReviewer{"+gqlReviewerFields+"}")
+var graphQLPRDiscussion = fmt.Sprintf(`
+        reviews(first:50){%[1]s nodes{%[2]s}}
+        reviewRequests(first:%[3]d){%[1]s nodes{requestedReviewer{%[4]s}}}
+        reviewThreads(first:%[5]d){%[1]s nodes{%[6]s}}`,
+	gqlPageInfoFields, gqlReviewFields, graphQLReviewRequestPageSize, gqlReviewerFields, graphQLReviewThreadPageSize, gqlReviewThreadFields)
+
+var (
+	graphQLReviewsSweepQuery        = nodeConnQuery("PullRequest", "reviews", gqlReviewFields)
+	graphQLReviewRequestsSweepQuery = nodeConnQuery("PullRequest", "reviewRequests", "requestedReviewer{"+gqlReviewerFields+"}")
+	graphQLReviewThreadsSweepQuery  = nodeConnQuery("PullRequest", "reviewThreads", gqlReviewThreadFields)
+	graphQLReviewCommentsSweepQuery = nodeConnQuery("PullRequestReviewThread", "comments", gqlReviewCommentFields)
+)
 
 func (g *GithubGraphQLDownloader) graphQLPullRequestsQuery() string {
 	return g.graphQLContentQuery("pullRequests", graphQLPRFields, graphQLPRDiscussion)
@@ -35,33 +45,41 @@ type gqlRepoRef struct {
 }
 
 type gqlReviewComment struct {
-	DatabaseID int64      `json:"databaseId"`
-	Body       string     `json:"body"`
-	Path       string     `json:"path"`
-	DiffHunk   string     `json:"diffHunk"`
-	Position   int        `json:"position"`
-	Commit     *gqlCommit `json:"commit"`
-	Author     gqlActor   `json:"author"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
-	ReplyTo    *struct {
+	gqlComment
+	Path              string    `json:"path"`
+	DiffHunk          string    `json:"diffHunk"`
+	Line              int       `json:"line"`
+	StartLine         int       `json:"startLine"`
+	OriginalLine      int       `json:"originalLine"`
+	OriginalStartLine int       `json:"originalStartLine"`
+	OriginalCommit    gqlCommit `json:"originalCommit"`
+	Review            struct {
 		DatabaseID int64 `json:"databaseId"`
-	} `json:"replyTo"`
+	} `json:"pullRequestReview"`
 }
 
 type gqlReview struct {
-	DatabaseID  int64                     `json:"databaseId"`
-	State       string                    `json:"state"`
-	Body        string                    `json:"body"`
-	CreatedAt   time.Time                 `json:"createdAt"`
-	SubmittedAt *time.Time                `json:"submittedAt"`
-	Author      gqlActor                  `json:"author"`
-	Commit      *gqlCommit                `json:"commit"`
-	Comments    gqlConn[gqlReviewComment] `json:"comments"`
+	DatabaseID  int64      `json:"databaseId"`
+	State       string     `json:"state"`
+	Body        string     `json:"body"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	SubmittedAt *time.Time `json:"submittedAt"`
+	Author      gqlActor   `json:"author"`
+	Commit      gqlCommit  `json:"commit"`
 }
 
 type gqlReviewRequest struct {
 	RequestedReviewer *gqlActor `json:"requestedReviewer"`
+}
+
+type gqlReviewThread struct {
+	ID            string                    `json:"id"`
+	IsResolved    bool                      `json:"isResolved"`
+	IsOutdated    bool                      `json:"isOutdated"`
+	SubjectType   string                    `json:"subjectType"`
+	DiffSide      string                    `json:"diffSide"`
+	StartDiffSide string                    `json:"startDiffSide"`
+	Comments      gqlConn[gqlReviewComment] `json:"comments"`
 }
 
 type gqlPullRequest struct {
@@ -78,6 +96,7 @@ type gqlPullRequest struct {
 	BaseRepo       *gqlRepoRef               `json:"baseRepository"`
 	Reviews        gqlConn[gqlReview]        `json:"reviews"`
 	ReviewRequests gqlConn[gqlReviewRequest] `json:"reviewRequests"`
+	ReviewThreads  gqlConn[gqlReviewThread]  `json:"reviewThreads"`
 }
 
 type gqlPullRequestsResponse struct {
@@ -118,7 +137,7 @@ func (g *GithubGraphQLDownloader) convertGraphQLPullRequest(ctx context.Context,
 		return nil, err
 	}
 	if prefetched, ok := issue.Context.(*gqlPrefetched); ok {
-		if prefetched.reviews, err = g.prefetchReviews(ctx, node); err != nil {
+		if prefetched.reviews, err = g.prefetchReviews(ctx, node, prefetched.reactionTargets); err != nil {
 			return nil, err
 		}
 	}
@@ -166,65 +185,92 @@ func (g *GithubGraphQLDownloader) convertGraphQLPullRequest(ctx context.Context,
 	return pr, nil
 }
 
-func (g *GithubGraphQLDownloader) prefetchReviews(ctx context.Context, node *gqlPullRequest) ([]*base.Review, error) {
-	if node.Reviews.PageInfo.HasNextPage || slices.ContainsFunc(node.Reviews.Nodes, func(r gqlReview) bool { return r.Comments.PageInfo.HasNextPage }) {
-		return g.GetReviews(ctx, &base.PullRequest{Number: node.Number, ForeignIndex: node.Number})
+func (g *GithubGraphQLDownloader) prefetchReviews(ctx context.Context, node *gqlPullRequest, reactionTargets map[string]*[]*base.Reaction) ([]*base.Review, error) {
+	reviews, err := allNodes(ctx, g, graphQLReviewsSweepQuery, node.ID, node.Reviews)
+	if err != nil {
+		return nil, err
 	}
 	requests, err := allNodes(ctx, g, graphQLReviewRequestsSweepQuery, node.ID, node.ReviewRequests)
 	if err != nil {
 		return nil, err
 	}
-	return convertGraphQLReviews(node, requests), nil
-}
-
-func convertGraphQLReviews(node *gqlPullRequest, requests []gqlReviewRequest) []*base.Review {
-	reviews := make([]*base.Review, 0, len(node.Reviews.Nodes)+len(requests))
-	for _, sourceReview := range node.Reviews.Nodes {
-		review := &base.Review{
-			ID:           sourceReview.DatabaseID,
-			IssueIndex:   node.Number,
-			ReviewerID:   sourceReview.Author.DatabaseID,
-			ReviewerName: sourceReview.Author.Login,
-			Content:      sourceReview.Body,
-			CreatedAt:    sourceReview.CreatedAt,
-			State:        sourceReview.State,
-		}
-		if sourceReview.SubmittedAt != nil {
-			review.CreatedAt = *sourceReview.SubmittedAt
-		}
-		if sourceReview.Commit != nil {
-			review.CommitID = sourceReview.Commit.OID
-		}
-		for _, sourceComment := range sourceReview.Comments.Nodes {
-			comment := &base.ReviewComment{
-				ID:        sourceComment.DatabaseID,
-				Content:   sourceComment.Body,
-				TreePath:  sourceComment.Path,
-				DiffHunk:  sourceComment.DiffHunk,
-				Position:  sourceComment.Position,
-				PosterID:  sourceComment.Author.DatabaseID,
-				CreatedAt: sourceComment.CreatedAt,
-				UpdatedAt: sourceComment.UpdatedAt,
-			}
-			if sourceComment.ReplyTo != nil {
-				comment.InReplyTo = sourceComment.ReplyTo.DatabaseID
-			}
-			if sourceComment.Commit != nil {
-				comment.CommitID = sourceComment.Commit.OID
-			}
-			review.Comments = append(review.Comments, comment)
-		}
-		reviews = append(reviews, review)
+	threads, err := allNodes(ctx, g, graphQLReviewThreadsSweepQuery, node.ID, node.ReviewThreads)
+	if err != nil {
+		return nil, err
 	}
+	commentsByReview := make(map[int64][]*base.ReviewComment)
+	for _, thread := range threads {
+		comments, err := allNodes(ctx, g, graphQLReviewCommentsSweepQuery, thread.ID, thread.Comments)
+		if err != nil {
+			return nil, err
+		}
+		for i, source := range comments {
+			comment := convertGraphQLReviewComment(source, thread)
+			if i > 0 {
+				comment.InReplyTo = comments[0].DatabaseID
+			}
+			commentsByReview[source.Review.DatabaseID] = append(commentsByReview[source.Review.DatabaseID], comment)
+			if reactionTargets != nil {
+				reactionTargets[source.ID] = &comment.Reactions
+			}
+		}
+	}
+	result := attachReviewComments(node.Number, convertGraphQLReviews(node.Number, reviews), commentsByReview)
 	for _, request := range requests {
 		if reviewer := request.RequestedReviewer; reviewer != nil && reviewer.Login != "" {
-			reviews = append(reviews, &base.Review{
+			result = append(result, &base.Review{
 				IssueIndex:   node.Number,
 				ReviewerID:   reviewer.DatabaseID,
 				ReviewerName: reviewer.Login,
 				State:        base.ReviewStateRequestReview,
 			})
 		}
+	}
+	return result, nil
+}
+
+func convertGraphQLReviewComment(source gqlReviewComment, thread gqlReviewThread) *base.ReviewComment {
+	comment := &base.ReviewComment{
+		ID:         source.DatabaseID,
+		Content:    source.Body,
+		TreePath:   source.Path,
+		DiffHunk:   source.DiffHunk,
+		CommitID:   source.OriginalCommit.OID,
+		PosterID:   source.Author.DatabaseID,
+		PosterName: source.Author.Login,
+		Resolved:   thread.IsResolved,
+		CreatedAt:  source.CreatedAt,
+		UpdatedAt:  source.UpdatedAt,
+	}
+	if thread.SubjectType == "LINE" {
+		comment.Outdated = thread.IsOutdated
+		comment.StartLine, comment.Line = signedLines(source.StartLine, source.Line, thread.StartDiffSide, thread.DiffSide)
+		comment.OriginalStartLine, comment.OriginalLine = signedLines(source.OriginalStartLine, source.OriginalLine, thread.StartDiffSide, thread.DiffSide)
+	}
+	return comment
+}
+
+func convertGraphQLReviews(issueIndex int64, sourceReviews []gqlReview) []*base.Review {
+	reviews := make([]*base.Review, 0, len(sourceReviews))
+	for _, sourceReview := range sourceReviews {
+		review := &base.Review{
+			ID:           sourceReview.DatabaseID,
+			IssueIndex:   issueIndex,
+			ReviewerID:   sourceReview.Author.DatabaseID,
+			ReviewerName: sourceReview.Author.Login,
+			Content:      sourceReview.Body,
+			CreatedAt:    sourceReview.CreatedAt,
+			State:        sourceReview.State,
+			CommitID:     sourceReview.Commit.OID,
+		}
+		if sourceReview.SubmittedAt != nil {
+			review.CreatedAt = *sourceReview.SubmittedAt
+		}
+		if sourceReview.State == "DISMISSED" {
+			review.State = base.ReviewStateCommented
+			review.Dismissed = true
+		}
+		reviews = append(reviews, review)
 	}
 	return reviews
 }

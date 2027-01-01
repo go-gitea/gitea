@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"gitea.dev/models/unittest"
-	"gitea.dev/modules/json"
 	base "gitea.dev/modules/migration"
 
 	"github.com/stretchr/testify/assert"
@@ -234,14 +233,18 @@ const bbsActivitiesJSON = `{"isLastPage":false,"nextPageStart":10,"values":[
  "comment":{"id":16,"text":"deleted","author":{"id":7,"name":"alice"},"createdDate":1700000650000}},
 {"action":"COMMENTED","commentAction":"ADDED","createdDate":1700000640000,"user":{"id":7,"name":"alice"},
  "comment":{"id":16,"text":"deleted","author":{"id":7,"name":"alice"},"createdDate":1700000640000}},
+{"action":"COMMENTED","commentAction":"ADDED","createdDate":1700000610000,"user":{"id":7,"name":"alice"},
+ "commentAnchor":{"line":8,"lineType":"REMOVED","fileType":"FROM","path":"src/c.go","orphaned":true,"toHash":"ddddddddddddddddddddddddddddddddddddddd0"},
+ "comment":{"id":17,"text":"outdated inline","author":{"id":7,"name":"alice"},"createdDate":1700000610000,
+  "comments":[{"id":18,"text":"outdated inline reply","author":{"id":8,"name":"bob"},"createdDate":1700000620000}]}},
 {"action":"COMMENTED","commentAction":"ADDED","createdDate":1700000600000,"user":{"id":7,"name":"alice"},
  "commentAnchor":{"path":"README.md","fileType":"TO"},
  "comment":{"id":15,"text":"file comment","author":{"id":7,"name":"alice"},"createdDate":1700000600000,"updatedDate":1700000600000}},
 {"action":"COMMENTED","commentAction":"ADDED","createdDate":1700000500000,"user":{"id":7,"name":"alice"},
- "commentAnchor":{"line":5,"lineType":"REMOVED","fileType":"FROM","path":"src/b.go","srcPath":"src/old_b.go","fromHash":"fffffffffffffffffffffffffffffffffffffff0","toHash":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0"},
+ "commentAnchor":{"line":9,"multilineMarker":{"startLine":7},"multilineSpan":{"srcSpanStart":3,"srcSpanEnd":5,"dstSpanStart":7,"dstSpanEnd":9},"lineType":"REMOVED","fileType":"FROM","path":"src/b.go","srcPath":"src/old_b.go","fromHash":"fffffffffffffffffffffffffffffffffffffff0","toHash":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0"},
  "comment":{"id":14,"text":"inline old","author":{"id":7,"name":"alice"},"createdDate":1700000500000,"updatedDate":1700000500000}},
 {"action":"COMMENTED","commentAction":"ADDED","createdDate":1700000400000,"user":{"id":8,"name":"bob"},
- "commentAnchor":{"line":12,"lineType":"ADDED","fileType":"TO","path":"src/a.go","srcPath":"src/a.go","fromHash":"fffffffffffffffffffffffffffffffffffffff0","toHash":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0"},
+ "commentAnchor":{"line":12,"multilineMarker":{"startLine":10},"lineType":"ADDED","fileType":"TO","path":"src/a.go","srcPath":"src/a.go","fromHash":"fffffffffffffffffffffffffffffffffffffff0","toHash":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0"},
  "comment":{"id":12,"text":"inline new","author":{"id":8,"name":"bob"},"createdDate":1700000400000,"updatedDate":1700000400000,
   "comments":[{"id":13,"text":"inline reply","author":{"id":7,"name":"alice"},"createdDate":1700000450000,"updatedDate":1700000450000}]}}
 ]}`
@@ -302,26 +305,31 @@ func TestBitbucketServerCommentsAndReviews(t *testing.T) {
 
 	type summary struct {
 		reviewer, state, path string
-		line                  int
+		startLine, line       int
+		inReplyTo             int64
+		outdated              bool
 	}
 	var got []summary
 	for _, r := range reviews {
 		s := summary{reviewer: r.ReviewerName, state: r.State}
 		if len(r.Comments) > 0 {
-			s.path, s.line = r.Comments[0].TreePath, r.Comments[0].Line
+			c := r.Comments[0]
+			s.path, s.startLine, s.line, s.inReplyTo, s.outdated = c.TreePath, c.OriginalStartLine, c.OriginalLine, c.InReplyTo, c.Outdated
 		}
 		got = append(got, s)
 	}
-	assert.Equal(t, []summary{
-		{"bob", base.ReviewStateApproved, "", 0},
-		{"bob", base.ReviewStateCommented, "src/a.go", 12},
-		{"alice", base.ReviewStateCommented, "src/a.go", 12},
-		{"alice", base.ReviewStateCommented, "src/b.go", -5},
-		{"carol", base.ReviewStateChangesRequested, "", 0},
+	require.Equal(t, []summary{
+		{"bob", base.ReviewStateApproved, "", 0, 0, 0, false},
+		{"bob", base.ReviewStateCommented, "src/a.go", 10, 12, 0, false},
+		{"alice", base.ReviewStateCommented, "src/a.go", 10, 12, 12, false},
+		{"alice", base.ReviewStateCommented, "src/b.go", -3, -5, 0, false},
+		{"alice", base.ReviewStateCommented, "src/c.go", 0, -8, 0, true},
+		{"bob", base.ReviewStateCommented, "src/c.go", 0, -8, 17, true},
+		{"carol", base.ReviewStateChangesRequested, "", 0, 0, 0, false},
 	}, got, "dave's approval was withdrawn")
 	assert.Equal(t, "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0", reviews[1].Comments[0].CommitID)
-	assert.Equal(t, "fffffffffffffffffffffffffffffffffffffff0", reviews[3].Comments[0].CommitID)
 	assert.Equal(t, "inline reply", reviews[2].Comments[0].Content)
+	assert.Equal(t, "bob", reviews[5].Comments[0].PosterName)
 	assert.EqualValues(t, 4, reviews[0].IssueIndex)
 
 	skipped := &base.PullRequest{Number: 5, ForeignIndex: 5}
@@ -416,7 +424,7 @@ func TestBitbucketServerDownloadRepo(t *testing.T) {
 	require.NoError(t, err)
 	type summary struct {
 		reviewer, state, path, content string
-		line                           int
+		startLine, line                int
 		resolved                       bool
 	}
 	var reviewed []summary
@@ -424,20 +432,20 @@ func TestBitbucketServerDownloadRepo(t *testing.T) {
 		s := summary{reviewer: r.ReviewerName, state: r.State}
 		if len(r.Comments) > 0 {
 			c := r.Comments[0]
-			s.path, s.line, s.content, s.resolved = c.TreePath, c.Line, c.Content, c.Resolved
+			s.path, s.startLine, s.line, s.content, s.resolved = c.TreePath, c.OriginalStartLine, c.OriginalLine, c.Content, c.Resolved
 		}
 		reviewed = append(reviewed, s)
 	}
 	assert.Equal(t, []summary{
-		{"bob", base.ReviewStateCommented, "a.txt", "Inline on added line", 2, false},
-		{"admin", base.ReviewStateCommented, "a.txt", "Inline reply by admin", 2, false},
-		{"carol", base.ReviewStateCommented, "a.txt", "Inline on removed line", -2, false},
-		{"bob", base.ReviewStateApproved, "", "", 0, false},
-		{"carol", base.ReviewStateChangesRequested, "", "", 0, false},
-		{"bob", base.ReviewStateCommented, "a.txt", "Lines 2-4:\n\nMulti line comment", 4, false},
-		{"bob", base.ReviewStateCommented, "a.txt", "Thread to resolve", 6, true},
-		{"admin", base.ReviewStateCommented, "a.txt", "reply on resolved thread", 6, false},
-	}, reviewed, "the resolved state is only set on the first comment of a thread")
+		{"bob", base.ReviewStateCommented, "a.txt", "Inline on added line", 0, 2, false},
+		{"admin", base.ReviewStateCommented, "a.txt", "Inline reply by admin", 0, 2, false},
+		{"carol", base.ReviewStateCommented, "a.txt", "Inline on removed line", 0, -2, false},
+		{"bob", base.ReviewStateApproved, "", "", 0, 0, false},
+		{"carol", base.ReviewStateChangesRequested, "", "", 0, 0, false},
+		{"bob", base.ReviewStateCommented, "a.txt", "Multi line comment", 2, 4, false},
+		{"bob", base.ReviewStateCommented, "a.txt", "Thread to resolve", 0, 6, true},
+		{"admin", base.ReviewStateCommented, "a.txt", "reply on resolved thread", 0, 6, true},
+	}, reviewed)
 
 	declinedComments, _, err := d.GetComments(ctx, declined)
 	require.NoError(t, err)
@@ -449,31 +457,6 @@ func TestBitbucketServerDownloadRepo(t *testing.T) {
 	cloneURL, err := d.FormatCloneURL(base.MigrateOptions{AuthToken: token}, repo.CloneURL)
 	require.NoError(t, err)
 	assert.Contains(t, cloneURL, "admin:")
-}
-
-func TestBitbucketServerInlineCommentRange(t *testing.T) {
-	var anchor bbsAnchor
-	require.NoError(t, json.Unmarshal([]byte(`{"line":9,"fileType":"FROM","path":"b","srcPath":"a",
-		"multilineMarker":{"startLine":7},"multilineSpan":{"srcSpanStart":3,"srcSpanEnd":5,"dstSpanStart":7,"dstSpanEnd":9}}`), &anchor))
-	c := &bbsComment{ID: 1, Text: "text", ThreadResolved: true}
-
-	// the span of the commented side wins, replies neither get the range nor the resolved state
-	rc := c.toReviewComment(&anchor, true)
-	assert.Equal(t, "Lines 3-5 (before the change):\n\ntext", rc.Content)
-	assert.Equal(t, -9, rc.Line)
-	assert.Equal(t, "b", rc.TreePath, "Gitea files old-side comments under the current path as well")
-	assert.True(t, rc.Resolved)
-	rc = c.toReviewComment(&anchor, false)
-	assert.Equal(t, "text", rc.Content)
-	assert.False(t, rc.Resolved)
-
-	// without a span the marker and the last line are used, a single line has no range
-	require.NoError(t, json.Unmarshal([]byte(`{"line":9,"fileType":"TO","path":"a","multilineMarker":{"startLine":7}}`), &anchor))
-	start, end, ok := anchor.lineRange()
-	assert.True(t, ok)
-	assert.Equal(t, [2]int{7, 9}, [2]int{start, end})
-	_, _, ok = (&bbsAnchor{Line: 9, FileType: "TO"}).lineRange()
-	assert.False(t, ok)
 }
 
 func TestBitbucketServerRateLimit(t *testing.T) {

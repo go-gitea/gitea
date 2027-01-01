@@ -22,6 +22,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/repostats"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/cache"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/label"
@@ -54,7 +55,6 @@ type GiteaLocalUploader struct {
 	gitRepo        *git.Repository
 	sameApp        bool
 	userMap        map[int64]int64 // external user id mapping to user id
-	prCache        map[int64]*issues_model.PullRequest
 	gitServiceType structs.GitServiceType
 	latestRelease  *repo_model.Release
 }
@@ -69,7 +69,6 @@ func NewGiteaLocalUploader(_ context.Context, doer *user_model.User, repoOwner, 
 		milestones: make(map[string]int64),
 		issues:     make(map[int64]*issues_model.Issue),
 		userMap:    make(map[int64]int64),
-		prCache:    make(map[int64]*issues_model.PullRequest),
 	}
 }
 
@@ -448,16 +447,9 @@ func (g *GiteaLocalUploader) CreateIssues(ctx context.Context, issues ...*base.I
 		if issue.Closed != nil {
 			is.ClosedUnix = timeutil.TimeStamp(issue.Closed.Unix())
 		}
-		// add reactions
-		for _, reaction := range issue.Reactions {
-			res := issues_model.Reaction{
-				Type:        reaction.Content,
-				CreatedUnix: timeutil.TimeStampNow(),
-			}
-			if err := g.remapUser(ctx, reaction, &res); err != nil {
-				return err
-			}
-			is.Reactions = append(is.Reactions, &res)
+		var err error
+		if is.Reactions, err = g.convertReactions(ctx, issue.Reactions); err != nil {
+			return err
 		}
 		iss = append(iss, &is)
 	}
@@ -565,16 +557,9 @@ func (g *GiteaLocalUploader) CreateComments(ctx context.Context, comments ...*ba
 			return err
 		}
 
-		// add reactions
-		for _, reaction := range comment.Reactions {
-			res := issues_model.Reaction{
-				Type:        reaction.Content,
-				CreatedUnix: timeutil.TimeStampNow(),
-			}
-			if err := g.remapUser(ctx, reaction, &res); err != nil {
-				return err
-			}
-			cm.Reactions = append(cm.Reactions, &res)
+		var err error
+		if cm.Reactions, err = g.convertReactions(ctx, comment.Reactions); err != nil {
+			return err
 		}
 
 		cms = append(cms, &cm)
@@ -787,16 +772,8 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 		return nil, err
 	}
 
-	// add reactions
-	for _, reaction := range pr.Reactions {
-		res := issues_model.Reaction{
-			Type:        reaction.Content,
-			CreatedUnix: timeutil.TimeStampNow(),
-		}
-		if err := g.remapUser(ctx, reaction, &res); err != nil {
-			return nil, err
-		}
-		issue.Reactions = append(issue.Reactions, &res)
+	if issue.Reactions, err = g.convertReactions(ctx, pr.Reactions); err != nil {
+		return nil, err
 	}
 
 	pullRequest := issues_model.PullRequest{
@@ -845,21 +822,113 @@ func convertReviewState(state string) issues_model.ReviewType {
 	}
 }
 
-// CreateReviews create pull request reviews of currently migrated issues
+type reviewedPull struct {
+	mergeBase, head string
+	roots           map[int64]*issues_model.Comment // first comment of a conversation by the source IDs of all its comments
+}
+
+func (g *GiteaLocalUploader) newReviewedPull(ctx context.Context, issueID int64) (*reviewedPull, error) {
+	pr, err := issues_model.GetPullRequestByIssueIDWithNoAttributes(ctx, issueID)
+	if err != nil {
+		return nil, err
+	}
+	pull := &reviewedPull{mergeBase: pr.MergeBase, roots: make(map[int64]*issues_model.Comment)}
+	if pr.MergeBase == "" {
+		log.Warn("PR #%d in %s/%s: does not have a merge base, review comments will be added as plain comments", pr.Index, g.repoOwner, g.repoName)
+	} else if pull.head, err = g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName()); err != nil {
+		log.Warn("PR #%d GetRefCommitID[%s] in %s/%s: %v, review comments will be added as plain comments", pr.Index, pr.GetGitHeadRefName(), g.repoOwner, g.repoName, err)
+	}
+	return pull, nil
+}
+
+func (g *GiteaLocalUploader) convertReviewComment(ctx context.Context, issueID int64, review *base.Review, comment *base.ReviewComment) (_ *issues_model.Comment, err error) {
+	if comment.PosterName == "" {
+		comment.PosterID, comment.PosterName = review.ReviewerID, review.ReviewerName
+	}
+	createdAt := cmp.Or(comment.CreatedAt, review.CreatedAt)
+	target := &issues_model.Comment{
+		Type:        issues_model.CommentTypeComment,
+		IssueID:     issueID,
+		Content:     comment.Content,
+		CreatedUnix: timeutil.TimeStamp(createdAt.Unix()),
+		UpdatedUnix: timeutil.TimeStamp(cmp.Or(comment.UpdatedAt, createdAt).Unix()),
+	}
+	if target.Reactions, err = g.convertReactions(ctx, comment.Reactions); err != nil {
+		return nil, err
+	}
+	return target, g.remapUser(ctx, comment, target)
+}
+
+func (g *GiteaLocalUploader) anchorReviewComment(ctx context.Context, pull *reviewedPull, source *base.ReviewComment, target *issues_model.Comment) {
+	treePath := util.PathJoinRel(source.TreePath) // SECURITY: The TreePath must be cleaned! use relative path
+	line := cmp.Or(source.Line, source.OriginalLine)
+	if line == 0 {
+		target.Content = fmt.Sprintf("Comment on `%s`:\n\n%s", treePath, target.Content)
+		return
+	} else if pull.head == "" {
+		target.Content = fmt.Sprintf("Comment on `%s` line %d:\n\n%s", treePath, max(line, -line), target.Content)
+		return
+	}
+
+	objectFormat, reviewedCommitID := git.ObjectFormatFromName(g.repo.ObjectFormatName), source.CommitID
+	if !git.IsStringValidObjectID(objectFormat, reviewedCommitID, 7) {
+		reviewedCommitID = objectFormat.EmptyObjectID().String()
+	}
+	codeLines := func(start, end int, headCommitID string) issues_model.CodeLines {
+		return issues_model.CodeLines{CommitID: util.Iif(end < 0, pull.mergeBase, headCommitID), Start: int64(cmp.Or(start, end)), End: int64(end)}
+	}
+	current, original := codeLines(source.StartLine, source.Line, pull.head), codeLines(source.OriginalStartLine, source.OriginalLine, reviewedCommitID)
+	if original.End == 0 {
+		original = current
+	}
+
+	target.Type, target.TreePath, target.Line, target.CommitSHA = issues_model.CommentTypeCode, treePath, original.End, reviewedCommitID
+	target.CommentMetaData = &issues_model.CommentMetaData{CodeCommitID: original.CommitID, CodeStartLine: original.Start}
+	if source.Resolved {
+		target.ResolveDoerID = g.doer.ID // the original resolver is unknown to the migration data
+	}
+	intact := true
+	if source.Outdated {
+		current = issues_model.CodeLines{}
+	} else if current.End == 0 {
+		var err error
+		if current, intact, err = gitdiff.FollowCodeLines(ctx, g.gitRepo, target, util.Iif(original.End < 0, pull.mergeBase, pull.head)); err != nil {
+			log.Warn("FollowCodeLines for comment %d in %s/%s: %v", source.ID, g.repoOwner, g.repoName, err)
+		}
+	}
+	target.MoveCodeLines(current, intact)
+
+	if target.Patch = gitdiff.GetCodeCommentPatchFromHunk(treePath, source.DiffHunk, original); target.Patch == "" {
+		target.Patch, _ = gitdiff.GetCodeCommentPatch(ctx, g.gitRepo, pull.mergeBase, util.Iif(original.End < 0, pull.head, original.CommitID), treePath, original)
+	}
+}
+
+// CreateReviews must get all reviews of a pull request in one call to join replies to their conversation
 func (g *GiteaLocalUploader) CreateReviews(ctx context.Context, reviews ...*base.Review) error {
-	cms := make([]*issues_model.Review, 0, len(reviews))
-	var fallbackComments []*issues_model.Comment
+	type reply struct{ comment, root *issues_model.Comment }
+	ctx = cache.WithCacheContext(ctx) // the comments of a file share its diff
+	pulls := make(map[int64]*reviewedPull)
+	targets := make([]*issues_model.Review, 0, len(reviews))
+	var comments []*issues_model.Comment
+	var replies []reply
 	for _, review := range reviews {
-		var issue *issues_model.Issue
 		issue, ok := g.issues[review.IssueIndex]
 		if !ok {
 			return fmt.Errorf("review references non existent IssueIndex %d", review.IssueIndex)
+		}
+		pull, ok := pulls[issue.ID]
+		if !ok {
+			var err error
+			if pull, err = g.newReviewedPull(ctx, issue.ID); err != nil {
+				return err
+			}
+			pulls[issue.ID] = pull
 		}
 		if review.CreatedAt.IsZero() {
 			review.CreatedAt = time.Unix(int64(issue.CreatedUnix), 0)
 		}
 
-		cm := issues_model.Review{
+		target := &issues_model.Review{
 			Type:        convertReviewState(review.State),
 			IssueID:     issue.ID,
 			Content:     review.Content,
@@ -868,107 +937,53 @@ func (g *GiteaLocalUploader) CreateReviews(ctx context.Context, reviews ...*base
 			CreatedUnix: timeutil.TimeStamp(review.CreatedAt.Unix()),
 			UpdatedUnix: timeutil.TimeStamp(review.CreatedAt.Unix()),
 		}
-
-		if err := g.remapUser(ctx, review, &cm); err != nil {
+		if err := g.remapUser(ctx, review, target); err != nil {
 			return err
 		}
 
-		cms = append(cms, &cm)
-
-		// get pr
-		pr, ok := g.prCache[issue.ID]
-		if !ok {
-			var err error
-			pr, err = issues_model.GetPullRequestByIssueIDWithNoAttributes(ctx, issue.ID)
+		for _, source := range review.Comments {
+			comment, err := g.convertReviewComment(ctx, issue.ID, review, source)
 			if err != nil {
 				return err
 			}
-			g.prCache[issue.ID] = pr
+			root, isReply := pull.roots[source.InReplyTo]
+			if !isReply {
+				root = comment
+				g.anchorReviewComment(ctx, pull, source, comment)
+			}
+			if source.ID != 0 {
+				pull.roots[source.ID] = root
+			}
+			switch {
+			case target.Type == issues_model.ReviewTypePending && (isReply || root.Type != issues_model.CommentTypeCode):
+				// outside of its review a draft would be public
+			case root.Type != issues_model.CommentTypeCode:
+				comments = append(comments, comment)
+			case isReply:
+				replies = append(replies, reply{comment, root})
+			default:
+				target.Comments = append(target.Comments, comment)
+			}
 		}
-		headCommitID := ""
-		if pr.MergeBase == "" {
-			log.Warn("PR #%d in %s/%s: does not have a merge base, review comments will be added as plain comments", pr.Index, g.repoOwner, g.repoName)
-		} else if id, err := g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName()); err != nil {
-			log.Warn("PR #%d GetRefCommitID[%s] in %s/%s: %v, review comments will be added as plain comments", pr.Index, pr.GetGitHeadRefName(), g.repoOwner, g.repoName, err)
-		} else {
-			headCommitID = id
-		}
-
-		if headCommitID == "" {
-			// without a diff to anchor to, keep the text as plain comments instead of an empty review
-			for _, comment := range review.Comments {
-				c := issues_model.Comment{
-					Type:        issues_model.CommentTypeComment,
-					IssueID:     issue.ID,
-					Content:     fmt.Sprintf("Comment on `%s` line %d:\n\n%s", util.PathJoinRel(comment.TreePath), max(comment.Line, -comment.Line), comment.Content),
-					CreatedUnix: timeutil.TimeStamp(cmp.Or(comment.CreatedAt, review.CreatedAt).Unix()),
-					UpdatedUnix: timeutil.TimeStamp(cmp.Or(comment.UpdatedAt, comment.CreatedAt, review.CreatedAt).Unix()),
-				}
-				if err := g.remapUser(ctx, review, &c); err != nil {
-					return err
-				}
-				fallbackComments = append(fallbackComments, &c)
-			}
-			if len(review.Comments) > 0 && cm.Type == issues_model.ReviewTypeComment && cm.Content == "" {
-				cms = cms[:len(cms)-1]
-			}
-			continue
-		}
-
-		for _, comment := range review.Comments {
-			line := comment.Line
-			if line != 0 {
-				comment.Position = 1
-			} else if comment.DiffHunk != "" {
-				_, _, line, _ = git.ParseDiffHunkString(comment.DiffHunk)
-			}
-
-			// SECURITY: The TreePath must be cleaned! use relative path
-			comment.TreePath = util.PathJoinRel(comment.TreePath)
-
-			patch, _ := gitdiff.GetCodeCommentPatch(ctx, g.gitRepo, pr.MergeBase, headCommitID, comment.TreePath, issues_model.CodeLines{End: int64(line + comment.Position - 1)})
-
-			if comment.CreatedAt.IsZero() {
-				comment.CreatedAt = review.CreatedAt
-			}
-			if comment.UpdatedAt.IsZero() {
-				comment.UpdatedAt = comment.CreatedAt
-			}
-
-			objectFormat := git.ObjectFormatFromName(g.repo.ObjectFormatName)
-			if !git.IsStringValidObjectID(objectFormat, comment.CommitID) {
-				log.Warn("Invalid comment CommitID[%s] on comment[%d] in PR #%d of %s/%s replaced with %s", comment.CommitID, pr.Index, g.repoOwner, g.repoName, headCommitID)
-				comment.CommitID = headCommitID
-			}
-
-			c := issues_model.Comment{
-				Type:        issues_model.CommentTypeCode,
-				IssueID:     issue.ID,
-				Content:     comment.Content,
-				Line:        int64(line + comment.Position - 1),
-				TreePath:    comment.TreePath,
-				CommitSHA:   comment.CommitID,
-				Patch:       patch,
-				CreatedUnix: timeutil.TimeStamp(comment.CreatedAt.Unix()),
-				UpdatedUnix: timeutil.TimeStamp(comment.UpdatedAt.Unix()),
-			}
-
-			if comment.Resolved {
-				c.ResolveDoerID = g.doer.ID // the original resolver is unknown to the migration data
-			}
-
-			if err := g.remapUser(ctx, review, &c); err != nil {
-				return err
-			}
-
-			cm.Comments = append(cm.Comments, &c)
+		if target.Type != issues_model.ReviewTypeComment || target.Dismissed || target.Content != "" || len(target.Comments) > 0 {
+			targets = append(targets, target)
 		}
 	}
 
-	if err := issues_model.InsertReviews(ctx, cms); err != nil {
-		return err
-	}
-	return issues_model.InsertIssueComments(ctx, fallbackComments)
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		if err := issues_model.InsertReviews(ctx, targets); err != nil {
+			return err
+		}
+		for _, reply := range replies {
+			comment, root := reply.comment, reply.root
+			comment.Type, comment.ReviewID, comment.TreePath, comment.Line = root.Type, root.ReviewID, root.TreePath, root.Line
+			comment.CommitSHA, comment.Patch, comment.Invalidated = root.CommitSHA, root.Patch, root.Invalidated
+			comment.CommentMetaData = new(*root.CommentMetaData)
+			comment.CommentMetaData.CodeThreadID = root.ID
+			comments = append(comments, comment)
+		}
+		return issues_model.InsertIssueComments(ctx, comments)
+	})
 }
 
 // Rollback when migrating failed, this will rollback all the changes.
@@ -998,6 +1013,18 @@ func (g *GiteaLocalUploader) Finish(ctx context.Context) error {
 
 	g.repo.Status = repo_model.RepositoryReady
 	return repo_model.UpdateRepositoryColsWithAutoTime(ctx, g.repo, "status")
+}
+
+func (g *GiteaLocalUploader) convertReactions(ctx context.Context, reactions []*base.Reaction) ([]*issues_model.Reaction, error) {
+	converted := make([]*issues_model.Reaction, 0, len(reactions))
+	for _, reaction := range reactions {
+		target := &issues_model.Reaction{Type: reaction.Content, CreatedUnix: timeutil.TimeStampNow()}
+		if err := g.remapUser(ctx, reaction, target); err != nil {
+			return nil, err
+		}
+		converted = append(converted, target)
+	}
+	return converted, nil
 }
 
 func (g *GiteaLocalUploader) remapUser(ctx context.Context, source user_model.ExternalUserMigrated, target user_model.ExternalUserRemappable) error {
