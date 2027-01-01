@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,4 +46,24 @@ func TestMaintainRepository(t *testing.T) {
 		assert.NoFileExists(t, lock)
 	}
 	unittest.AssertExistsAndLoadBean(t, notice, failed)
+}
+
+// TestRepositoryMaintenanceConcurrency checks that cancellation drains both active visits.
+func TestRepositoryMaintenanceConcurrency(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	var started, finished atomic.Int32
+	err := forEachRepository(ctx, 2, func(ctx context.Context, _ *repo_model.Repository) error {
+		defer finished.Add(1)
+		if started.Add(1) == 2 {
+			cancel()
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.EqualValues(t, 2, started.Load())
+	assert.EqualValues(t, 2, finished.Load())
 }

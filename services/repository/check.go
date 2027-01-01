@@ -17,9 +17,11 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/panicx"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/services/audit"
 
+	"golang.org/x/sync/errgroup"
 	"xorm.io/builder"
 )
 
@@ -59,10 +61,44 @@ func GitFsckRepo(ctx context.Context, repo *repo_model.Repository, timeout time.
 	return nil
 }
 
-func MaintainRepositories(ctx context.Context, eager bool) error {
-	return db.Iterate(ctx, nil, func(ctx context.Context, repo *repo_model.Repository) error {
+// MaintainRepositories maintains each wiki and repository together, forcing a full
+// repack when eager is true. It returns iteration or cancellation errors after all work stops.
+func MaintainRepositories(ctx context.Context, eager bool, concurrency int) error {
+	return forEachRepository(ctx, concurrency, func(ctx context.Context, repo *repo_model.Repository) error {
 		return maintainRepository(ctx, repo, eager)
 	})
+}
+
+// forEachRepository runs visit on at most concurrency repositories at once.
+// Wait for all visits before returning an iteration or worker error to the cron task.
+func forEachRepository(ctx context.Context, concurrency int, visit func(context.Context, *repo_model.Repository) error) error {
+	if concurrency <= 1 {
+		return db.Iterate(ctx, nil, visit)
+	}
+
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(concurrency)
+	iterErr := db.Iterate(ctx, nil, func(ctx context.Context, repo *repo_model.Repository) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		group.Go(func() (err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					err = panicx.GuardRecovered(r, "maintaining repository %d", repo.ID)
+				}
+			}()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return visit(ctx, repo)
+		})
+		return nil
+	})
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	return iterErr
 }
 
 func maintainRepository(ctx context.Context, repo *repo_model.Repository, eager bool) error {
