@@ -70,8 +70,6 @@ var globalVars = sync.OnceValue(func() (ret struct {
 })
 
 func writeAuthorizedStringForKey(key *PublicKey, w io.Writer) (keyValid bool, err error) {
-	const tpl = AuthorizedStringCommentPrefix + "\n" + `command=%s,no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty,no-user-rc,restrict %s` + "\n"
-
 	var sshKey string
 
 	if key.Type == KeyTypePrincipal {
@@ -105,8 +103,11 @@ func writeAuthorizedStringForKey(key *PublicKey, w io.Writer) (keyValid bool, er
 	if err != nil {
 		return true, err
 	}
-	sshCommandEscaped := util.ShellEscape(sbCmd.String())
-	_, err = fmt.Fprintf(w, tpl, sshCommandEscaped, sshKey)
+	options := "command=" + util.ShellEscape(sbCmd.String())
+	if setting.SSH.AuthorizedKeysOptions != "" {
+		options += "," + setting.SSH.AuthorizedKeysOptions
+	}
+	_, err = fmt.Fprintf(w, "%s\n%s %s\n", AuthorizedStringCommentPrefix, options, sshKey)
 	return true, err
 }
 
