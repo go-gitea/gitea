@@ -161,48 +161,53 @@ func MergeableState(ctx context.Context, pr *issues_model.PullRequest) string {
 //   - merge: both the head commits must be verified and Gitea must sign the merge commit.
 //   - rebase, rebase-merge, squash: Gitea rewrites the commits and signs each, so only Gitea's
 //     signing ability is checked.
-func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *access_model.Permission, pr *issues_model.PullRequest, mergeCheckType MergeCheckType, mergeStyle repo_model.MergeStyle, forceMerge bool) error {
-	return db.WithTx(stdCtx, func(ctx context.Context) error {
+func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *access_model.Permission, pr *issues_model.PullRequest, mergeCheckType MergeCheckType, mergeStyle repo_model.MergeStyle, forceMerge bool) (headCommitID string, err error) {
+	return db.WithTx2(stdCtx, func(ctx context.Context) (string, error) {
 		if pr.HasMerged {
-			return ErrHasMerged
+			return "", ErrHasMerged
 		}
 
 		if err := pr.LoadIssue(ctx); err != nil {
 			log.Error("Unable to load issue[%d] for %-v: %v", pr.IssueID, pr, err)
-			return err
+			return "", err
 		} else if pr.Issue.IsClosed {
-			return ErrIsClosed
+			return "", ErrIsClosed
 		}
 
 		if allowedMerge, err := IsUserAllowedToMerge(ctx, pr, *perm, doer); err != nil {
 			log.Error("Error whilst checking if %-v is allowed to merge %-v: %v", doer, pr, err)
-			return err
+			return "", err
 		} else if !allowedMerge {
-			return ErrNoPermissionToMerge
+			return "", ErrNoPermissionToMerge
 		}
 
 		if mergeCheckType == MergeCheckTypeManually {
 			// if doer is doing "manually merge" (mark as merged manually), do not check anything
-			return nil
+			return "", nil
 		}
 
 		if pr.IsWorkInProgress(ctx) {
-			return ErrIsWorkInProgress
+			return "", ErrIsWorkInProgress
 		}
 
 		if !pr.IsStatusMergeable() && (mergeCheckType != MergeCheckTypeAuto || !pr.IsFilesConflicted() && !pr.IsChecking()) { // auto merge waits out conflicts and checking
-			return ErrNotMergeableState
+			return "", ErrNotMergeableState
 		}
 
 		pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
 		if err != nil {
-			return err
+			return "", err
+		}
+
+		headCommitID, err := ResolveHeadCommitID(ctx, pr, "") // before the checks, so a later push is not merged
+		if err != nil {
+			return "", err
 		}
 
 		if errProtection := CheckPullBranchProtections(ctx, pr, false); errProtection != nil {
 			if !errors.Is(errProtection, ErrNotReadyToMerge) {
 				log.Error("Error whilst checking pull branch protection for %-v: %v", pr, errProtection)
-				return errProtection
+				return "", errProtection
 			}
 
 			// Now the branch protection check failed, check whether the failure could be skipped (skip by setting err = nil)
@@ -226,27 +231,27 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 
 			// If there is still a branch protection check error, return it
 			if errProtection != nil {
-				return errProtection
+				return "", errProtection
 			}
 		}
 
 		if MergesThroughQueue(ctx, pb, pr.BaseRepo, doer, forceMerge) {
 			mergeStyle = pb.MergeQueue.MergeMethod
 		} else if !pr.BaseRepo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig().IsMergeStyleAllowed(mergeStyle) {
-			return ErrInvalidMergeStyle{ID: pr.BaseRepoID, Style: mergeStyle}
+			return "", ErrInvalidMergeStyle{ID: pr.BaseRepoID, Style: mergeStyle}
 		}
 
 		if err := checkSigningRequirements(ctx, pr, pb, doer, mergeStyle); err != nil {
-			return err
+			return "", err
 		}
 
 		if noDeps, err := issues_model.IssueNoDependenciesLeft(ctx, pr.Issue); err != nil {
-			return err
+			return "", err
 		} else if !noDeps {
-			return ErrDependenciesLeft
+			return "", ErrDependenciesLeft
 		}
 
-		return nil
+		return headCommitID, nil
 	})
 }
 

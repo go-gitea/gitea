@@ -17,7 +17,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/container"
-	"gitea.dev/modules/git"
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
 )
@@ -102,41 +101,17 @@ func IsPullCommitStatusPass(ctx context.Context, pr *issues_model.PullRequest) (
 
 // GetPullRequestCommitStatusState returns pull request merged commit status state
 func GetPullRequestCommitStatusState(ctx context.Context, pr *issues_model.PullRequest) (commitstatus.CommitStatusState, error) {
-	// Ensure HeadRepo is loaded
-	if err := pr.LoadHeadRepo(ctx); err != nil {
-		return "", fmt.Errorf("LoadHeadRepo: %w", err)
-	}
-
-	// check if all required status checks are successful
-	headGitRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
-	if err != nil {
-		return "", fmt.Errorf("OpenRepository: %w", err)
-	}
-	defer headGitRepo.Close()
-
 	if pr.Flow == issues_model.PullRequestFlowGithub {
-		if exist, err := git_model.IsBranchExist(ctx, pr.HeadRepo.ID, pr.HeadBranch); err != nil {
+		if exist, err := git_model.IsBranchExist(ctx, pr.HeadRepoID, pr.HeadBranch); err != nil {
 			return "", fmt.Errorf("IsBranchExist: %w", err)
 		} else if !exist {
 			return "", errors.New("Head branch does not exist, can not merge")
 		}
 	}
-	if pr.Flow == issues_model.PullRequestFlowAGit && !git.IsReferenceExist(ctx, pr.HeadRepo, pr.GetGitHeadRefName()) {
-		return "", errors.New("Head branch does not exist, can not merge")
-	}
 
-	var sha string
-	if pr.Flow == issues_model.PullRequestFlowGithub {
-		sha, err = headGitRepo.GetBranchCommitID(ctx, pr.HeadBranch)
-	} else {
-		sha, err = headGitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
-	}
+	sha, err := ResolveHeadCommitID(ctx, pr, "")
 	if err != nil {
 		return "", err
-	}
-
-	if err := pr.LoadBaseRepo(ctx); err != nil {
-		return "", fmt.Errorf("LoadBaseRepo: %w", err)
 	}
 
 	commitStatuses, err := GetLatestPullCommitStatuses(ctx, pr.BaseRepo.ID, sha)
