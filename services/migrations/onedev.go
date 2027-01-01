@@ -354,10 +354,10 @@ func (d *OneDevDownloader) GetIssues(ctx context.Context, page, perPage int) ([]
 
 	issues := make([]*base.Issue, 0, len(rawIssues))
 	for _, issue := range rawIssues {
-		var label *base.Label
+		var labels []*base.Label
 		for _, field := range issue.Fields {
 			if field.Name == "Type" {
-				label = &base.Label{Name: field.Value}
+				labels = append(labels, &base.Label{Name: field.Value})
 				break
 			}
 		}
@@ -395,7 +395,7 @@ func (d *OneDevDownloader) GetIssues(ctx context.Context, page, perPage int) ([]
 			State:        state,
 			Created:      issue.SubmitDate,
 			Updated:      issue.SubmitDate,
-			Labels:       []*base.Label{label},
+			Labels:       labels,
 			ForeignIndex: issue.ID,
 			Context:      onedevIssueContext{IsPullRequest: false},
 		})
