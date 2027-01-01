@@ -60,6 +60,40 @@ with: {env: "${{ matrix.target }}", from_inputs: "${{ inputs.PARENT_VAR }}", fro
 	}
 }
 
+func TestValidateWorkflowStaticWorkflowCallOutputs(t *testing.T) {
+	_, err := ValidateWorkflowStatic([]byte(`on:
+  workflow_call:
+    outputs:
+      commit:
+        value: ${{ jobs.build-library.outputs.commit }}
+jobs:
+  build-library:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+    steps:
+      - id: checkout
+        run: echo commit=abc >> "$GITHUB_OUTPUT"
+`))
+	require.NoError(t, err)
+
+	_, err = ValidateWorkflowStatic([]byte(`on:
+  workflow_call:
+    outputs:
+      commit: ${{ jobs.build-library.outputs.commit }}
+jobs:
+  build-library:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+    steps:
+      - id: checkout
+        run: echo commit=abc >> "$GITHUB_OUTPUT"
+`))
+	require.ErrorContains(t, err, "on.workflow_call")
+	require.ErrorContains(t, err, "WorkflowCallOutput")
+}
+
 func TestParseCallerSecrets(t *testing.T) {
 	// secretYAMLNode unmarshals raw YAML text into a yaml.Node so tests can hand it to ParseCallerSecrets.
 	secretYAMLNode := func(t *testing.T, s string) yaml.Node {
