@@ -456,7 +456,10 @@ func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requir
 	}
 
 	repository, err := repo_model.GetRepositoryByOwnerAndName(ctx, rc.User, rc.Repo)
-	if err != nil && !repo_model.IsErrRepoNotExist(err) {
+	if repo_model.IsErrRepoNotExist(err) {
+		repository, err = getRenamedRepository(ctx, rc.User, rc.Repo)
+	}
+	if err != nil && !errors.Is(err, util.ErrNotExist) {
 		log.Error("Unable to get repository: %s/%s Error: %v", rc.User, rc.Repo, err)
 		writeStatus(ctx, http.StatusInternalServerError)
 		return nil
@@ -476,6 +479,29 @@ func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requir
 	}
 
 	return repository
+}
+
+func getRenamedRepository(ctx stdCtx.Context, ownerName, repoName string) (*repo_model.Repository, error) {
+	var ownerID int64
+	owner, err := user_model.GetUserByName(ctx, ownerName)
+	if err == nil {
+		ownerID = owner.ID
+	} else if user_model.IsErrUserNotExist(err) {
+		ownerID, err = user_model.LookupUserRedirect(ctx, ownerName)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	repo, err := repo_model.GetRepositoryByName(ctx, ownerID, repoName)
+	if !repo_model.IsErrRepoNotExist(err) {
+		return repo, err
+	}
+	repoID, err := repo_model.LookupRedirect(ctx, ownerID, repoName)
+	if err != nil {
+		return nil, err
+	}
+	return repo_model.GetRepositoryByID(ctx, repoID)
 }
 
 func buildObjectResponse(rc *requestContext, pointer lfs_module.Pointer, download, upload bool, err *lfs_module.ObjectError) *lfs_module.ObjectResponse {
