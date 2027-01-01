@@ -35,6 +35,9 @@ type Options struct {
 	GitRepo   *git.Repository
 	Ref       git.RefName
 	Paginator *db.ListOptions
+	// FileFilter and SearchName are only honored by the git grep engine
+	FileFilter code_indexer.FileFilter
+	SearchName func(path string) string
 }
 
 type Result struct {
@@ -69,6 +72,7 @@ func Search(ctx context.Context, keyword string, opts *Options) (*Result, error)
 	if opts.Engine == GitGrep {
 		result.Results, result.Total, result.Incomplete, err = gitgrep.PerformSearch(ctx, opts.GitRepo, &gitgrep.SearchOptions{
 			RepoID: opts.RepoID, Ref: opts.Ref, Terms: query.Terms, Path: query.Path, Page: opts.Paginator.Page, PageSize: opts.Paginator.PageSize,
+			FileFilter: opts.FileFilter, SearchName: opts.SearchName,
 		})
 		return result, err
 	}

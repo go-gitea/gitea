@@ -159,3 +159,15 @@ func TestDetectRenderablePageExt(t *testing.T) {
 	assert.Equal(t, ".yaml", ext)
 	assert.Equal(t, "", detectRenderablePageExt("openapi.yaml"))
 }
+
+func TestGitPathToTitle(t *testing.T) {
+	v1 := &WikiContext{config: &repo_model.WikiConfig{FileTitleFormat: repo_model.WikiFileTitleFormatV1}}
+	v2 := &WikiContext{config: &repo_model.WikiConfig{FileTitleFormat: repo_model.WikiFileTitleFormatV2}}
+	assert.Equal(t, "hello world", v1.GitPathToTitle("hello-world.md"))
+	assert.Equal(t, "项目 概览", v2.GitPathToTitle("项目 概览.md"))
+	assert.Equal(t, "parent dir / 100% N/A", v2.GitPathToTitle("parent dir/100%25 N%2FA.md"))
+	assert.False(t, v2.IsContentPage("_Sidebar.md"))
+	assert.False(t, v2.IsContentPage("dir/_Footer.md"))
+	assert.False(t, v2.IsContentPage("image.png"))
+	assert.True(t, v2.IsContentPage("dir/Home.md"))
+}

@@ -1,0 +1,4 @@
+<form class="ui form ignore-dirty tw-w-[280px] tw-max-w-full" action="{{.RepoLink}}/wiki" method="get">
+	<input type="hidden" name="action" value="_search">
+	{{template "shared/search/combo" (dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "repo.wiki.search_placeholder"))}}
+</form>

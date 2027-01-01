@@ -141,6 +141,9 @@ func (m FileMatcher) MatchFile(path, content string) (ranges []MatchRange, ok bo
 	return MergeMatchRanges(ranges), ok
 }
 
+// FileFilter reports whether a file is searched, size is 0 when listing files and the real size when reading them
+type FileFilter func(path string, size int64) bool
+
 func IsSearchable(path string, size int64) bool {
 	if size > setting.Indexer.MaxIndexerFileSize || setting.Indexer.ExcludeVendored && analyze.IsVendor(path) {
 		return false
@@ -159,8 +162,8 @@ func IsSearchable(path string, size int64) bool {
 	return len(setting.Indexer.IncludePatterns) == 0
 }
 
-func ReadFile(batch git.CatFileBatch, update FileUpdate) ([]byte, bool, error) {
-	if !IsSearchable(update.Filename, update.Size) {
+func ReadFile(batch git.CatFileBatch, update FileUpdate, isSearchable FileFilter) ([]byte, bool, error) {
+	if !isSearchable(update.Filename, update.Size) {
 		return nil, false, nil
 	}
 	info, reader, err := batch.QueryContent(update.BlobSha)

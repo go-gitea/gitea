@@ -476,3 +476,38 @@ func GetEntryMetaWithLastCommit(ctx *WikiContext, gitPath string) (*EntryMeta, e
 	}
 	return meta, nil
 }
+
+// GetEntryMeta returns the meta of a git path, the last commit is not filled
+func GetEntryMeta(ctx *WikiContext, gitPath string) (*EntryMeta, error) {
+	gitRepo, commit, err := ctx.HeadCommit()
+	if err != nil {
+		return nil, err
+	}
+	gitEntry, err := commit.GetTreeEntryByPath(ctx, gitRepo, gitPath)
+	if err != nil {
+		return nil, err
+	}
+	gitDir, _ := path.Split(gitPath)
+	return ctx.gitEntryToMeta(strings.TrimSuffix(gitDir, "/"), gitEntry), nil
+}
+
+// IsContentPage tells whether the git path is a renderable page other than the _Sidebar and _Footer
+func (ctx *WikiContext) IsContentPage(gitPath string) bool {
+	name := path.Base(gitPath)
+	ext := detectRenderablePageExt(name)
+	if ext == "" {
+		return false
+	}
+	title := ctx.gitPageTitle(name, ext)
+	return title != "_Sidebar" && title != "_Footer"
+}
+
+// GitPathToTitle returns the unescaped title of a page including its directories, e.g.: "parent dir / Discuss N/A"
+func (ctx *WikiContext) GitPathToTitle(gitPath string) string {
+	gitDir, name := path.Split(gitPath)
+	title := ctx.gitPageTitle(name, detectRenderablePageExt(name))
+	if gitDir == "" {
+		return title
+	}
+	return ctx.WebDirectoryTitle(strings.TrimSuffix(gitDir, "/")) + " / " + title
+}

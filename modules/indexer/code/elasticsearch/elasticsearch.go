@@ -117,7 +117,7 @@ const (
 )
 
 func (b *Indexer) addUpdate(catFileBatch git.CatFileBatch, sha string, update internal.FileUpdate, repo *repo_model.Repository) (es.BulkOp, error) {
-	fileContents, searchable, err := internal.ReadFile(catFileBatch, update)
+	fileContents, searchable, err := internal.ReadFile(catFileBatch, update, internal.IsSearchable)
 	if err != nil {
 		return es.BulkOp{}, err
 	}

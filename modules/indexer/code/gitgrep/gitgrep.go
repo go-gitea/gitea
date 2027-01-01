@@ -28,6 +28,10 @@ type SearchOptions struct {
 	Path     string
 	Page     int
 	PageSize int
+	// FileFilter decides which files are searched, defaults to the code indexer settings
+	FileFilter code_indexer.FileFilter
+	// SearchName returns the name of a file to match in addition to its content, defaults to its path
+	SearchName func(path string) string
 }
 
 func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOptions) (searchResults []*code_indexer.Result, total int64, incomplete bool, err error) {
@@ -70,7 +74,15 @@ func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOpt
 	if opts.Path != "" {
 		paths = []string{":(literal)" + opts.Path + "/"}
 	}
-	files, err := code_indexer.ListFiles(searchCtx, gitRepo, commit.ID.String(), paths...)
+	isSearchable := opts.FileFilter
+	if isSearchable == nil {
+		isSearchable = internal.IsSearchable
+	}
+	searchName := opts.SearchName
+	if searchName == nil {
+		searchName = func(path string) string { return path }
+	}
+	files, err := code_indexer.ListFiles(searchCtx, gitRepo, commit.ID.String(), isSearchable, paths...)
 	if err != nil {
 		return nil, 0, false, err
 	}
@@ -78,8 +90,9 @@ func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOpt
 	var pathMatches []string
 	for _, file := range files {
 		eligible[file.Filename] = file
+		name := searchName(file.Filename)
 		for i := range matcher {
-			if _, ok := matcher[i:i+1].MatchFile(file.Filename, ""); ok {
+			if _, ok := matcher[i:i+1].MatchFile(name, ""); ok {
 				pathMatches = append(pathMatches, file.Filename)
 				break
 			}
@@ -103,7 +116,7 @@ func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOpt
 		if !ok {
 			return true, nil
 		}
-		content, searchable, err := internal.ReadFile(batch, file)
+		content, searchable, err := internal.ReadFile(batch, file, isSearchable)
 		if err != nil {
 			return false, err
 		}
@@ -111,7 +124,7 @@ func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOpt
 			return true, nil
 		}
 		result := &code_indexer.Result{RepoID: opts.RepoID, Filename: filename, CommitID: commit.ID.String(), Content: string(content)}
-		if matcher.MatchResult(result) {
+		if result.ContentMatches, ok = matcher.MatchFile(searchName(filename), result.Content); ok {
 			if len(results) == MaxResultLimit {
 				incomplete = true
 				return false, nil

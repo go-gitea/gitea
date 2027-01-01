@@ -25,6 +25,7 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web/middleware"
 	"gitea.dev/routers/common"
+	"gitea.dev/services/codesearch"
 	"gitea.dev/services/context"
 	git_service "gitea.dev/services/git"
 	notify_service "gitea.dev/services/notify"
@@ -37,6 +38,7 @@ const (
 	tplWikiRevision templates.TplName = "repo/wiki/revision"
 	tplWikiNew      templates.TplName = "repo/wiki/new"
 	tplWikiPages    templates.TplName = "repo/wiki/pages"
+	tplWikiSearch   templates.TplName = "repo/wiki/search"
 )
 
 // MustEnableWiki check if wiki is enabled, if external then redirect
@@ -132,6 +134,8 @@ func WikiGeneral(ctx *context.Context) {
 		wikiPages(ctx, ctxWiki)
 	case "_revision":
 		wikiRevision(ctx, ctxWiki)
+	case "_search":
+		wikiSearch(ctx, ctxWiki)
 	default:
 		wikiView(ctx, ctxWiki)
 	}
@@ -383,6 +387,46 @@ func wikiPages(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	ctx.Data["WikiDirectoryWebLink"] = curWebLink
 	ctx.Data["WikiParentWebLink"] = parentWebLink
 	ctx.HTML(http.StatusOK, tplWikiPages)
+}
+
+type wikiSearchResult struct {
+	*common.CodeSearchResult
+	Title   string
+	WebLink string
+}
+
+func wikiSearch(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
+	ctx.Data["Title"] = ctx.Tr("repo.wiki.search")
+	gitRepo, commit, err := ctxWiki.HeadCommit()
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	common.SearchCode(ctx, &codesearch.Options{
+		Engine:  codesearch.GitGrep,
+		RepoID:  ctx.Repo.Repository.ID,
+		GitRepo: gitRepo,
+		Ref:     git.RefNameFromCommit(commit.ID.String()),
+		FileFilter: func(filename string, size int64) bool {
+			return ctxWiki.IsContentPage(filename) && size <= setting.Indexer.MaxIndexerFileSize
+		},
+		SearchName: ctxWiki.GitPathToTitle, // file names are escaped
+	})
+	if ctx.Written() {
+		return
+	}
+	hits, _ := ctx.Data["SearchResults"].([]*common.CodeSearchResult)
+	results := make([]*wikiSearchResult, 0, len(hits))
+	for _, hit := range hits {
+		page, err := wiki_service.GetEntryMeta(ctxWiki, hit.Filename)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		results = append(results, &wikiSearchResult{CodeSearchResult: hit, Title: ctxWiki.GitPathToTitle(hit.Filename), WebLink: page.WebLink})
+	}
+	ctx.Data["SearchResults"] = results
+	ctx.HTML(http.StatusOK, tplWikiSearch)
 }
 
 func compareWikiEntries(a, b *wiki_service.EntryMeta) int {
