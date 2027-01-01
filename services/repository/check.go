@@ -5,6 +5,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -89,8 +90,8 @@ func maintainGitRepository(ctx context.Context, repo *repo_model.Repository, isW
 		}
 		return false
 	}
-	changed, err := git.MaintainRepository(ctx, gitRepo, eager, func(repack func() error) error {
-		return repackWithBackoff(ctx, repo.ID, isWiki, repack)
+	changed, err := git.MaintainRepository(ctx, gitRepo, eager, func(work func() error) error {
+		return runMaintenance(ctx, repo.ID, isWiki, eager, work)
 	})
 	if ctx.Err() != nil {
 		return false
@@ -101,15 +102,13 @@ func maintainGitRepository(ctx context.Context, repo *repo_model.Repository, isW
 	return changed
 }
 
-// repackWithBackoff records the attempt before running it, because running out of memory may kill Gitea as well.
-func repackWithBackoff(ctx context.Context, repoID int64, isWiki bool, repack func() error) error {
-	if started, err := repo_model.StartRepackAttempt(ctx, repoID, isWiki); err != nil || !started {
+// runMaintenance records the start before running work, because running out of memory may kill Gitea as well.
+func runMaintenance(ctx context.Context, repoID int64, isWiki, force bool, work func() error) error {
+	if started, err := repo_model.StartMaintenance(ctx, repoID, isWiki, force); err != nil || !started {
 		return err
 	}
-	if err := repack(); err != nil {
-		return err
-	}
-	return repo_model.DeleteRepackAttempt(ctx, repoID, isWiki)
+	err := work()
+	return errors.Join(err, repo_model.FinishMaintenance(ctx, repoID, isWiki, err))
 }
 
 func reportMaintenanceFailure(format string, args ...any) {

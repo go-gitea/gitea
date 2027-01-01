@@ -78,9 +78,9 @@ func TestMaintainRepository(t *testing.T) {
 		}
 		require.NoError(t, ForceFastImport(t.Context(), repo, commits))
 	}
-	runRepack := func(repack func() error) error { return repack() }
+	guard := func(work func() error) error { return work() }
 	maintain := func(eager bool) maintenanceStats {
-		changed, err := MaintainRepository(t.Context(), repo, eager, runRepack)
+		changed, err := MaintainRepository(t.Context(), repo, eager, guard)
 		require.NoError(t, err)
 		assert.True(t, changed)
 		stats, _, err := scanRepository(repoPath)
@@ -93,7 +93,7 @@ func TestMaintainRepository(t *testing.T) {
 	timestampPath := filepath.Join(repoPath, fullRepackTimestampFile)
 	cancelledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := MaintainRepository(cancelledCtx, repo, true, runRepack)
+	_, err := MaintainRepository(cancelledCtx, repo, true, guard)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.NoFileExists(t, timestampPath)
 

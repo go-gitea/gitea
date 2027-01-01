@@ -51,30 +51,50 @@ func TestMaintainRepository(t *testing.T) {
 	unittest.AssertExistsAndLoadBean(t, notice, failed)
 }
 
-func TestRepackWithBackoff(t *testing.T) {
+func TestRunMaintenance(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	errRepack := errors.New("repack failed")
+	errWork := errors.New("work failed")
 	runs := 0
-	repack := func(isWiki bool, result error) error {
-		return repackWithBackoff(t.Context(), 1, isWiki, func() error {
+	load := func(isWiki bool) *repo_model.RepoMaintenance {
+		state, has, err := db.Get[repo_model.RepoMaintenance](t.Context(), builder.Eq{"repo_id": 1, "is_wiki": isWiki})
+		require.NoError(t, err)
+		require.True(t, has)
+		return state
+	}
+	run := func(isWiki, force bool, result error) {
+		err := runMaintenance(t.Context(), 1, isWiki, force, func() error {
 			runs++
-			unittest.AssertCountByCond(t, "repo_repack_attempt", builder.Eq{"repo_id": 1, "is_wiki": isWiki}, 1) // recorded before running
+			state := load(isWiki) // recorded as unfinished before the work runs
+			assert.Zero(t, state.FinishedUnix)
+			assert.Empty(t, state.LastError)
 			return result
 		})
+		require.ErrorIs(t, err, result)
+	}
+	setState := func(started, finished timeutil.TimeStamp) {
+		_, err := db.GetEngine(t.Context()).Where("repo_id = ?", 1).Cols("started_unix", "finished_unix", "last_error").
+			Update(&repo_model.RepoMaintenance{StartedUnix: started, FinishedUnix: finished})
+		require.NoError(t, err)
 	}
 
-	require.ErrorIs(t, repack(false, errRepack), errRepack)
-	require.NoError(t, repack(false, nil))
-	assert.Equal(t, 1, runs) // not retried yet
-
-	require.NoError(t, repack(true, nil)) // the wiki is independent
-	assert.Equal(t, 2, runs)
-	unittest.AssertCountByCond(t, "repo_repack_attempt", builder.Eq{"repo_id": 1}, 1)
-
-	_, err := db.GetEngine(t.Context()).Where("repo_id = ?", 1).NoAutoTime().Cols("created_unix").
-		Update(&repo_model.RepoRepackAttempt{CreatedUnix: timeutil.TimeStampNow().AddDuration(-25 * time.Hour)})
-	require.NoError(t, err)
-	require.NoError(t, repack(false, nil))
+	run(false, false, errWork)
+	assert.Equal(t, "work failed", load(false).LastError)
+	assert.NotZero(t, load(false).FinishedUnix)
+	run(false, false, nil)
+	assert.Equal(t, 1, runs) // a failed run is not retried yet
+	run(true, false, nil)
+	assert.Equal(t, 2, runs) // the wiki is independent
+	run(false, true, nil)
 	assert.Equal(t, 3, runs)
-	unittest.AssertCountByCond(t, "repo_repack_attempt", builder.Eq{"repo_id": 1}, 0)
+	assert.Empty(t, load(false).LastError)
+	run(false, false, nil)
+	assert.Equal(t, 4, runs) // no wait after a success
+
+	now := timeutil.TimeStampNow()
+	setState(now, 0)
+	run(false, false, nil)
+	assert.Equal(t, 4, runs) // an interrupted run is not retried yet
+	setState(now.AddDuration(-25*time.Hour), 0)
+	run(false, false, nil)
+	assert.Equal(t, 5, runs)
 }
