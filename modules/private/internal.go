@@ -69,11 +69,11 @@ func internalAPIConnectionIsLocal(protocol setting.Scheme, localURL string) bool
 		return true
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || isOwnListenAddress(ip))
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || isOwnListenAddress(ip, u.Port()))
 }
 
-func isOwnListenAddress(ip net.IP) bool {
-	if !ip.Equal(net.ParseIP(setting.HTTPAddr)) {
+func isOwnListenAddress(ip net.IP, port string) bool {
+	if port != setting.HTTPPort || !ip.Equal(net.ParseIP(setting.HTTPAddr)) {
 		return false
 	}
 	addrs, err := net.InterfaceAddrs()

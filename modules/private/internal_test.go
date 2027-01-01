@@ -43,19 +43,22 @@ func TestInternalAPITLSConfig(t *testing.T) {
 		})
 	}
 
+	defer test.MockVariableValue(&setting.HTTPPort, "3000")()
+
 	t.Run("own addresses", func(t *testing.T) {
 		addrs, err := net.InterfaceAddrs()
 		require.NoError(t, err)
 		for _, addr := range addrs {
 			ip, _, err := net.ParseCIDR(addr.String())
 			require.NoError(t, err)
-			localURL := "https://" + net.JoinHostPort(ip.String(), "3000") + "/"
-			isLocal := func(httpAddr string) bool {
+			isLocal := func(httpAddr, port string) bool {
 				defer test.MockVariableValue(&setting.HTTPAddr, httpAddr)()
+				localURL := "https://" + net.JoinHostPort(ip.String(), port) + "/"
 				return internalAPITLSConfig(setting.HTTPS, localURL, "gitea.example.com").InsecureSkipVerify
 			}
-			assert.True(t, isLocal(ip.String()), localURL)
-			assert.Equal(t, ip.IsLoopback(), isLocal("0.0.0.0"), localURL)
+			assert.True(t, isLocal(ip.String(), "3000"), ip)
+			assert.Equal(t, ip.IsLoopback(), isLocal(ip.String(), "443"), ip)
+			assert.Equal(t, ip.IsLoopback(), isLocal("0.0.0.0", "3000"), ip)
 		}
 	})
 
