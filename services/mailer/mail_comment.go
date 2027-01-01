@@ -5,9 +5,11 @@ package mailer
 
 import (
 	"context"
+	"fmt"
 
 	activities_model "gitea.dev/models/activities"
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
@@ -45,7 +47,12 @@ func MailMentionsComment(ctx context.Context, pr *issues_model.PullRequest, c *i
 		return nil
 	}
 
-	visited := make(container.Set[int64], len(mentions)+1)
+	ignorers, err := repo_model.GetRepoIgnorersIDs(ctx, pr.Issue.RepoID)
+	if err != nil {
+		return fmt.Errorf("GetRepoIgnorersIDs(%d): %w", pr.Issue.RepoID, err)
+	}
+
+	visited := container.SetOf(ignorers...)
 	visited.Add(c.Poster.ID)
 	if err = mailIssueCommentBatch(ctx,
 		&mailComment{
