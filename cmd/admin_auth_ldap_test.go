@@ -5,6 +5,8 @@ package cmd
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"gitea.dev/models/auth"
@@ -12,6 +14,7 @@ import (
 	"gitea.dev/services/auth/source/ldap"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
 
@@ -488,6 +491,9 @@ func TestUpdateLdapBindDn(t *testing.T) {
 	// Mock cli functions to do not exit on error
 	defer test.MockVariableValue(&cli.OsExiter, func(code int) {})()
 
+	bindPasswordFile := filepath.Join(t.TempDir(), "bind-password")
+	require.NoError(t, os.WriteFile(bindPasswordFile, []byte("file-secret\n"), 0o600))
+
 	// Test cases
 	type testCase struct {
 		args               []string
@@ -751,6 +757,8 @@ func TestUpdateLdapBindDn(t *testing.T) {
 				},
 			},
 		},
+		// case 26
+		withConfig(&ldap.Source{BindPassword: "file-secret"}, "--bind-password-file", bindPasswordFile),
 	}
 
 	for n, c := range cases {
