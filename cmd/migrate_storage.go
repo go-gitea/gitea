@@ -70,6 +70,10 @@ func newMigrateStorageCommand() *cli.Command {
 				Usage:   "S3 storage secretAccessKey",
 			},
 			&cli.StringFlag{
+				Name:  "s3-secret-access-key-file",
+				Usage: "Read the S3 storage secretAccessKey from file or stdin '-'",
+			},
+			&cli.StringFlag{
 				Name:    "s3-bucket",
 				Aliases: []string{"minio-bucket"},
 				Value:   "",
@@ -124,6 +128,10 @@ func newMigrateStorageCommand() *cli.Command {
 				Name:  "azureblob-account-key",
 				Value: "",
 				Usage: "Azure Blob storage account key",
+			},
+			&cli.StringFlag{
+				Name:  "azureblob-account-key-file",
+				Usage: "Read the Azure Blob storage account key from file or stdin '-'",
 			},
 			&cli.StringFlag{
 				Name:  "azureblob-container",
@@ -217,6 +225,19 @@ func migrateActionsArtifacts(ctx context.Context, dstStorage storage.ObjectStora
 }
 
 func runMigrateStorage(ctx context.Context, cmd *cli.Command) error {
+	storageType := strings.ToLower(cmd.String("storage"))
+	var secret string
+	var err error
+	switch storageType {
+	case "minio", string(setting.S3StorageType):
+		secret, _, err = cliReadSecret(cmd, "s3-secret-access-key-file", "s3-secret-access-key")
+	case string(setting.AzureBlobStorageType):
+		secret, _, err = cliReadSecret(cmd, "azureblob-account-key-file", "azureblob-account-key")
+	}
+	if err != nil {
+		return err
+	}
+
 	if err := initDB(ctx); err != nil {
 		return err
 	}
@@ -237,8 +258,7 @@ func runMigrateStorage(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	var dstStorage storage.ObjectStorage
-	var err error
-	switch strings.ToLower(cmd.String("storage")) {
+	switch storageType {
 	case "":
 		fallthrough
 	case string(setting.LocalStorageType):
@@ -262,7 +282,7 @@ func runMigrateStorage(ctx context.Context, cmd *cli.Command) error {
 				S3Config: setting.S3StorageConfig{
 					Endpoint:           cmd.String("s3-endpoint"),
 					AccessKeyID:        cmd.String("s3-access-key-id"),
-					SecretAccessKey:    cmd.String("s3-secret-access-key"),
+					SecretAccessKey:    secret,
 					Bucket:             cmd.String("s3-bucket"),
 					Location:           cmd.String("s3-location"),
 					BasePath:           cmd.String("s3-base-path"),
@@ -279,7 +299,7 @@ func runMigrateStorage(ctx context.Context, cmd *cli.Command) error {
 				AzureBlobConfig: setting.AzureBlobStorageConfig{
 					Endpoint:    cmd.String("azureblob-endpoint"),
 					AccountName: cmd.String("azureblob-account-name"),
-					AccountKey:  cmd.String("azureblob-account-key"),
+					AccountKey:  secret,
 					Container:   cmd.String("azureblob-container"),
 					BasePath:    cmd.String("azureblob-base-path"),
 				},

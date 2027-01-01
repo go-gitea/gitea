@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,6 +19,24 @@ import (
 
 	"github.com/stretchr/testify/assert"
 )
+
+func TestMigrateStorageSecret(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, tt := range []struct{ storage, option, otherOption string }{
+		{"s3", "--s3-secret-access-key", "--azureblob-account-key"},
+		{"MinIO", "--s3-secret-access-key", "--azureblob-account-key"},
+		{"azureblob", "--azureblob-account-key", "--s3-secret-access-key"},
+	} {
+		run := func(args ...string) error {
+			cmd := newMigrateStorageCommand()
+			cmd.Reader = strings.NewReader("")
+			return cmd.Run(t.Context(), append([]string{"migrate-storage", "--storage", tt.storage}, args...))
+		}
+		assert.ErrorIs(t, run(tt.option+"-file", missing), os.ErrNotExist, tt.storage)
+		assert.ErrorContains(t, run(tt.option+"-file", "-", tt.otherOption+"-file", missing), "no input on stdin", tt.storage)
+		assert.ErrorContains(t, run(tt.option+"-file", "-", tt.option, "key"), "only one of "+tt.option+"-file", tt.storage)
+	}
+}
 
 func TestMigratePackages(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
