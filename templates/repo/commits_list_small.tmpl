@@ -12,9 +12,16 @@
 		{{$commitLink:= printf "%s/%s" $commitBaseLink (PathEscape $gitCommit.ID.String)}}
 
 		{{$title := ctx.RenderUtils.CommitDisplayTitle $gitCommit.MessageUTF8}}
-		<span class="tw-flex-1 tw-font-mono gt-ellipsis" title="{{$title}}">
+		{{$listTitle := ctx.RenderUtils.CommitListTitle $.comment.Commits $gitCommit}}
+		{{$isShortened := ne $listTitle $title}}
+		<span class="tw-flex-1 tw-font-mono gt-ellipsis" title="{{$title}}" {{if $isShortened}}data-singular-commit-body-for="{{$tag}}"{{end}}>
+			{{- ctx.RenderUtils.RenderCommitMessageLinkSubject $listTitle $commitLink $.comment.Issue.PullRequest.BaseRepo -}}
+		</span>
+		{{if $isShortened}}
+		<span class="tw-flex-1 tw-font-mono gt-ellipsis tw-hidden" title="{{$title}}" data-singular-commit-body-for="{{$tag}}">
 			{{- ctx.RenderUtils.RenderCommitMessageLinkSubject $title $commitLink $.comment.Issue.PullRequest.BaseRepo -}}
 		</span>
+		{{end}}
 
 		{{if $gitCommit.MessageBody}}
 			<button type="button" class="ui button ellipsis-button show-panel toggle" data-panel="[data-singular-commit-body-for='{{$tag}}']">...</button>

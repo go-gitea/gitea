@@ -32,12 +32,18 @@
 					<td class="message">
 						<span class="message-wrapper">
 							{{$title := ctx.RenderUtils.CommitDisplayTitle $gitCommit.MessageUTF8}}
+							{{$listTitle := ctx.RenderUtils.CommitListTitle $.Commits $gitCommit}}
 							<span class="commit-summary {{if gt $gitCommit.ParentCount 1}} grey text{{end}}" title="{{$title}}">
 								{{if $.PageIsWiki}}
 									{{ctx.RenderUtils.RenderEmoji $title}}
 								{{else}}
 									{{$commitLink := printf "%s/commit/%s" $commitRepoLink (PathEscape $commitID)}}
-									{{ctx.RenderUtils.RenderCommitMessageLinkSubject $title $commitLink $.Repository}}
+									{{if eq $listTitle $title}}
+										{{ctx.RenderUtils.RenderCommitMessageLinkSubject $title $commitLink $.Repository}}
+									{{else}}
+										<span class="commit-title-toggle">{{ctx.RenderUtils.RenderCommitMessageLinkSubject $listTitle $commitLink $.Repository}}</span>
+										<span class="commit-title-toggle tw-hidden">{{ctx.RenderUtils.RenderCommitMessageLinkSubject $title $commitLink $.Repository}}</span>
+									{{end}}
 								{{end}}
 							</span>
 						</span>

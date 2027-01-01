@@ -67,6 +67,21 @@ func (c *CommitMessage) MessageBody() string {
 	return *c.messageBody
 }
 
+// AutosquashParts splits a "git commit --fixup" like message to its action ("fixup!"), the title of the target commit and the first line of the body.
+// It returns ok=false if there is no target or if the body doesn't describe the change.
+func (c *CommitMessage) AutosquashParts() (action, targetTitle, description string, ok bool) {
+	m := globalVars().autosquashTitle.FindStringSubmatch(c.MessageTitle())
+	if m == nil {
+		return "", "", "", false
+	}
+	description, _, _ = strings.Cut(c.MessageBody(), "\n")
+	description = strings.TrimSpace(description)
+	if description == "" || globalVars().hyphenatedTrailer.MatchString(description) {
+		return "", "", "", false
+	}
+	return m[1], m[2], description, true
+}
+
 func (c *CommitMessage) MessageTrailer() CommitMessageTrailerValues {
 	if c.trailerValues == nil {
 		_, _, trailer := CommitMessageSplitTrailer(c.MessageUTF8())
@@ -80,6 +95,8 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	hunkRegex                 *regexp.Regexp
 	refNamePatternInvalid     *regexp.Regexp
 	patchCommits              *regexp.Regexp
+	autosquashTitle           *regexp.Regexp
+	hyphenatedTrailer         *regexp.Regexp
 },
 ) {
 	// ref: https://git-scm.com/docs/git-interpret-trailers
@@ -104,6 +121,10 @@ var globalVars = sync.OnceValue(func() (ret struct {
 			`(?:[/.]$)|` + // no terminal '/' or '.'
 			`(?:^@$)`) // Not "@"
 	ret.patchCommits = regexp.MustCompile(`^From\s(\w+)\s`)
+	// Git ignores nested prefixes: "fixup! fixup! title" targets "title"
+	ret.autosquashTitle = regexp.MustCompile(`^(fixup!|squash!|amend!) (?:(?:fixup!|squash!|amend!) )*(.+)$`)
+	// Only keys like "Signed-off-by", because "Area: description" is a usual description
+	ret.hyphenatedTrailer = regexp.MustCompile(`^[A-Za-z0-9]+(-[A-Za-z0-9]+)+:`)
 	return ret
 })
 

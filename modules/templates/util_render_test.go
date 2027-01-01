@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"gitea.dev/models/asymkey"
+	git_model "gitea.dev/models/git"
 	"gitea.dev/models/gituser"
 	"gitea.dev/models/issues"
 	"gitea.dev/models/repo"
@@ -69,6 +71,21 @@ func newTestRenderUtils(t *testing.T) *RenderUtils {
 	ctx := reqctx.NewRequestContextForTest(t)
 	ctx.SetContextValue(translation.ContextKey, &translation.MockLocale{})
 	return NewRenderUtils(ctx)
+}
+
+func TestCommitListTitle(t *testing.T) {
+	newCommit := func(id, msg string) *git_model.SignCommitWithStatuses {
+		return &git_model.SignCommitWithStatuses{SignCommit: &asymkey.SignCommit{UserCommit: &gituser.UserCommit{GitCommit: &git.Commit{
+			ID: git.MustIDFromString(strings.Repeat(id, 40)), CommitMessage: git.CommitMessage{MessageRaw: msg},
+		}}}}
+	}
+	ut := newTestRenderUtils(t)
+	fixup, target := newCommit("a", "fixup! title\n\nreason"), newCommit("b", "title\n\nbody")
+	commits := []*git_model.SignCommitWithStatuses{fixup, target}
+	assert.Equal(t, "fixup! bbbbbbbbbb reason", ut.CommitListTitle(commits, fixup.GitCommit))
+	assert.Equal(t, "title", ut.CommitListTitle(commits, target.GitCommit))
+	assert.Equal(t, "fixup! title", ut.CommitListTitle(commits[:1], fixup.GitCommit), "target not listed")
+	assert.Equal(t, "fixup! title", ut.CommitListTitle(append(commits, newCommit("c", "title")), fixup.GitCommit), "ambiguous target")
 }
 
 func TestRenderRepoComment(t *testing.T) {

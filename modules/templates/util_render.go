@@ -13,10 +13,12 @@ import (
 	"strings"
 	"unicode"
 
+	git_model "gitea.dev/models/git"
 	user_model "gitea.dev/models/gituser"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/renderhelper"
 	"gitea.dev/models/repo"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/charset"
 	"gitea.dev/modules/emoji"
 	"gitea.dev/modules/git"
@@ -62,6 +64,30 @@ func (ut *RenderUtils) CommitDisplayTitle(msg string) string {
 		}
 	}
 	return display
+}
+
+// CommitListTitle returns the title of a commit displayed among other commits.
+// The title of a fixup commit only repeats the title of its target, so refer to the target by its hash and show the description instead.
+func (ut *RenderUtils) CommitListTitle(commits []*git_model.SignCommitWithStatuses, commit *git.Commit) string {
+	title := ut.CommitDisplayTitle(commit.MessageUTF8())
+	action, targetTitle, description, ok := commit.AutosquashParts()
+	if !ok {
+		return title
+	}
+	var target *git.Commit
+	for _, c := range commits {
+		if c.GitCommit.MessageTitle() != targetTitle {
+			continue
+		}
+		if target != nil {
+			return title // ambiguous target
+		}
+		target = c.GitCommit
+	}
+	if target == nil {
+		return title
+	}
+	return ut.CommitDisplayTitle(action + " " + base.ShortSha(target.ID.String()) + " " + description)
 }
 
 // RenderCommitMessage renders commit message title (only title)
