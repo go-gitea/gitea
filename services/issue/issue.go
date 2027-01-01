@@ -224,6 +224,10 @@ func deleteIssue(ctx context.Context, issue *issues_model.Issue) ([]string, erro
 			return nil, err
 		}
 
+		if err := issues_model.DecrLabelIssueNumbers(ctx, issue.ID, issue.IsClosed); err != nil {
+			return nil, err
+		}
+
 		if err := issues_model.UpdateMilestoneCounters(ctx, issue.MilestoneID); err != nil {
 			return nil, fmt.Errorf("error updating counters for milestone id %d: %w",
 				issue.MilestoneID, err)
