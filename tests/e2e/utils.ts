@@ -1,4 +1,6 @@
 import {env} from 'node:process';
+import {execFileSync} from 'node:child_process';
+import {mkdirSync} from 'node:fs';
 import {expect} from '@playwright/test';
 import type {APIRequestContext, APIResponse, Locator, Page} from '@playwright/test';
 
@@ -10,6 +12,23 @@ export function randomString(length: number): string {
     result += chars.charAt(Math.floor(Math.random() * chars.length));
   }
   return result;
+}
+
+/** Create a bare git repository at `dir` (served as static files, e.g. by a fake remote) with one file-commit per ref, the others branch off the first. Returns the SHA of each ref. */
+export function createBareGitRepo(dir: string, commits: Array<{ref: string; file: string; content: string}>): Record<string, string> {
+  const git = (args: string[], input?: string) => execFileSync('git', args, {cwd: dir, input, encoding: 'utf8'});
+  mkdirSync(dir, {recursive: true});
+  git(['init', '--bare', '-b', 'main']);
+  const data = (content: string) => `data ${Buffer.byteLength(content)}\n${content}\n`;
+  let stream = '';
+  for (const [index, {ref, file, content}] of commits.entries()) {
+    stream += `commit ${ref}\ncommitter E2E <e2e@example.com> 1704067200 +0000\n${data(ref)}`;
+    if (index > 0) stream += `from ${commits[0].ref}\n`;
+    stream += `M 644 inline ${file}\n${data(content)}`;
+  }
+  git(['fast-import', '--quiet'], stream);
+  git(['update-server-info']);
+  return Object.fromEntries(commits.map(({ref}) => [ref, git(['rev-parse', ref]).trim()]));
 }
 
 export function baseUrl() {
