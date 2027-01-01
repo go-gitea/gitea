@@ -4,6 +4,7 @@
 package globallock
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"sync"
@@ -21,6 +22,8 @@ const redisLockKeyPrefix = "gitea:globallock:"
 // redisLockExpiry is the default expiry time for a lock.
 // Define it as a variable to make it possible to change it in tests.
 var redisLockExpiry = 30 * time.Second
+
+var redisLockTries = 32 // per LockContext call, Lock repeats calls while the lock is taken, a variable for tests
 
 type redisLocker struct {
 	conn redis.UniversalClient
@@ -51,11 +54,7 @@ func (l *redisLocker) Lock(ctx context.Context, key string) (ReleaseFunc, error)
 
 func (l *redisLocker) TryLock(ctx context.Context, key string) (bool, ReleaseFunc, error) {
 	f, err := l.lock(ctx, key, 1)
-
-	if _, taken := errors.AsType[*redsync.ErrTaken](err); taken {
-		return false, f, nil
-	}
-	if _, nodeTaken := errors.AsType[*redsync.ErrNodeTaken](err); nodeTaken {
+	if isTaken(err) {
 		return false, f, nil
 	}
 	return err == nil, f, err
@@ -76,14 +75,12 @@ func (l *redisLocker) lock(ctx context.Context, key string, tries int) (ReleaseF
 		return func() {}, errors.New("locker is closed")
 	}
 
-	options := []redsync.Option{
-		redsync.WithExpiry(redisLockExpiry),
+	mutex := l.rs.NewMutex(redisLockKeyPrefix+key, redsync.WithExpiry(redisLockExpiry), redsync.WithTries(cmp.Or(tries, redisLockTries)))
+	err := mutex.LockContext(ctx)
+	for tries == 0 && isTaken(err) && ctx.Err() == nil {
+		err = mutex.LockContext(ctx)
 	}
-	if tries > 0 {
-		options = append(options, redsync.WithTries(tries))
-	}
-	mutex := l.rs.NewMutex(redisLockKeyPrefix+key, options...)
-	if err := mutex.LockContext(ctx); err != nil {
+	if err != nil {
 		return func() {}, err
 	}
 
@@ -100,6 +97,12 @@ func (l *redisLocker) lock(ctx context.Context, key string, tries int) (ReleaseF
 			_, _ = mutex.Unlock()
 		})
 	}, nil
+}
+
+func isTaken(err error) bool {
+	_, taken := errors.AsType[*redsync.ErrTaken](err)
+	_, nodeTaken := errors.AsType[*redsync.ErrNodeTaken](err)
+	return taken || nodeTaken
 }
 
 func (l *redisLocker) startExtend() {
