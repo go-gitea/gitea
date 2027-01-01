@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -125,6 +126,11 @@ func TestAddOauth(t *testing.T) {
 			},
 			twoFactorPolicy: "skip",
 		},
+		{
+			name:   "unknown provider",
+			args:   []string{"--name", "test", "--provider", "google"},
+			errMsg: `unknown OAuth2 provider "google", must be one of: ` + strings.Join(oauth2.GothProviderNames(), ", "),
+		},
 	}
 
 	for _, tc := range testCases {
@@ -179,6 +185,11 @@ func TestUpdateOauth(t *testing.T) {
 				"--name", "test",
 			},
 			errMsg: "--id flag is missing",
+		},
+		{
+			name:   "unknown provider",
+			args:   []string{"--id", "1", "--provider", "google"},
+			errMsg: `unknown OAuth2 provider "google", must be one of: ` + strings.Join(oauth2.GothProviderNames(), ", "),
 		},
 		{
 			name: "valid config",

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
+	"strings"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/modules/util"
@@ -26,7 +28,7 @@ func oauthCLIFlags() []cli.Flag {
 		&cli.StringFlag{
 			Name:  "provider",
 			Value: "",
-			Usage: "OAuth2 Provider",
+			Usage: "OAuth2 Provider, one of: " + strings.Join(oauth2.GothProviderNames(), ", "),
 		},
 		&cli.StringFlag{
 			Name:  "key",
@@ -161,6 +163,14 @@ func microcmdAuthUpdateOauth() *cli.Command {
 	}
 }
 
+func checkOAuth2Provider(name string) error {
+	names := oauth2.GothProviderNames()
+	if !slices.Contains(names, name) {
+		return util.NewInvalidArgumentErrorf("unknown OAuth2 provider %q, must be one of: %s", name, strings.Join(names, ", "))
+	}
+	return nil
+}
+
 func parseOAuth2Config(c *cli.Command) (*oauth2.Source, error) {
 	var customURLMapping *oauth2.CustomURLMapping
 	if c.IsSet("use-custom-urls") {
@@ -207,6 +217,9 @@ func (a *authService) runAddOauth(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
+	if err := checkOAuth2Provider(config.Provider); err != nil {
+		return err
+	}
 	if config.Provider == "openidConnect" {
 		discoveryURL, err := url.Parse(config.OpenIDConnectAutoDiscoveryURL)
 		if err != nil || (discoveryURL.Scheme != "http" && discoveryURL.Scheme != "https") {
@@ -243,6 +256,9 @@ func (a *authService) runUpdateOauth(ctx context.Context, c *cli.Command) error 
 	}
 
 	if c.IsSet("provider") {
+		if err := checkOAuth2Provider(c.String("provider")); err != nil {
+			return err
+		}
 		oAuth2Config.Provider = c.String("provider")
 	}
 
