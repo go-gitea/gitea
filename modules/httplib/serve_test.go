@@ -93,26 +93,26 @@ func TestServeSetHeaderContentRelated(t *testing.T) {
 		contentType string
 		csp         string
 	}{
-		{"", serveHeaderCspDefault},
-		{"any", serveHeaderCspDefault},
+		{"", serveHeaderCspUserContent},
+		{"any", serveHeaderCspUserContent},
 		{"application/pdf", serveHeaderCspPdf},
 		{"application/pdf; charset=binary", serveHeaderCspPdf},
 		{"audio/mp4", serveHeaderCspAudioVideo},
 		{"video/ogg; codecs=theora", serveHeaderCspAudioVideo},
-		{"video/mp4;,text/html", serveHeaderCspDefault},
-		{typesniffer.MimeTypeImageSvg, serveHeaderCspDefault},
+		{"video/mp4;,text/html", serveHeaderCspUserContent},
+		{typesniffer.MimeTypeImageSvg, serveHeaderCspUserContent},
 	}
 	for _, c := range cases {
 		w := httptest.NewRecorder()
-		serveSetHeaderContentRelated(w, c.contentType)
+		serveSetHeaderContentRelated(w, ServeHeaderOptions{ContentType: c.contentType})
 		csp := w.Header().Get("Content-Security-Policy")
 		assert.Equal(t, c.csp, csp, "content-type: %s", c.contentType)
 		assert.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options")) // it should always be there
 	}
 
 	// make sure sandboxed
-	require.Contains(t, serveHeaderCspDefault, "sandbox")
-	require.NotContains(t, serveHeaderCspDefault, "allow-same-origin")
+	require.Contains(t, serveHeaderCspUserContent, "sandbox")
+	require.NotContains(t, serveHeaderCspUserContent, "allow-")
 }
 
 func TestServeSetHeaders(t *testing.T) {

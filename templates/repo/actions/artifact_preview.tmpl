@@ -14,7 +14,7 @@
 			</a>
 			<div class="action-info-summary">
 				<h2 class="action-info-summary-title-text">{{ctx.Locale.Tr "preview"}}: {{$data.ArtifactName}}</h2>
-				<a class="ui tiny button" href="{{$data.DownloadURL}}">
+				<a class="ui tiny button" href="{{$data.DownloadURL}}" download>
 					{{svg "octicon-download"}}
 					{{ctx.Locale.Tr "repo.download_file"}}
 				</a>

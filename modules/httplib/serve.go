@@ -32,6 +32,8 @@ type ServeHeaderOptions struct {
 	Filename           string
 	ContentDisposition ContentDispositionType
 
+	ContentSecurityPolicy string // defaults to serveHeaderCspUserContent, not used for PDF, audio and video
+
 	CacheIsPublic bool
 	CacheDuration time.Duration // defaults to 5 minutes
 	LastModified  time.Time
@@ -39,9 +41,8 @@ type ServeHeaderOptions struct {
 
 const (
 	// Disable JS execution on the same origin, since we serve the file from the same origin as Gitea server.
-	// 'unsafe-inline' is needed by inline script and SVG inline styles (from Display SVG files as images instead of text #14101),
-	// So we don't set any "*-src" rule here, just use sandbox.
-	serveHeaderCspDefault = "sandbox allow-scripts allow-modals allow-popups allow-downloads"
+	// "style-src" is for SVG inline styles (from Display SVG files as images instead of text #14101)
+	serveHeaderCspUserContent = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 	// No sandbox attribute for PDF as it breaks rendering in at least Safari.
 	// This should generally be safe as scripts inside PDF can not escape the PDF document.
@@ -53,13 +54,13 @@ const (
 	serveHeaderCspAudioVideo = ""
 )
 
-func serveSetHeaderContentRelated(w http.ResponseWriter, contentType string) {
+func serveSetHeaderContentRelated(w http.ResponseWriter, opts ServeHeaderOptions) {
 	header := w.Header()
-	contentType = util.IfZero(contentType, typesniffer.MimeTypeApplicationOctetStream)
+	contentType := util.IfZero(opts.ContentType, typesniffer.MimeTypeApplicationOctetStream)
 	header.Set("Content-Type", contentType)
 	header.Set("X-Content-Type-Options", "nosniff")
 
-	csp := serveHeaderCspDefault
+	csp := util.IfZero(opts.ContentSecurityPolicy, serveHeaderCspUserContent)
 	if mediaType, _, err := mime.ParseMediaType(contentType); err == nil { // browsers may parse malformed types differently
 		if mediaType == "application/pdf" {
 			csp = serveHeaderCspPdf
@@ -84,7 +85,7 @@ func ServeSetHeaders(w http.ResponseWriter, opts ServeHeaderOptions) {
 		w.Header().Add(gzhttp.HeaderNoCompression, "1")
 	}
 
-	serveSetHeaderContentRelated(w, opts.ContentType)
+	serveSetHeaderContentRelated(w, opts)
 
 	if opts.ContentLength != nil {
 		header.Set("Content-Length", strconv.FormatInt(*opts.ContentLength, 10))
@@ -109,7 +110,7 @@ func ServeSetHeaders(w http.ResponseWriter, opts ServeHeaderOptions) {
 func serveSetHeadersByUserContent(w http.ResponseWriter, contentPrefetchBuf []byte, opts ServeHeaderOptions) {
 	var detectCharset bool
 
-	if setting.MimeTypeMap.Enabled {
+	if opts.ContentType == "" && setting.MimeTypeMap.Enabled {
 		fileExtension := strings.ToLower(path.Ext(opts.Filename))
 		opts.ContentType = setting.MimeTypeMap.Map[fileExtension]
 		detectCharset = strings.HasPrefix(opts.ContentType, "text/") && !strings.Contains(opts.ContentType, "charset=")

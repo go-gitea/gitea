@@ -39,6 +39,11 @@ test('workflow graph opens a job and steps expand by click or log permalink', as
   await expect(page.getByRole('link', {name: '23', exact: true})).toBeInViewport();
 });
 
+test('artifact preview storage', async ({page}) => {
+  await page.goto('/devtest/repo-action-view/artifacts/artifact-html-report/preview/report/index.html');
+  await expect(page.frameLocator('iframe.external-render-iframe').getByText('window origin: null, storage: works')).toBeVisible();
+});
+
 test('dispatch with an input, cancel, rerun and view the first attempt', async ({page, request}) => {
   const owner = env.GITEA_TEST_E2E_USER;
   const repo = `e2e-dispatch-${randomString(8)}`;

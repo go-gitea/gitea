@@ -72,13 +72,15 @@ func TestActionsArtifactPreview(t *testing.T) {
 	})
 
 	t.Run("ContentTypes", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.MimeTypeMap.Enabled, true)()
 		var rawLink string
 		for _, file := range []struct {
 			path, content, contentType, csp string
 		}{
 			{"report.pdf", "%PDF-1.7\n", "application/pdf", "default-src 'none'; style-src 'unsafe-inline'"},
 			{"image.png", "\x89PNG\r\n\x1a\n\x00\x00\x00\x0d", "image/png", "sandbox"},
-			{"index.html", "<!DOCTYPE html><html>artifact</html>", "text/html; charset=utf-8", "sandbox"},
+			{"trace.zip", "PK\x03\x04", "application/zip", "sandbox"},
+			{"index.html", "<!DOCTYPE html><html>artifact</html>", "text/html; charset=utf-8", "sandbox allow-scripts"},
 		} {
 			setArtifactFile(t, 1, file.path, []byte(file.content))
 			resp := session.MakeRequest(t, NewRequest(t, "GET", "/user5/repo4/actions/artifacts/1/preview/"+file.path), http.StatusOK)
@@ -93,7 +95,7 @@ func TestActionsArtifactPreview(t *testing.T) {
 	})
 
 	t.Run("V4Zip", func(t *testing.T) {
-		setArtifactFile(t, 22, "artifact-v4-download.zip", test.WriteZipArchive(map[string]string{"index.html": "<html>v4</html>", "css/style.css": "body{}"}).Bytes())
+		setArtifactFile(t, 22, "artifact-v4-download.zip", test.WriteZipArchive(map[string]string{"index.html": "<html>v4</html>", "css/style.css": "body{}", "video.webm": "\x1a\x45\xdf\xa3"}).Bytes())
 
 		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user5/repo4/actions/artifacts/22/preview/index.html"), http.StatusOK)
 		assert.Contains(t, resp.Body.String(), `href="/user5/repo4/actions/artifacts/22/preview/css/style.css"`)
@@ -102,6 +104,10 @@ func TestActionsArtifactPreview(t *testing.T) {
 		resp = MakeRequest(t, NewRequest(t, "GET", strings.TrimSuffix(rawLink, "index.html")+"css/style.css"), http.StatusOK)
 		assert.Equal(t, "body{}", resp.Body.String())
 		assert.Equal(t, "text/css; charset=utf-8", resp.Header().Get("Content-Type"))
+
+		resp = MakeRequest(t, NewRequest(t, "GET", strings.TrimSuffix(rawLink, "index.html")+"video.webm").SetHeader("Range", "bytes=1-2"), http.StatusPartialContent)
+		assert.Equal(t, "\x45\xdf", resp.Body.String())
+		assert.Equal(t, "video/webm", resp.Header().Get("Content-Type"))
 	})
 
 	t.Run("Limits", func(t *testing.T) {
