@@ -59,7 +59,7 @@ type FileDiffHunk struct {
 
 func parseFileDiffHunk(header string) FileDiffHunk {
 	number := func(field string) int64 {
-		value, _ := strconv.ParseInt(cmp.Or(field, "1"), 10, 64)
+		value, _ := strconv.ParseInt(cmp.Or(field, "1"), 10, 32)
 		return value
 	}
 	fields := globalVars().hunkRegex.FindStringSubmatch(header)
