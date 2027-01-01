@@ -49,7 +49,7 @@ func MailMentionsComment(ctx context.Context, pr *issues_model.PullRequest, c *i
 
 	ignorers, err := repo_model.GetRepoIgnorersIDs(ctx, pr.Issue.RepoID)
 	if err != nil {
-		return fmt.Errorf("GetRepoIgnorersIDs(%d): %w", pr.Issue.RepoID, err)
+		return fmt.Errorf("MailMentionsComment: unable to get the users ignoring repository %d: %w", pr.Issue.RepoID, err)
 	}
 
 	visited := container.SetOf(ignorers...)

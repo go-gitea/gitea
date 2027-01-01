@@ -212,7 +212,7 @@ func SendIssueAssignedMail(ctx context.Context, issue *issues_model.Issue, doer 
 
 	ids, err := repo_model.GetRepoIgnorersIDs(ctx, issue.RepoID)
 	if err != nil {
-		return fmt.Errorf("GetRepoIgnorersIDs(%d): %w", issue.RepoID, err)
+		return fmt.Errorf("SendIssueAssignedMail: unable to get the users ignoring repository %d: %w", issue.RepoID, err)
 	}
 	ignorers := container.SetOf(ids...)
 
