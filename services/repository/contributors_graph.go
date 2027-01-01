@@ -18,6 +18,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/graceful"
@@ -182,6 +183,15 @@ func generateContributorStats(genDone chan struct{}, cache cache.StringCache, ca
 		return
 	}
 
+	authorEmails := make(container.Set[string])
+	for _, stats := range extendedCommitStats {
+		authorEmails.Add(stats.Author.Email)
+	}
+	emailUsers, err := user_model.GetUsersByEmails(ctx, authorEmails.Values())
+	if err != nil {
+		emailUsers = new(user_model.EmailUserMap)
+	}
+
 	layout := time.DateOnly
 
 	unknownUserAvatarLink := user_model.NewGhostUser().AvatarLinkWithSize(ctx, 0)
@@ -197,8 +207,9 @@ func generateContributorStats(genDone chan struct{}, cache cache.StringCache, ca
 		if len(userEmail) == 0 {
 			continue
 		}
-		u, _ := user_model.GetUserByEmail(ctx, userEmail)
-		if u != nil {
+		var u *user_model.User
+		if matchedUser := emailUsers.GetByEmail(userEmail); matchedUser != nil && (matchedUser.IsIndividual() || matchedUser.IsTypeBot()) {
+			u = matchedUser
 			// update userEmail with user's primary email address so
 			// that different mail addresses will linked to same account
 			userEmail = u.GetEmail()

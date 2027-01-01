@@ -392,7 +392,7 @@ func handleCheckErrors(ctx context.Context, file *ChangeRepoFile, gitRepo *git.R
 				} else if changed {
 					return ErrCommitIDDoesNotMatch{
 						GivenCommitID:   opts.LastCommitID,
-						CurrentCommitID: opts.LastCommitID,
+						CurrentCommitID: commit.ID.String(),
 					}
 				}
 				// The file wasn't modified, so we are good to delete it
