@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	badge_model "gitea.dev/models/badge"
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
@@ -147,7 +148,11 @@ func (repos RepositoryList) LoadAttributes(ctx context.Context) error {
 		return err
 	}
 
-	return repos.LoadLanguageStats(ctx)
+	if err := repos.LoadLanguageStats(ctx); err != nil {
+		return err
+	}
+
+	return repos.LoadBadges(ctx)
 }
 
 // SearchRepoOptions holds the search options
@@ -155,6 +160,7 @@ type SearchRepoOptions struct {
 	db.ListOptions
 	Actor           *user_model.User
 	Keyword         string
+	BadgeSlug       string
 	OwnerID         int64
 	PriorityOwnerID int64
 	TeamID          int64
@@ -375,6 +381,10 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 		opts.Private, opts.AllLimited = false, false
 	}
 	cond := builder.NewCond()
+
+	if opts.BadgeSlug != "" {
+		cond = cond.And(builder.In("repository.id", builder.Select("repo_id").From("repo_badge").Join("INNER", "badge", "badge.id = repo_badge.badge_id").Where(builder.Eq{"badge.slug": opts.BadgeSlug})))
+	}
 
 	if opts.Private {
 		if opts.Actor != nil && !opts.Actor.IsAdmin {
@@ -910,4 +920,16 @@ func GetOwnerRepositoriesByIDs(ctx context.Context, ownerID int64, repoIDs []int
 	}
 	repos := make(RepositoryList, 0, len(repoIDs))
 	return repos, db.GetEngine(ctx).Where(builder.Eq{"owner_id": ownerID}).In("id", repoIDs).Find(&repos)
+}
+
+// LoadBadges loads the badges of the repositories
+func (repos RepositoryList) LoadBadges(ctx context.Context) error {
+	badgeMap, err := badge_model.GetBadgesMap(ctx, "repo_badge", "repo_id", repos.IDs())
+	if err != nil {
+		return err
+	}
+	for _, repo := range repos {
+		repo.Badges = badgeMap[repo.ID]
+	}
+	return nil
 }

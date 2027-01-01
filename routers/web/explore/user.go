@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"gitea.dev/models/db"
+	org_model "gitea.dev/models/organization"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
@@ -76,11 +77,26 @@ func RenderUserSearch(ctx *context.Context, opts user_model.SearchUserOptions, t
 	}
 
 	opts.Keyword = ctx.FormTrim("q")
+	if ctx.Data["PageIsExploreOrganizations"] == true {
+		opts.OrgBadgeSlug = ctx.FormTrim("badge")
+	}
+	ctx.Data["BadgeSlug"] = opts.OrgBadgeSlug
 	opts.OrderBy = orderBy
 	users, count, err := user_model.SearchUsers(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
+	}
+	if ctx.Data["PageIsExploreOrganizations"] == true {
+		organizations := make([]*user_model.User, 0, len(users))
+		for _, user := range users {
+			if user.IsOrganization() {
+				organizations = append(organizations, user)
+			}
+		}
+		if err := org_model.LoadBadges(ctx, organizations); err != nil {
+			log.Error("Failed loading organization badges: %v", err)
+		}
 	}
 	if isSitemap {
 		m := sitemap.NewSitemap()

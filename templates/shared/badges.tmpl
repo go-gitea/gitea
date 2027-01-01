@@ -1,0 +1,3 @@
+{{range .Badges}}
+	<a class="ui basic label" href="{{AppSubUrl}}/explore/{{$.ExploreKind}}?badge={{.Slug}}"{{if .Description}} data-tooltip-content="{{.Description}}"{{end}}>{{.Slug}}</a>
+{{end}}

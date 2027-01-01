@@ -7,6 +7,7 @@
 			<div class="item-main">
 				<div class="item-title">
 					{{template "shared/user/name" .}}
+					{{if $.PageIsExploreOrganizations}}{{template "shared/badges" (dict "Badges" .Badges "ExploreKind" "organizations")}}{{end}}
 					{{if .Visibility.IsPrivate}}
 						<span class="ui basic tiny label">{{ctx.Locale.Tr "repo.desc.private"}}</span>
 					{{end}}

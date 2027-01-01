@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"gitea.dev/models/auth"
+	badge_model "gitea.dev/models/badge"
 	"gitea.dev/models/db"
 	"gitea.dev/modules/auth/password/hash"
 	"gitea.dev/modules/base"
@@ -177,6 +178,8 @@ type User struct {
 	DiffViewStyle       string `xorm:"NOT NULL DEFAULT ''"`
 	Theme               string `xorm:"NOT NULL DEFAULT ''"`
 	KeepActivityPrivate bool   `xorm:"NOT NULL DEFAULT false"`
+
+	Badges []*badge_model.Badge `xorm:"-"`
 
 	// When the user model is used as a doer (all existing code does so), the doer can have extra details.
 	// * Actions task doer needs to bind to the task

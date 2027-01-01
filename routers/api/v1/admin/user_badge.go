@@ -6,6 +6,7 @@ package admin
 import (
 	"net/http"
 
+	badge_model "gitea.dev/models/badge"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
@@ -31,14 +32,14 @@ func ListUserBadges(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	badges, maxResults, err := user_model.GetUserBadges(ctx, ctx.ContextUser)
+	badgeList, maxResults, err := user_model.GetUserBadges(ctx, ctx.ContextUser)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
 
 	ctx.SetTotalCountHeader(maxResults)
-	ctx.JSON(http.StatusOK, &badges)
+	ctx.JSON(http.StatusOK, &badgeList)
 }
 
 // AddUserBadges add badges to a user
@@ -111,12 +112,12 @@ func DeleteUserBadges(ctx *context.APIContext) {
 	ctx.Status(http.StatusNoContent)
 }
 
-func prepareBadgesForReplaceOrAdd(form api.UserBadgeOption) []*user_model.Badge {
-	badges := make([]*user_model.Badge, len(form.BadgeSlugs))
-	for i, badge := range form.BadgeSlugs {
-		badges[i] = &user_model.Badge{
-			Slug: badge,
+func prepareBadgesForReplaceOrAdd(form api.UserBadgeOption) []*badge_model.Badge {
+	badgesList := make([]*badge_model.Badge, len(form.BadgeSlugs))
+	for i, slug := range form.BadgeSlugs {
+		badgesList[i] = &badge_model.Badge{
+			Slug: slug,
 		}
 	}
-	return badges
+	return badgesList
 }

@@ -79,6 +79,9 @@ func RenderRepoSearch(ctx *context.Context, opts *RepoSearchOptions) {
 	language := ctx.FormTrim("language")
 	ctx.Data["Language"] = language
 
+	badgeSlug := ctx.FormTrim("badge")
+	ctx.Data["BadgeSlug"] = badgeSlug
+
 	archived := ctx.FormOptionalBool("archived")
 	ctx.Data["IsArchived"] = archived
 
@@ -103,6 +106,7 @@ func RenderRepoSearch(ctx *context.Context, opts *RepoSearchOptions) {
 		OrderBy:            orderBy,
 		Private:            opts.Private,
 		Keyword:            keyword,
+		BadgeSlug:          badgeSlug,
 		OwnerID:            opts.OwnerID,
 		AllPublic:          true,
 		AllLimited:         true,

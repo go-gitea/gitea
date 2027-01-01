@@ -1,0 +1,32 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package v29
+
+import (
+	"testing"
+
+	"gitea.dev/modelmigration/migrationtest"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestAddRepositoryAndOrganizationBadges(t *testing.T) {
+	// Prepare without org_badge/repo_badge so the migration's Sync actually creates them.
+	x, deferable := migrationtest.PrepareTestEnv(t, 0)
+	defer deferable()
+	if x == nil || t.Failed() {
+		return
+	}
+
+	assert.NoError(t, AddRepositoryAndOrganizationBadges(t.Context(), x))
+
+	_, err := x.Insert(&OrgBadge{BadgeID: 1, OrgID: 1})
+	assert.NoError(t, err)
+	_, err = x.Insert(&OrgBadge{BadgeID: 1, OrgID: 1})
+	assert.Error(t, err)
+	_, err = x.Insert(&RepoBadge{BadgeID: 1, RepoID: 1})
+	assert.NoError(t, err)
+	_, err = x.Insert(&RepoBadge{BadgeID: 1, RepoID: 1})
+	assert.Error(t, err)
+}
