@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -54,7 +55,7 @@ func dialContextInternalAPI(ctx context.Context, network, address string) (conn 
 	return conn, nil
 }
 
-// unspecified IPs dial the local host too, other targets are network hops that must be verified to protect INTERNAL_TOKEN
+// unspecified IPs and the host's own listen address dial the local host too, other targets are network hops that must be verified to protect INTERNAL_TOKEN
 func internalAPIConnectionIsLocal(protocol setting.Scheme, localURL string) bool {
 	if protocol == setting.HTTPUnix {
 		return true
@@ -68,7 +69,21 @@ func internalAPIConnectionIsLocal(protocol setting.Scheme, localURL string) bool
 		return true
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || isOwnListenAddress(ip))
+}
+
+func isOwnListenAddress(ip net.IP) bool {
+	if !ip.Equal(net.ParseIP(setting.HTTPAddr)) {
+		return false
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(addrs, func(addr net.Addr) bool {
+		ipNet, ok := addr.(*net.IPNet)
+		return ok && ipNet.IP.Equal(ip)
+	})
 }
 
 func internalAPITLSConfig(protocol setting.Scheme, localURL, domain string) *tls.Config {
