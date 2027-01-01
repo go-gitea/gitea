@@ -12,28 +12,34 @@ import (
 	"xorm.io/builder"
 )
 
-// BuildCaseInsensitiveLike returns a case-insensitive LIKE condition for the given key and value.
-// Cast the search value and the database column value to the same case for case-insensitive matching.
-// * SQLite: only cast ASCII chars because it doesn't handle complete Unicode case folding
-// * Other databases: use database's string function, assuming that they are able to handle complete Unicode case folding correctly
-func BuildCaseInsensitiveLike(key, value string) builder.Cond {
-	// ToLowerASCII is about 7% faster than ToUpperASCII (according to Golang's benchmark)
+// toDatabaseLower lowercases like the database's LOWER function, which only handles ASCII on SQLite
+func toDatabaseLower(value string) string {
 	if setting.Database.Type.IsSQLite3() {
-		return builder.Like{"LOWER(" + key + ")", util.ToLowerASCII(value)}
+		return util.ToLowerASCII(value)
 	}
-	return builder.Like{"LOWER(" + key + ")", strings.ToLower(value)}
+	return strings.ToLower(value)
 }
 
-// BuildCaseInsensitiveIn returns a condition to check if the given value is in the given values case-insensitively.
-// See BuildCaseInsensitiveLike for more details
+func BuildCaseInsensitiveLike(key, value string) builder.Cond {
+	return builder.Like{"LOWER(" + key + ")", toDatabaseLower(value)}
+}
+
+func BuildCaseInsensitiveWildcardLike(key, pattern string) builder.Cond {
+	return BuildWildcardLike("LOWER("+key+")", toDatabaseLower(pattern))
+}
+
+// BuildWildcardLike matches a pattern where only "*" is a wildcard, without "*" it matches exactly
+func BuildWildcardLike(key, pattern string) builder.Cond {
+	if !strings.Contains(pattern, "*") {
+		return builder.Eq{key: pattern}
+	}
+	return builder.Expr(key+" LIKE ? ESCAPE '!'", strings.NewReplacer("!", "!!", "%", "!%", "_", "!_", "[", "![", "*", "%").Replace(pattern))
+}
+
 func BuildCaseInsensitiveIn(key string, values []string) builder.Cond {
 	incaseValues := make([]string, len(values))
-	caseCast := strings.ToLower
-	if setting.Database.Type.IsSQLite3() {
-		caseCast = util.ToLowerASCII
-	}
 	for i, value := range values {
-		incaseValues[i] = caseCast(value)
+		incaseValues[i] = toDatabaseLower(value)
 	}
 	return builder.In("LOWER("+key+")", incaseValues)
 }

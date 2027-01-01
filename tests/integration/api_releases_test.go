@@ -117,7 +117,11 @@ func testAPIListReleasesWithWriteToken(t *testing.T) {
 	testAPIListReleasesTagNames(t, link+"?tag_filter=V1*", token, []string{"v1.0", "v1.1"}, "case insensitive prefix tag filter")
 	testAPIListReleasesTagNames(t, link+"?tag_filter=*1.0", token, []string{"v1.0"}, "suffix tag filter")
 	testAPIListReleasesTagNames(t, link+"?tag_filter=*raft*", token, []string{"draft-release"}, "substring tag filter")
-	testAPIListReleasesTagNames(t, link+"?tag_filter=v1._", token, nil, "underscore is not a wildcard")
+	require.NoError(t, db.Insert(t.Context(), &repo_model.Release{RepoID: repo.ID, TagName: "v_1%!", IsDraft: true}))
+	testAPIListReleasesTagNames(t, link+"?tag_filter=1%25!", token, []string{"v_1%!"}, "literal substring tag filter")
+	testAPIListReleasesTagNames(t, link+"?tag_filter=1*!", token, nil, "inner wildcard is anchored")
+	testAPIListReleasesTagNames(t, link+"?tag_filter=_%25", token, nil, "underscore and percent are not wildcards")
+	testAPIListReleasesTagNames(t, link+"?tag_filter=v1.[01]", token, nil, "brackets are not a wildcard")
 }
 
 func testAPIListReleasesWithReadToken(t *testing.T) {
