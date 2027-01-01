@@ -10030,6 +10030,16 @@
             ],
             "description": "The current state of the pull request"
           },
+          "status_check_state": {
+            "description": "The combined state of the latest status checks, null if there are none",
+            "enum": [
+              "pending",
+              "success",
+              "failure"
+            ],
+            "type": "string",
+            "x-go-name": "StatusCheckState"
+          },
           "title": {
             "description": "The title of the pull request",
             "type": "string",

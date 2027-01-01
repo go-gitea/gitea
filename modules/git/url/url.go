@@ -174,7 +174,9 @@ func MakeRepositoryWebLink(repoURL *RepositoryURL) string {
 	// * https://github.com/example/submodule1.git
 	switch repoURL.GitURL.Scheme {
 	case "http", "https":
-		return strings.TrimSuffix(repoURL.GitURL.String(), ".git")
+		webURL := *repoURL.GitURL.URL
+		util.RemoveURLCredentials(&webURL)
+		return strings.TrimSuffix(webURL.String(), ".git")
 	case "ssh", "git+ssh":
 		// only get the hostname part (with IPv6 square brackets)
 		host, _, _ := net.SplitHostPort(repoURL.GitURL.Host)

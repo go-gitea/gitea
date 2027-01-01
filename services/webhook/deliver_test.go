@@ -240,7 +240,7 @@ func TestWebhookDeliveryErrorType(t *testing.T) {
 	}
 }
 
-func TestWebhookDeliverRequestPanic(t *testing.T) {
+func TestWebhookDeliverRequestError(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	hook := &webhook_model.Webhook{RepoID: 3, Type: webhook_module.SLACK, Meta: "{}", IsActive: true}
 	require.NoError(t, webhook_model.CreateWebhook(t.Context(), hook))
@@ -252,7 +252,7 @@ func TestWebhookDeliverRequestPanic(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.NoError(t, Deliver(t.Context(), task))
+	require.ErrorContains(t, Deliver(t.Context(), task), "payload has no pull request")
 	stored := unittest.AssertExistsAndLoadBean(t, &webhook_model.HookTask{ID: task.ID})
 	assert.False(t, stored.IsDeliveryWaitingForResult())
 }

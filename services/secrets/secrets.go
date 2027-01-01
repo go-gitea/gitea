@@ -9,9 +9,10 @@ import (
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	secret_model "gitea.dev/models/secret"
+	"gitea.dev/modules/util"
 )
 
-func CreateOrUpdateSecret(ctx context.Context, scope actions_model.BelongingScope, name, data, description string) (*secret_model.Secret, bool, error) {
+func CreateOrUpdateSecret(ctx context.Context, scope actions_model.BelongingScope, name, data, description string, allowUpdate bool) (*secret_model.Secret, bool, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, false, err
 	}
@@ -27,6 +28,9 @@ func CreateOrUpdateSecret(ctx context.Context, scope actions_model.BelongingScop
 			return nil, false, err
 		}
 		return s, true, nil
+	}
+	if !allowUpdate {
+		return nil, false, util.NewAlreadyExistErrorf("secret name already exists")
 	}
 
 	if err := secret_model.UpdateSecret(ctx, s[0].ID, data, description); err != nil {

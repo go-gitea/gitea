@@ -223,7 +223,7 @@ func addTestPullRequestTaskAfterWebOperation(pr *issues_model.PullRequest, doer 
 	// immediately instead of waiting for the "push queue"'s task. The code is from https://github.com/go-gitea/gitea/pull/7082.
 	// But it's really questionable whether it's worth to do it ahead without waiting for the "push queue" task to run.
 	// TODO: DUPLICATE-PR-TASK: maybe can try to remove this in 1.26 to see if there is any issue.
-	go AddTestPullRequestTask(TestPullRequestOptions{
+	StartTestPullRequestTask(TestPullRequestOptions{
 		RepoID:      pr.BaseRepoID,
 		Doer:        doer,
 		Branch:      pr.BaseBranch,
@@ -855,7 +855,7 @@ func MarkAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommi
 		return false, fmt.Errorf("unable to merge PullRequest[%d], some required fields are empty", pr.Index)
 	}
 
-	wasAutoMerged := false
+	wasAutoMerged, stopwatchFinished := false, false
 	ok, err := db.WithTx2(ctx, func(ctx context.Context) (bool, error) {
 		pr.Issue = nil
 		if err := pr.LoadIssue(ctx); err != nil {
@@ -886,6 +886,9 @@ func MarkAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommi
 		if _, err := issues_model.SetIssueAsClosed(ctx, pr.Issue, pr.Merger, true); err != nil {
 			return false, fmt.Errorf("ChangeIssueStatus: %w", err)
 		}
+		if stopwatchFinished, err = issues_model.FinishIssueStopwatch(ctx, pr.Merger, pr.Issue); err != nil {
+			return false, err
+		}
 
 		// We need to save all of the data used to compute this merge as it may have already been changed by checkPullRequestBranchMergeable. FIXME: need to set some state to prevent checkPullRequestBranchMergeable from running whilst we are merging.
 		if cnt, err := db.GetEngine(ctx).Where("id = ?", pr.ID).
@@ -903,6 +906,9 @@ func MarkAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommi
 		return false, err
 	} else if !ok {
 		return false, err
+	}
+	if stopwatchFinished {
+		notify_service.StopwatchChanged(ctx, merger)
 	}
 	if err := git.UpdateRef(ctx, pr.Issue.Repo, git.MergedRefNameFromPullIndex(pr.Index).String(), pr.MergedCommitID); err != nil {
 		log.Error("UpdateRef for merged head: %v", err)

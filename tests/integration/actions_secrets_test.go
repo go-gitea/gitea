@@ -30,17 +30,21 @@ func TestActionsSecretsSettings(t *testing.T) {
 		{"Repo", "/user2/repo1/settings/actions/secrets", 0, 1},
 	} {
 		t.Run(scope.name, func(t *testing.T) {
-			req := NewRequestWithValues(t, "POST", scope.link, map[string]string{"name": secretName, "data": "data"})
-			resp := session.MakeRequest(t, req, http.StatusOK)
+			form := map[string]string{"name": secretName, "data": "data"}
+			resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", scope.link+"/new", form), http.StatusOK)
 			assert.Equal(t, scope.link, test.RedirectURL(resp))
 			secret := unittest.AssertExistsAndLoadBean(t, &secret_model.Secret{Name: secretName})
 			assert.Equal(t, scope.ownerID, secret.OwnerID)
 			assert.Equal(t, scope.repoID, secret.RepoID)
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", scope.link+"/new", form), http.StatusConflict)
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", scope.link, form), http.StatusOK)
 
 			deleteURL := fmt.Sprintf("%s/delete?id=%d", scope.link, secret.ID)
 			deleteButton := `button[data-url="` + deleteURL + `"]`
 			resp = session.MakeRequest(t, NewRequest(t, "GET", scope.link), http.StatusOK)
-			AssertHTMLElement(t, NewHTMLParser(t, resp.Body), deleteButton, 1)
+			htmlDoc := NewHTMLParser(t, resp.Body)
+			AssertHTMLElement(t, htmlDoc, deleteButton, 1)
+			AssertHTMLElement(t, htmlDoc, `button[data-modal-form\.url="`+scope.link+`/new"]`, 1)
 
 			session.MakeRequest(t, NewRequest(t, "POST", deleteURL), http.StatusOK)
 			unittest.AssertNotExistsBean(t, &secret_model.Secret{ID: secret.ID})

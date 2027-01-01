@@ -238,6 +238,10 @@ func (s *iniConfigSection) ChildSections() (sections []ConfigSection) {
 	return sections
 }
 
+func configNameMapper(fieldName string) string {
+	return strings.ToUpper(util.ToSnakeCase(fieldName)) // unlike ini.SnackCase, keeps acronyms together
+}
+
 func configProviderLoadOptions() ini.LoadOptions {
 	return ini.LoadOptions{
 		KeyValueDelimiterOnWrite: " = ",
@@ -251,7 +255,7 @@ func NewConfigProviderFromData(configContent string) (ConfigProvider, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg.NameMapper = ini.SnackCase
+	cfg.NameMapper = configNameMapper
 	return &iniConfigProvider{
 		ini:             cfg,
 		loadedFromEmpty: true,
@@ -277,7 +281,7 @@ func NewConfigProviderFromFile(file string) (ConfigProvider, error) {
 		}
 	}
 
-	cfg.NameMapper = ini.SnackCase
+	cfg.NameMapper = configNameMapper
 	return &iniConfigProvider{
 		file:            file,
 		ini:             cfg,
