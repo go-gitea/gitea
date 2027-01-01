@@ -6,7 +6,6 @@ package repo
 import (
 	"net/http"
 
-	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
@@ -27,17 +26,10 @@ func IssuePinOrUnpin(ctx *context.Context) {
 		return
 	}
 
-	// PinOrUnpin pins or unpins a Issue
-	_, err = issues_model.GetIssuePin(ctx, issue)
-	if err != nil && !db.IsErrNotExist(err) {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	if db.IsErrNotExist(err) {
-		err = issues_model.PinIssue(ctx, issue, ctx.Doer)
-	} else {
+	if ctx.FormBool("unpin") {
 		err = issues_model.UnpinIssue(ctx, issue, ctx.Doer)
+	} else {
+		err = issues_model.PinIssue(ctx, issue, ctx.Doer)
 	}
 
 	if err != nil {

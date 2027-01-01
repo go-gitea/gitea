@@ -63,6 +63,25 @@ func assertMatch(t testing.TB, issue *issues_model.Issue, keyword string) {
 	assert.True(t, matches)
 }
 
+func TestIssuePinRepeatedSubmissions(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	session := loginUser(t, "user2")
+	const link = "/user2/repo1/issues/1"
+	for _, unpin := range []bool{false, true} {
+		resp := session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
+		form := NewHTMLParser(t, resp.Body).doc.Find(`form[action$="/issues/1/pin"]`)
+		value, ok := form.Find(`input[name="unpin"]`).Attr("value")
+		require.True(t, ok)
+		require.Equal(t, strconv.FormatBool(unpin), value)
+		for range 2 {
+			req := NewRequestWithValues(t, "POST", link+"/pin", map[string]string{"unpin": value})
+			session.MakeRequest(t, req, http.StatusOK)
+		}
+	}
+	unittest.AssertCount(t, &issues_model.Comment{IssueID: 1, Type: issues_model.CommentTypePin}, 1)
+	unittest.AssertCount(t, &issues_model.Comment{IssueID: 1, Type: issues_model.CommentTypeUnpin}, 1)
+}
+
 func TestIssueListButtons(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
