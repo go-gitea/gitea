@@ -104,7 +104,19 @@ func TestMaintainRepository(t *testing.T) {
 
 	importPack("c", 1)
 	importPack("d", 1)
+	require.NoError(t, gitcmd.NewCommand("config", "pack.window", "invalid").WithDir(repoPath).Run(t.Context()))
+	_, err = MaintainRepository(t.Context(), repo, false)
+	require.ErrorContains(t, err, "pack.window")
+	require.NoError(t, gitcmd.NewCommand("config", "--unset", "pack.window").WithDir(repoPath).Run(t.Context()))
+	changed, err := MaintainRepository(t.Context(), repo, false)
+	require.NoError(t, err)
+	assert.False(t, changed) // the failed repack is not retried yet
+
+	failedTimestampPath := filepath.Join(repoPath, failedRepackTimestampFile)
+	failedTime := time.Now().Add(-failedRepackRetryPeriod - time.Hour)
+	require.NoError(t, os.Chtimes(failedTimestampPath, failedTime, failedTime))
 	stats = maintain(false)
+	assert.NoFileExists(t, failedTimestampPath)
 	assert.Zero(t, stats.untrackedPacks)
 	assert.FileExists(t, filepath.Join(repoPath, "objects/info/commit-graphs/commit-graph-chain"))
 
