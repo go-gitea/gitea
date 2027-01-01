@@ -72,6 +72,10 @@ func testPullDiffSingleCommit(t *testing.T) {
 	req = NewRequest(t, "GET", "/user2/commitsonpr/pulls/1/commits/cbff181af4c9c7fee3cf6c106699e07d9a3f54e6")
 	resp = session.MakeRequest(t, req, http.StatusSeeOther)
 	assert.Equal(t, "/user2/commitsonpr/commit/cbff181af4c9c7fee3cf6c106699e07d9a3f54e6", test.RedirectURL(resp))
+
+	req = NewRequest(t, "GET", "/user2/commitsonpr/pulls/1/commits")
+	resp = session.MakeRequest(t, req, http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `.commit-summary a[href^="/user2/commitsonpr/pulls/1/commits/"]`, 10)
 }
 
 func testPullDiffAssertPage(t *testing.T, prDiffURL string, reviewBtnDisabled bool, expectedFilenames []string) {
