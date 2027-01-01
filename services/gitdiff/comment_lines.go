@@ -14,21 +14,42 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// FollowCodeLines returns the lines of a code comment in the other commit, none if the first or last one changed, intact also covers those in between
-func FollowCodeLines(ctx context.Context, gitRepo *git.Repository, comment *issues_model.Comment, commitID string) (lines issues_model.CodeLines, intact bool, _ error) {
+// FollowCodeLines follows the side of the last line when only one commit is known.
+func FollowCodeLines(ctx context.Context, gitRepo *git.Repository, comment *issues_model.Comment, commitID string) (issues_model.CodeLines, bool, error) {
+	if comment.Line < 0 {
+		return FollowCodeLinesInDiff(ctx, gitRepo, comment, commitID, "")
+	}
+	return FollowCodeLinesInDiff(ctx, gitRepo, comment, "", commitID)
+}
+
+// FollowCodeLinesInDiff returns no lines if the first or last one changed, intact also covers those in between
+func FollowCodeLinesInDiff(ctx context.Context, gitRepo *git.Repository, comment *issues_model.Comment, before, after string) (lines issues_model.CodeLines, intact bool, _ error) {
+	hunksFor := func(line int64, from string) (string, []git.FileDiffHunk, error) {
+		to, head := after, ""
+		if line < 0 {
+			to, head = before, after
+		}
+		if from == to {
+			return to, nil, nil
+		}
+		if !git.IsStringValidObjectID(nil, to) {
+			return "", nil, git.ErrNotExist{ID: to}
+		}
+		type hunksKey struct{ from, to, path, head string }
+		hunks, err := cache.GetWithContextCache(ctx, "diffHunks", hunksKey{from, to, comment.TreePath, head},
+			func(ctx context.Context, key hunksKey) ([]git.FileDiffHunk, error) {
+				paths, err := codeCommentPaths(ctx, gitRepo, key.from, key.to, key.path, key.head)
+				if err != nil {
+					return nil, err
+				}
+				return git.GetFileDiffHunks(ctx, gitRepo, key.from, key.to, paths)
+			})
+		return to, hunks, err
+	}
+
 	lines = comment.CodeLines()
-	if lines.CommitID == commitID {
-		return lines, true, nil
-	}
-	if !git.IsStringValidObjectID(nil, commitID) {
-		return issues_model.CodeLines{}, false, nil
-	}
-	type hunksKey struct{ oldCommitID, newCommitID, path string }
-	hunks, err := cache.GetWithContextCache(ctx, "diffHunks", hunksKey{lines.CommitID, commitID, comment.TreePath},
-		func(ctx context.Context, key hunksKey) ([]git.FileDiffHunk, error) {
-			return git.GetFileDiffHunks(ctx, gitRepo, key.oldCommitID, key.newCommitID, key.path)
-		})
-	if gitcmd.IsStderr(err, gitcmd.StderrBadObject) {
+	commitID, hunks, err := hunksFor(lines.End, lines.CommitID)
+	if git.IsErrNotExist(err) || gitcmd.IsStderr(err, gitcmd.StderrBadObject) {
 		return issues_model.CodeLines{}, false, nil
 	} else if err != nil {
 		return issues_model.CodeLines{}, false, err
@@ -66,10 +87,10 @@ func followCodeLine(hunks []git.FileDiffHunk, line int64) int64 {
 // FollowCodeComments groups the code comments of a file by their lines in the displayed commits
 func FollowCodeComments(ctx context.Context, gitRepo *git.Repository, lineComments map[int64]issues_model.CommentList, beforeCommitID, afterCommitID string, showOutdated bool) (map[int64]issues_model.CommentList, error) {
 	followed := make(map[int64]issues_model.CommentList)
-	for line, comments := range lineComments {
+	for _, comments := range lineComments {
 		for _, comment := range comments {
 			if comment.CodeCommitID() != "" && !(comment.Invalidated && showOutdated) {
-				lines, intact, err := FollowCodeLines(ctx, gitRepo, comment, util.Iif(line < 0, beforeCommitID, afterCommitID))
+				lines, intact, err := FollowCodeLinesInDiff(ctx, gitRepo, comment, beforeCommitID, afterCommitID)
 				if err != nil {
 					return nil, err
 				}

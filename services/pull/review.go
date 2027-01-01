@@ -68,7 +68,7 @@ func syncCodeComment(ctx context.Context, gitRepo *git.Repository, mergeBase str
 	if comment.CodeCommitID() == commitID {
 		return nil
 	}
-	lines, intact, err := gitdiff.FollowCodeLines(ctx, gitRepo, comment, commitID)
+	lines, intact, err := gitdiff.FollowCodeLinesInDiff(ctx, gitRepo, comment, mergeBase, headCommitID)
 	if err != nil {
 		return err
 	}

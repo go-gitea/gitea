@@ -1600,19 +1600,58 @@ func CommentAsDiff(ctx context.Context, c *issues_model.Comment) (*Diff, error) 
 
 const maxCodeCommentRangeLines = 140 // the patch of a range is stored and highlighted on every view, longer ones keep their last lines
 
+// A comment stores the head path. Git needs both paths to recognize a rename.
+func codeCommentPaths(ctx context.Context, gitRepo *git.Repository, before, after, path, head string) ([]string, error) {
+	paths := []string{path, path}
+	for i, id := range []string{before, after} {
+		if head == "" || id == head {
+			continue
+		}
+		tree, err := gitRepo.GetTree(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if entry, err := tree.GetTreeEntryByPath(ctx, gitRepo, path); err == nil && !entry.IsDir() {
+			continue
+		} else if err != nil && !git.IsErrNotExist(err) {
+			return nil, err
+		}
+		diff, err := GetDiffTree(ctx, gitRepo, false, id, head)
+		if err != nil {
+			return nil, err
+		}
+		index := slices.IndexFunc(diff.Files, func(file *DiffTreeRecord) bool { return file.HeadPath == path })
+		if index < 0 && diff.IsTruncated {
+			return nil, fmt.Errorf("could not find %q in truncated diff tree", path)
+		}
+		if index < 0 || diff.Files[index].Status != "renamed" {
+			return nil, git.ErrNotExist{ID: id, RelPath: path}
+		}
+		paths[i] = diff.Files[index].BasePath
+	}
+	return slices.Compact(paths), nil
+}
+
 // GetCodeCommentPatch returns the code snippet stored with a code comment
 func GetCodeCommentPatch(ctx context.Context, gitRepo *git.Repository, mergeBase, headCommitID, treePath string, lines issues_model.CodeLines) (string, error) {
+	paths, err := codeCommentPaths(ctx, gitRepo, mergeBase, headCommitID, treePath, util.Iif(lines.Start < 0 || lines.End < 0, headCommitID, ""))
+	if git.IsErrNotExist(err) {
+		return "", util.ErrorWrap(util.ErrUnprocessableContent, "invalid code comment range")
+	} else if err != nil {
+		return "", err
+	}
 	line, startLine, numbersOfLine := lines.End, lines.Start, maxCodeCommentRangeLines
 	if startLine == 0 || startLine == line {
 		startLine, numbersOfLine = 0, setting.UI.CodeCommentLines
 	}
-	patch, err := git.GetFileDiffCutAroundLine(ctx, gitRepo, mergeBase, headCommitID, treePath,
+	patch, err := git.GetFileDiffCutAroundLine(ctx, gitRepo, mergeBase, headCommitID, paths,
 		max(line, -line), line < 0, numbersOfLine, startLine,
 	)
 	contextCommitID := util.Iif(line < 0, mergeBase, headCommitID)
 	if err != nil || patch != "" || contextCommitID == "" {
 		return patch, err
 	}
+	treePath = util.Iif(line < 0, paths[0], treePath)
 	patch, err = GeneratePatchForUnchangedLine(ctx, gitRepo, contextCommitID, treePath, line, setting.UI.CodeCommentLines)
 	if err != nil {
 		log.Debug("Unable to generate patch for unchanged line (file=%s, line=%d, commit=%s): %v", treePath, line, contextCommitID, err)
