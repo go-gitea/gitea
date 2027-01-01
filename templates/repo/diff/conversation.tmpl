@@ -7,8 +7,6 @@
 	{{$resolveDoer := $firstComment.ResolveDoer}}
 	{{$hasReview := and $firstComment.Review}}
 	{{$isReviewPending := and $hasReview (eq $firstComment.Review.Type 0)}}
-	{{$referenceUrl := printf "%s#%s" $root.Issue.Link $firstComment.HashTag}}
-	{{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived)}}
 	{{$canMarkAsResolved := and $root.CanMarkConversation $hasReview (not $isReviewPending)}}
 	{{$repoLink := $root.RepoLink}}
 	{{$lines := $firstComment.CodeLines}}
@@ -23,7 +21,7 @@
 						We only handle the case $resolved=true and $invalid=true in this template because if the comment is not resolved it has the outdated label in the comments area (not the header above).
 						The case $resolved=false and $invalid=true is handled in repo/diff/comments.tmpl
 						-->
-						<a href="{{$referenceUrl}}" class="ui label basic small tw-ml-2" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.review.outdated_description"}}">
+						<a href="{{$root.CommentContext.ConversationURL}}#{{$firstComment.HashTag}}" class="ui label basic small tw-ml-2" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.review.outdated_description"}}">
 							{{ctx.Locale.Tr "repo.issues.review.outdated"}}
 						</a>
 					{{end}}
@@ -62,7 +60,7 @@
 						{{end}}
 					</button>
 				{{end}}
-				{{if $canAddComment}}
+				{{if $root.CommentContext.CanAddComment}}
 					<button type="button" class="comment-form-reply ui primary tiny button">
 						{{svg "octicon-reply" 12}}{{ctx.Locale.Tr "repo.diff.comment.reply"}}
 					</button>

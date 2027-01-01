@@ -35,6 +35,7 @@ func TestRenderConversation(t *testing.T) {
 			contexttest.LoadUser(t, ctx, pr.Issue.PosterID)
 			contexttest.LoadRepo(t, ctx, pr.BaseRepoID)
 			contexttest.LoadGitRepo(t, ctx)
+			ctx.Data["Repository"] = ctx.Repo.Repository
 			cb(t, ctx, resp)
 		})
 	}

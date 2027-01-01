@@ -5,7 +5,6 @@ package upload
 
 import (
 	"mime"
-	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -119,16 +118,10 @@ func AddUploadContext(ctx *context.Context, uploadType string) {
 			UploadMaxSize:   setting.Repository.Release.FileMaxSize,
 		}
 	case "comment":
-		var uploadLinkUrl string
-		if len(ctx.PathParam("index")) > 0 {
-			uploadLinkUrl = ctx.Repo.RepoLink + "/issues/" + url.PathEscape(ctx.PathParam("index")) + "/attachments"
-		} else {
-			uploadLinkUrl = ctx.Repo.RepoLink + "/issues/attachments"
-		}
 		ctx.Data["UploadOptions"] = uploadOptions{
 			UploadUrl:       ctx.Repo.RepoLink + "/issues/attachments",
 			UploadRemoveUrl: ctx.Repo.RepoLink + "/issues/attachments/remove",
-			UploadLinkUrl:   uploadLinkUrl,
+			UploadLinkUrl:   ctx.Repo.RepoLink + "/attachments",
 			UploadAccepts:   strings.ReplaceAll(setting.Attachment.AllowedTypes, "|", ","),
 			UploadMaxFiles:  setting.Attachment.MaxFiles,
 			UploadMaxSize:   setting.Attachment.MaxSize,

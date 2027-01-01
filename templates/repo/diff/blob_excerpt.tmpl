@@ -1,5 +1,5 @@
 {{$diffBlobExcerptData := .DiffBlobExcerptData}}
-{{$canCreateComment := and ctx.RootData.SignedUserID $diffBlobExcerptData.PullIssueIndex}}
+{{$canCreateComment := ctx.RootData.CommentContext.CanAddComment}}
 {{$addLeftComment := ctx.RenderUtils.RenderAddCodeCommentButton "left"}}
 {{$addRightComment := ctx.RenderUtils.RenderAddCodeCommentButton "right"}}
 {{if $.IsSplitStyle}}

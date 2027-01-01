@@ -244,9 +244,7 @@ export function initRepoPullRequestReview() {
   });
 }
 
-export function initRepoIssueReferenceIssue() {
-  const elDropdown = document.querySelector<HTMLElement>('.issue_reference_repository_search');
-  if (!elDropdown) return;
+function initRepoIssueReferenceDropdown(elDropdown: HTMLElement) {
   const form = elDropdown.closest('form')!;
   const dropdown = initDropdown(elDropdown, {
     remote: {
@@ -255,10 +253,11 @@ export function initRepoIssueReferenceIssue() {
     },
   });
   dropdown.input!.addEventListener('change', () => form.setAttribute('action', `${appSubUrl}/${dropdown.input!.value}/issues/new`));
+}
 
-  // Reference issue
-  addDelegatedEventListener(document, 'click', '.reference-issue', (el, e) => {
-    e.preventDefault();
+export function initRepoIssueReferenceIssue() {
+  registerGlobalInitFunc('initRepoIssueReferenceDropdown', initRepoIssueReferenceDropdown);
+  registerGlobalEventFunc('click', 'onConvContentReferenceIssue', (el) => {
     const target = el.getAttribute('data-target');
     const content = document.querySelector(`#${target}`)?.textContent ?? '';
     const poster = el.getAttribute('data-poster-username');

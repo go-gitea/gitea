@@ -94,6 +94,12 @@ test('review comments', async ({page, request}) => {
   await replyForm.getByRole('textbox', {name: 'Leave a comment', exact: true}).fill('reply without first comment');
   await replyForm.getByRole('button', {name: 'Reply', exact: true}).click();
   await expect(conversation.locator('.comment-body')).toContainText(['my reply body', 'reply without first comment']);
+  await conversation.getByRole('menu').last().click();
+  await conversation.getByRole('menuitem', {name: 'Reference in new issue', exact: true}).click();
+  const referenceDialog = page.getByRole('dialog');
+  await expect(referenceDialog.locator('textarea[name="content"]')).toHaveValue(/^reply without first comment\n\n_Originally posted by @\S+ in \S+\/files#issuecomment-\d+_$/);
+  await referenceDialog.getByRole('combobox').fill(repo);
+  await expect(referenceDialog.getByRole('option', {name: `${owner}/${repo}`, exact: true})).toBeVisible();
 });
 
 test('approve and re-request review', async ({page, request}) => {
