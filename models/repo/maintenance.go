@@ -20,7 +20,7 @@ type RepoMaintenance struct { //revive:disable-line:exported
 	RepoID       int64              `xorm:"pk"`
 	IsWiki       bool               `xorm:"pk"`
 	StartedUnix  timeutil.TimeStamp `xorm:"NOT NULL"`
-	FinishedUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"` // stays 0 if Gitea was killed while it ran
+	FinishedUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"` // stays 0 if the run was interrupted
 	LastError    string             `xorm:"TEXT"`
 }
 

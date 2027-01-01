@@ -100,8 +100,8 @@ func loadGitFrom(rootCfg ConfigProvider) {
 	GitConfig.SetOption("receive.autogc", "false")
 	// git doesn't limit delta compression memory by default, follow Gitaly's limits
 	GitConfig.SetOption("core.bigFileThreshold", "50m")
-	GitConfig.SetOption("pack.threads", strconv.Itoa(max(1, bits.Len(uint(runtime.NumCPU()))-1)))
-	GitConfig.SetOption("pack.windowMemory", "100m") // per thread
+	GitConfig.SetOption("pack.threads", strconv.Itoa(max(1, bits.Len(uint(runtime.GOMAXPROCS(0)))-1))) // unlike NumCPU, respects container CPU limits
+	GitConfig.SetOption("pack.windowMemory", "100m")                                                   // per thread
 
 	for _, key := range secGitConfig.Keys() {
 		GitConfig.SetOption(key.Name(), key.String())
