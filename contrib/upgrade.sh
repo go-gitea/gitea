@@ -25,7 +25,6 @@ echo "Gitea is running. Continuing with rest of script..."
 : "${giteaconf:="/etc/gitea/app.ini"}"
 : "${giteauser:="git"}"
 : "${sudocmd:="sudo"}"
-: "${arch:="linux-amd64"}"
 : "${service_start:="$sudocmd systemctl start gitea"}"
 : "${service_stop:="$sudocmd systemctl stop gitea"}"
 : "${service_status:="$sudocmd systemctl status gitea"}"
@@ -59,6 +58,24 @@ done
 
 # exit once any command fails. this means that each step should be idempotent!
 set -euo pipefail
+
+# detect architecture, unless set via the environment
+if [[ -z "${arch:-}" ]]; then
+  machine=$(uname -m)
+  case "$machine" in
+    x86_64 | amd64 )       arch="linux-amd64" ;;
+    i?86 )                 arch="linux-386" ;;
+    aarch64 | arm64 )      arch="linux-arm64" ;;
+    armv6* | armv7* | armv8l ) arch="linux-arm-6" ;;
+    armv5* )               arch="linux-arm-5" ;;
+    riscv64 )              arch="linux-riscv64" ;;
+    * )
+      echo "Error: unsupported architecture '$machine'. Set it manually, e.g. arch=linux-amd64 upgrade.sh"
+      exit 1
+      ;;
+  esac
+fi
+echo "Using architecture: $arch"
 
 if [[ -f /etc/os-release ]]; then
   os_release=$(cat /etc/os-release)
