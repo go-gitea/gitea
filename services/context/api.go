@@ -229,7 +229,20 @@ func RepoRefForAPI(next http.Handler) http.Handler {
 			panic("no GitRepo, forgot to call the middleware?") // it is a programming error
 		}
 
-		refName, refType, _ := getRefNameLegacy(ctx.Base, ctx.Repo, ctx.PathParam("*"), ctx.FormTrim("ref"))
+		explicitRef := ctx.FormTrim("ref")
+		refName, refType, fallbackDefaultBranch := getRefNameLegacy(ctx.Base, ctx.Repo, ctx.PathParam("*"), explicitRef)
+		if explicitRef != "" && fallbackDefaultBranch {
+			// An explicitly requested ref that does not exist must not silently
+			// fall back to the default branch, the caller would receive content
+			// from another branch without any indication. A shortened commit ID
+			// is still resolved as a commit, anything else is not found.
+			if git.IsStringValidObjectID(ctx.Repo.GetObjectFormat(), explicitRef, 7) {
+				refName, refType = explicitRef, git.RefTypeCommit
+			} else {
+				ctx.APIErrorNotFound("unable to find a git ref")
+				return
+			}
+		}
 		var err error
 		switch refType {
 		case git.RefTypeBranch:

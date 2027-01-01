@@ -32,6 +32,20 @@ func TestAPIReposRaw(t *testing.T) {
 		resp := MakeRequest(t, req, http.StatusOK)
 		assert.Equal(t, "file", resp.Header().Get("x-gitea-object-type"))
 	}
+	// An explicitly requested ref that does not exist must return 404
+	// instead of serving the file from the default branch.
+	for _, endpoint := range [...]string{"raw", "media"} {
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/repo1/%s/README.md?ref=no-such-ref", user.Name, endpoint).
+			AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusNotFound)
+	}
+	// An explicit existing ref and a shortened commit ID still resolve.
+	for _, ref := range [...]string{"master", "65f1bf2"} {
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/repo1/raw/README.md?ref=%s", user.Name, ref).
+			AddTokenAuth(token)
+		resp := MakeRequest(t, req, http.StatusOK)
+		assert.Equal(t, "file", resp.Header().Get("x-gitea-object-type"))
+	}
 	// Test default branch
 	req := NewRequestf(t, "GET", "/api/v1/repos/%s/repo1/raw/README.md", user.Name).
 		AddTokenAuth(token)
