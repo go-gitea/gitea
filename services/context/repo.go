@@ -809,8 +809,8 @@ func repoAssignmentPreparePullRequests(ctx *Context, data *repoAssignmentPrepare
 		// TODO: this (and below) "BaseRepo" var is not clear and should be removed in the future
 		ctx.Data["BaseRepo"] = repo.BaseRepo
 		InitRepoPullRequestCtx(ctx, repo.BaseRepo, repo)
-	} else if repo.AllowsPulls(ctx) {
-		// Or, this is repository accepts pull requests between branches.
+	} else if repo.UnitEnabled(ctx, unit_model.TypePullRequests) {
+		// Or, this repository can have pull requests between branches.
 		ctx.Data["BaseRepo"] = repo
 		InitRepoPullRequestCtx(ctx, repo, repo)
 	}

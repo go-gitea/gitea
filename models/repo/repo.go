@@ -582,9 +582,9 @@ func (repo *Repository) IsOwnedBy(userID int64) bool {
 	return repo.OwnerID == userID
 }
 
-// CanEnablePulls returns true if repository meets the requirements of accepting pulls.
+// CanEnablePulls returns true if repository can have pulls, an archived one keeps its existing pulls readable.
 func (repo *Repository) CanEnablePulls() bool {
-	return repo.CanContentChange() && !repo.IsEmpty
+	return !repo.IsMirror && !repo.IsEmpty
 }
 
 func (repo *Repository) CanContentChange() bool {
@@ -593,7 +593,7 @@ func (repo *Repository) CanContentChange() bool {
 
 // AllowsPulls returns true if repository meets the requirements of accepting pulls and has them enabled.
 func (repo *Repository) AllowsPulls(ctx context.Context) bool {
-	return repo.CanEnablePulls() && repo.UnitEnabled(ctx, unit.TypePullRequests)
+	return repo.CanEnablePulls() && !repo.IsArchived && repo.UnitEnabled(ctx, unit.TypePullRequests)
 }
 
 // DescriptionHTML does special handles to description and return HTML string.

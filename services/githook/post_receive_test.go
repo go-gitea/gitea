@@ -48,4 +48,7 @@ func TestPullRequestLinks(t *testing.T) {
 		Branch:  "feature/1",
 		URL:     repo.HTMLURL() + "/pulls/new/feature/1",
 	}}, result("feature/1", false))
+
+	repo.IsArchived = true
+	assert.Empty(t, result("feature/1", false))
 }
