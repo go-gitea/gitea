@@ -71,9 +71,9 @@ func TestRunMaintenance(t *testing.T) {
 		})
 		require.ErrorIs(t, err, result)
 	}
-	setState := func(started, finished timeutil.TimeStamp) {
+	setState := func(started, finished timeutil.TimeStamp, lastError string) {
 		_, err := db.GetEngine(t.Context()).Where("repo_id = ?", 1).Cols("started_unix", "finished_unix", "last_error").
-			Update(&repo_model.RepoMaintenance{StartedUnix: started, FinishedUnix: finished})
+			Update(&repo_model.RepoMaintenance{StartedUnix: started, FinishedUnix: finished, LastError: lastError})
 		require.NoError(t, err)
 	}
 
@@ -91,10 +91,13 @@ func TestRunMaintenance(t *testing.T) {
 	assert.Equal(t, 4, runs) // no wait after a success
 
 	now := timeutil.TimeStampNow()
-	setState(now, 0)
+	setState(now, 0, "")
 	run(false, false, nil)
 	assert.Equal(t, 4, runs) // an interrupted run is not retried yet
-	setState(now.AddDuration(-25*time.Hour), 0)
+	setState(now.AddDuration(-25*time.Hour), now.AddDuration(-time.Hour), "work failed")
+	run(false, false, nil)
+	assert.Equal(t, 4, runs) // a long run waits from when it failed
+	setState(now.AddDuration(-25*time.Hour), 0, "")
 	run(false, false, nil)
 	assert.Equal(t, 5, runs)
 }

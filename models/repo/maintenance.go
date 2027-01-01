@@ -1,4 +1,4 @@
-// Copyright 2026 The Gitea Authors. All rights reserved.
+// Copyright 2027 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package repo
@@ -44,7 +44,7 @@ func StartMaintenance(ctx context.Context, repoID int64, isWiki, force bool) (bo
 		return true, db.Insert(ctx, started)
 	}
 	succeeded := last.FinishedUnix != 0 && last.LastError == ""
-	if !force && !succeeded && last.StartedUnix.AddDuration(maintenanceRetryPeriod) > now {
+	if !force && !succeeded && max(last.StartedUnix, last.FinishedUnix).AddDuration(maintenanceRetryPeriod) > now {
 		return false, nil
 	}
 	_, err = db.GetEngine(ctx).Where(maintenanceCond(repoID, isWiki)).Cols("started_unix", "finished_unix", "last_error").Update(started)
