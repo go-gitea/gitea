@@ -194,6 +194,7 @@ func publicKeyHandler(ctx context.Context, conn gossh.ConnMetadata, key gossh.Pu
 				}
 				return false
 			},
+			SupportedCriticalOptions: []string{"source-address"},
 		}
 
 		// check the CA of the cert
@@ -224,7 +225,9 @@ func publicKeyHandler(ctx context.Context, conn gossh.ConnMetadata, key gossh.Pu
 			}
 
 			log.Debug("Successfully authenticated: %s Certificate Fingerprint: %s Principal: %s", conn.RemoteAddr(), fingerprint, principal)
-			return keyPermissions(pkey.ID), nil
+			perms := keyPermissions(pkey.ID)
+			perms.CriticalOptions = cert.CriticalOptions // x/crypto enforces "source-address" from here
+			return perms, nil
 		}
 
 		log.Warn("From %s Fingerprint: %s is a certificate, but no valid principals found", conn.RemoteAddr(), fingerprint)
