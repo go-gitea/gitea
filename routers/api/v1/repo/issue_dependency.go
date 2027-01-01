@@ -196,7 +196,7 @@ func RemoveIssueDependency(ctx *context.APIContext) {
 	//   schema:
 	//     "$ref": "#/definitions/IssueMeta"
 	// responses:
-	//   "200":
+	//   "201":
 	//     "$ref": "#/responses/Issue"
 	//   default:
 	//     "$ref": "#/responses/error"
@@ -401,7 +401,7 @@ func RemoveIssueBlocking(ctx *context.APIContext) {
 	//   schema:
 	//     "$ref": "#/definitions/IssueMeta"
 	// responses:
-	//   "200":
+	//   "201":
 	//     "$ref": "#/responses/Issue"
 	//   default:
 	//     "$ref": "#/responses/error"

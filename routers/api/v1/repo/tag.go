@@ -183,7 +183,7 @@ func CreateTag(ctx *context.APIContext) {
 	//   schema:
 	//     "$ref": "#/definitions/CreateTagOption"
 	// responses:
-	//   "200":
+	//   "201":
 	//     "$ref": "#/responses/Tag"
 	//   default:
 	//     "$ref": "#/responses/error"

@@ -47,6 +47,8 @@ func Transfer(ctx *context.APIContext) {
 	//   schema:
 	//     "$ref": "#/definitions/TransferRepoOption"
 	// responses:
+	//   "201":
+	//     "$ref": "#/responses/Repository"
 	//   "202":
 	//     "$ref": "#/responses/Repository"
 	//   default:

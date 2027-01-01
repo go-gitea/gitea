@@ -142,8 +142,6 @@ func UpdateVariable(ctx *context.APIContext) {
 	//   schema:
 	//     "$ref": "#/definitions/UpdateVariableOption"
 	// responses:
-	//   "201":
-	//     description: response when updating a variable
 	//   "204":
 	//     description: response when updating a variable
 	//   default:
@@ -165,8 +163,6 @@ func DeleteVariable(ctx *context.APIContext) {
 	//   type: string
 	//   required: true
 	// responses:
-	//   "201":
-	//     description: response when deleting a variable
 	//   "204":
 	//     description: response when deleting a variable
 	//   default:
