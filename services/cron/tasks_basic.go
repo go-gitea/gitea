@@ -61,13 +61,22 @@ func registerRepoHealthCheck() {
 	})
 }
 
+// registerRepoMaintenance registers scheduled and manual repository maintenance.
 func registerRepoMaintenance() {
-	RegisterTaskFatal("repo_maintenance", &BaseConfig{
-		Enabled:    true,
-		RunAtStart: false,
-		Schedule:   "@hourly",
-	}, func(ctx context.Context, doer *user_model.User, _config *BaseConfig) error {
-		return repo_service.MaintainRepositories(ctx, isManualRun(doer))
+	type RepoMaintenanceConfig struct {
+		BaseConfig
+		Concurrency int
+	}
+
+	RegisterTaskFatal("repo_maintenance", &RepoMaintenanceConfig{
+		BaseConfig: BaseConfig{
+			Enabled:    true,
+			RunAtStart: false,
+			Schedule:   "@hourly",
+		},
+		Concurrency: 1,
+	}, func(ctx context.Context, doer *user_model.User, config *RepoMaintenanceConfig) error {
+		return repo_service.MaintainRepositories(ctx, isManualRun(doer), config.Concurrency)
 	})
 }
 
