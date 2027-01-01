@@ -9,7 +9,9 @@ import (
 
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/container"
 
+	"github.com/hashicorp/go-version"
 	"xorm.io/builder"
 )
 
@@ -67,4 +69,43 @@ func toConds(opts *packages_model.PackageSearchOptions) builder.Cond {
 		}
 	}
 	return cond
+}
+
+// LatestVersionIDs holds the version IDs of the latest stable version and the latest version including prereleases
+type LatestVersionIDs struct {
+	Stable, Absolute int64
+}
+
+// GetLatestVersionIDs returns the latest version IDs by package ID for all packages the given versions belong to
+func GetLatestVersionIDs(ctx context.Context, pvs []*packages_model.PackageVersion) (map[int64]LatestVersionIDs, error) {
+	packageIDs := container.FilterSlice(pvs, func(pv *packages_model.PackageVersion) (int64, bool) {
+		return pv.PackageID, true
+	})
+	var candidates []*packages_model.PackageVersion
+	if err := db.GetEngine(ctx).
+		Cols("id", "package_id", "lower_version").
+		In("package_id", packageIDs). // NuGet has no internal versions, filtering on them would make SQLite ignore this index
+		Find(&candidates); err != nil {
+		return nil, err
+	}
+
+	latest := make(map[int64]LatestVersionIDs, len(packageIDs))
+	semVers := make(map[int64]*version.Version, len(candidates))
+	for _, pv := range candidates {
+		semVer, err := version.NewVersion(pv.LowerVersion) // NuGet ignores the case of prerelease labels
+		if err != nil {
+			return nil, err
+		}
+		semVers[pv.ID] = semVer
+
+		ids := latest[pv.PackageID]
+		if ids.Absolute == 0 || semVers[ids.Absolute].LessThan(semVer) {
+			ids.Absolute = pv.ID
+		}
+		if semVer.Prerelease() == "" && (ids.Stable == 0 || semVers[ids.Stable].LessThan(semVer)) {
+			ids.Stable = pv.ID
+		}
+		latest[pv.PackageID] = ids
+	}
+	return latest, nil
 }

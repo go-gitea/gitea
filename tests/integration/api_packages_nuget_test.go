@@ -55,6 +55,9 @@ func TestPackageNuGet(t *testing.T) {
 		DownloadCount            nuget.TypedValue[int64]     `xml:"DownloadCount"`
 		ID                       string                      `xml:"Id"`
 		IconURL                  string                      `xml:"IconUrl,omitempty"`
+		IsAbsoluteLatestVersion  nuget.TypedValue[bool]      `xml:"IsAbsoluteLatestVersion"`
+		IsLatestVersion          nuget.TypedValue[bool]      `xml:"IsLatestVersion"`
+		IsPrerelease             nuget.TypedValue[bool]      `xml:"IsPrerelease"`
 		Language                 string                      `xml:"Language,omitempty"`
 		LastUpdated              nuget.TypedValue[time.Time] `xml:"LastUpdated"`
 		LicenseURL               string                      `xml:"LicenseUrl,omitempty"`
@@ -448,7 +451,7 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 		})
 	})
 
-	containsOneNextLink := func(t *testing.T, links []FeedEntryLink) func() bool {
+	containsOneNextLink := func(t *testing.T, links []FeedEntryLink, pageSize string) func() bool {
 		return func() bool {
 			found := 0
 			for _, l := range links {
@@ -459,8 +462,8 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 					q := u.Query()
 					assert.Contains(t, q, "$skip")
 					assert.Contains(t, q, "$top")
-					assert.Equal(t, "1", q.Get("$skip"))
-					assert.Equal(t, "1", q.Get("$top"))
+					assert.Equal(t, pageSize, q.Get("$skip"))
+					assert.Equal(t, pageSize, q.Get("$top"))
 				}
 			}
 			return found == 1
@@ -575,7 +578,7 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 				var result FeedResponse
 				decodeXML(t, resp, &result)
 
-				assert.Condition(t, containsOneNextLink(t, result.Links))
+				assert.Condition(t, containsOneNextLink(t, result.Links, "1"))
 			})
 		})
 
@@ -709,6 +712,8 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 				assert.Equal(t, packageRequireLicenseAcceptance, result.Properties.RequireLicenseAcceptance.Value)
 				assert.Equal(t, packageTags, result.Properties.Tags)
 				assert.Equal(t, packageTitle, result.Properties.Title)
+				assert.True(t, result.Properties.IsLatestVersion.Value)
+				assert.True(t, result.Properties.IsAbsoluteLatestVersion.Value)
 
 				packageVersion := strings.Join([]string{dependencyID, dependencyVersion, dependencyTargetFramework}, ":")
 				assert.Equal(t, packageVersion, result.Properties.Dependencies)
@@ -756,22 +761,34 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 		t.Run("v2", func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
 
-			req := NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()?id='%s'&$top=1", url, packageName)).
+			for _, version := range []string{"1.1.0-RC", "1.1.0-beta", "1.0.4", "1.0.2"} {
+				req := NewRequestWithBody(t, "PUT", url, createPackage(packageName, version)).
+					AddBasicAuth(user.Name)
+				MakeRequest(t, req, http.StatusCreated)
+				defer MakeRequest(t, NewRequestf(t, "DELETE", "%s/%s/%s", url, packageName, version).AddBasicAuth(user.Name), http.StatusNoContent)
+			}
+
+			req := NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()?id='%s'&$top=3", url, packageName)).
 				AddBasicAuth(user.Name)
 			resp := MakeRequest(t, req, http.StatusOK)
 
 			var result FeedResponse
 			decodeXML(t, resp, &result)
 
-			assert.Len(t, result.Entries, 1)
-			assert.Equal(t, packageVersion, result.Entries[0].Properties.Version)
-			assert.Condition(t, containsOneNextLink(t, result.Links))
+			type flags struct{ latest, absoluteLatest, prerelease bool }
+			actual := map[string]flags{}
+			for _, entry := range result.Entries {
+				props := entry.Properties
+				actual[props.Version] = flags{props.IsLatestVersion.Value, props.IsAbsoluteLatestVersion.Value, props.IsPrerelease.Value}
+			}
+			assert.Equal(t, map[string]flags{"1.1.0-beta": {prerelease: true}, "1.0.4": {latest: true}, "1.0.2": {}}, actual)
+			assert.Condition(t, containsOneNextLink(t, result.Links, "3"))
 
 			req = NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()/$count?id='%s'", url, packageName)).
 				AddBasicAuth(user.Name)
 			resp = MakeRequest(t, req, http.StatusOK)
 
-			assert.Equal(t, "1", resp.Body.String())
+			assert.Equal(t, "5", resp.Body.String())
 		})
 
 		t.Run("v3", func(t *testing.T) {
