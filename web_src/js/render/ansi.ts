@@ -25,8 +25,20 @@ const underlineStyles = ['', 'solid', 'double', 'wavy', 'dotted', 'dashed'];
 // a css class for the 16 named colors a theme restyles, or "#rrggbb" for the rest, which it must not
 type AnsiColor = string;
 
+// the job view follows the hash, so a new tab would open a second copy of the page
+function isSamePageAnchor(href: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(href, window.location.href);
+  } catch {
+    return false;
+  }
+  return url.hash !== '' && url.origin === window.location.origin &&
+    url.pathname === window.location.pathname && url.search === window.location.search;
+}
+
 const anchor = (href: string, ...children: string[]) =>
-  createElementFromAttrs<HTMLAnchorElement>('a', {href, target: '_blank'}, ...children);
+  createElementFromAttrs<HTMLAnchorElement>('a', {href, target: isSamePageAnchor(href) ? null : '_blank'}, ...children);
 
 // appends text, turning any bare url inside it into a link
 function appendText(target: ParentNode, text: string, linkify: boolean): void {
