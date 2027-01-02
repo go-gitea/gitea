@@ -181,6 +181,12 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  online-3d-viewer>fflate: 0.8.4
+
+patchedDependencies:
+  three@0.176.0: 77d4c08d3b11167672c97ee2db2d45a0d7ac95379671b8d463225917f9263b9b
+
 importers:
 
   .:
@@ -2520,11 +2526,11 @@ packages:
       picomatch:
         optional: true
 
-  fflate@0.8.2:
-    resolution: {integrity: sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A==}
-
   fflate@0.8.3:
     resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   file-entry-cache@11.1.5:
     resolution: {integrity: sha512-+PFTHITI08JIGhnNpGNI8T8inUpgZfk3GNEqfT9R2zZV2iFXg3CvqzSl/uEhs7TSGujYRELEANyDvS8Fj7+S7Q==}
@@ -6244,9 +6250,9 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
-  fflate@0.8.2: {}
-
   fflate@0.8.3: {}
+
+  fflate@0.8.4: {}
 
   file-entry-cache@11.1.5:
     dependencies:
@@ -7136,8 +7142,8 @@ snapshots:
   online-3d-viewer@0.18.0:
     dependencies:
       '@simonwep/pickr': 1.9.0
-      fflate: 0.8.2
-      three: 0.176.0
+      fflate: 0.8.4
+      three: 0.176.0(patch_hash=77d4c08d3b11167672c97ee2db2d45a0d7ac95379671b8d463225917f9263b9b)
 
   optionator@0.9.4:
     dependencies:
@@ -7694,7 +7700,7 @@ snapshots:
     dependencies:
       any-promise: 1.3.0
 
-  three@0.176.0: {}
+  three@0.176.0(patch_hash=77d4c08d3b11167672c97ee2db2d45a0d7ac95379671b8d463225917f9263b9b): {}
 
   tinybench@6.2.5: {}
 
