@@ -69,3 +69,33 @@ func TestReverseProxyLastLogin(t *testing.T) {
 	assert.EqualValues(t, 1, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: user.ID}).LastLoginUnix) // no write without a new session
 	assert.Equal(t, 1, sess.released)
 }
+
+func TestReverseProxyAutoRegisterManualConfirm(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.ReverseProxyAuthUser, "X-WEBAUTH-USER")()
+	defer test.MockVariableValue(&setting.Service.EnableReverseProxyAutoRegister, true)()
+	defer test.MockVariableValue(&setting.Service.RegisterManualConfirm, true)()
+
+	ctx, resp := contexttest.MockContext(t, "/")
+	ctx.Req.Header.Set(setting.ReverseProxyAuthUser, "reverse-proxy-manual-confirm")
+
+	user, err := (&ReverseProxy{}).Verify(ctx.Req, resp, ctx, ctx.Session)
+	require.NoError(t, err)
+	require.NotNil(t, user)
+	assert.False(t, user.IsActive, "auto-registered accounts must wait for manual confirmation")
+}
+
+func TestReverseProxyAutoRegisterActiveByDefault(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.ReverseProxyAuthUser, "X-WEBAUTH-USER")()
+	defer test.MockVariableValue(&setting.Service.EnableReverseProxyAutoRegister, true)()
+	defer test.MockVariableValue(&setting.Service.RegisterManualConfirm, false)()
+
+	ctx, resp := contexttest.MockContext(t, "/")
+	ctx.Req.Header.Set(setting.ReverseProxyAuthUser, "reverse-proxy-auto-active")
+
+	user, err := (&ReverseProxy{}).Verify(ctx.Req, resp, ctx, ctx.Session)
+	require.NoError(t, err)
+	require.NotNil(t, user)
+	assert.True(t, user.IsActive)
+}
