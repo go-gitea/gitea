@@ -2,6 +2,9 @@
 	{{if not ($.UserDisabledFeatures.Contains "manage_mfa" "manage_credentials")}}
 	<div class="user-setting-content">
 		{{if not ($.UserDisabledFeatures.Contains "manage_mfa")}}
+		{{if .EnablePasskeyAuth}}
+		{{template "user/settings/security/passkeys" .}}
+		{{end}}
 		{{template "user/settings/security/twofa" .}}
 		{{template "user/settings/security/webauthn" .}}
 		{{end}}

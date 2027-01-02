@@ -35,6 +35,7 @@ func Security(ctx *context.Context) {
 
 	ctx.Data["Title"] = ctx.Tr("settings.security")
 	ctx.Data["PageIsSettingsSecurity"] = true
+	ctx.Data["EnablePasskeyAuth"] = setting.Service.EnablePasskeyAuth
 
 	loadSecurityData(ctx)
 	if ctx.Written() {
@@ -80,7 +81,16 @@ func loadSecurityData(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["WebAuthnCredentials"] = credentials
+	var passkeys, securityKeys auth_model.WebAuthnCredentialList
+	for _, credential := range credentials {
+		if credential.Type == auth_model.WebAuthnCredentialTypePasskey && setting.Service.EnablePasskeyAuth {
+			passkeys = append(passkeys, credential)
+		} else {
+			securityKeys = append(securityKeys, credential)
+		}
+	}
+	ctx.Data["Passkeys"] = passkeys
+	ctx.Data["SecurityKeys"] = securityKeys
 
 	tokens, err := db.Find[auth_model.AccessToken](ctx, auth_model.ListAccessTokensOptions{UserID: ctx.Doer.ID})
 	if err != nil {

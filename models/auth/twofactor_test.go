@@ -82,7 +82,7 @@ func TestTwoFactorLifecycle(t *testing.T) {
 		tfa := &auth_model.TwoFactor{UID: uid}
 		require.NoError(t, tfa.SetSecret("test-secret"))
 		require.NoError(t, auth_model.NewTwoFactor(ctx, tfa))
-		_, err := auth_model.CreateCredential(ctx, uid, "test-key", &webauthn.Credential{ID: []byte("test-cred-id")})
+		_, err := auth_model.CreateCredential(ctx, uid, "test-key", auth_model.WebAuthnCredentialTypeSecurityKey, &webauthn.Credential{ID: []byte("test-cred-id")})
 		require.NoError(t, err)
 
 		has, err := auth_model.HasTwoFactorOrWebAuthn(ctx, uid)

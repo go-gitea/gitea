@@ -1,0 +1,16 @@
+<h4 class="ui top attached header">{{ctx.Locale.Tr "settings.passkeys"}}</h4>
+{{if .Passkeys}}
+<div class="ui attached segment">
+	{{template "user/settings/security/webauthn_list" (dict "Link" .Link "Credentials" .Passkeys "DeleteHeader" (ctx.Locale.Tr "settings.passkey_delete") "DeleteContent" (ctx.Locale.Tr "settings.passkey_delete_desc"))}}
+</div>
+{{end}}
+<div class="ui attached segment">
+	<form class="ui form" id="register-passkey">
+		<input type="hidden" name="type" value="passkey">
+		<div class="required field">
+			<label>{{ctx.Locale.Tr "settings.webauthn_nickname"}}</label>
+			<input name="name" type="text" maxlength="255" required>
+		</div>
+		<button type="submit" class="ui primary button">{{svg "octicon-key"}} {{ctx.Locale.Tr "settings.passkey_add"}}</button>
+	</form>
+</div>

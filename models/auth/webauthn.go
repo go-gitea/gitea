@@ -40,6 +40,13 @@ func IsErrWebAuthnCredentialNotExist(err error) bool {
 	return ok
 }
 
+type WebAuthnCredentialType string
+
+const (
+	WebAuthnCredentialTypeSecurityKey WebAuthnCredentialType = "security-key"
+	WebAuthnCredentialTypePasskey     WebAuthnCredentialType = "passkey"
+)
+
 // WebAuthnCredential represents the WebAuthn credential data for a public-key
 // credential conformant to WebAuthn Level 1
 type WebAuthnCredential struct {
@@ -53,8 +60,9 @@ type WebAuthnCredential struct {
 	AAGUID          []byte
 	SignCount       uint32 `xorm:"BIGINT"`
 	CloneWarning    bool
-	CreatedUnix     timeutil.TimeStamp `xorm:"INDEX created"`
-	UpdatedUnix     timeutil.TimeStamp `xorm:"INDEX updated"`
+	Type            WebAuthnCredentialType `xorm:"VARCHAR(20) NOT NULL DEFAULT 'security-key'"`
+	CreatedUnix     timeutil.TimeStamp     `xorm:"INDEX created"`
+	UpdatedUnix     timeutil.TimeStamp     `xorm:"INDEX updated"`
 }
 
 func init() {
@@ -69,6 +77,12 @@ func (cred WebAuthnCredential) TableName() string {
 // UpdateSignCount will update the database value of SignCount
 func (cred *WebAuthnCredential) UpdateSignCount(ctx context.Context) error {
 	_, err := db.GetEngine(ctx).ID(cred.ID).Cols("sign_count").Update(cred)
+	return err
+}
+
+func (cred *WebAuthnCredential) UpdatePasskeySignCount(ctx context.Context) error {
+	cred.Type = WebAuthnCredentialTypePasskey // unknown for keys from before Gitea 30
+	_, err := db.GetEngine(ctx).ID(cred.ID).Cols("sign_count", "type").Update(cred)
 	return err
 }
 
@@ -177,7 +191,7 @@ func GetWebAuthnCredentialByCredID(ctx context.Context, userID int64, credID []b
 }
 
 // CreateCredential will create a new WebAuthnCredential from the given Credential
-func CreateCredential(ctx context.Context, userID int64, name string, cred *webauthn.Credential) (*WebAuthnCredential, error) {
+func CreateCredential(ctx context.Context, userID int64, name string, credType WebAuthnCredentialType, cred *webauthn.Credential) (*WebAuthnCredential, error) {
 	c := &WebAuthnCredential{
 		UserID:          userID,
 		Name:            name,
@@ -187,6 +201,7 @@ func CreateCredential(ctx context.Context, userID int64, name string, cred *weba
 		AAGUID:          cred.Authenticator.AAGUID,
 		SignCount:       cred.Authenticator.SignCount,
 		CloneWarning:    false,
+		Type:            credType,
 	}
 
 	if err := db.Insert(ctx, c); err != nil {

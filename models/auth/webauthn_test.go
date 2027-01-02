@@ -38,12 +38,12 @@ func TestWebAuthnCredentials(t *testing.T) {
 	})
 
 	t.Run("CreateCredential", func(t *testing.T) {
-		res, err := auth_model.CreateCredential(t.Context(), 1, "WebAuthn Created Credential", &webauthn.Credential{ID: []byte("Test")})
+		res, err := auth_model.CreateCredential(t.Context(), 1, "WebAuthn Created Credential", auth_model.WebAuthnCredentialTypePasskey, &webauthn.Credential{ID: []byte("Test")})
 		assert.NoError(t, err)
 		assert.Equal(t, "WebAuthn Created Credential", res.Name)
 		assert.Equal(t, []byte("Test"), res.CredentialID)
 
-		unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{Name: "WebAuthn Created Credential", UserID: 1})
+		unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{Name: "WebAuthn Created Credential", UserID: 1, Type: auth_model.WebAuthnCredentialTypePasskey})
 	})
 }
 
@@ -57,6 +57,10 @@ func TestWebAuthnCredential_UpdateSignCount(t *testing.T) {
 		cred := unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{ID: 1})
 		cred.SignCount = signCount
 		assert.NoError(t, cred.UpdateSignCount(t.Context()))
-		unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{ID: 1, SignCount: signCount})
+		assert.Equal(t, auth_model.WebAuthnCredentialTypeSecurityKey, unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{ID: 1, SignCount: signCount}).Type)
+
+		cred.SignCount = signCount - 1
+		assert.NoError(t, cred.UpdatePasskeySignCount(t.Context()))
+		unittest.AssertExistsAndLoadBean(t, &auth_model.WebAuthnCredential{ID: 1, Type: auth_model.WebAuthnCredentialTypePasskey}, unittest.Cond("sign_count = ?", signCount-1))
 	}
 }

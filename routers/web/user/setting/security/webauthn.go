@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
@@ -63,9 +64,10 @@ func WebAuthnRegister(ctx *context.Context) {
 	}
 	exclusions := webauthn.Credentials(credentials.ToCredentials()).CredentialDescriptors()
 	credentialOptions, sessionData, err := wa.WebAuthn.BeginRegistration(webAuthnUser, webauthn.WithExclusions(exclusions), webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()), webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
-		ResidentKey: protocol.ResidentKeyRequirementRequired,
-		// anything else makes Chromium raise it to credProtect level 3, hiding it from the second factor
-		UserVerification: protocol.VerificationRequired,
+		// if discoverable, a finder of a key without PIN could set one and skip the password
+		ResidentKey: util.Iif(form.Type == auth.WebAuthnCredentialTypePasskey, protocol.ResidentKeyRequirementRequired, protocol.ResidentKeyRequirementDiscouraged),
+		// for passkeys, anything else makes Chromium raise it to credProtect level 3, hiding it from the second factor
+		UserVerification: util.Iif(form.Type == auth.WebAuthnCredentialTypePasskey, protocol.VerificationRequired, protocol.VerificationPreferred),
 	}))
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -126,7 +128,7 @@ func WebauthnRegisterPost(ctx *context.Context) {
 	}
 
 	// Create the credential
-	dbCred, err = auth.CreateCredential(ctx, ctx.Doer.ID, name, cred)
+	dbCred, err = auth.CreateCredential(ctx, ctx.Doer.ID, name, util.Iif(sessionData.UserVerification == protocol.VerificationRequired, auth.WebAuthnCredentialTypePasskey, auth.WebAuthnCredentialTypeSecurityKey), cred)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
