@@ -273,8 +273,8 @@ func TestHook(ctx *context.APIContext) {
 		TotalCommits: 1,
 		HeadCommit:   commit,
 		Repo:         convert.ToRepo(ctx, ctx.Repo.Repository, access_model.Permission{AccessMode: perm.AccessModeNone}),
-		Pusher:       convert.ToUserWithAccessMode(ctx, ctx.Doer, perm.AccessModeNone),
-		Sender:       convert.ToUserWithAccessMode(ctx, ctx.Doer, perm.AccessModeNone),
+		Pusher:       convert.ToPusher(ctx, ctx.Doer),
+		Sender:       convert.ToPusher(ctx, ctx.Doer),
 	}); err != nil {
 		ctx.APIErrorInternal(err)
 		return

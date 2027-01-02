@@ -75,6 +75,16 @@ func ToUserWithAccessMode(ctx context.Context, user *user_model.User, accessMode
 	return toUser(ctx, user, accessMode != perm.AccessModeNone, false)
 }
 
+// ToPusher converts the user who pushed to a repository to api.User for push payloads (webhooks, actions).
+// The pusher's primary email is included unless the user has chosen to keep it private,
+// which is the same email a signed-in user would see; private fields are never included.
+func ToPusher(ctx context.Context, user *user_model.User) *api.User {
+	if user == nil {
+		return nil
+	}
+	return toUser(ctx, user, true, false)
+}
+
 // toUser convert user_model.User to api.User
 // signed shall only be set if requester is logged in. authed shall only be set if user is site admin or user himself
 func toUser(ctx context.Context, user *user_model.User, signed, authed bool) *api.User {

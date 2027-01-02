@@ -716,7 +716,7 @@ func TestWebhook(ctx *context.Context) {
 		CommitMessage: git.CommitMessage{MessageRaw: "This is a fake commit for webhook push test"},
 	}
 
-	apiUser := convert.ToUserWithAccessMode(ctx, ctx.Doer, perm.AccessModeNone)
+	apiUser := convert.ToPusher(ctx, ctx.Doer)
 
 	apiCommit := &api.PayloadCommit{
 		ID:      commit.ID.String(),
