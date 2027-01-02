@@ -39,6 +39,7 @@ func TestScheduleUpdate(t *testing.T) {
 	t.Run("MirrorSync", testScheduleUpdateMirrorSync)
 	t.Run("ChangeDefaultBranch", testScheduleUpdateChangeDefaultBranch)
 	t.Run("RenameDefaultBranch", testScheduleUpdateRenameDefaultBranch)
+	t.Run("Migrate", testScheduleUpdateMigrate)
 }
 
 func testScheduleUpdatePush(t *testing.T) {
@@ -264,6 +265,22 @@ func testScheduleUpdateRenameDefaultBranch(t *testing.T) {
 		testAPIRenameBranch(t, user.Name, repo.OwnerName, repo.Name, repo.DefaultBranch, newName, http.StatusNoContent)
 		assertRunStatus(t, run, actions_model.StatusCancelled)
 		return "@every 1m"
+	})
+}
+
+func testScheduleUpdateMigrate(t *testing.T) {
+	doTestScheduleUpdate(t, func(t *testing.T, u *url.URL, testContext APITestContext, user *user_model.User, repo *repo_model.Repository) (expectedSpec string) {
+		req := NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &api.MigrateRepoOptions{
+			CloneAddr: repo.CloneLinkGeneral(t.Context()).HTTPS,
+			RepoOwner: user.Name,
+			RepoName:  "actions-schedule-migrated",
+		}).AddTokenAuth(testContext.Token)
+		migratedRepo := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.Repository{})
+
+		actionSchedule := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionSchedule{RepoID: migratedRepo.ID, Ref: git.RefNameFromBranch(repo.DefaultBranch).String()})
+		scheduleSpec := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionScheduleSpec{RepoID: migratedRepo.ID, ScheduleID: actionSchedule.ID})
+		assert.Equal(t, "@every 1m", scheduleSpec.Spec)
+		return scheduleSpec.Spec
 	})
 }
 
