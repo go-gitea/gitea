@@ -100,7 +100,7 @@ export function textareaSplitLines(value: string, pos: number): TextLinesBuffer 
 
 function markdownReformatListNumbers(linesBuf: TextLinesBuffer, indention: string) {
   const reDeeperIndention = new RegExp(`^${indention}\\s+`);
-  const reSameLevel = new RegExp(`^${indention}([0-9]+)\\.`);
+  const reSameLevel = new RegExp(`^${indention}[0-9]+\\.(?=\\s)`);
   let firstLineIdx: number;
   for (firstLineIdx = linesBuf.posLineIndex - 1; firstLineIdx >= 0; firstLineIdx--) {
     const line = linesBuf.lines[firstLineIdx];

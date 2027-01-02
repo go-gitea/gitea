@@ -110,6 +110,19 @@ test('markdownHandleIndention', () => {
 `);
 
   testInput(`
+2026.12.29
+1. a|
+2. b
+10.2.0
+`, `
+2026.12.29
+1. a
+2. |
+3. b
+10.2.0
+`);
+
+  testInput(`
 1. a
   1. b
   2. b
