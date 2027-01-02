@@ -133,6 +133,72 @@ type PackageMetadataVersion struct {
 	Funding              any                 `json:"funding,omitempty"`
 	AcceptDependencies   map[string]string   `json:"acceptDependencies,omitempty"`
 	Deprecated           string              `json:"deprecated,omitempty"`
+
+	// Unity package manifest fields, https://docs.unity3d.com/Manual/upm-manifestPkg.html
+	DisplayName      UnityString `json:"displayName,omitempty"`
+	Unity            UnityString `json:"unity,omitempty"`
+	UnityRelease     UnityString `json:"unityRelease,omitempty"`
+	DocumentationURL UnityString `json:"documentationUrl,omitempty"`
+	ChangelogURL     UnityString `json:"changelogUrl,omitempty"`
+	LicensesURL      UnityString `json:"licensesUrl,omitempty"`
+}
+
+// UnityString is a field of the Unity package manifest. npm does not define these keys, so the
+// package.json of any other package may use them with any type: everything but a string is ignored
+// instead of failing the upload.
+type UnityString string
+
+func (s *UnityString) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.Unmarshal(data, &value); err == nil {
+		*s = UnityString(value)
+	}
+	return nil
+}
+
+const (
+	maxUnityDisplayNameSize = 255
+	maxUnityURLSize         = 2048
+)
+
+var (
+	// "<MAJOR>.<MINOR>", e.g. "2021.3" or "6000.0"
+	unityVersionMatch = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^\d{1,9}\.\d{1,9}$`)
+	})
+	// "<UPDATE><RELEASE>", e.g. "0b4" or "11f1"
+	unityReleaseMatch = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^\d{1,9}[a-z]\d{1,9}[a-z0-9]{0,8}$`)
+	})
+)
+
+// unityMetadata returns the Unity fields of a published version, nil if it has none.
+// Every package of the registry can set them, and clients parse them for the whole registry listing,
+// so values that are not what Unity documents are dropped.
+func (meta *PackageMetadataVersion) unityMetadata() *UnityMetadata {
+	validURL := func(s UnityString) string {
+		if len(s) > maxUnityURLSize || !validation.IsValidURL(string(s)) {
+			return ""
+		}
+		return string(s)
+	}
+	unity := UnityMetadata{
+		DisplayName:      util.TruncateStringBytes(string(meta.DisplayName), maxUnityDisplayNameSize),
+		DocumentationURL: validURL(meta.DocumentationURL),
+		ChangelogURL:     validURL(meta.ChangelogURL),
+		LicensesURL:      validURL(meta.LicensesURL),
+	}
+	if unityVersionMatch().MatchString(string(meta.Unity)) {
+		unity.Version = string(meta.Unity)
+		// Unity ignores the release without the version
+		if unityReleaseMatch().MatchString(string(meta.UnityRelease)) {
+			unity.Release = string(meta.UnityRelease)
+		}
+	}
+	if unity == (UnityMetadata{}) {
+		return nil
+	}
+	return &unity
 }
 
 // PackageDistribution https://github.com/npm/registry/blob/master/docs/REGISTRY-API.md#version
@@ -349,6 +415,7 @@ func parseUploadPackage(upload *packageUpload) (*Package, error) {
 				Funding:                 meta.Funding,
 				AcceptDependencies:      meta.AcceptDependencies,
 				Deprecated:              meta.Deprecated,
+				Unity:                   meta.unityMetadata(),
 			},
 		}
 

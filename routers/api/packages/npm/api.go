@@ -88,7 +88,7 @@ func createPackageMetadataVersion(registryURL string, pd *packages_model.Package
 		tarballPath = fmt.Sprintf("%s/-/%s/%s", url.QueryEscape(pd.Package.Name), url.PathEscape(pd.Version.Version), url.PathEscape(pd.Files[0].File.LowerName)) // 1.27 URL, pinned by older lockfiles
 	}
 
-	return &npm_module.PackageMetadataVersion{
+	pmv := &npm_module.PackageMetadataVersion{
 		ID:                   fmt.Sprintf("%s@%s", pd.Package.Name, pd.Version.Version),
 		Name:                 pd.Package.Name,
 		Version:              pd.Version.Version,
@@ -122,6 +122,15 @@ func createPackageMetadataVersion(registryURL string, pd *packages_model.Package
 			Tarball:   registryURL + "/" + tarballPath,
 		},
 	}
+	if unity := metadata.Unity; unity != nil {
+		pmv.DisplayName = npm_module.UnityString(unity.DisplayName)
+		pmv.Unity = npm_module.UnityString(unity.Version)
+		pmv.UnityRelease = npm_module.UnityString(unity.Release)
+		pmv.DocumentationURL = npm_module.UnityString(unity.DocumentationURL)
+		pmv.ChangelogURL = npm_module.UnityString(unity.ChangelogURL)
+		pmv.LicensesURL = npm_module.UnityString(unity.LicensesURL)
+	}
+	return pmv
 }
 
 func createPackageSearchResponse(ctx context.Context, pds []*packages_model.PackageDescriptor, total int64) *npm_module.PackageSearch {

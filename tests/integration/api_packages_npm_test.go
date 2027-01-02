@@ -559,3 +559,82 @@ func TestPackageNpm(t *testing.T) {
 		})
 	})
 }
+
+func TestPackageNpmUnity(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	token := "Bearer " + getTokenForLoggedInUser(t, loginUser(t, user.Name), auth_model.AccessTokenScopeWritePackage)
+
+	// Unity packages are unscoped and named in reverse domain notation
+	packageName := "com.example.unity-test"
+	packageVersion := "1.0.0"
+
+	attachmentBytes := test.WriteTarCompression(gzip.NewWriter, map[string]string{
+		"package/package.json": `{"name":"` + packageName + `","version":"` + packageVersion + `"}`,
+	}).Bytes()
+	sha512Sum := sha512.Sum512(attachmentBytes)
+
+	upload := func(name, unityFields string) {
+		body := `{"name":"` + name + `","dist-tags":{"latest":"` + packageVersion + `"},"versions":{"` + packageVersion + `":{
+			"name":"` + name + `","version":"` + packageVersion + `"` + unityFields + `,
+			"dist":{"integrity":"sha512-` + base64.StdEncoding.EncodeToString(sha512Sum[:]) + `"}}},
+			"_attachments":{"` + name + `-` + packageVersion + `.tgz":{"data":"` + base64.StdEncoding.EncodeToString(attachmentBytes) + `"}}}`
+		req := NewRequestWithBody(t, "PUT", fmt.Sprintf("/api/packages/%s/npm/%s", user.Name, name), strings.NewReader(body)).
+			AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+	}
+	upload(packageName, `,"displayName":"Unity Test","unity":"2021.3","unityRelease":"0f1",
+		"documentationUrl":"https://example.com/docs","changelogUrl":"https://example.com/changelog","licensesUrl":"https://example.com/licenses"`)
+	upload("plain-package", "")
+	// other npm packages use these keys too, with any type
+	upload("vscode-extension", `,"displayName":"Some Extension","unity":{"not":"a version"}`)
+
+	t.Run("PackageMetadata", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		// the Unity Package Manager and openupm-cli read these fields from the registry
+		req := NewRequest(t, "GET", fmt.Sprintf("/api/packages/%s/npm/%s", user.Name, packageName))
+		result := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &npm.PackageMetadata{})
+		pmv := result.Versions[packageVersion]
+		require.NotNil(t, pmv)
+		assert.EqualValues(t, "Unity Test", pmv.DisplayName)
+		assert.EqualValues(t, "2021.3", pmv.Unity)
+		assert.EqualValues(t, "0f1", pmv.UnityRelease)
+		assert.EqualValues(t, "https://example.com/docs", pmv.DocumentationURL)
+		assert.EqualValues(t, "https://example.com/changelog", pmv.ChangelogURL)
+		assert.EqualValues(t, "https://example.com/licenses", pmv.LicensesURL)
+
+		req = NewRequest(t, "GET", fmt.Sprintf("/api/packages/%s/npm/plain-package", user.Name))
+		resp := MakeRequest(t, req, http.StatusOK)
+		assert.NotContains(t, resp.Body.String(), "unity")
+		assert.NotContains(t, resp.Body.String(), "displayName")
+	})
+
+	t.Run("SearchByScope", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		// the request the Unity Package Manager sends for a scoped registry with the scope "com.example"
+		req := NewRequest(t, "GET", fmt.Sprintf("/api/packages/%s/npm/-/v1/search?text=com.example&from=0&size=250", user.Name))
+		result := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &npm.PackageSearch{})
+		require.Len(t, result.Objects, 1)
+		assert.Equal(t, packageName, result.Objects[0].Package.Name)
+		assert.Equal(t, packageVersion, result.Objects[0].Package.Version)
+	})
+
+	t.Run("WebView", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		req := NewRequest(t, "GET", fmt.Sprintf("/%s/-/packages/npm/%s/%s", user.Name, packageName, packageVersion))
+		body := MakeRequest(t, req, http.StatusOK).Body.String()
+		assert.Contains(t, body, "scopedRegistries")
+		assert.Contains(t, body, fmt.Sprintf("%sapi/packages/%s/npm&quot;", setting.AppURL, user.Name))
+		assert.Contains(t, body, "Unity 2021.3.0f1")
+
+		req = NewRequest(t, "GET", fmt.Sprintf("/%s/-/packages/npm/plain-package/%s", user.Name, packageVersion))
+		assert.NotContains(t, MakeRequest(t, req, http.StatusOK).Body.String(), "scopedRegistries")
+
+		req = NewRequest(t, "GET", fmt.Sprintf("/%s/-/packages/npm/vscode-extension/%s", user.Name, packageVersion))
+		assert.NotContains(t, MakeRequest(t, req, http.StatusOK).Body.String(), "scopedRegistries")
+	})
+}

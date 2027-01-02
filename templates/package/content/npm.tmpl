@@ -14,6 +14,13 @@
 				<label>{{svg "octicon-code"}} {{ctx.Locale.Tr "packages.npm.install2"}}</label>
 				<div class="markup"><pre class="code-block"><code>&quot;{{.PackageDescriptor.Package.Name}}&quot;: &quot;{{.PackageDescriptor.Version.Version}}&quot;</code></pre></div>
 			</div>
+			{{if .PackageDescriptor.Metadata.IsUnityPackage}}
+			<div class="field">
+				<label>{{svg "octicon-code"}} {{ctx.Locale.Tr "packages.npm.unity.install"}}</label>
+				<div class="markup"><pre class="code-block"><code>&quot;scopedRegistries&quot;: [{&quot;name&quot;: &quot;{{.PackageDescriptor.Owner.Name}}&quot;, &quot;url&quot;: &quot;{{ctx.AppFullLink}}/api/packages/{{.PackageDescriptor.Owner.Name}}/npm&quot;, &quot;scopes&quot;: [&quot;{{.PackageDescriptor.Package.Name}}&quot;]}],
+&quot;dependencies&quot;: {&quot;{{.PackageDescriptor.Package.Name}}&quot;: &quot;{{.PackageDescriptor.Version.Version}}&quot;}</code></pre></div>
+			</div>
+			{{end}}
 			<div class="field">
 				<label>{{ctx.Locale.Tr "packages.registry.documentation" "npm" "https://docs.gitea.com/usage/packages/npm/"}}</label>
 			</div>
