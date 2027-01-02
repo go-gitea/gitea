@@ -176,8 +176,11 @@ func checkHomeCodeViewable(ctx *context.Context) {
 			task, err := admin_model.GetMigratingTask(ctx, ctx.Repo.Repository.ID)
 			if err != nil {
 				if admin_model.IsErrTaskDoesNotExist(err) {
+					// There is no migration task to tell whether the creation is still running or has failed,
+					// e.g. the repository is being restored by "gitea restore-repo" which doesn't create a task.
+					// So do not claim it has failed and do not offer the "delete" button here,
+					// admins can still delete the repository from its settings page if it is really stuck.
 					ctx.Data["CloneAddr"] = ""
-					ctx.Data["Failed"] = true
 					ctx.HTML(http.StatusOK, tplMigrating)
 					return
 				}
