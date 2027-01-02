@@ -623,8 +623,9 @@ func TestMarkdownCodeBlock(t *testing.T) {
 
 	const shown = "```suggestion\nshown\n```\n"
 	for content, expected := range map[string][]string{
-		"````Suggestion foo=bar\r\nfoo ```x```\r\n```\r\n````\n\n```suggestion:-1+1\nignored\n```\n\n~~~suggestion\n\n~~~\n\n```suggestion\n\n\n```": {"foo ```x```\n```\n", "", "\n\n"},
-		"---\ngitea: none\nx: |\n ```suggestion\n hidden\n ```\n <!--\n---\n" + shown:                                                                {"shown\n"},
+		"````Suggestion foo=bar\r\nfoo ```x```\r\n```\r\n````\n\n```suggestion:-1+1\nignored\n```": {"foo ```x```\n```\n"},
+		"```suggestion\n```\n\n~~~suggestion\n\n~~~\n\n```suggestion\n\n\n```":                     {"", "\n", "\n\n"},
+		"---\ngitea: none\nx: |\n ```suggestion\n hidden\n ```\n <!--\n---\n" + shown:              {"shown\n"},
 		"$$\n" + shown + "$$\n": nil,
 	} {
 		rctx := markup.NewTestRenderContext()

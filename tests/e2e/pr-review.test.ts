@@ -175,6 +175,24 @@ test('applies batched code suggestions', async ({page, request}) => {
   await expect(diffRow(page, 4).getByText('fourth revised', {exact: true})).toBeVisible();
 });
 
+test('remove one of two empty lines in a suggestion', async ({page, request}) => {
+  const [{owner, repo, pullUrl}] = await Promise.all([createReviewDiff(request), login(page)]);
+  await apiCreateFiles(request, owner, repo, [{path: reviewFile, content: 'first\n\n\nlast\n'}], {branch: 'feat'});
+  await page.goto(`${pullUrl}/files`);
+  await diffRow(page, 2).getByRole('link').click();
+  await diffRow(page, 3).getByRole('link').click({modifiers: ['Shift']});
+  await diffRow(page, 3).getByRole('button', {name: 'Add line comment'}).click();
+  await page.getByRole('button', {name: 'Add a suggestion'}).click();
+  const comment = page.getByRole('textbox', {name: 'Leave a comment', exact: true});
+  await expect(comment).toHaveValue('```suggestion\n\n\n```');
+  await comment.press('Backspace');
+  await page.getByRole('button', {name: 'Add single comment', exact: true}).click();
+  await expect(page.locator('.code-suggestion-row.add-code')).toHaveCount(1);
+  await page.getByRole('button', {name: 'Apply suggestion', exact: true}).click();
+  await page.getByRole('dialog').getByRole('button', {name: 'Commit suggestion', exact: true}).click();
+  await expect(diffRow(page, 3)).toContainText('last');
+});
+
 test('pr diff line selection and links', async ({page, request}) => {
   const [{pullUrl}] = await Promise.all([createReviewDiff(request), login(page)]);
   await page.goto(`${pullUrl}/files`);
