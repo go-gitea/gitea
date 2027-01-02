@@ -78,6 +78,19 @@ func TestAccessTokenLifecycle(t *testing.T) {
 		assert.Error(t, auth_model.NewAccessToken(t.Context(), invalidToken))
 	})
 
+	t.Run("NewAccessTokenDuplicateName", func(t *testing.T) {
+		token := &auth_model.AccessToken{UID: 4, Name: "Duplicate Name"}
+		assert.NoError(t, auth_model.NewAccessToken(t.Context(), token))
+
+		sameUser := &auth_model.AccessToken{UID: 4, Name: "Duplicate Name"}
+		err := auth_model.NewAccessToken(t.Context(), sameUser)
+		assert.ErrorIs(t, err, util.ErrAlreadyExist)
+		unittest.AssertNotExistsBean(t, sameUser)
+
+		otherUser := &auth_model.AccessToken{UID: 5, Name: "Duplicate Name"}
+		assert.NoError(t, auth_model.NewAccessToken(t.Context(), otherUser))
+	})
+
 	t.Run("AccessTokenByNameExists", func(t *testing.T) {
 		name := "Token Gitea"
 
