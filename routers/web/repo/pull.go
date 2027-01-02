@@ -281,6 +281,7 @@ type pullMergeBoxData struct {
 
 	ReviewSection         *pullMergeBoxSection
 	MergeSection          *pullMergeBoxSection
+	SigningSection        *pullMergeBoxSection
 	BlockedSection        *pullMergeBoxSection
 	WorkInProgressSection *pullMergeBoxSection
 }

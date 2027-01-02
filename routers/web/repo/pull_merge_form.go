@@ -12,7 +12,6 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
-	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/context"
 	pull_service "gitea.dev/services/pull"
 )
@@ -108,9 +107,6 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context
 	data.IsMergeStateClean = canMergeNow && !data.hasOverridableBlockers && !pull.IsEmpty() && (data.StatusCheckData == nil || data.StatusCheckData.AllPassed())
 	if len(mergeStyles) == 0 && hasUnsignableStyle {
 		data.mergeBlockers = append(data.mergeBlockers, ctx.Locale.Tr("repo.pulls.require_signed_wont_sign"))
-		if errWontSign, ok := data.mergeSigningError.(*asymkey_service.ErrWontSign); ok {
-			data.mergeBlockers = append(data.mergeBlockers, ctx.Locale.Tr("repo.signing.wont_sign."+string(errWontSign.Reason)))
-		}
 	}
 
 	// Manually Merged is not a well-known feature, it is used to mark a non-mergeable PR (already merged, conflicted) as merged

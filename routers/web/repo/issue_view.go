@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 
+	asymkey_model "gitea.dev/models/asymkey"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -477,15 +478,33 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxCommitSigning(ctx *context.Con
 	pull := prInfo.issue.PullRequest
 	data := prInfo.MergeBoxData
 
-	pb := prInfo.ProtectedBranchRule
-	if pb == nil || !pb.RequireSignedCommits || ctx.Doer == nil {
+	if ctx.Doer == nil {
 		return
 	}
 
-	_, _, _, err := asymkey_service.SignMerge(ctx, pull, ctx.Doer, ctx.Repo.GitRepo, pull.BaseBranch, pull.GetGitHeadRefName())
-	data.mergeSigningError = err
-	if err != nil && !asymkey_service.IsErrWontSign(err) && !errors.Is(err, util.ErrNotExist) {
+	sign, key, _, err := asymkey_service.SignMerge(ctx, pull, ctx.Doer, ctx.Repo.GitRepo, pull.BaseBranch, pull.GetGitHeadRefName())
+	wontSignReason := "error"
+	if errWontSign, ok := err.(*asymkey_service.ErrWontSign); ok {
+		wontSignReason = string(errWontSign.Reason)
+	} else if err != nil && !errors.Is(err, util.ErrNotExist) {
 		log.Error("Error whilst checking if could sign pr %d in repo %s. Error: %v", pull.ID, pull.BaseRepo.FullName(), err)
+	}
+
+	if prInfo.ProtectedBranchRule != nil && prInfo.ProtectedBranchRule.RequireSignedCommits {
+		data.mergeSigningError = err
+	}
+
+	switch {
+	case sign:
+		data.SigningSection = &pullMergeBoxSection{
+			StatusIcon: "octicon-lock", StatusIconClass: "tw-bg-green",
+			SectionTitle: ctx.Locale.Tr("repo.signing.will_sign", asymkey_model.GetDisplaySigningKey(key)),
+		}
+	case err != nil:
+		data.SigningSection = &pullMergeBoxSection{
+			StatusIcon: "octicon-unlock", StatusIconClass: "tw-bg-grey-light",
+			SectionTitle: ctx.Locale.Tr("repo.signing.wont_sign." + wontSignReason),
+		}
 	}
 }
 
