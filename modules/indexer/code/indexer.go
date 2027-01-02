@@ -84,6 +84,15 @@ func index(ctx context.Context, indexer internal.Indexer, repoID int64) error {
 	if err != nil {
 		return err
 	}
+	status, err := repo_model.GetIndexerStatus(ctx, repo, repo_model.RepoIndexerTypeCode)
+	if err != nil {
+		return err
+	}
+	// A successful index of this exact revision needs no Git comparison,
+	// backend update or status write. Rebuilds clear the persisted status.
+	if status.CommitSha != "" && status.CommitSha == sha {
+		return nil
+	}
 	changes, err := getRepoChanges(ctx, repo, gitRepo, sha)
 	if err != nil {
 		return err
