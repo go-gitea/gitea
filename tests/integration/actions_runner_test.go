@@ -17,6 +17,7 @@ import (
 	"gitea.dev/actionslib/runner/v1/runnerv1connect"
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/setting"
@@ -190,4 +191,34 @@ func (r *mockRunner) execTask(t *testing.T, task *runnerv1.Task, outcome *mockTa
 	})
 	assert.NoError(t, err)
 	assert.Equal(t, outcome.result, resp.State.Result)
+}
+
+func TestActionsRunnerInitialScopeDoesNotWakeOthers(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ctx := t.Context()
+		const repoID int64 = 1
+		_, err := db.GetEngine(ctx).Where("owner_id = ? AND repo_id = ?", 0, repoID).Delete(new(actions_model.ActionTasksVersion))
+		require.NoError(t, err)
+		require.NoError(t, actions_model.IncreaseTaskVersion(ctx, 0, 0))
+		global, err := actions_model.GetTasksVersionByScope(ctx, 0, 0)
+		require.NoError(t, err)
+		require.NotZero(t, global)
+		runner := &actions_model.ActionRunner{UUID: "idle-scoped-version", Name: "idle scoped runner", RepoID: repoID, IsDisabled: true}
+		runner.GenerateAndFillToken()
+		require.NoError(t, actions_model.CreateRunner(ctx, runner))
+		client := &mockRunner{client: newMockRunnerClient(runner.UUID, runner.Token)}
+		task, version := client.fetchTaskOnce(t, 0)
+		require.Nil(t, task)
+		require.NotZero(t, version)
+		after, err := actions_model.GetTasksVersionByScope(ctx, 0, 0)
+		require.NoError(t, err)
+		require.Equal(t, global, after, "initializing a repo scope must not wake global runners")
+		task, again := client.fetchTaskOnce(t, version)
+		require.Nil(t, task)
+		require.Equal(t, version, again)
+		require.NoError(t, actions_model.IncreaseTaskVersion(ctx, 0, repoID))
+		task, bumped := client.fetchTaskOnce(t, version)
+		require.Nil(t, task)
+		require.Greater(t, bumped, version)
+	})
 }
