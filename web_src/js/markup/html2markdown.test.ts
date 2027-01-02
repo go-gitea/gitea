@@ -11,6 +11,7 @@ test('convertHtmlToMarkdown', () => {
 
   expect(convertHtmlToMarkdown(h(`<a href="link">txt</a>`))).toBe('[txt](link)');
   expect(convertHtmlToMarkdown(h(`<a href="https://link">https://link</a>`))).toBe('https://link');
+  expect(convertHtmlToMarkdown(h(`<p><a href="one">a</a> and <a href="two">b</a></p>`))).toBe('[a](one) and [b](two)\n');
 
   expect(convertHtmlToMarkdown(h(`<img src="link">`))).toBe('![image](link)');
   expect(convertHtmlToMarkdown(h(`<img src="link" alt="name">`))).toBe('![name](link)');

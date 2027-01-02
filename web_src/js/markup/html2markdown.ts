@@ -85,10 +85,11 @@ function processElement(ctx :ProcessorContext, processors: Processors, el: HTMLE
   const {elementIsFirst, elementIsLast} = ctx; // processing the children below overwrites them
   const isListContainer = el.tagName === 'OL' || el.tagName === 'UL';
   if (isListContainer) ctx.listNestingLevel++;
-  for (let i = 0; i < el.children.length; i++) {
+  const children = Array.from(el.children); // Replacing an element with text removes it from the live collection.
+  for (let i = 0; i < children.length; i++) {
     ctx.elementIsFirst = i === 0;
-    ctx.elementIsLast = i === el.children.length - 1;
-    processElement(ctx, processors, el.children[i] as HTMLElement);
+    ctx.elementIsLast = i === children.length - 1;
+    processElement(ctx, processors, children[i] as HTMLElement);
   }
   if (isListContainer) ctx.listNestingLevel--;
 
