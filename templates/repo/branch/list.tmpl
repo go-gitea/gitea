@@ -150,8 +150,12 @@
 									</a>
 									{{end}}
 								{{else}}
-									<a href="{{.LatestPullRequest.Issue.Link}}" class="tw-align-middle ref-issue">{{if not .LatestPullRequest.IsSameRepo}}{{.LatestPullRequest.BaseRepo.FullName}}{{end}}#{{.LatestPullRequest.Issue.Index}}</a>
-									<a href="{{.LatestPullRequest.Issue.Link}}">{{template "shared/issueicon" (dict "Issue" .LatestPullRequest.Issue "AsLabel" true)}}</a>
+									{{$prRef := print "#" .LatestPullRequest.Issue.Index}}
+									{{if not .LatestPullRequest.IsSameRepo}}{{$prRef = print .LatestPullRequest.BaseRepo.FullName $prRef}}{{end}}
+									<div class="tw-flex tw-items-center tw-justify-end tw-gap-2" data-testid="branch-pull-request-status">
+										<a href="{{.LatestPullRequest.Issue.Link}}" class="gt-ellipsis ref-issue"{{if not .LatestPullRequest.IsSameRepo}} data-tooltip-content="{{$prRef}}"{{end}}>{{$prRef}}</a>
+										<a href="{{.LatestPullRequest.Issue.Link}}" class="tw-shrink-0">{{template "shared/issueicon" (dict "Issue" .LatestPullRequest.Issue "AsLabel" true)}}</a>
+									</div>
 								{{end}}
 							</td>
 							<td class="three wide">
