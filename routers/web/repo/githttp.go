@@ -152,6 +152,8 @@ func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 			if setting.OAuth2.Enabled {
 				// `Basic realm="Gitea"` tells the GCM to use builtin OAuth2 application: https://github.com/git-ecosystem/git-credential-manager/pull/1442
 				ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="Gitea"`)
+				// Also advertise Bearer so OAuth2-capable clients can authenticate with a bearer token.
+				ctx.Resp.Header().Add("WWW-Authenticate", `Bearer realm="Gitea"`)
 			} else {
 				// If OAuth2 is disabled, then use another realm to avoid GCM OAuth2 attempt
 				ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="Gitea (Basic Auth)"`)
