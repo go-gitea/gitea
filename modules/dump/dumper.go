@@ -232,6 +232,11 @@ func (dumper *Dumper) addFileOrDir(insidePath, absPath string, excludes []string
 				return err
 			}
 			if err = dumper.addFileOrDir(currentInsidePath, currentAbsPath, excludes); err != nil {
+				if errors.Is(err, fs.ErrPermission) {
+					// e.g.: the SSH host keys directory in the docker image is owned by root and not readable by the "git" user
+					log.Warn("Skipping directory %s which can't be read: %v", currentAbsPath, err)
+					continue
+				}
 				return err
 			}
 		} else {
@@ -249,6 +254,16 @@ func (dumper *Dumper) addFileOrDir(insidePath, absPath string, excludes []string
 				shouldAdd = targetStat.Mode().IsRegular()
 			}
 			if shouldAdd {
+				// the file is opened lazily by the archiver, so check whether it is readable before adding it,
+				// otherwise a single unreadable file (e.g.: a root-owned SSH host key) makes the whole dump fail
+				f, err := os.Open(currentAbsPath)
+				if errors.Is(err, fs.ErrPermission) {
+					log.Warn("Skipping file %s which can't be read: %v", currentAbsPath, err)
+					continue
+				} else if err != nil {
+					return err
+				}
+				_ = f.Close()
 				if err = dumper.AddFileByPath(currentInsidePath, currentAbsPath); err != nil {
 					return err
 				}

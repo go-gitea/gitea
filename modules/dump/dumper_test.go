@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"testing"
 	"time"
@@ -148,4 +149,34 @@ func extractTarFileNames(t *testing.T, buf *bytes.Buffer) (fileNames []string) {
 		fileNames = append(fileNames, hdr.Name)
 	}
 	return fileNames
+}
+
+func TestDumperSkipUnreadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file permission bits are not supported on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can read files regardless of their permission bits")
+	}
+
+	tmpDir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "data/ssh"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "data/keys"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "data/a"), nil, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "data/ssh/ssh_host_rsa_key"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "data/keys/readable"), nil, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "data/keys/unreadable"), nil, 0o000))
+	// like the SSH host keys directory which is owned by root in the docker image
+	require.NoError(t, os.Chmod(filepath.Join(tmpDir, "data/ssh"), 0o000))
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(tmpDir, "data/ssh"), 0o755) })
+
+	var buf bytes.Buffer
+	dumper, err := NewDumper(t.Context(), "tar", &buf)
+	require.NoError(t, err)
+	require.NoError(t, dumper.AddRecursiveExclude("data", filepath.Join(tmpDir, "data"), nil))
+	require.NoError(t, dumper.Close())
+
+	files := extractTarFileNames(t, &buf)
+	sort.Strings(files)
+	assert.Equal(t, []string{"data/a", "data/keys", "data/keys/readable", "data/ssh"}, files)
 }
