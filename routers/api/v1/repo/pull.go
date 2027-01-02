@@ -523,12 +523,12 @@ func CreatePullRequest(ctx *context.APIContext) {
 	}
 
 	if form.Milestone > 0 {
-		milestone, err := issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, form.Milestone)
+		milestone, err := issues_model.GetMilestoneByRepoOrOrg(ctx, ctx.Repo.Repository, form.Milestone)
 		if err != nil {
 			if issues_model.IsErrMilestoneNotExist(err) {
 				ctx.APIErrorNotFound()
 			} else {
-				ctx.APIErrorInternal(fmt.Errorf("GetMilestoneByRepoID: %w", err))
+				ctx.APIErrorInternal(fmt.Errorf("GetMilestoneByRepoOrOrg: %w", err))
 			}
 			return
 		}
@@ -732,7 +732,7 @@ func EditPullRequest(ctx *context.APIContext) {
 		oldMilestoneID := issue.MilestoneID
 		issue.MilestoneID = newMilestoneID
 		if newMilestoneID != 0 {
-			issue.Milestone, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, newMilestoneID)
+			issue.Milestone, err = issues_model.GetMilestoneByRepoOrOrg(ctx, ctx.Repo.Repository, newMilestoneID)
 			if err != nil {
 				ctx.APIErrorInternal(err)
 				return

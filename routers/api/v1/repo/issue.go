@@ -379,7 +379,7 @@ func ListIssues(ctx *context.APIContext) {
 		for i := range part {
 			// uses names and fall back to ids
 			// non existent milestones are discarded
-			mile, err := issues_model.GetMilestoneByRepoIDANDName(ctx, ctx.Repo.Repository.ID, part[i])
+			mile, err := issues_model.GetMilestoneByRepoOrOrgANDName(ctx, ctx.Repo.Repository, part[i])
 			if err == nil {
 				mileIDs = append(mileIDs, mile.ID)
 				continue
@@ -392,7 +392,7 @@ func ListIssues(ctx *context.APIContext) {
 			if err != nil {
 				continue
 			}
-			mile, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, id)
+			mile, err = issues_model.GetMilestoneByRepoOrOrg(ctx, ctx.Repo.Repository, id)
 			if err == nil {
 				mileIDs = append(mileIDs, mile.ID)
 				continue
@@ -791,7 +791,7 @@ func EditIssue(ctx *context.APIContext) {
 		oldMilestoneID := issue.MilestoneID
 		issue.MilestoneID = *form.Milestone
 		if issue.MilestoneID > 0 {
-			issue.Milestone, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, *form.Milestone)
+			issue.Milestone, err = issues_model.GetMilestoneByRepoOrOrg(ctx, ctx.Repo.Repository, *form.Milestone)
 			if err != nil {
 				ctx.APIErrorInternal(err)
 				return

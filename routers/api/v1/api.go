@@ -1852,6 +1852,13 @@ func Routes() *web.Router {
 					Patch(reqToken(), reqOrgOwnership(), bind(api.EditLabelOption{}), org.EditLabel).
 					Delete(reqToken(), reqOrgOwnership(), org.DeleteLabel)
 			})
+			m.Group("/milestones", func() {
+				m.Get("", org.ListMilestones)
+				m.Post("", reqToken(), reqOrgOwnership(), bind(api.CreateMilestoneOption{}), org.CreateMilestone)
+				m.Combo("/{id}").Get(reqToken(), org.GetMilestone).
+					Patch(reqToken(), reqOrgOwnership(), bind(api.EditMilestoneOption{}), org.EditMilestone).
+					Delete(reqToken(), reqOrgOwnership(), org.DeleteMilestone)
+			})
 			m.Group("/hooks", func() {
 				m.Combo("").Get(org.ListHooks).
 					Post(bind(api.CreateHookOption{}), org.CreateHook)

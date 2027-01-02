@@ -1,0 +1,113 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content organization milestones">
+	{{template "org/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+
+		<div class="list-header">
+			<div class="ui compact tiny menu">
+				<a class="{{if not .IsShowClosed}}active {{end}}item" href="{{$.OrgLink}}/-/milestones?state=open&q={{.Keyword}}&sort={{.SortType}}">
+					{{svg "octicon-milestone"}}
+					{{ctx.Locale.Tr "repo.milestones.open"}} <span class="ui small label">{{.OpenCount}}</span>
+				</a>
+				<a class="{{if .IsShowClosed}}active {{end}}item" href="{{$.OrgLink}}/-/milestones?state=closed&q={{.Keyword}}&sort={{.SortType}}">
+					{{svg "octicon-check"}}
+					{{ctx.Locale.Tr "repo.milestones.closed"}} <span class="ui small label">{{.ClosedCount}}</span>
+				</a>
+			</div>
+			<form class="ui form ignore-dirty tw-flex-1" method="get" action="{{$.OrgLink}}/-/milestones">
+				<input type="hidden" name="state" value="{{.State}}">
+				<div class="ui small search fluid input tw-w-full">
+					<input name="q" value="{{.Keyword}}" placeholder="{{ctx.Locale.Tr "search.search"}}">
+					<button class="ui small icon button" type="submit">{{svg "octicon-search"}}</button>
+				</div>
+			</form>
+			{{if .IsOrganizationOwner}}
+				<a class="ui primary button" href="{{$.OrgLink}}/-/milestones/new">{{ctx.Locale.Tr "repo.milestones.new"}}</a>
+			{{end}}
+		</div>
+
+		<!-- milestone list -->
+		<div class="flex-divided-list milestone-list">
+			{{range .Milestones}}
+				<div class="item flex-relaxed-list">
+					<div class="flex-left-right">
+						<span class="list-item-large-title">
+							{{svg "octicon-milestone" 16}}
+							<a class="muted" href="{{$.OrgLink}}/-/milestones/{{.ID}}">{{.Name}}</a>
+						</span>
+						<div class="flex-text-inline">
+							<span>{{.Completeness}}%</span>
+							<progress class="list-item-title-progress" value="{{.Completeness}}" max="100"></progress>
+						</div>
+					</div>
+					<div class="list-item-secondary-bar">
+						<div class="flex-text-block tw-flex-wrap">
+							<div class="flex-text-inline">
+								{{svg "octicon-issue-opened" 14}}
+								{{ctx.Locale.PrettyNumber .NumOpenIssues}}&nbsp;{{ctx.Locale.Tr "repo.issues.open_title"}}
+							</div>
+							<div class="flex-text-inline">
+								{{svg "octicon-check" 14}}
+								{{ctx.Locale.PrettyNumber .NumClosedIssues}}&nbsp;{{ctx.Locale.Tr "repo.issues.closed_title"}}
+							</div>
+							{{if .UpdatedUnix}}
+								<div class="flex-text-inline">
+									{{svg "octicon-clock"}}
+									{{ctx.Locale.Tr "repo.milestones.update_ago" (DateUtils.TimeSince .UpdatedUnix)}}
+								</div>
+							{{end}}
+							<div class="flex-text-inline">
+								{{if .IsClosed}}
+									{{$closedDate := DateUtils.TimeSince .ClosedDateUnix}}
+									{{svg "octicon-clock" 14}}
+									{{ctx.Locale.Tr "repo.milestones.closed" $closedDate}}
+								{{else}}
+									{{if .DeadlineString}}
+										<span class="flex-text-inline {{if .IsOverdue}}tw-text-red{{end}}">
+											{{svg "octicon-calendar" 14}}
+											{{DateUtils.AbsoluteShort (.DeadlineString|DateUtils.ParseLegacy)}}
+										</span>
+									{{else}}
+										{{svg "octicon-calendar" 14}}
+										{{ctx.Locale.Tr "repo.milestones.no_due_date"}}
+									{{end}}
+								{{end}}
+							</div>
+						</div>
+						{{if $.IsOrganizationOwner}}
+							<div class="flex-text-block tw-flex-wrap">
+								<a class="flex-text-inline" href="{{$.OrgLink}}/-/milestones/{{.ID}}/edit">{{svg "octicon-pencil" 14}}{{ctx.Locale.Tr "repo.issues.label_edit"}}</a>
+								{{if .IsClosed}}
+									<a class="link-action flex-text-inline" href data-url="{{$.OrgLink}}/-/milestones/{{.ID}}/open">{{svg "octicon-check" 14}}{{ctx.Locale.Tr "repo.milestones.open"}}</a>
+								{{else}}
+									<a class="link-action flex-text-inline" href data-url="{{$.OrgLink}}/-/milestones/{{.ID}}/close">{{svg "octicon-x" 14}}{{ctx.Locale.Tr "repo.milestones.close"}}</a>
+								{{end}}
+								<a class="link-action flex-text-inline tw-text-red" href data-modal-confirm="#org-milestone-delete-modal" data-url="{{$.OrgLink}}/-/milestones/delete?id={{.ID}}">{{svg "octicon-trash" 14}}{{ctx.Locale.Tr "repo.issues.label_delete"}}</a>
+							</div>
+						{{end}}
+					</div>
+					{{if .Content}}
+						<div class="render-content markup">{{.RenderedContent}}</div>
+					{{end}}
+				</div>
+			{{else}}
+				<div class="item">
+					<p>{{ctx.Locale.Tr "repo.issues.filter_no_results"}}</p>
+				</div>
+			{{end}}
+
+			{{template "base/paginate" .}}
+		</div>
+	</div>
+</div>
+
+{{if .IsOrganizationOwner}}
+	<dialog class="modal-dialog" id="org-milestone-delete-modal">
+		<div class="header">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.milestones.deletion"}}</div>
+		<div class="content"><p>{{ctx.Locale.Tr "repo.milestones.deletion_desc"}}</p></div>
+		{{template "base/modal_actions_confirm" .}}
+	</dialog>
+{{end}}
+
+{{template "base/footer" .}}

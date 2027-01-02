@@ -244,6 +244,28 @@ func (d *IssuePageMetaData) retrieveMilestonesDataForIssueWriter(ctx *context.Co
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	if d.Repository.OwnerID > 0 {
+		// include the owner organization's milestones, they can be assigned
+		// to issues in all of the organization's repositories
+		orgOpen, err := db.Find[issues_model.Milestone](ctx, issues_model.FindMilestoneOptions{
+			OrgID:    d.Repository.OwnerID,
+			IsClosed: optional.Some(false),
+		})
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		d.MilestonesData.OpenMilestones = append(d.MilestonesData.OpenMilestones, orgOpen...)
+		orgClosed, err := db.Find[issues_model.Milestone](ctx, issues_model.FindMilestoneOptions{
+			OrgID:    d.Repository.OwnerID,
+			IsClosed: optional.Some(true),
+		})
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		d.MilestonesData.ClosedMilestones = append(d.MilestonesData.ClosedMilestones, orgClosed...)
+	}
 }
 
 func (d *IssuePageMetaData) retrieveAssigneesData(ctx *context.Context) {

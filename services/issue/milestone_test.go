@@ -39,3 +39,27 @@ func TestChangeMilestoneAssign(t *testing.T) {
 	assert.EqualValues(t, 0, issue.MilestoneID)
 	assert.Nil(t, issue.Milestone)
 }
+
+func TestChangeMilestoneAssignOrgMilestone(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+
+	// issue 6 is in repo 3, which is owned by org3 (user ID 3)
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 6})
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+
+	orgMilestone := &issues_model.Milestone{OrgID: 3, Name: "org3 milestone"}
+	assert.NoError(t, issues_model.NewMilestone(ctx, orgMilestone))
+
+	oldMilestoneID := issue.MilestoneID
+	issue.MilestoneID = orgMilestone.ID
+	assert.NoError(t, ChangeMilestoneAssign(ctx, issue, doer, oldMilestoneID))
+	unittest.CheckConsistencyFor(t, &issues_model.Milestone{}, &issues_model.Issue{})
+
+	// a milestone of another organization must be rejected
+	otherOrgMilestone := &issues_model.Milestone{OrgID: 6, Name: "org6 milestone"}
+	assert.NoError(t, issues_model.NewMilestone(ctx, otherOrgMilestone))
+
+	issue.MilestoneID = otherOrgMilestone.ID
+	assert.Error(t, ChangeMilestoneAssign(ctx, issue, doer, orgMilestone.ID))
+}
