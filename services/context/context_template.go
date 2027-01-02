@@ -108,6 +108,7 @@ func (c TemplateContext) SiteManifestURL() template.URL {
 		"name":       setting.AppName,
 		"short_name": setting.AppName,
 		"start_url":  httplib.GuessCurrentAppURL(ctx),
+		"display":    "standalone",
 		"icons": []map[string]string{
 			{"src": absoluteAssetURL + "/assets/img/logo.png", "type": "image/png", "sizes": "512x512"},
 			{"src": absoluteAssetURL + "/assets/img/logo.svg", "type": "image/svg+xml", "sizes": "512x512"},
