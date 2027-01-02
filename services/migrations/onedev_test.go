@@ -220,3 +220,23 @@ func TestOneDevDownloadRepo(t *testing.T) {
 		},
 	}, rvs)
 }
+
+func TestOneDevPullRequestBase(t *testing.T) {
+	const targetHead, landing = "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
+	responses := map[string]string{
+		"/~api/pulls":                 `[{"id": 1, "number": 1}, {"id": 2, "number": 2}]`,
+		"/~api/pulls/1/merge-preview": `{"targetHeadCommitHash": "` + targetHead + `"}`,
+		"/~api/pulls/2/merge-preview": `{"landingCommitHash": "` + landing + `"}`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, util.IfZero(responses[r.URL.Path], "[]"))
+	}))
+	defer server.Close()
+	baseURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	prs, _, err := NewOneDevDownloader(t.Context(), baseURL, "", "", "repo").GetPullRequests(t.Context(), 1, 2)
+	require.NoError(t, err)
+	require.Len(t, prs, 2)
+	assert.Equal(t, targetHead, prs[0].Base.SHA)
+	assert.Equal(t, landing, prs[1].Base.SHA)
+}
