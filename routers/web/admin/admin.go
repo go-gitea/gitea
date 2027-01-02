@@ -122,13 +122,12 @@ func updateSystemStatus() {
 	sysStatus.NumGC = m.NumGC
 }
 
+// prepareStartupProblemsAlert makes the admin layout render all startup problems in a separate alert.
+// It must not use ctx.Flash for current page, otherwise the flash message from the last request
+// (e.g.: the result of "send test mail") would be replaced and never be shown.
 func prepareStartupProblemsAlert(ctx *context.Context) {
 	if len(setting.StartupProblems) > 0 {
-		content := setting.StartupProblems[0]
-		if len(setting.StartupProblems) > 1 {
-			content += fmt.Sprintf(" (and %d more)", len(setting.StartupProblems)-1)
-		}
-		ctx.Flash.Error(content, true)
+		ctx.Data["StartupProblemsAlert"] = setting.StartupProblems
 	}
 }
 

@@ -4,6 +4,12 @@
 		{{template "admin/navbar" ctx.RootData}}
 		<div class="flex-container-main">
 			{{template "base/alert" ctx.RootData}}
+			{{if ctx.RootData.StartupProblemsAlert}}
+			<div class="ui negative message flash-message flash-error admin-startup-problems">
+				<div><a href="{{AppSubUrl}}/-/admin/self_check">{{ctx.Locale.Tr "admin.self_check.startup_warnings"}}</a></div>
+				<ul class="tw-w-full tw-text-left">{{range ctx.RootData.StartupProblemsAlert}}<li>{{.}}</li>{{end}}</ul>
+			</div>
+			{{end}}
 			{{/* block: admin-setting-content */}}
 
 {{if false}}{{/* to make html structure "likely" complete to prevent IDE warnings */}}

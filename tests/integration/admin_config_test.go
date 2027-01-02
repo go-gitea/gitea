@@ -28,6 +28,40 @@ func TestAdminConfig(t *testing.T) {
 		assert.True(t, test.IsNormalPageCompleted(resp.Body.String()))
 	})
 
+	t.Run("StartupProblemsAlert", func(t *testing.T) {
+		problems := []string{"startup-problem-1", "startup-problem-2", "startup-problem-3"}
+		defer test.MockVariableValue(&setting.StartupProblems, problems)()
+
+		// the result of "send test mail" must still be visible when there are startup problems
+		req := NewRequestWithValues(t, "POST", "/-/admin/config/test_mail", map[string]string{
+			"email": "test-startup-problems@example.com",
+		})
+		session.MakeRequest(t, req, http.StatusSeeOther)
+
+		req = NewRequest(t, "GET", "/-/admin/config")
+		resp := session.MakeRequest(t, req, http.StatusOK)
+		htmlDoc := NewHTMLParser(t, resp.Body)
+		assert.Contains(t, htmlDoc.doc.Find(".flash-message").Text(), "test-startup-problems@example.com")
+
+		// all startup problems are shown, with a link to the self-check page
+		alert := htmlDoc.doc.Find(".admin-startup-problems")
+		assert.Equal(t, 1, alert.Length())
+		assert.GreaterOrEqual(t, alert.Find("li").Length(), len(problems))
+		for _, problem := range problems {
+			assert.Contains(t, alert.Text(), problem)
+		}
+		assert.Equal(t, 1, alert.Find(`a[href$="/-/admin/self_check"]`).Length())
+
+		// the dashboard shows the problems too, the self-check page lists them in its own way
+		req = NewRequest(t, "GET", "/-/admin")
+		resp = session.MakeRequest(t, req, http.StatusOK)
+		assert.GreaterOrEqual(t, NewHTMLParser(t, resp.Body).doc.Find(".admin-startup-problems li").Length(), len(problems))
+
+		req = NewRequest(t, "GET", "/-/admin/self_check")
+		resp = session.MakeRequest(t, req, http.StatusOK)
+		assert.Equal(t, 0, NewHTMLParser(t, resp.Body).doc.Find(".admin-startup-problems").Length())
+	})
+
 	t.Run("OpenEditorWithApps", func(t *testing.T) {
 		cfg := setting.Config().Repository.OpenWithEditorApps
 
