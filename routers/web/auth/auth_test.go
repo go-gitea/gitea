@@ -267,3 +267,108 @@ func TestLogFailedSignIn(t *testing.T) {
 	_, logged := lc.Check(time.Second)
 	assert.True(t, logged)
 }
+
+func TestWebAuthOAuth2AutoLinkWithoutAutoRegistration(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	_ = oauth2.Init(t.Context())
+	addOAuth2Source(t, "autolink-oauth-source", oauth2.Source{})
+	authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), "autolink-oauth-source")
+	require.NoError(t, err)
+
+	existingUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+
+	runCallback := func(t *testing.T, gothUser goth.User) *httptest.ResponseRecorder {
+		t.Helper()
+		defer test.MockVariableValue(&gothic.CompleteUserAuth, func(res http.ResponseWriter, req *http.Request) (goth.User, error) {
+			return gothUser, nil
+		})()
+		mockOpt := contexttest.MockContextOption{SessionStore: session.NewMockMemStore("autolink-sid")}
+		ctx, resp := contexttest.MockContext(t, "/user/oauth2/autolink-oauth-source/callback?code=dummy-code", mockOpt)
+		ctx.SetPathParamRaw("provider", "autolink-oauth-source")
+		SignInOAuthCallback(ctx)
+		return resp
+	}
+
+	t.Run("AutoLinksExistingUserByPrimaryEmailWhenAutoRegDisabled", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, false)()
+		defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
+
+		resp := runCallback(t, goth.User{
+			Provider: "autolink-oauth-source",
+			UserID:   "ext-user-id-2",
+			Email:    existingUser.Email,
+		})
+		assert.Equal(t, http.StatusSeeOther, resp.Code)
+		assert.Equal(t, "/", test.RedirectURL(resp))
+
+		linked, has, err := user_model.GetExternalLogin(t.Context(), authSource.ID, "ext-user-id-2")
+		require.NoError(t, err)
+		require.True(t, has)
+		assert.Equal(t, existingUser.ID, linked.UserID)
+	})
+
+	t.Run("AutoLinksWhenAllowOnlyInternalRegistrationEnabled", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Service.AllowOnlyInternalRegistration, true)()
+		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, false)()
+		defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
+
+		otherUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+		resp := runCallback(t, goth.User{
+			Provider: "autolink-oauth-source",
+			UserID:   "ext-user-id-5",
+			Email:    otherUser.Email,
+		})
+		assert.Equal(t, http.StatusSeeOther, resp.Code)
+		assert.Equal(t, "/", test.RedirectURL(resp))
+
+		linked, has, err := user_model.GetExternalLogin(t.Context(), authSource.ID, "ext-user-id-5")
+		require.NoError(t, err)
+		require.True(t, has)
+		assert.Equal(t, otherUser.ID, linked.UserID)
+	})
+
+	t.Run("DoesNotRegisterUnknownUserWhenAutoRegDisabled", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, false)()
+		defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
+
+		resp := runCallback(t, goth.User{
+			Provider: "autolink-oauth-source",
+			UserID:   "ext-unknown-user",
+			Email:    "unknown-autolink@example.com",
+		})
+		assert.Equal(t, http.StatusSeeOther, resp.Code)
+		assert.Equal(t, "/user/link_account", test.RedirectURL(resp))
+		unittest.AssertNotExistsBean(t, &user_model.User{Email: "unknown-autolink@example.com"})
+	})
+
+	t.Run("DoesNotAutoLinkWhenAccountLinkingIsLogin", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, false)()
+		defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingLogin)()
+
+		otherUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		resp := runCallback(t, goth.User{
+			Provider: "autolink-oauth-source",
+			UserID:   "ext-user-id-4",
+			Email:    otherUser.Email,
+		})
+		assert.Equal(t, http.StatusSeeOther, resp.Code)
+		assert.Equal(t, "/user/link_account", test.RedirectURL(resp))
+		_, has, err := user_model.GetExternalLogin(t.Context(), authSource.ID, "ext-user-id-4")
+		require.NoError(t, err)
+		assert.False(t, has)
+	})
+
+	t.Run("DoesNotAutoLinkWithoutExternalUserID", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, false)()
+		defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
+
+		otherUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		resp := runCallback(t, goth.User{
+			Provider: "autolink-oauth-source",
+			UserID:   "",
+			Email:    otherUser.Email,
+		})
+		assert.Equal(t, http.StatusSeeOther, resp.Code)
+		assert.Equal(t, "/user/login", test.RedirectURL(resp))
+	})
+}
