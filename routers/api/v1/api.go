@@ -896,9 +896,14 @@ func apiAuth(authMethod auth.Method) func(*context.APIContext) {
 	return func(ctx *context.APIContext) {
 		ar, err := common.AuthShared(ctx.Base, nil, authMethod)
 		if err != nil {
-			msg, ok := auth.ErrAsUserAuthMessage(err)
-			msg = util.Iif(ok, msg, "invalid username, password or token")
-			ctx.APIError(http.StatusUnauthorized, msg)
+			if auth.IsErrInvalidCredentials(err) {
+				msg, ok := auth.ErrAsUserAuthMessage(err)
+				msg = util.Iif(ok, msg, "invalid username, password or token")
+				ctx.APIError(http.StatusUnauthorized, msg)
+			} else {
+				log.Error("Failed to verify user: %v", err)
+				ctx.APIError(http.StatusInternalServerError, "Failed to authenticate user")
+			}
 			return
 		}
 		ctx.Doer = ar.Doer

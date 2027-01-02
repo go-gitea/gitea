@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/session"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web/middleware"
 	user_service "gitea.dev/services/user"
 )
@@ -29,6 +30,11 @@ func ErrAsUserAuthMessage(err error) (string, bool) {
 		return msg.Error(), true
 	}
 	return "", false
+}
+
+func IsErrInvalidCredentials(err error) bool {
+	_, isUserMessage := ErrAsUserAuthMessage(err)
+	return isUserMessage || errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrInvalidArgument) || errors.Is(err, util.ErrPermissionDenied)
 }
 
 // Init should be called exactly once when the application starts to allow plugins
