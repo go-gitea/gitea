@@ -113,38 +113,30 @@ func ParseCommitOptions(ctx *ctx.APIContext) ToCommitOptions {
 
 // ToCommit convert a git.Commit to api.Commit
 func ToCommit(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, commit *git.Commit, userCache map[string]*user_model.User, opts ToCommitOptions) (*api.Commit, error) {
-	var apiAuthor, apiCommitter *api.User
-
-	// Retrieve author and committer information
-
-	cacheAuthor, ok := userCache[commit.Author.Email]
-	if ok {
-		apiAuthor = ToUser(ctx, cacheAuthor, nil)
-	} else {
-		author, err := user_model.GetUserByEmail(ctx, commit.Author.Email)
-		if err != nil && !user_model.IsErrUserNotExist(err) {
-			return nil, err
-		} else if err == nil {
-			apiAuthor = ToUser(ctx, author, nil)
-			if userCache != nil {
-				userCache[commit.Author.Email] = author
-			}
-		}
+	// Cache both matched users and known misses for the lifetime of this conversion request.
+	// Do not cache database errors. A nil entry is a successful negative lookup.
+	if userCache == nil {
+		userCache = make(map[string]*user_model.User, 2)
 	}
-
-	cacheCommitter, ok := userCache[commit.Committer.Email]
-	if ok {
-		apiCommitter = ToUser(ctx, cacheCommitter, nil)
-	} else {
-		committer, err := user_model.GetUserByEmail(ctx, commit.Committer.Email)
-		if err != nil && !user_model.IsErrUserNotExist(err) {
-			return nil, err
-		} else if err == nil {
-			apiCommitter = ToUser(ctx, committer, nil)
-			if userCache != nil {
-				userCache[commit.Committer.Email] = committer
+	lookup := func(email string) (*api.User, error) {
+		user, ok := userCache[email]
+		if !ok {
+			var err error
+			user, err = user_model.GetUserByEmail(ctx, email)
+			if err != nil && !user_model.IsErrUserNotExist(err) {
+				return nil, err
 			}
+			userCache[email] = user
 		}
+		return ToUser(ctx, user, nil), nil
+	}
+	apiAuthor, err := lookup(commit.Author.Email)
+	if err != nil {
+		return nil, err
+	}
+	apiCommitter, err := lookup(commit.Committer.Email)
+	if err != nil {
+		return nil, err
 	}
 
 	// Retrieve parent(s) of the commit
