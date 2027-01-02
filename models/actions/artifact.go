@@ -28,6 +28,8 @@ const (
 	ArtifactStatusExpired
 	ArtifactStatusPendingDeletion
 	ArtifactStatusDeleted
+	// ArtifactStatusExpiryPending is logically expired, but its object still needs removal.
+	ArtifactStatusExpiryPending
 )
 
 func (status ArtifactStatus) ToString() string {
@@ -38,7 +40,7 @@ func (status ArtifactStatus) ToString() string {
 		return "upload is completed"
 	case ArtifactStatusUploadError:
 		return "upload failed"
-	case ArtifactStatusExpired:
+	case ArtifactStatusExpired, ArtifactStatusExpiryPending:
 		return "expired"
 	case ArtifactStatusPendingDeletion:
 		return "pending deletion"
@@ -47,6 +49,11 @@ func (status ArtifactStatus) ToString() string {
 	default:
 		return "unknown"
 	}
+}
+
+// IsExpired includes logically expired artifacts awaiting physical cleanup.
+func (status ArtifactStatus) IsExpired() bool {
+	return status == ArtifactStatusExpired || status == ArtifactStatusExpiryPending
 }
 
 func init() {
@@ -186,7 +193,7 @@ func (opts FindArtifactsOptions) ToConds() builder.Cond {
 		cond = cond.And(builder.Eq{"status": opts.Status})
 	}
 	if opts.FinalizedArtifactsV4 {
-		cond = cond.And(builder.Eq{"status": ArtifactStatusUploadConfirmed}.Or(builder.Eq{"status": ArtifactStatusExpired}))
+		cond = cond.And(builder.In("status", ArtifactStatusUploadConfirmed, ArtifactStatusExpired, ArtifactStatusExpiryPending))
 		// see the comment of ActionArtifact.ContentEncodingOrType: "*/*" means the field is a content type
 		cond = cond.And(builder.Like{"content_encoding", "%/%"})
 	}
@@ -231,25 +238,26 @@ type ActionArtifactMeta struct {
 func ListUploadedArtifactsMetaByRunAttempt(ctx context.Context, repoID, runID, runAttemptID int64) ([]*ActionArtifactMeta, error) {
 	arts := make([]*ActionArtifactMeta, 0, 10)
 	return arts, db.GetEngine(ctx).Table("action_artifact").
-		Where("repo_id=? AND run_id=? AND run_attempt_id=? AND (status=? OR status=?)", repoID, runID, runAttemptID, ArtifactStatusUploadConfirmed, ArtifactStatusExpired).
+		Where("repo_id=? AND run_id=? AND run_attempt_id=? AND status IN (?,?,?)", repoID, runID, runAttemptID, ArtifactStatusUploadConfirmed, ArtifactStatusExpired, ArtifactStatusExpiryPending).
 		GroupBy("artifact_name").
 		Select("min(id) as id, artifact_name, sum(file_size) as file_size, max(status) as status, max(expired_unix) as expired_unix").
 		Find(&arts)
 }
 
-// ListNeedExpiredArtifacts returns all need expired artifacts but not deleted
-func ListNeedExpiredArtifacts(ctx context.Context) ([]*ActionArtifact, error) {
-	arts := make([]*ActionArtifact, 0, 10)
-	return arts, db.GetEngine(ctx).
-		Where("expired_unix > ? AND expired_unix < ? AND status = ?", artifactKeepForever, timeutil.TimeStampNow(), ArtifactStatusUploadConfirmed).Find(&arts)
+// ListNeedExpiredArtifacts returns one ordered batch using a stable expiration cutoff.
+// Select only the fields needed for cleanup; callers advance afterID even on errors.
+func ListNeedExpiredArtifacts(ctx context.Context, afterID int64, cutoff timeutil.TimeStamp, limit int) ([]*ActionArtifact, error) {
+	arts := make([]*ActionArtifact, 0, limit)
+	return arts, db.GetEngine(ctx).Cols("id", "storage_path", "status").
+		Where("id > ? AND ((expired_unix > ? AND expired_unix < ? AND status = ?) OR status = ?)", afterID, artifactKeepForever, cutoff, ArtifactStatusUploadConfirmed, ArtifactStatusExpiryPending).
+		OrderBy("id").Limit(limit).Find(&arts)
 }
 
-// ListPendingDeleteArtifacts returns all artifacts in pending-delete status.
-// limit is the max number of artifacts to return.
-func ListPendingDeleteArtifacts(ctx context.Context, limit int) ([]*ActionArtifact, error) {
+// ListPendingDeleteArtifacts returns one ordered batch of pending deletions.
+func ListPendingDeleteArtifacts(ctx context.Context, afterID int64, limit int) ([]*ActionArtifact, error) {
 	arts := make([]*ActionArtifact, 0, limit)
-	return arts, db.GetEngine(ctx).
-		Where("status = ?", ArtifactStatusPendingDeletion).Limit(limit).Find(&arts)
+	return arts, db.GetEngine(ctx).Cols("id", "storage_path", "status").
+		Where("id > ? AND status = ?", afterID, ArtifactStatusPendingDeletion).OrderBy("id").Limit(limit).Find(&arts)
 }
 
 func setConfirmedArtifactsStatus(ctx context.Context, status ArtifactStatus, cond builder.Cond) error {
@@ -258,8 +266,25 @@ func setConfirmedArtifactsStatus(ctx context.Context, status ArtifactStatus, con
 	return err
 }
 
-func SetArtifactExpired(ctx context.Context, artifactID int64) error {
-	return setConfirmedArtifactsStatus(ctx, ArtifactStatusExpired, builder.Eq{"id": artifactID})
+// ClaimArtifactExpiry makes an expired object unavailable before physical removal.
+// A failed or interrupted removal remains retryable without scanning old tombstones.
+func ClaimArtifactExpiry(ctx context.Context, art *ActionArtifact, cutoff timeutil.TimeStamp) (bool, error) {
+	if art.Status == ArtifactStatusExpiryPending {
+		return ArtifactCleanupStillPending(ctx, art, ArtifactStatusExpiryPending)
+	}
+	n, err := db.GetEngine(ctx).ID(art.ID).Where("expired_unix > ? AND expired_unix < ?", artifactKeepForever, cutoff).
+		And(builder.Eq{"status": ArtifactStatusUploadConfirmed, "storage_path": art.StoragePath}).Cols("status").Update(&ActionArtifact{Status: ArtifactStatusExpiryPending})
+	return n == 1, err
+}
+
+// ArtifactCleanupStillPending checks the observed pointer before retrying removal.
+func ArtifactCleanupStillPending(ctx context.Context, art *ActionArtifact, status ArtifactStatus) (bool, error) {
+	return db.Exist[ActionArtifact](ctx, builder.Eq{"id": art.ID, "status": status, "storage_path": art.StoragePath})
+}
+
+func SetArtifactExpired(ctx context.Context, art *ActionArtifact) (bool, error) {
+	n, err := db.GetEngine(ctx).ID(art.ID).Where(builder.Eq{"status": ArtifactStatusExpiryPending, "storage_path": art.StoragePath}).Cols("status").Update(&ActionArtifact{Status: ArtifactStatusExpired})
+	return n == 1, err
 }
 
 func SetArtifactNeedDeleteByID(ctx context.Context, artifactID int64) error {
@@ -282,6 +307,7 @@ func GetArtifactsByRunAttemptAndName(ctx context.Context, runID, runAttemptID in
 		Find(&arts)
 }
 
-func SetArtifactDeleted(ctx context.Context, artifactID int64) error {
-	return UpdateArtifact(ctx, &ActionArtifact{ID: artifactID, Status: ArtifactStatusDeleted}, "status")
+func SetArtifactDeleted(ctx context.Context, art *ActionArtifact) (bool, error) {
+	n, err := db.GetEngine(ctx).ID(art.ID).Where(builder.Eq{"status": ArtifactStatusPendingDeletion, "storage_path": art.StoragePath}).Cols("status").Update(&ActionArtifact{Status: ArtifactStatusDeleted})
+	return n == 1, err
 }
