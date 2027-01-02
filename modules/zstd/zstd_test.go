@@ -261,3 +261,45 @@ func (a *assertReadSeeker) Close() error {
 	a.Closed = true
 	return nil
 }
+
+func TestSeekableCodecLifecycle(t *testing.T) {
+	_, err := NewSeekableWriter(io.Discard, 0)
+	require.Error(t, err)
+	var buf bytes.Buffer
+	w, err := NewSeekableWriter(&buf, 128)
+	require.NoError(t, err)
+	_, err = w.Write([]byte("workflow log"))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	require.NoError(t, w.Close())
+	require.Nil(t, w.encoder)
+	require.Nil(t, w.buf)
+	_, err = w.Write([]byte("late"))
+	require.ErrorIs(t, err, io.ErrClosedPipe)
+	r, err := NewSeekableReader(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	data, err := io.ReadAll(r)
+	require.NoError(t, err)
+	require.Equal(t, "workflow log", string(data))
+	require.NoError(t, r.Close())
+	require.NoError(t, r.Close())
+	require.Nil(t, r.decoder)
+	_, err = r.Read(make([]byte, 1))
+	require.ErrorIs(t, err, io.ErrClosedPipe)
+	_, err = r.Seek(0, io.SeekStart)
+	require.ErrorIs(t, err, io.ErrClosedPipe)
+}
+
+type failingSeekableWriter struct{}
+
+func (failingSeekableWriter) Write([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+func TestSeekableCodecCloseAfterWriteFailure(t *testing.T) {
+	w, err := NewSeekableWriter(failingSeekableWriter{}, 128)
+	require.NoError(t, err)
+	_, err = w.Write(make([]byte, 256))
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.ErrorIs(t, w.Close(), io.ErrUnexpectedEOF)
+	require.Nil(t, w.encoder)
+	require.Nil(t, w.buf)
+	require.ErrorIs(t, w.Close(), io.ErrUnexpectedEOF)
+}
