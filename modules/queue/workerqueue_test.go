@@ -13,10 +13,12 @@ import (
 	"testing/synctest"
 	"time"
 
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func runWorkerPoolQueue[T any](q *WorkerPoolQueue[T]) func() {
@@ -197,6 +199,22 @@ func TestWorkerPoolQueueActiveWorkers(t *testing.T) {
 			stop()
 		}
 	})
+}
+
+func TestWorkerPoolQueuePopError(t *testing.T) {
+	logChecker, flushLogs := test.NewLogChecker(log.DEFAULT)
+	logChecker.StopMark(errChannelClosed.Error())
+
+	synctest.Test(t, func(t *testing.T) {
+		q, err := newWorkerPoolQueueForTest(t.Name(), setting.QueueSettings{Type: "channel"}, func(...int) []int { return nil }, false)
+		require.NoError(t, err)
+		go q.Run()
+		synctest.Wait()
+		require.NoError(t, q.baseQueue.Close())
+	})
+	flushLogs()
+	_, logged := logChecker.Check(0)
+	assert.True(t, logged)
 }
 
 func TestWorkerPoolQueueShutdown(t *testing.T) {
