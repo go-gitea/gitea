@@ -27,12 +27,17 @@ func TestCreateOrUpdateIssueNotifications(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Subset(t, notifiedIDs, []int64{1, 4})
 
-	notf := unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: 1, IssueID: issue.ID})
+	notf := unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{
+		UserID: 1, Source: activities_model.NotificationSourceIssue, SubjectID: issue.ID,
+	})
 	assert.Equal(t, activities_model.NotificationStatusUnread, notf.Status)
 	unittest.CheckConsistencyFor(t, &issues_model.Issue{ID: issue.ID})
 
-	notf = unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: 4, IssueID: issue.ID})
+	notf = unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{
+		UserID: 4, Source: activities_model.NotificationSourceIssue, SubjectID: issue.ID,
+	})
 	assert.Equal(t, activities_model.NotificationStatusUnread, notf.Status)
+	assert.Equal(t, issue.Title, notf.Title)
 
 	// unread notification should get latest updated_unix when re-notified
 	_, err = db.GetEngine(t.Context()).ID(notf.ID).NoAutoTime().Cols("updated_unix").Update(&activities_model.Notification{UpdatedUnix: 123})
@@ -54,12 +59,16 @@ func TestCreateOrUpdateIssueNotificationsForAssigneeAndReviewer(t *testing.T) {
 	assert.NoError(t, db.Insert(t.Context(), &issues_model.IssueAssignees{AssigneeID: 13, IssueID: 3}))
 	_, err := activities_model.CreateOrUpdateIssueNotifications(t.Context(), 3, 0, 1, 0)
 	assert.NoError(t, err)
-	unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: 13, IssueID: 3})
+	unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{
+		UserID: 13, Source: activities_model.NotificationSourcePullRequest, SubjectID: 3,
+	})
 
 	// user 1 is a requested reviewer of PR 12 and does not participate in it
 	_, err = activities_model.CreateOrUpdateIssueNotifications(t.Context(), 12, 0, 2, 0)
 	assert.NoError(t, err)
-	unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: 1, IssueID: 12})
+	unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{
+		UserID: 1, Source: activities_model.NotificationSourcePullRequest, SubjectID: 12,
+	})
 }
 
 func TestCreateOrUpdateIssueNotificationsIgnored(t *testing.T) {
@@ -78,17 +87,6 @@ func TestCreateOrUpdateIssueNotificationsIgnored(t *testing.T) {
 	notified, err = activities_model.CreateOrUpdateIssueNotifications(t.Context(), 1, 0, 2, user.ID)
 	assert.NoError(t, err)
 	assert.Empty(t, notified)
-}
-
-func TestCreateRepoTransferNotificationForBots(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	bot := &user_model.User{ID: 28, Type: user_model.UserTypeBot}
-	require.NoError(t, user_model.UpdateUserCols(t.Context(), bot, "type"))
-
-	for repoID, newOwner := range map[int64]*user_model.User{1: bot, 3: {ID: 3, Type: user_model.UserTypeOrganization}} {
-		require.NoError(t, activities_model.CreateRepoTransferNotification(t.Context(), &user_model.User{ID: 1}, newOwner, &repo_model.Repository{ID: repoID}))
-		unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: bot.ID, RepoID: repoID, Source: activities_model.NotificationSourceRepository})
-	}
 }
 
 func TestNotificationsForUser(t *testing.T) {
@@ -114,10 +112,10 @@ func TestNotificationsForUser(t *testing.T) {
 
 func TestNotificationListLoadAttributes(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	first := &activities_model.Notification{RepoID: 1, IssueID: 1, UserID: 1, CommentID: 2}
-	last := &activities_model.Notification{RepoID: 2, IssueID: 4, UserID: 2, CommentID: 8}
+	first := &activities_model.Notification{RepoID: 1, Source: activities_model.NotificationSourceIssue, SubjectID: 1, UserID: 1, CommentID: 2}
+	last := &activities_model.Notification{RepoID: 2, Source: activities_model.NotificationSourceIssue, SubjectID: 4, UserID: 2, CommentID: 8}
 	loaded := &activities_model.Notification{
-		RepoID: 1, IssueID: 1, UserID: 1, CommentID: 2,
+		RepoID: 1, Source: activities_model.NotificationSourceIssue, SubjectID: 1, UserID: 1, CommentID: 2,
 		Repository: &repo_model.Repository{ID: 1},
 		Issue:      &issues_model.Issue{ID: 1},
 		User:       &user_model.User{ID: 1},
@@ -129,7 +127,7 @@ func TestNotificationListLoadAttributes(t *testing.T) {
 	for i := range db.DefaultMaxInSize {
 		id := unittest.NonexistentID - int64(i)
 		wantFailures = append(wantFailures, len(list))
-		list = append(list, &activities_model.Notification{RepoID: id, IssueID: id, UserID: id, CommentID: id})
+		list = append(list, &activities_model.Notification{RepoID: id, Source: activities_model.NotificationSourceIssue, SubjectID: id, UserID: id, CommentID: id})
 	}
 	withoutIssue := &activities_model.Notification{RepoID: 1}
 	list = append(list, last, loaded, withoutIssue)
@@ -154,7 +152,7 @@ func TestNotificationListLoadAttributes(t *testing.T) {
 		require.NotNil(t, notification.Repository)
 		assert.Equal(t, notification.RepoID, notification.Repository.ID)
 		require.NotNil(t, notification.Issue)
-		assert.Equal(t, notification.IssueID, notification.Issue.ID)
+		assert.Equal(t, notification.SubjectID, notification.Issue.ID)
 		assert.Same(t, notification.Repository, notification.Issue.Repo)
 		require.NotNil(t, notification.User)
 		assert.Equal(t, notification.UserID, notification.User.ID)
@@ -192,7 +190,7 @@ func TestNotification_GetIssue(t *testing.T) {
 	issue, err := notf.GetIssue(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, issue, notf.Issue)
-	assert.Equal(t, notf.IssueID, issue.ID)
+	assert.Equal(t, notf.IssueID(), issue.ID)
 }
 
 func TestGetNotificationCount(t *testing.T) {
@@ -251,11 +249,90 @@ func TestSetIssueReadBy(t *testing.T) {
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
 	assert.NoError(t, db.WithTx(t.Context(), func(ctx context.Context) error {
-		_, err := activities_model.SetIssueReadBy(ctx, issue.ID, user.ID)
+		changed, err := activities_model.SetIssueReadBy(ctx, issue.ID, user.ID)
+		assert.True(t, changed, "an unread notification must report that it changed")
 		return err
 	}))
 
-	nt, err := activities_model.GetIssueNotification(t.Context(), user.ID, issue.ID)
-	assert.NoError(t, err)
+	nt := unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: user.ID, Source: activities_model.NotificationSourceIssue, SubjectID: issue.ID})
 	assert.Equal(t, activities_model.NotificationStatusRead, nt.Status)
+}
+
+func TestCreateOrReopenNotification(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	notify := func(source activities_model.NotificationSource, repoID, subjectID int64, subjectRef string) bool {
+		changed, err := activities_model.CreateOrReopenNotification(t.Context(), &activities_model.Notification{
+			UserID: 2, Source: source, RepoID: repoID, SubjectID: subjectID, SubjectRef: subjectRef, UpdatedBy: 1,
+		})
+		require.NoError(t, err)
+		return changed
+	}
+
+	for _, repoID := range []int64{1, 2} {
+		assert.True(t, notify(activities_model.NotificationSourceRepository, repoID, 0, ""))
+		assert.True(t, notify(activities_model.NotificationSourceRelease, repoID, repoID, ""))
+		assert.True(t, notify(activities_model.NotificationSourceCommit, repoID, 0, "abc"))
+	}
+	assert.False(t, notify(activities_model.NotificationSourceRelease, 1, 1, ""), "already unread")
+
+	// only the notification of the visited subject gets read
+	for source, setRead := range map[activities_model.NotificationSource]func() (bool, error){
+		activities_model.NotificationSourceRepository: func() (bool, error) { return activities_model.SetRepoReadBy(t.Context(), 2, 1) },
+		activities_model.NotificationSourceRelease:    func() (bool, error) { return activities_model.SetReleaseReadBy(t.Context(), 2, 1, 1) },
+		activities_model.NotificationSourceCommit:     func() (bool, error) { return activities_model.SetCommitReadBy(t.Context(), 2, 1, "abc") },
+	} {
+		changed, err := setRead()
+		require.NoError(t, err)
+		assert.True(t, changed)
+		changed, err = setRead()
+		require.NoError(t, err)
+		assert.False(t, changed)
+		unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: 2, RepoID: 1, Source: source, Status: activities_model.NotificationStatusRead})
+		unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: 2, RepoID: 2, Source: source, Status: activities_model.NotificationStatusUnread})
+	}
+
+	assert.True(t, notify(activities_model.NotificationSourceRepository, 1, 0, ""))
+	assert.True(t, notify(activities_model.NotificationSourceRelease, 1, 1, ""))
+	assert.False(t, notify(activities_model.NotificationSourceCommit, 1, 0, "abc"), "merging a commit must not notify again")
+}
+
+func TestNotificationMissingSubject(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	for _, source := range []activities_model.NotificationSource{
+		activities_model.NotificationSourceIssue, activities_model.NotificationSourcePullRequest, activities_model.NotificationSourceRelease,
+	} {
+		n := &activities_model.Notification{UserID: 2, RepoID: 1, Source: source, SubjectID: unittest.NonexistentID, Title: "stored"}
+		require.NoError(t, n.LoadAttributes(t.Context()))
+		assert.Equal(t, "stored", n.DisplayTitle())
+		assert.Equal(t, "/user2/repo1", n.Link(t.Context()))
+	}
+}
+
+func TestNotificationLoadSubject(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	// a deleted comment must not hide the issue
+	issue := &activities_model.Notification{UserID: 2, RepoID: 1, Source: activities_model.NotificationSourceIssue, SubjectID: 1, CommentID: unittest.NonexistentID}
+	require.NoError(t, issue.LoadAttributes(t.Context()))
+	assert.Equal(t, "issue1", issue.DisplayTitle())
+
+	load := func() []string {
+		single := &activities_model.Notification{UserID: 2, RepoID: 1, Source: activities_model.NotificationSourceRelease, SubjectID: 1, Title: "stored"}
+		listed := *single
+		require.NoError(t, single.LoadAttributes(t.Context()))
+		_, err := activities_model.NotificationList{&listed}.LoadAttributes(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, single.Link(t.Context()), listed.Link(t.Context()))
+		return []string{single.DisplayTitle(), listed.DisplayTitle()}
+	}
+	update := func(rel *repo_model.Release) {
+		_, err := db.GetEngine(t.Context()).ID(1).Cols("title", "is_draft").Update(rel)
+		require.NoError(t, err)
+	}
+	update(&repo_model.Release{Title: "renamed"})
+	assert.Equal(t, []string{"renamed", "renamed"}, load())
+	update(&repo_model.Release{})
+	assert.Equal(t, []string{"v1.1", "v1.1"}, load())
+	update(&repo_model.Release{Title: "secret", IsDraft: true})
+	assert.Equal(t, []string{"stored", "stored"}, load())
 }

@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
@@ -55,7 +57,7 @@ func TestToNotificationThreadOmitsSubjectWhenAccessRevoked(t *testing.T) {
 		RepoID:      repo.ID,
 		Status:      activities_model.NotificationStatusUnread,
 		Source:      activities_model.NotificationSourceIssue,
-		IssueID:     issue.ID,
+		SubjectID:   issue.ID,
 		UpdatedUnix: timeutil.TimeStampNow(),
 		Issue:       issue,
 		Repository:  repo,
@@ -117,7 +119,7 @@ func TestToNotificationThread(t *testing.T) {
 				RepoID:     repo.ID,
 				Status:     activities_model.NotificationStatusUnread,
 				Source:     activities_model.NotificationSourcePullRequest,
-				IssueID:    issue.ID,
+				SubjectID:  issue.ID,
 				Issue:      issue,
 				Repository: repo,
 			}
@@ -128,6 +130,26 @@ func TestToNotificationThread(t *testing.T) {
 			assert.Equal(t, test.state, thread.Subject.State)
 		})
 	}
+}
+
+func TestToNotificationThreadUnitAccess(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	n := &activities_model.Notification{
+		UserID: user.ID, RepoID: repo.ID, Source: activities_model.NotificationSourceRelease,
+		SubjectID: unittest.NonexistentID, Title: "stored", Repository: repo, User: user,
+	}
+	thread := ToNotificationThread(t.Context(), n)
+	require.NotNil(t, thread.Subject)
+	assert.Equal(t, api.NotifySubjectRelease, thread.Subject.Type)
+	assert.Equal(t, "stored", thread.Subject.Title)
+
+	require.NoError(t, db.DeleteBeans(t.Context(), &repo_model.RepoUnit{RepoID: repo.ID, Type: unit.TypeReleases}))
+	repo.Units = nil
+	thread = ToNotificationThread(t.Context(), n)
+	assert.NotNil(t, thread.Repository)
+	assert.Nil(t, thread.Subject)
 }
 
 func newRepoNotification(t *testing.T, repoID, userID int64) *activities_model.Notification {

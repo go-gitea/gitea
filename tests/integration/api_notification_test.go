@@ -6,7 +6,9 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"testing"
+	"time"
 
 	activities_model "gitea.dev/models/activities"
 	auth_model "gitea.dev/models/auth"
@@ -17,6 +19,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPINotification(t *testing.T) {
@@ -226,4 +229,48 @@ func TestAPINotificationPUT(t *testing.T) {
 	assert.EqualValues(t, 2, apiNL[0].ID)
 	assert.True(t, apiNL[0].Unread)
 	assert.False(t, apiNL[0].Pinned)
+}
+
+func TestAPINotificationCommitAndRelease(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		ownerToken := getUserToken(t, owner.Name, auth_model.AccessTokenScopeWriteRepository)
+		session := loginUser(t, "user4") // watches repo1
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadNotification)
+
+		listUnread := func(subjectType string) (threads []*api.NotificationThread) {
+			req := NewRequest(t, "GET", "/api/v1/notifications?subject-type="+subjectType).AddTokenAuth(token)
+			return DecodeJSON(t, MakeRequest(t, req, http.StatusOK), threads)
+		}
+
+		t.Run("Commit", func(t *testing.T) {
+			req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/contents/mention.txt", &api.CreateFileOptions{
+				FileOptions: api.FileOptions{Message: "ping @user4\n\nbody"},
+			}).AddTokenAuth(ownerToken)
+			MakeRequest(t, req, http.StatusCreated)
+
+			require.Eventually(t, func() bool { return len(listUnread("commit")) == 1 }, 10*time.Second, 50*time.Millisecond)
+			subject := listUnread("commit")[0].Subject
+			assert.Equal(t, api.NotifySubjectCommit, subject.Type)
+			assert.Equal(t, "ping @user4", subject.Title)
+			assert.Contains(t, session.MakeRequest(t, NewRequest(t, "GET", "/notifications"), http.StatusOK).Body.String(), "ping @user4")
+			session.MakeRequest(t, NewRequest(t, "GET", subject.HTMLURL), http.StatusOK)
+			assert.Empty(t, listUnread("commit"))
+		})
+
+		t.Run("Release", func(t *testing.T) {
+			release := createNewReleaseUsingAPI(t, ownerToken, owner, repo, "v0.0.2", "", "first title", "")
+			require.Eventually(t, func() bool { return len(listUnread("release")) == 1 }, 10*time.Second, 50*time.Millisecond)
+			subject := listUnread("release")[0].Subject
+			assert.Equal(t, api.NotifySubjectRelease, subject.Type)
+			assert.Equal(t, "first title", subject.Title)
+			session.MakeRequest(t, NewRequest(t, "GET", subject.HTMLURL), http.StatusOK)
+			assert.Empty(t, listUnread("release"))
+
+			req := NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/repos/user2/repo1/releases/%d", release.ID)).AddTokenAuth(ownerToken)
+			MakeRequest(t, req, http.StatusNoContent)
+			unittest.AssertNotExistsBean(t, &activities_model.Notification{Source: activities_model.NotificationSourceRelease, SubjectID: release.ID})
+		})
+	})
 }

@@ -29,6 +29,7 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/web/feed"
 	"gitea.dev/services/context"
+	"gitea.dev/services/notifications"
 	repo_service "gitea.dev/services/repository"
 )
 
@@ -438,6 +439,13 @@ func Home(ctx *context.Context) {
 	context.CheckRepoScopedToken(ctx, auth_model.Read)
 	if ctx.Written() {
 		return
+	}
+
+	if ctx.IsSigned { // must be before checkHomeCodeViewable, it redirects users who can not read the code
+		if err := notifications.SetRepoReadBy(ctx, ctx.Doer.ID, ctx.Repo.Repository.ID); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
 	}
 
 	// Check whether the repo is viewable: not in migration, and the code unit should be enabled

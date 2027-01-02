@@ -31,6 +31,7 @@ import (
 	"gitea.dev/services/context"
 	git_service "gitea.dev/services/git"
 	"gitea.dev/services/gitdiff"
+	"gitea.dev/services/notifications"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/services/repository/gitgraph"
 )
@@ -311,6 +312,13 @@ func Diff(ctx *context.Context) {
 	}
 
 	fileOnly := ctx.FormBool("file-only")
+	if ctx.IsSigned && !fileOnly {
+		if err := notifications.SetCommitReadBy(ctx, ctx.Doer.ID, ctx.Repo.Repository.ID, commitID); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
+
 	maxLines, maxFiles := setting.Git.MaxGitDiffLines, setting.Git.MaxGitDiffFiles
 	files := ctx.FormStrings("files")
 	if fileOnly && (len(files) == 2 || len(files) == 1) {

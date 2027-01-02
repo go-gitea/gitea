@@ -15,13 +15,29 @@ import (
 
 func SetIssueReadBy(ctx context.Context, issueID, userID int64) error {
 	changed, err := activities_model.SetIssueReadBy(ctx, issueID, userID)
-	if err != nil {
-		return err
-	}
+	return pushCountIfChanged(ctx, userID, changed, err)
+}
+
+func SetRepoReadBy(ctx context.Context, userID, repoID int64) error {
+	changed, err := activities_model.SetRepoReadBy(ctx, userID, repoID)
+	return pushCountIfChanged(ctx, userID, changed, err)
+}
+
+func SetCommitReadBy(ctx context.Context, userID, repoID int64, commitID string) error {
+	changed, err := activities_model.SetCommitReadBy(ctx, userID, repoID, commitID)
+	return pushCountIfChanged(ctx, userID, changed, err)
+}
+
+func SetReleaseReadBy(ctx context.Context, userID, repoID, releaseID int64) error {
+	changed, err := activities_model.SetReleaseReadBy(ctx, userID, repoID, releaseID)
+	return pushCountIfChanged(ctx, userID, changed, err)
+}
+
+func pushCountIfChanged(ctx context.Context, userID int64, changed bool, err error) error {
 	if changed {
 		notify_service.NotificationCountChange(ctx, userID)
 	}
-	return nil
+	return err
 }
 
 func SetNotificationStatus(ctx context.Context, notificationID int64, user *user_model.User, status activities_model.NotificationStatus) (*activities_model.Notification, error) {

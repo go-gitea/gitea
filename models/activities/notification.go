@@ -5,17 +5,20 @@ package activities
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
-	"gitea.dev/models/organization"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
 	"xorm.io/xorm/schemas"
@@ -46,6 +49,8 @@ const (
 	NotificationSourceCommit
 	// NotificationSourceRepository is a notification for a repository
 	NotificationSourceRepository
+	// NotificationSourceRelease is a notification for a release
+	NotificationSourceRelease
 )
 
 // Notification represents a notification
@@ -57,8 +62,13 @@ type Notification struct {
 	Status NotificationStatus `xorm:"SMALLINT NOT NULL"`
 	Source NotificationSource `xorm:"SMALLINT NOT NULL"`
 
-	IssueID   int64 `xorm:"NOT NULL"`
-	CommitID  string
+	// SubjectID is an issue or release ID, SubjectRef is a commit SHA. A repository notification has neither.
+	SubjectID  int64  `xorm:"NOT NULL DEFAULT 0"`
+	SubjectRef string `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`
+
+	// Title is shown when the subject can not be loaded anymore
+	Title string `xorm:"VARCHAR(255) NOT NULL DEFAULT ''"`
+
 	CommentID int64
 
 	UpdatedBy int64 `xorm:"NOT NULL"`
@@ -67,19 +77,35 @@ type Notification struct {
 	Repository *repo_model.Repository `xorm:"-"`
 	Comment    *issues_model.Comment  `xorm:"-"`
 	User       *user_model.User       `xorm:"-"`
+	Release    *repo_model.Release    `xorm:"-"`
 
 	CreatedUnix timeutil.TimeStamp `xorm:"created NOT NULL"`
 	UpdatedUnix timeutil.TimeStamp `xorm:"updated NOT NULL"`
 }
 
+// IssueID returns the issue this notification is about, or 0 for other sources.
+func (n *Notification) IssueID() int64 {
+	if n.Source == NotificationSourceIssue || n.Source == NotificationSourcePullRequest {
+		return n.SubjectID
+	}
+	return 0
+}
+
+// releaseID returns the release this notification is about, or 0 for other sources.
+func (n *Notification) releaseID() int64 {
+	if n.Source == NotificationSourceRelease {
+		return n.SubjectID
+	}
+	return 0
+}
+
 // TableIndices implements xorm's TableIndices interface
 func (n *Notification) TableIndices() []*schemas.Index {
-	indices := make([]*schemas.Index, 0, 8)
+	indices := make([]*schemas.Index, 0, 7)
 	usuuIndex := schemas.NewIndex("u_s_uu", schemas.IndexType)
 	usuuIndex.AddColumn("user_id", "status", "updated_unix")
 	indices = append(indices, usuuIndex)
 
-	// Add the individual indices that were previously defined in struct tags
 	userIDIndex := schemas.NewIndex("idx_notification_user_id", schemas.IndexType)
 	userIDIndex.AddColumn("user_id")
 	indices = append(indices, userIDIndex)
@@ -92,21 +118,18 @@ func (n *Notification) TableIndices() []*schemas.Index {
 	statusIndex.AddColumn("status")
 	indices = append(indices, statusIndex)
 
-	sourceIndex := schemas.NewIndex("idx_notification_source", schemas.IndexType)
-	sourceIndex.AddColumn("source")
-	indices = append(indices, sourceIndex)
-
-	issueIDIndex := schemas.NewIndex("idx_notification_issue_id", schemas.IndexType)
-	issueIDIndex.AddColumn("issue_id")
-	indices = append(indices, issueIDIndex)
-
-	commitIDIndex := schemas.NewIndex("idx_notification_commit_id", schemas.IndexType)
-	commitIDIndex.AddColumn("commit_id")
-	indices = append(indices, commitIDIndex)
-
 	updatedByIndex := schemas.NewIndex("idx_notification_updated_by", schemas.IndexType)
 	updatedByIndex.AddColumn("updated_by")
 	indices = append(indices, updatedByIndex)
+
+	// the unique index below leads with user_id, so subject-only lookups and deletions need their own
+	subjectIndex := schemas.NewIndex("idx_notification_subject", schemas.IndexType)
+	subjectIndex.AddColumn("source", "subject_id")
+	indices = append(indices, subjectIndex)
+
+	uniqueNotificationKey := schemas.NewIndex("unique_notification_subject", schemas.UniqueType)
+	uniqueNotificationKey.AddColumn("user_id", "repo_id", "source", "subject_id", "subject_ref")
+	indices = append(indices, uniqueNotificationKey)
 
 	return indices
 }
@@ -115,104 +138,66 @@ func init() {
 	db.RegisterModel(new(Notification))
 }
 
-// CreateRepoTransferNotification creates a notification for the user a repository was transferred to
-func CreateRepoTransferNotification(ctx context.Context, doer, newOwner *user_model.User, repo *repo_model.Repository) error {
-	return db.WithTx(ctx, func(ctx context.Context) error {
-		var notify []*Notification
-
-		if newOwner.IsOrganization() {
-			users, err := organization.GetUsersWhoCanCreateOrgRepo(ctx, newOwner.ID)
-			if err != nil || len(users) == 0 {
-				return err
-			}
-			for userID := range users {
-				notify = append(notify, &Notification{
-					UserID:    userID,
-					RepoID:    repo.ID,
-					Status:    NotificationStatusUnread,
-					UpdatedBy: doer.ID,
-					Source:    NotificationSourceRepository,
-				})
-			}
-		} else {
-			notify = []*Notification{{
-				UserID:    newOwner.ID,
-				RepoID:    repo.ID,
-				Status:    NotificationStatusUnread,
-				UpdatedBy: doer.ID,
-				Source:    NotificationSourceRepository,
-			}}
-		}
-
-		return db.Insert(ctx, notify)
-	})
+// NotificationSourceForIssue returns the notification source matching the issue type
+func NotificationSourceForIssue(issue *issues_model.Issue) NotificationSource {
+	return util.Iif(issue.IsPull, NotificationSourcePullRequest, NotificationSourceIssue)
 }
 
-func createIssueNotification(ctx context.Context, userID int64, issue *issues_model.Issue, commentID, updatedByID int64) error {
-	notification := &Notification{
-		UserID:    userID,
-		RepoID:    issue.RepoID,
-		Status:    NotificationStatusUnread,
-		IssueID:   issue.ID,
-		CommentID: commentID,
-		UpdatedBy: updatedByID,
-	}
-
-	if issue.IsPull {
-		notification.Source = NotificationSourcePullRequest
-	} else {
-		notification.Source = NotificationSourceIssue
-	}
-
-	return db.Insert(ctx, notification)
-}
-
-func updateIssueNotification(ctx context.Context, userID, issueID, commentID, updatedByID int64) error {
-	notification, err := GetIssueNotification(ctx, userID, issueID)
+// CreateOrReopenNotification notifies a user about a subject, and reports whether the user's unread count changed.
+// A known commit stays as it is, because merging pushes the same commit again.
+func CreateOrReopenNotification(ctx context.Context, n *Notification) (bool, error) {
+	subject := builder.Eq{"user_id": n.UserID, "repo_id": n.RepoID, "source": n.Source, "subject_id": n.SubjectID, "subject_ref": n.SubjectRef}
+	existing, has, err := db.Get[Notification](ctx, subject)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if !has {
+		n.Status = NotificationStatusUnread
+		insertErr := db.Insert(ctx, n)
+		if insertErr == nil {
+			return true, nil
+		}
+		// another queue worker may have inserted the same notification
+		if existing, has, err = db.Get[Notification](ctx, subject); err != nil || !has {
+			return false, insertErr
+		}
+	}
+	if existing.Source == NotificationSourceCommit {
+		return false, nil
 	}
 
-	// NOTICE: Only update comment id when the before notification on this issue is read, otherwise you may miss some old comments.
 	// Always update so that updated_unix moves the notification to the top of the list
 	// Actually, it's unclear what UpdatedBy is used for, or maybe not used at all, or maybe it should just be dropped.
-	notification.UpdatedBy = updatedByID
-	cols := []string{"updated_by"}
-	if notification.Status == NotificationStatusRead {
-		notification.Status = NotificationStatusUnread
-		notification.CommentID = commentID
+	cols := []string{"updated_by", "title"}
+	reopen := existing.Status == NotificationStatusRead
+	if reopen {
+		// NOTICE: Only update comment id when the before notification on this issue is read, otherwise you may miss some old comments.
 		cols = append(cols, "status", "comment_id")
 	}
-
-	_, err = db.GetEngine(ctx).ID(notification.ID).Cols(cols...).Update(notification)
-	return err
+	_, err = db.GetEngine(ctx).ID(existing.ID).Cols(cols...).
+		Update(&Notification{UpdatedBy: n.UpdatedBy, Title: n.Title, CommentID: n.CommentID, Status: NotificationStatusUnread})
+	return reopen && err == nil, err
 }
 
-// GetIssueNotification return the notification about an issue
-func GetIssueNotification(ctx context.Context, userID, issueID int64) (*Notification, error) {
-	notification := new(Notification)
-	_, err := db.GetEngine(ctx).
-		Where("user_id = ?", userID).
-		And("issue_id = ?", issueID).
-		Get(notification)
-	return notification, err
-}
-
-// LoadAttributes load Repo Issue User and Comment if not loaded
-func (n *Notification) LoadAttributes(ctx context.Context) (err error) {
-	if err = n.loadRepo(ctx); err != nil {
+// LoadAttributes loads the repo, subject, user and comment of a notification.
+// A missing subject or comment is not an error, the stored title is shown then.
+func (n *Notification) LoadAttributes(ctx context.Context) error {
+	if err := n.loadRepo(ctx); err != nil {
 		return err
 	}
-	if err = n.loadIssue(ctx); err != nil {
+	if err := n.loadIssue(ctx); err != nil && !errors.Is(err, util.ErrNotExist) {
 		return err
 	}
-	if err = n.loadUser(ctx); err != nil {
+	if err := n.loadRelease(ctx); err != nil && !errors.Is(err, util.ErrNotExist) {
 		return err
 	}
-	if err = n.loadComment(ctx); err != nil {
+	if err := n.loadUser(ctx); err != nil {
 		return err
 	}
-	return err
+	if err := n.loadComment(ctx); err != nil && !errors.Is(err, util.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (n *Notification) loadRepo(ctx context.Context) (err error) {
@@ -226,10 +211,10 @@ func (n *Notification) loadRepo(ctx context.Context) (err error) {
 }
 
 func (n *Notification) loadIssue(ctx context.Context) (err error) {
-	if n.Issue == nil && n.IssueID != 0 {
-		n.Issue, err = issues_model.GetIssueByID(ctx, n.IssueID)
+	if n.Issue == nil && n.IssueID() != 0 {
+		n.Issue, err = issues_model.GetIssueByID(ctx, n.IssueID())
 		if err != nil {
-			return fmt.Errorf("getIssueByID [%d]: %w", n.IssueID, err)
+			return fmt.Errorf("getIssueByID [%d]: %w", n.IssueID(), err)
 		}
 		return n.Issue.LoadAttributes(ctx)
 	}
@@ -243,13 +228,33 @@ func (n *Notification) loadComment(ctx context.Context) (err error) {
 			if issues_model.IsErrCommentNotExist(err) {
 				return issues_model.ErrCommentNotExist{
 					ID:      n.CommentID,
-					IssueID: n.IssueID,
+					IssueID: n.IssueID(),
 				}
 			}
 			return err
 		}
 	}
 	return nil
+}
+
+func (n *Notification) loadRelease(ctx context.Context) error {
+	if n.Release != nil || n.releaseID() == 0 {
+		return nil
+	}
+	release, err := repo_model.GetReleaseByID(ctx, n.releaseID())
+	if err != nil {
+		return fmt.Errorf("GetReleaseByID [%d]: %w", n.releaseID(), err)
+	}
+	n.setRelease(release)
+	return nil
+}
+
+func (n *Notification) setRelease(release *repo_model.Release) {
+	if release.IsDraft { // only writers may see drafts, and a published release can become one again
+		return
+	}
+	n.Release = release
+	n.Release.Repo = n.Repository
 }
 
 func (n *Notification) loadUser(ctx context.Context) (err error) {
@@ -272,51 +277,77 @@ func (n *Notification) GetIssue(ctx context.Context) (*issues_model.Issue, error
 	return n.Issue, n.loadIssue(ctx)
 }
 
-// HTMLURL formats a URL-string to the notification
+// HTMLURL formats a URL-string to the notification, or to its repository if the subject is gone
 func (n *Notification) HTMLURL(ctx context.Context) string {
-	switch n.Source {
-	case NotificationSourceIssue, NotificationSourcePullRequest:
-		if n.Comment != nil {
-			return n.Comment.HTMLURL(ctx)
-		}
-		return n.Issue.HTMLURL(ctx)
-	case NotificationSourceCommit:
-		return n.Repository.HTMLURL(ctx) + "/commit/" + url.PathEscape(n.CommitID)
-	case NotificationSourceRepository:
-		return n.Repository.HTMLURL(ctx)
-	}
-	return ""
+	return httplib.MakeAbsoluteURL(ctx, n.Link(ctx))
 }
 
-// Link formats a relative URL-string to the notification
+// Link formats a relative URL-string to the notification, or to its repository if the subject is gone
 func (n *Notification) Link(ctx context.Context) string {
 	switch n.Source {
 	case NotificationSourceIssue, NotificationSourcePullRequest:
-		if n.Comment != nil {
+		if n.Issue != nil && n.Comment != nil {
 			return n.Comment.Link(ctx)
+		} else if n.Issue != nil {
+			return n.Issue.Link()
 		}
-		return n.Issue.Link()
 	case NotificationSourceCommit:
-		return n.Repository.Link() + "/commit/" + url.PathEscape(n.CommitID)
-	case NotificationSourceRepository:
-		return n.Repository.Link()
+		return n.Repository.CommitLink(n.SubjectRef)
+	case NotificationSourceRelease:
+		if n.Release != nil {
+			return n.Release.Link()
+		}
 	}
-	return ""
+	return n.Repository.Link()
+}
+
+// IconName returns the icon for a notification whose live issue is not available
+func (n *Notification) IconName() string {
+	switch n.Source {
+	case NotificationSourceIssue:
+		return "octicon-issue-opened"
+	case NotificationSourcePullRequest:
+		return "octicon-git-pull-request"
+	case NotificationSourceCommit:
+		return "octicon-git-commit"
+	case NotificationSourceRelease:
+		return "octicon-tag"
+	default:
+		return "octicon-repo"
+	}
+}
+
+// DisplayTitle returns the current title of the subject, or the stored one if the subject is gone
+func (n *Notification) DisplayTitle() string {
+	switch {
+	case n.Issue != nil:
+		return n.Issue.Title
+	case n.Release != nil:
+		return util.IfZero(n.Release.Title, n.Release.TagName)
+	case n.Title != "" || n.SubjectRef != "":
+		return util.IfZero(n.Title, n.SubjectRef)
+	default:
+		return n.Repository.FullName()
+	}
+}
+
+// CanBeReadWith returns whether the permission of the notified user still allows to read the subject
+func (n *Notification) CanBeReadWith(perm access_model.Permission) bool {
+	switch n.Source {
+	case NotificationSourceIssue, NotificationSourcePullRequest:
+		return perm.CanReadIssuesOrPulls(n.Source == NotificationSourcePullRequest)
+	case NotificationSourceCommit:
+		return perm.CanRead(unit.TypeCode)
+	case NotificationSourceRelease:
+		return perm.CanRead(unit.TypeReleases)
+	default:
+		return perm.HasAnyUnitAccessOrPublicAccess()
+	}
 }
 
 // APIURL formats a URL-string to the notification
 func (n *Notification) APIURL() string {
 	return setting.AppURL + "api/v1/notifications/threads/" + strconv.FormatInt(n.ID, 10)
-}
-
-func notificationExists(notifications []*Notification, issueID, userID int64) bool {
-	for _, notification := range notifications {
-		if notification.IssueID == issueID && notification.UserID == userID {
-			return true
-		}
-	}
-
-	return false
 }
 
 // UserIDCount is a simple coalition of UserID and Count
@@ -332,37 +363,34 @@ func SetIssueReadBy(ctx context.Context, issueID, userID int64) (bool, error) {
 		return false, err
 	}
 
-	return setIssueNotificationStatusReadIfUnread(ctx, userID, issueID)
-}
-
-func setIssueNotificationStatusReadIfUnread(ctx context.Context, userID, issueID int64) (bool, error) {
-	notification, err := GetIssueNotification(ctx, userID, issueID)
-	// ignore if not exists
-	if err != nil {
-		return false, nil
-	}
-
-	if notification.Status != NotificationStatusUnread {
-		return false, nil
-	}
-
-	notification.Status = NotificationStatusRead
-
-	if _, err := db.GetEngine(ctx).ID(notification.ID).Cols("status").Update(notification); err != nil {
-		return false, err
-	}
-	return true, nil
+	return markNotificationRead(ctx, userID, builder.In("source", NotificationSourceIssue, NotificationSourcePullRequest).And(builder.Eq{"subject_id": issueID}))
 }
 
 // SetRepoReadBy sets repo to be visited by given user.
-func SetRepoReadBy(ctx context.Context, userID, repoID int64) error {
-	_, err := db.GetEngine(ctx).Where(builder.Eq{
-		"user_id": userID,
-		"status":  NotificationStatusUnread,
-		"source":  NotificationSourceRepository,
-		"repo_id": repoID,
-	}).Cols("status").Update(&Notification{Status: NotificationStatusRead})
-	return err
+func SetRepoReadBy(ctx context.Context, userID, repoID int64) (bool, error) {
+	return markNotificationRead(ctx, userID, builder.Eq{"repo_id": repoID, "source": NotificationSourceRepository})
+}
+
+// SetReleaseReadBy sets release to be read by given user.
+func SetReleaseReadBy(ctx context.Context, userID, repoID, releaseID int64) (bool, error) {
+	return markNotificationRead(ctx, userID, builder.Eq{"repo_id": repoID, "source": NotificationSourceRelease, "subject_id": releaseID})
+}
+
+// SetCommitReadBy sets commit to be read by given user.
+func SetCommitReadBy(ctx context.Context, userID, repoID int64, commitID string) (bool, error) {
+	return markNotificationRead(ctx, userID, builder.Eq{"repo_id": repoID, "source": NotificationSourceCommit, "subject_ref": commitID})
+}
+
+// markNotificationRead reports whether an unread notification was changed
+func markNotificationRead(ctx context.Context, userID int64, subject builder.Cond) (bool, error) {
+	cond := builder.Eq{"user_id": userID, "status": NotificationStatusUnread}.And(subject)
+	// it is called by page views, so avoid the write lock if there is nothing to change
+	if has, err := db.Exist[Notification](ctx, cond); err != nil || !has {
+		return false, err
+	}
+	count, err := db.GetEngine(ctx).Where(cond).Cols("status").
+		Update(&Notification{Status: NotificationStatusRead})
+	return count > 0, err
 }
 
 // SetNotificationStatus change the notification status

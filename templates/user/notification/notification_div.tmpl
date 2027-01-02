@@ -33,7 +33,7 @@
 						{{if $one.Issue}}
 							{{template "shared/issueicon" (dict "Issue" $one.Issue)}}
 						{{else}}
-							{{svg "octicon-repo" 16 "tw-text-text-light"}}
+							{{svg $one.IconName 16 "tw-text-text-light"}}
 						{{end}}
 					</div>
 					<a class="notifications-link silenced tw-flex-1" href="{{$one.Link ctx}}">
@@ -44,11 +44,7 @@
 							{{end}}
 						</div>
 						<div class="tw-text-16 tw-py-0.5">
-							{{if $one.Issue}}
-								{{$one.Issue.Title | ctx.RenderUtils.RenderIssueSimpleTitle}}
-							{{else}}
-								{{$one.Repository.FullName}}
-							{{end}}
+							{{$one.DisplayTitle | ctx.RenderUtils.RenderIssueSimpleTitle}}
 						</div>
 					</a>
 					<div class="notifications-updated flex-text-inline">

@@ -96,31 +96,17 @@ func prepareUserNotificationsData(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+
 	notifications, _, err = filterNotificationsByRepoAccess(ctx, ctx.Doer, notifications)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	failures, err = notifications.LoadIssues(ctx)
-	if err != nil {
+	if err := notifications.LoadSubjects(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	if err = notifications.LoadIssuePullRequests(ctx); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	notifications = notifications.Without(failures)
-
-	failures, err = notifications.LoadComments(ctx)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	notifications = notifications.Without(failures)
 
 	var unreadNotificationIDs []int64
 	for _, n := range notifications {
@@ -151,7 +137,7 @@ func filterNotificationsByRepoAccess(ctx stdCtx.Context, doer *user_model.User, 
 		if err != nil {
 			return nil, nil, err
 		}
-		if !perm.HasAnyUnitAccessOrPublicAccess() {
+		if !notification.CanBeReadWith(perm) {
 			failures = append(failures, i)
 		}
 	}
