@@ -365,6 +365,42 @@ func TestDeleteReleaseByIDAuditEvents(t *testing.T) {
 	unittest.AssertCount(t, &audit_model.Event{Action: audit_model.RepositoryTagRemove}, 1)
 }
 
+func TestDeleteReleaseByIDDraft(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	assert.NoError(t, err)
+	defer gitRepo.Close()
+
+	draft := &repo_model.Release{
+		RepoID: repo.ID, Repo: repo, PublisherID: user.ID, Publisher: user,
+		TagName: "v9.8-draft", Target: "master", Title: "draft title", Note: "draft note", IsDraft: true,
+	}
+	assert.NoError(t, CreateRelease(t.Context(), gitRepo, draft, nil, "", ""))
+	assert.NoError(t, DeleteReleaseByID(t.Context(), repo, draft, user, false))
+	unittest.AssertNotExistsBean(t, &repo_model.Release{RepoID: repo.ID, TagName: draft.TagName})
+
+	assert.NoError(t, CreateNewTag(t.Context(), user, repo, "master", draft.TagName, "tag title\n\ntag note"))
+	draft = unittest.AssertExistsAndLoadBean(t, &repo_model.Release{RepoID: repo.ID, TagName: draft.TagName})
+	newerTag := &repo_model.Release{RepoID: repo.ID, TagName: "v9.9-pushed-meanwhile", Sha1: draft.Sha1, IsTag: true}
+	assert.NoError(t, db.Insert(t.Context(), newerTag))
+
+	createdUnix := draft.CreatedUnix
+	draft.IsTag, draft.IsDraft, draft.Title, draft.Note = false, true, "draft title", "draft note"
+	assert.NoError(t, UpdateRelease(t.Context(), user, gitRepo, draft, nil, nil, nil, ""))
+	assert.NoError(t, DeleteReleaseByID(t.Context(), repo, draft, user, false))
+
+	tag := unittest.AssertExistsAndLoadBean(t, &repo_model.Release{RepoID: repo.ID, TagName: draft.TagName})
+	assert.True(t, tag.IsTag)
+	assert.False(t, tag.IsDraft)
+	assert.Equal(t, createdUnix, tag.CreatedUnix)
+	assert.NotZero(t, tag.PublishedUnix)
+	assert.Equal(t, "tag title", tag.Title)
+	assert.Equal(t, "tag note", strings.TrimSpace(tag.Note))
+	unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: newerTag.ID})
+}
+
 func TestCreateReleaseReaction(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 

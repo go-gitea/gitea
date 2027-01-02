@@ -447,6 +447,51 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 	return nil
 }
 
+func replaceDraftByTag(ctx context.Context, repo *repo_model.Repository, draft *repo_model.Release) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		if _, err := db.DeleteByID[repo_model.Release](ctx, draft.ID); err != nil {
+			return err
+		}
+		if !git.IsTagExist(ctx, repo, draft.TagName) {
+			return nil
+		}
+
+		gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
+		if err != nil {
+			return err
+		}
+		defer gitRepo.Close()
+
+		tag, err := gitRepo.GetTag(ctx, draft.TagName)
+		if err != nil {
+			return fmt.Errorf("GetTag: %w", err)
+		}
+		commit, err := gitRepo.GetTagCommit(ctx, draft.TagName)
+		if err != nil {
+			return fmt.Errorf("GetTagCommit: %w", err)
+		}
+
+		title, note := git.SplitCommitTitleBody(tag.MessageUTF8(), 255)
+		createdUnix := timeutil.TimeStamp(commit.Committer.When.Unix())
+		publishedUnix := createdUnix
+		if tag.Tagger != nil {
+			publishedUnix = timeutil.TimeStamp(tag.Tagger.When.Unix())
+		}
+		return db.Insert(ctx, &repo_model.Release{
+			RepoID:        repo.ID,
+			PublisherID:   draft.PublisherID,
+			TagName:       draft.TagName,
+			Title:         title,
+			Note:          note,
+			Sha1:          commit.ID.String(),
+			NumCommits:    -1,
+			IsTag:         true,
+			CreatedUnix:   createdUnix,
+			PublishedUnix: publishedUnix,
+		})
+	})
+}
+
 // DeleteReleaseByID deletes a release and corresponding Git tag by given ID.
 func DeleteReleaseByID(ctx context.Context, repo *repo_model.Repository, rel *repo_model.Release, doer *user_model.User, delTag bool) error {
 	isRelease := !rel.IsTag
@@ -483,6 +528,10 @@ func DeleteReleaseByID(ctx context.Context, repo *repo_model.Repository, rel *re
 		notify_service.DeleteRef(ctx, doer, repo, refName)
 
 		if _, err := db.DeleteByID[repo_model.Release](ctx, rel.ID); err != nil {
+			return fmt.Errorf("DeleteReleaseByID: %w", err)
+		}
+	} else if rel.IsDraft {
+		if err := replaceDraftByTag(ctx, repo, rel); err != nil {
 			return fmt.Errorf("DeleteReleaseByID: %w", err)
 		}
 	} else {
