@@ -558,4 +558,20 @@ func TestPackageNpm(t *testing.T) {
 			assert.Empty(t, pvs)
 		})
 	})
+
+	t.Run("UploadTag", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		upload := func(status int, tag string) {
+			body := strings.Replace(buildUpload("4.0.0", repoURL), `"`+packageTag+`"`, `"`+tag+`"`, 1)
+			MakeRequest(t, NewRequestWithBody(t, "PUT", root, strings.NewReader(body)).AddTokenAuth(token), status)
+		}
+
+		upload(http.StatusBadRequest, "v4")
+		MakeRequest(t, NewRequest(t, "GET", root+"/4.0.0").AddTokenAuth(token), http.StatusNotFound)
+
+		upload(http.StatusCreated, "v4-lts")
+		resp := MakeRequest(t, NewRequest(t, "GET", root+"/v4-lts").AddTokenAuth(token), http.StatusOK)
+		assert.Equal(t, "4.0.0", DecodeJSON(t, resp, &npm.PackageMetadataVersion{}).Version)
+	})
 }
