@@ -22,9 +22,8 @@ func (runners RunnerList) GetUserIDs() []int64 {
 }
 
 func (runners RunnerList) LoadOwners(ctx context.Context) error {
-	userIDs := runners.GetUserIDs()
-	users := make(map[int64]*user_model.User, len(userIDs))
-	if err := db.GetEngine(ctx).In("id", userIDs).Find(&users); err != nil {
+	users, err := user_model.GetUsersMapByIDs(ctx, runners.GetUserIDs())
+	if err != nil {
 		return err
 	}
 	for _, runner := range runners {
