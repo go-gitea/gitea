@@ -36,7 +36,17 @@ var stripExitStatus = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`exit status \d+ - `)
 })
 
+// ErrPushMirrorRepoBeingMigrated is returned when a push mirror is added to a repository whose migration has not finished yet.
+// The git data of such a repository is (re)written by the migration, so a remote added in the meantime would be lost.
+var ErrPushMirrorRepoBeingMigrated = util.ErrorWrapTranslatable(
+	util.ErrorWrap(util.ErrUnprocessableContent, "push mirrors cannot be added while the repository is being migrated"),
+	"repo.settings.mirror_settings.push_mirror.being_migrated",
+)
+
 func CreatePushMirror(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, addr string, interval time.Duration, syncOnCommit bool) (*repo_model.PushMirror, error) {
+	if repo.IsBeingCreated() {
+		return nil, ErrPushMirrorRepoBeingMigrated
+	}
 	remoteAddress, err := util.SanitizeURL(addr)
 	if err != nil {
 		return nil, err
