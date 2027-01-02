@@ -221,3 +221,11 @@ func TestParseGiteaSiteURL(t *testing.T) {
 		assert.Equal(t, test.exp, su, "URL = %s", test.url)
 	}
 }
+
+func TestGetRequestSchemeCaseInsensitive(t *testing.T) {
+	assert.Equal(t, "https", getRequestScheme(&http.Request{Header: http.Header{"X-Forwarded-Proto": {"HTTPS"}}}))
+	assert.Equal(t, "http", getRequestScheme(&http.Request{Header: http.Header{"X-Forwarded-Proto": {" HTTP "}}}))
+	assert.Equal(t, "https", getRequestScheme(&http.Request{Header: http.Header{"Front-End-Https": {"On"}}}))
+	assert.Equal(t, "https", getRequestScheme(&http.Request{Header: http.Header{"X-Forwarded-Ssl": {"ON"}}}))
+	assert.Equal(t, "", getRequestScheme(&http.Request{Header: http.Header{"X-Forwarded-Proto": {"http://evil"}}}))
+}
