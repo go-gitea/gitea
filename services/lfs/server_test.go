@@ -136,6 +136,7 @@ func TestAuthenticate(t *testing.T) {
 
 	t.Run("getAuthenticatedRepository answers a hidden repository like a missing one", func(t *testing.T) {
 		repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2, IsPrivate: true})
+		require.NoError(t, repo_model.NewRedirect(t.Context(), repo2.OwnerID, repo2.ID, "oldrepo2", repo2.Name))
 		request := func(doer *user_model.User, repoName string, accessMode perm_model.AccessMode) *httptest.ResponseRecorder {
 			ctx, resp := contexttest.MockContext(t, "/")
 			ctx.Doer, ctx.IsSigned = doer, doer != nil
@@ -144,11 +145,14 @@ func TestAuthenticate(t *testing.T) {
 			return resp
 		}
 		assertSameAnswer := func(doer *user_model.User, accessMode perm_model.AccessMode, status int) {
-			hidden, missing := request(doer, repo2.Name, accessMode), request(doer, "no-such-repo", accessMode)
-			assert.Equal(t, status, hidden.Code)
-			assert.Equal(t, missing.Code, hidden.Code)
-			assert.Equal(t, missing.Header(), hidden.Header())
-			assert.Equal(t, missing.Body.String(), hidden.Body.String())
+			missing := request(doer, "no-such-repo", accessMode)
+			for _, name := range []string{repo2.Name, "oldrepo2"} {
+				hidden := request(doer, name, accessMode)
+				assert.Equal(t, status, hidden.Code)
+				assert.Equal(t, missing.Code, hidden.Code)
+				assert.Equal(t, missing.Header(), hidden.Header())
+				assert.Equal(t, missing.Body.String(), hidden.Body.String())
+			}
 		}
 
 		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
@@ -164,6 +168,22 @@ func TestAuthenticate(t *testing.T) {
 
 		// a reader is told that write access is missing
 		assert.Equal(t, http.StatusForbidden, request(user4, repo1.Name, perm_model.AccessModeWrite).Code)
+	})
+
+	t.Run("getAuthenticatedRepository finds a renamed repository", func(t *testing.T) {
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		for _, rc := range []*requestContext{
+			{User: "user2", Repo: "oldrepo1"},
+			{User: "olduser2", Repo: "repo1"},
+			{User: "olduser2", Repo: "oldrepo1"},
+		} {
+			ctx, resp := contexttest.MockContext(t, "/")
+			ctx.Doer, ctx.IsSigned = user2, true
+			repo := getAuthenticatedRepository(ctx, rc, true, perm_model.AccessModeWrite, auth_model.Write)
+			if assert.NotNil(t, repo, "%s/%s: %d", rc.User, rc.Repo, resp.Code) {
+				assert.Equal(t, repo1.ID, repo.ID)
+			}
+		}
 	})
 }
 
