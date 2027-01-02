@@ -26805,6 +26805,16 @@
           },
           "x-go-name": "Labels"
         },
+        "last_active": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "LastActive"
+        },
+        "last_online": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "LastOnline"
+        },
         "name": {
           "type": "string",
           "x-go-name": "Name"
@@ -26815,9 +26825,17 @@
           "format": "int64",
           "x-go-name": "RunnerGroupID"
         },
+        "scope": {
+          "type": "string",
+          "x-go-name": "Scope"
+        },
         "status": {
           "type": "string",
           "x-go-name": "Status"
+        },
+        "version": {
+          "type": "string",
+          "x-go-name": "Version"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
