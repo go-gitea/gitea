@@ -393,4 +393,44 @@ func TestAdminBotUser(t *testing.T) {
 		assert.True(t, converted.IsTypeBot())
 		assert.Equal(t, user4.Passwd, converted.Passwd)
 	})
+
+	t.Run("Emails", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
+		defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
+		bot := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "bot-user"})
+		viewURL := fmt.Sprintf("/-/admin/users/%d", bot.ID)
+		emailsURL := viewURL + "/emails"
+
+		doc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", viewURL), http.StatusOK).Body)
+		assert.Equal(t, 1, doc.Find(fmt.Sprintf(`form[action="%s"]`, emailsURL)).Length())
+		assert.Equal(t, 0, doc.Find(`[data-url^="/-/admin/emails/delete"]`).Length())
+
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", emailsURL, map[string]string{
+			"email": "bot-alias@example.com",
+		}), http.StatusOK)
+
+		added := unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{UID: bot.ID, LowerEmail: "bot-alias@example.com"})
+		assert.True(t, added.IsActivated)
+		assert.False(t, added.IsPrimary)
+
+		resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", emailsURL, map[string]string{
+			"email": "bot-alias@example.com",
+		}), http.StatusBadRequest)
+		assert.Contains(t, resp.Body.String(), `"errorFields":["Email"]`)
+
+		doc = NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", viewURL), http.StatusOK).Body)
+		deleteURL := fmt.Sprintf("/-/admin/emails/delete?id=%d&uid=%d", added.ID, bot.ID)
+		assert.Equal(t, 1, doc.Find(fmt.Sprintf(`[data-url="%s"]`, deleteURL)).Length())
+
+		session.MakeRequest(t, NewRequest(t, "POST", deleteURL), http.StatusOK)
+		unittest.AssertNotExistsBean(t, &user_model.EmailAddress{ID: added.ID})
+
+		for _, action := range []audit_model.Action{audit_model.UserEmailAdd, audit_model.UserEmailRemove} {
+			events, _, err := audit_model.FindEvents(t.Context(), &audit_model.EventSearchOptions{Action: action, ScopeType: audit_model.ScopeUser, ScopeID: bot.ID})
+			require.NoError(t, err)
+			require.Len(t, events, 1, "audit events for %s", action)
+			assert.Equal(t, int64(1), events[0].ActorID)
+			assert.Equal(t, "bot-alias@example.com", audit_model.DecodeMetadata(events[0].Metadata)["email"])
+		}
+	})
 }

@@ -341,6 +341,40 @@ func ViewUser(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplUserView)
 }
 
+func AddUserEmail(ctx *context.Context) {
+	u, err := user_model.GetUserByID(ctx, ctx.PathParamInt64("userid"))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
+	form := context.GetFetchActionForm[*forms.AddEmailForm](ctx)
+	if ctx.Written() {
+		return
+	}
+
+	if err := user_service.AdminAddEmailAddress(ctx, u, form.Email); err != nil {
+		var errEmailInvalid user_model.ErrEmailInvalid
+		switch {
+		case user_model.IsErrEmailAlreadyUsed(err):
+			ctx.JSONErrorWithField(ctx.Tr("form.email_been_used"), "Email")
+		case errors.As(err, &errEmailInvalid):
+			ctx.JSONErrorWithField(ctx.Tr("form.email_invalid"), "Email")
+		case errors.Is(err, util.ErrInvalidArgument):
+			ctx.JSONError(err.Error())
+		default:
+			ctx.ServerErrorAuto(err)
+		}
+		return
+	}
+
+	if !user_model.IsEmailDomainAllowed(form.Email) {
+		ctx.Flash.Warning(ctx.Tr("form.email_domain_is_not_allowed", form.Email))
+	}
+	ctx.Flash.Success(ctx.Tr("settings.add_email_success"))
+	ctx.JSONRedirect("")
+}
+
 // getTargetBot loads the bot whose tokens and SSH keys an admin manages, other accounts manage their own
 func getTargetBot(ctx *context.Context) *user_model.User {
 	u, err := user_model.GetUserByID(ctx, ctx.PathParamInt64("userid"))
