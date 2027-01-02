@@ -167,7 +167,7 @@ func TestVerifyCommits(t *testing.T) {
 		}
 	}
 
-	repoWithoutPushedCommits, err := git.OpenRepository(t.Context(), gitrepo.CodeRepoByName("user30", "empty"))
+	repoWithoutPushedCommits, err := git.OpenRepository(t.Context(), gitrepo.CodeRepoByStoragePath(gitrepo.NewRepoStoragePath("user30", "empty")))
 	require.NoError(t, err)
 	defer repoWithoutPushedCommits.Close()
 	env := generateGitEnv(&private.HookOptions{GitObjectDirectory: filepath.Join(gitRepo.GitRepoLocation(), "objects")})

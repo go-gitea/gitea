@@ -77,7 +77,7 @@ func TestBlockUserRemovesRelations(t *testing.T) {
 	blockee := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
 	var repoIDs, issueIDs [2]int64
 	for index := range repoIDs {
-		repo := &repo_model.Repository{OwnerID: blocker.ID, LowerName: strconv.Itoa(index), IsPrivate: index == 0}
+		repo := &repo_model.Repository{OwnerID: blocker.ID, LowerName: strconv.Itoa(index), StoragePath: "user33/" + strconv.Itoa(index), IsPrivate: index == 0}
 		require.NoError(t, db.Insert(t.Context(), repo))
 		require.NoError(t, repo_model.StarRepo(t.Context(), blockee, repo, true))
 		require.NoError(t, repo_model.WatchRepoAuto(t.Context(), blockee, repo, true))

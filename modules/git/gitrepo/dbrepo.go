@@ -9,20 +9,26 @@ import (
 	"gitea.dev/modules/util"
 )
 
-func RepoCodeGitRepoRelativePath(ownerName, repoName string) string {
-	return util.PathJoinRelX(strings.ToLower(ownerName), strings.ToLower(repoName)+".git")
+// NewRepoStoragePath allocates the storage path (without the ".git" suffix) for a new repository.
+// The result is persisted as repository.storage_path, it must not be recalculated for an existing repository.
+func NewRepoStoragePath(ownerName, repoName string) string {
+	return util.PathJoinRelX(strings.ToLower(ownerName), strings.ToLower(repoName))
 }
 
-func RepoWikiGitRepoRelativePath(ownerName, repoName string) string {
-	return util.PathJoinRelX(strings.ToLower(ownerName), strings.ToLower(repoName)+".wiki.git")
+func CodeRepoLocation(storagePath string) string {
+	return storagePath + ".git"
 }
 
-// CodeRepoByName returns an unmanaged repository facade for the code repository of the given owner and repository name.
-// Usually it is used for migration fixes or repository creation/rename/transfer.
-func CodeRepoByName(ownerName, repoName string) RepositoryFacade {
-	return RepositoryUnmanaged(RepoCodeGitRepoRelativePath(ownerName, repoName))
+func WikiRepoLocation(storagePath string) string {
+	return storagePath + ".wiki.git"
 }
 
-func WikiRepoByName(ownerName, repoName string) RepositoryFacade {
-	return RepositoryUnmanaged(RepoWikiGitRepoRelativePath(ownerName, repoName))
+// CodeRepoByStoragePath returns an unmanaged repository facade for the code repository of the storage path.
+// Usually it is used for repository creation/rename/transfer, when the repository record is not available.
+func CodeRepoByStoragePath(storagePath string) RepositoryFacade {
+	return RepositoryUnmanaged(CodeRepoLocation(storagePath))
+}
+
+func WikiRepoByStoragePath(storagePath string) RepositoryFacade {
+	return RepositoryUnmanaged(WikiRepoLocation(storagePath))
 }

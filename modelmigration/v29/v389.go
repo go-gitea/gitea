@@ -9,7 +9,6 @@ import (
 
 	"gitea.dev/modelmigration/base"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/json"
 
 	"xorm.io/builder"
@@ -37,7 +36,7 @@ func SetLegacyWikiFileTitleFormat(ctx context.Context, x base.EngineMigration) e
 				return err
 			}
 
-			wiki := gitrepo.WikiRepoByName(repo.OwnerName, repo.Name)
+			wiki := base.LegacyWikiGitRepo(repo.OwnerName, repo.Name)
 			exists, err := git.IsRepositoryExist(ctx, wiki)
 			if err != nil {
 				return fmt.Errorf("check wiki repository %d: %w", repo.ID, err)

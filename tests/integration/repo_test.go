@@ -717,7 +717,7 @@ func TestGenerateRepository(t *testing.T) {
 		// a failed creating because some mock data
 		// create the repository directory so that the creation will fail after database record created.
 		testFailureRepoName := "generated-from-template-44"
-		testFailureRepo := gitrepo.CodeRepoByName(user2.Name, testFailureRepoName)
+		testFailureRepo := gitrepo.CodeRepoByStoragePath(gitrepo.NewRepoStoragePath(user2.Name, testFailureRepoName))
 		testFailurePath := gitrepo.RepoLocalPath(testFailureRepo)
 		assert.NoError(t, os.MkdirAll(testFailurePath, os.ModePerm))
 

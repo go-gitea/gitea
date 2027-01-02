@@ -98,7 +98,7 @@ func isRepositoryModelOrDirExist(ctx context.Context, u *user_model.User, repoNa
 	if err != nil {
 		return false, err
 	}
-	repo := gitrepo.CodeRepoByName(u.Name, repoName)
+	repo := gitrepo.CodeRepoByStoragePath(gitrepo.NewRepoStoragePath(u.Name, repoName))
 	isExist, err := git.IsRepositoryExist(ctx, repo)
 	return has || isExist, err
 }
@@ -108,6 +108,7 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	repoRenamed := false
 	wikiRenamed := false
 	oldOwnerName := doer.Name
+	oldStoragePath, newStoragePath := repo.StoragePath, ""
 
 	defer func() {
 		if !repoRenamed && !wikiRenamed {
@@ -121,16 +122,16 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 
 		if repoRenamed {
 			// revert the rename
-			from := gitrepo.CodeRepoByName(newOwnerName, repo.Name)
-			to := gitrepo.CodeRepoByName(oldOwnerName, repo.Name)
+			from := gitrepo.CodeRepoByStoragePath(newStoragePath)
+			to := gitrepo.CodeRepoByStoragePath(oldStoragePath)
 			if err := git.RenameRepository(ctx, from, to); err != nil {
 				log.Error("Unable to revert repository %s/%s to %s/%s: %v", newOwnerName, repo.Name, oldOwnerName, repo.Name, err)
 			}
 		}
 
 		if wikiRenamed {
-			from := gitrepo.WikiRepoByName(newOwnerName, repo.Name)
-			to := gitrepo.WikiRepoByName(oldOwnerName, repo.Name)
+			from := gitrepo.WikiRepoByStoragePath(newStoragePath)
+			to := gitrepo.WikiRepoByStoragePath(oldStoragePath)
 			if err := git.RenameRepository(ctx, from, to); err != nil {
 				log.Error("Unable to revert wiki repository %s/%s to %s/%s: %v", newOwnerName, repo.Name, oldOwnerName, repo.Name, err)
 			}
@@ -174,9 +175,11 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	repo.OwnerID = newOwner.ID
 	repo.Owner = newOwner
 	repo.OwnerName = newOwner.Name
+	newStoragePath = gitrepo.NewRepoStoragePath(newOwner.Name, repo.Name)
+	repo.StoragePath = newStoragePath
 
 	// Update repository.
-	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "owner_id", "owner_name"); err != nil {
+	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "owner_id", "owner_name", "storage_path"); err != nil {
 		return fmt.Errorf("update owner: %w", err)
 	}
 
@@ -320,8 +323,8 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	}
 
 	// Rename remote repository to new path and delete local copy.
-	oldCodeRepo := gitrepo.CodeRepoByName(oldOwner.Name, repo.Name)
-	newCodeRepo := gitrepo.CodeRepoByName(newOwner.Name, repo.Name)
+	oldCodeRepo := gitrepo.CodeRepoByStoragePath(oldStoragePath)
+	newCodeRepo := gitrepo.CodeRepoByStoragePath(newStoragePath)
 	if err := git.RenameRepository(ctx, oldCodeRepo, newCodeRepo); err != nil {
 		return fmt.Errorf("rename repository directory: %w", err)
 	}
@@ -332,12 +335,12 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	}
 
 	// Rename remote wiki repository to new path and delete local copy.
-	oldWikiRepo := gitrepo.WikiRepoByName(oldOwner.Name, repo.Name)
+	oldWikiRepo := gitrepo.WikiRepoByStoragePath(oldStoragePath)
 	if isExist, err := git.IsRepositoryExist(ctx, oldWikiRepo); err != nil {
 		log.Error("Unable to check if wiki of repo %s/%s exists. Error: %v", oldOwner.Name, repo.Name, err)
 		return err
 	} else if isExist {
-		newWikiRepo := gitrepo.WikiRepoByName(newOwner.Name, repo.Name)
+		newWikiRepo := gitrepo.WikiRepoByStoragePath(newStoragePath)
 		if err := git.RenameRepository(ctx, oldWikiRepo, newWikiRepo); err != nil {
 			return fmt.Errorf("rename repository wiki: %w", err)
 		}
@@ -405,16 +408,31 @@ func changeRepositoryName(ctx context.Context, repo *repo_model.Repository, newR
 		}
 	}
 
-	newCodeRepo := gitrepo.CodeRepoByName(repo.OwnerName, newRepoName)
-	if err = git.RenameRepository(ctx, repo, newCodeRepo); err != nil {
+	oldStoragePath, newStoragePath := repo.StoragePath, gitrepo.NewRepoStoragePath(repo.OwnerName, newRepoName)
+	if err = git.RenameRepository(ctx, repo.CodeStorageRepo(), gitrepo.CodeRepoByStoragePath(newStoragePath)); err != nil {
 		return fmt.Errorf("rename repository directory: %w", err)
 	}
 
-	if HasWiki(ctx, repo) {
-		newWikiRepo := gitrepo.WikiRepoByName(repo.OwnerName, newRepoName)
-		if err = git.RenameRepository(ctx, repo.WikiStorageRepo(), newWikiRepo); err != nil {
+	hasWiki := HasWiki(ctx, repo)
+	if hasWiki {
+		if err = git.RenameRepository(ctx, repo.WikiStorageRepo(), gitrepo.WikiRepoByStoragePath(newStoragePath)); err != nil {
 			return fmt.Errorf("rename repository wiki: %w", err)
 		}
+	}
+
+	repo.StoragePath = newStoragePath
+	if err = repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "storage_path"); err != nil {
+		repo.StoragePath = oldStoragePath
+		// the directories have moved, move them back to keep them consistent with the database
+		if err2 := git.RenameRepository(ctx, gitrepo.CodeRepoByStoragePath(newStoragePath), repo.CodeStorageRepo()); err2 != nil {
+			log.Error("Unable to revert repository %s to %s: %v", newStoragePath, oldStoragePath, err2)
+		}
+		if hasWiki {
+			if err2 := git.RenameRepository(ctx, gitrepo.WikiRepoByStoragePath(newStoragePath), repo.WikiStorageRepo()); err2 != nil {
+				log.Error("Unable to revert wiki repository %s to %s: %v", newStoragePath, oldStoragePath, err2)
+			}
+		}
+		return fmt.Errorf("update storage path: %w", err)
 	}
 
 	return db.WithTx(ctx, func(ctx context.Context) error {

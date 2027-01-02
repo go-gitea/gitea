@@ -66,7 +66,7 @@ func TestForkRepositoryCleanup(t *testing.T) {
 		assert.NoError(t, err)
 		assert.NotNil(t, fork)
 
-		exist, err := git.IsRepositoryExist(t.Context(), gitrepo.CodeRepoByName(user2.Name, "test"))
+		exist, err := git.IsRepositoryExist(t.Context(), gitrepo.CodeRepoByStoragePath(gitrepo.NewRepoStoragePath(user2.Name, "test")))
 		assert.NoError(t, err)
 		assert.True(t, exist)
 
@@ -77,7 +77,7 @@ func TestForkRepositoryCleanup(t *testing.T) {
 		// a failed creating because some mock data
 		// create the repository directory so that the creation will fail after database record created.
 		testFailureRepoName := "test"
-		testFailureRepo := gitrepo.CodeRepoByName(user2.Name, testFailureRepoName)
+		testFailureRepo := gitrepo.CodeRepoByStoragePath(gitrepo.NewRepoStoragePath(user2.Name, testFailureRepoName))
 		testFailurePath := gitrepo.RepoLocalPath(testFailureRepo)
 		assert.NoError(t, os.MkdirAll(testFailurePath, os.ModePerm))
 

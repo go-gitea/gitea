@@ -83,7 +83,7 @@ func RenameUser(ctx context.Context, u *user_model.User, newUserName string, doe
 		}
 	}
 
-	if err = repo_model.UpdateRepositoryOwnerName(ctx, oldUserName, newUserName); err != nil {
+	if err = repo_model.UpdateRepositoryOwnerName(ctx, u.ID, oldUserName, newUserName); err != nil {
 		return err
 	}
 

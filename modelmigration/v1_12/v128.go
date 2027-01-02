@@ -76,7 +76,7 @@ func FixMergeBase(ctx context.Context, x base.EngineMigration) error {
 				continue
 			}
 
-			gitRepo := base.LocalCodeGitRepo(baseRepo.OwnerName, baseRepo.Name)
+			gitRepo := base.LegacyCodeGitRepo(baseRepo.OwnerName, baseRepo.Name)
 			gitRefName := fmt.Sprintf("refs/pull/%d/head", pr.Index)
 
 			if !pr.HasMerged {

@@ -4,8 +4,11 @@
 package base
 
 import (
+	"strings"
+
 	"gitea.dev/models/db" //nolint:depguard // allow to access db in migration
 	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/util"
 )
 
 // HINT: MIGRATION-STRUCT-FROZEN: the structs used in migrations should not be affected by the changes happen in the future,
@@ -20,6 +23,16 @@ import (
 
 type ResourceIndex = db.ResourceIndex
 
-func LocalCodeGitRepo(ownerName, repoName string) gitrepo.RepositoryFacade {
-	return gitrepo.CodeRepoByName(ownerName, repoName)
+// legacyStoragePath is the frozen storage path allocation before the "storage_path" column existed.
+// Only the allocation is frozen, the facades are resolved by gitrepo so that they follow future storage backends.
+func legacyStoragePath(ownerName, repoName string) string {
+	return util.PathJoinRelX(strings.ToLower(ownerName), strings.ToLower(repoName))
+}
+
+func LegacyCodeGitRepo(ownerName, repoName string) gitrepo.RepositoryFacade {
+	return gitrepo.CodeRepoByStoragePath(legacyStoragePath(ownerName, repoName))
+}
+
+func LegacyWikiGitRepo(ownerName, repoName string) gitrepo.RepositoryFacade {
+	return gitrepo.WikiRepoByStoragePath(legacyStoragePath(ownerName, repoName))
 }

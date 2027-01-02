@@ -83,7 +83,7 @@ func AddCommitDivergenceToPulls(_ context.Context, x base.EngineMigration) error
 				log.Error("Missing base repo with id %d for PR ID %d", pr.BaseRepoID, pr.ID)
 				continue
 			}
-			repoStore := base.LocalCodeGitRepo(baseRepo.OwnerName, baseRepo.Name)
+			repoStore := base.LegacyCodeGitRepo(baseRepo.OwnerName, baseRepo.Name)
 			gitRefName := fmt.Sprintf("refs/pull/%d/head", pr.Index)
 			divergence, err := git.GetDivergingCommits(graceful.GetManager().HammerContext(), repoStore, pr.BaseBranch, gitRefName)
 			if err != nil {

@@ -28,7 +28,7 @@ func TestPackageSettingsLinkRequiresRepoPermission(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	org := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 23})
 	newRepo := func(name string, isPrivate bool) *repo_model.Repository {
-		repo := &repo_model.Repository{OwnerID: org.ID, OwnerName: org.Name, Name: name, LowerName: name, IsPrivate: isPrivate}
+		repo := &repo_model.Repository{OwnerID: org.ID, OwnerName: org.Name, Name: name, LowerName: name, StoragePath: org.LowerName + "/" + name, IsPrivate: isPrivate}
 		require.NoError(t, db.Insert(t.Context(), repo))
 		require.NoError(t, db.Insert(t.Context(), &repo_model.RepoUnit{RepoID: repo.ID, Type: unit.TypePackages}))
 		return repo
