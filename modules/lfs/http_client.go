@@ -48,7 +48,7 @@ func newHTTPClient(endpoint *url.URL, httpTransport http.RoundTripper) *HTTPClie
 		Transport: httpTransport,
 	}
 
-	basic := &BasicTransferAdapter{hc}
+	basic := &BasicTransferAdapter{client: hc, endpoint: endpoint}
 	client := &HTTPClient{
 		client:   hc,
 		endpoint: strings.TrimSuffix(endpoint.String(), "/"),

@@ -8,6 +8,8 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
@@ -23,7 +25,29 @@ type TransferAdapter interface {
 
 // BasicTransferAdapter implements the "basic" adapter.
 type BasicTransferAdapter struct {
-	client *http.Client
+	client   *http.Client
+	endpoint *url.URL // LFS API endpoint, may carry the user's credentials
+}
+
+// azureDownloadAccept is the Accept header Azure DevOps needs to return an object's content instead of its JSON description
+const azureDownloadAccept = "application/vnd.git-lfs"
+
+func isAzureDevOpsHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "dev.azure.com" || strings.HasSuffix(host, ".visualstudio.com")
+}
+
+// prepareAzureDownload adjusts a download request for Azure DevOps, which does not provide
+// the needed headers in its batch response. Credentials are only sent back to the endpoint's own host over HTTPS.
+func (a *BasicTransferAdapter) prepareAzureDownload(req *http.Request) {
+	if a.endpoint == nil || req.URL.Scheme != "https" || !strings.EqualFold(req.URL.Host, a.endpoint.Host) || !isAzureDevOpsHost(req.URL.Hostname()) {
+		return
+	}
+	req.Header.Set("Accept", azureDownloadAccept)
+	if user := a.endpoint.User; user != nil && req.Header.Get("Authorization") == "" {
+		password, _ := user.Password()
+		req.SetBasicAuth(user.Username(), password)
+	}
 }
 
 // Name returns the name of the adapter.
@@ -37,7 +61,8 @@ func (a *BasicTransferAdapter) Download(ctx context.Context, l *Link) (io.ReadCl
 	if err != nil {
 		return nil, err
 	}
-	log.Debug("Download Request: %+v", req)
+	a.prepareAzureDownload(req)
+	log.Debug("Download Request: %s %s", req.Method, req.URL.Redacted()) // don't log headers, they may contain credentials
 	resp, err := performRequest(ctx, a.client, req)
 	if err != nil {
 		return nil, err
