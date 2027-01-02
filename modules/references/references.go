@@ -457,6 +457,54 @@ func (f *RenderizableReferenceFinder) FindNumeric(content string, start int, prO
 	}
 }
 
+func findFirstValidReference(pattern *regexp.Regexp, content []byte, prOnly bool) *rawReference {
+	for match := findValidReferenceIndex(pattern, content, 0); match != nil; match = findValidReferenceIndex(pattern, content, match[3]) {
+		if r := getCrossReference(content, match[2], match[3], false, prOnly); r != nil {
+			return r
+		}
+	}
+	return nil
+}
+
+// FindRenderizableReferenceNumeric returns the first unvalidated reference found in a string.
+func FindRenderizableReferenceNumeric(content string, prOnly, crossLinkOnly bool) *RenderizableReference {
+	contentBytes := util.UnsafeStringToBytes(content)
+	if prOnly {
+		if bytes.IndexByte(contentBytes, '!') == -1 {
+			return nil
+		}
+	} else if bytes.IndexByte(contentBytes, '#') == -1 && bytes.IndexByte(contentBytes, '!') == -1 {
+		return nil
+	}
+
+	var r *rawReference
+	if !crossLinkOnly {
+		r = findFirstValidReference(globalVars().issueNumericPattern, contentBytes, prOnly)
+	}
+	limit := len(contentBytes)
+	if r != nil {
+		limit = r.refLocation.Start
+	}
+	if bytes.IndexByte(contentBytes[:limit], '/') != -1 {
+		if crossRef := findFirstValidReference(globalVars().crossReferenceIssueNumericPattern, contentBytes, prOnly); crossRef != nil && (r == nil || crossRef.refLocation.Start < r.refLocation.Start) {
+			r = crossRef
+		}
+	}
+	if r == nil {
+		return nil
+	}
+
+	return &RenderizableReference{
+		Issue:          r.issue,
+		Owner:          r.owner,
+		Name:           r.name,
+		IsPull:         r.isPull,
+		RefLocation:    r.refLocation,
+		Action:         r.action,
+		ActionLocation: r.actionLocation,
+	}
+}
+
 // FindRenderizableCommitCrossReference returns the first unvalidated commit cross reference found in a string.
 func FindRenderizableCommitCrossReference(content string) (bool, *RenderizableReference) {
 	if !strings.Contains(content, "@") { // the regexp is slow, skip texts which can't match
