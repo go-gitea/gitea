@@ -141,6 +141,28 @@ func Test_CalcCommitStatus(t *testing.T) {
 		}
 		assert.Equal(t, &git_model.CommitStatus{State: kase.expected}, git_model.CalcCommitStatus(statuses), "statuses: %v", statuses)
 	}
+
+	t.Run("TargetURL", func(t *testing.T) {
+		for _, kase := range []struct {
+			linked, other commitstatus.CommitStatusState
+		}{
+			{commitstatus.CommitStatusFailure, commitstatus.CommitStatusSuccess},
+			{commitstatus.CommitStatusError, commitstatus.CommitStatusSuccess},
+			{commitstatus.CommitStatusRunning, commitstatus.CommitStatusSuccess},
+			{commitstatus.CommitStatusFailure, commitstatus.CommitStatusWarning},
+			{commitstatus.CommitStatusSuccess, commitstatus.CommitStatusSkipped},
+		} {
+			linked := &git_model.CommitStatus{State: kase.linked, TargetURL: "https://example.com/linked"}
+			other := &git_model.CommitStatus{State: kase.other, TargetURL: "https://example.com/other"}
+			for _, statuses := range [][]*git_model.CommitStatus{{linked, other}, {other, linked}} {
+				assert.Equal(t, linked.TargetURL, git_model.CalcCommitStatus(statuses).TargetURL, "linked: %s, other: %s", kase.linked, kase.other)
+			}
+		}
+
+		failed := &git_model.CommitStatus{State: commitstatus.CommitStatusFailure}
+		passed := &git_model.CommitStatus{State: commitstatus.CommitStatusSuccess, TargetURL: "https://example.com/passed"}
+		assert.Empty(t, git_model.CalcCommitStatus([]*git_model.CommitStatus{failed, passed}).TargetURL)
+	})
 }
 
 func TestFindRepoRecentCommitStatusContexts(t *testing.T) {
