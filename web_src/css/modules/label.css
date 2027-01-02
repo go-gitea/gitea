@@ -239,11 +239,6 @@ lists flowing inline with text (issue title, comment event) are rendered as "dis
   border-top-left-radius: 0;
 }
 
-.ui.label.archived-label {
-  filter: grayscale(0.5);
-  opacity: 0.5;
-}
-
 @media (forced-colors: active) {
   .ui.label {
     outline: 1px solid CanvasText;

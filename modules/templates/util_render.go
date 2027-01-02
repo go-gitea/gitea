@@ -130,20 +130,20 @@ func (ut *RenderUtils) RenderIssueSimpleTitle(text string) template.HTML {
 
 func (ut *RenderUtils) RenderLabel(label *issues_model.Label) template.HTML {
 	locale := ut.locale()
-	var extraCSSClasses string
+	var archivedIcon template.HTML
 	textColor := util.ContrastColor(label.Color)
 	labelScope := label.ExclusiveScope()
 	descriptionText := emoji.ReplaceAliases(label.Description)
 
 	if label.IsArchived() {
-		extraCSSClasses = "archived-label"
+		archivedIcon = svg.RenderHTML("octicon-archive", 12)
 		descriptionText = fmt.Sprintf("(%s) %s", locale.TrString("archived"), descriptionText)
 	}
 
 	if labelScope == "" {
 		// Regular label
-		return htmlutil.HTMLFormat(`<span class="ui label %s" style="color: %s !important; background-color: %s !important;" data-tooltip-content title="%s"><span class="gt-ellipsis">%s</span></span>`,
-			extraCSSClasses, textColor, label.Color, descriptionText, ut.RenderEmoji(label.Name))
+		return htmlutil.HTMLFormat(`<span class="ui label" style="color: %s !important; background-color: %s !important;" data-tooltip-content title="%s">%s<span class="gt-ellipsis">%s</span></span>`,
+			textColor, label.Color, descriptionText, archivedIcon, ut.RenderEmoji(label.Name))
 	}
 
 	// Scoped label
@@ -176,27 +176,19 @@ func (ut *RenderUtils) RenderLabel(label *issues_model.Label) template.HTML {
 	itemColor := "#" + hex.EncodeToString(itemBytes)
 	scopeColor := "#" + hex.EncodeToString(scopeBytes)
 
+	// <scope> | <label> or <scope> | <label> | <order>
+	itemClass, orderHTML := "scope-right", template.HTML("")
 	if label.ExclusiveOrder > 0 {
-		// <scope> | <label> | <order>
-		return htmlutil.HTMLFormat(`<span class="ui label %s scope-parent" data-tooltip-content title="%s">`+
-			`<div class="ui label scope-left" style="color: %s !important; background-color: %s !important">%s</div>`+
-			`<div class="ui label scope-middle" style="color: %s !important; background-color: %s !important">%s</div>`+
-			`<div class="ui label scope-right">%d</div>`+
-			`</span>`,
-			extraCSSClasses, descriptionText,
-			textColor, scopeColor, scopeHTML,
-			textColor, itemColor, itemHTML,
-			label.ExclusiveOrder)
+		itemClass = "scope-middle"
+		orderHTML = htmlutil.HTMLFormat(`<div class="ui label scope-right">%d</div>`, label.ExclusiveOrder)
 	}
-
-	// <scope> | <label>
-	return htmlutil.HTMLFormat(`<span class="ui label %s scope-parent" data-tooltip-content title="%s">`+
-		`<div class="ui label scope-left" style="color: %s !important; background-color: %s !important">%s</div>`+
-		`<div class="ui label scope-right" style="color: %s !important; background-color: %s !important">%s</div>`+
+	return htmlutil.HTMLFormat(`<span class="ui label scope-parent" data-tooltip-content title="%s">`+
+		`<div class="ui label scope-left" style="color: %s !important; background-color: %s !important">%s%s</div>`+
+		`<div class="ui label %s" style="color: %s !important; background-color: %s !important">%s</div>%s`+
 		`</span>`,
-		extraCSSClasses, descriptionText,
-		textColor, scopeColor, scopeHTML,
-		textColor, itemColor, itemHTML)
+		descriptionText,
+		textColor, scopeColor, archivedIcon, scopeHTML,
+		itemClass, textColor, itemColor, itemHTML, orderHTML)
 }
 
 // RenderEmoji renders html text with emoji post processors
