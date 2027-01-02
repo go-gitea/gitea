@@ -485,6 +485,15 @@ func DeleteReleaseByID(ctx context.Context, repo *repo_model.Repository, rel *re
 		if _, err := db.DeleteByID[repo_model.Release](ctx, rel.ID); err != nil {
 			return fmt.Errorf("DeleteReleaseByID: %w", err)
 		}
+	} else if rel.IsDraft {
+		if _, err := db.DeleteByID[repo_model.Release](ctx, rel.ID); err != nil {
+			return fmt.Errorf("DeleteReleaseByID: %w", err)
+		}
+		if git.IsTagExist(ctx, repo, rel.TagName) {
+			if err := repository.SyncRepoTags(ctx, repo.ID); err != nil {
+				return fmt.Errorf("sync tags: %w", err)
+			}
+		}
 	} else {
 		rel.IsTag = true
 
