@@ -53,6 +53,7 @@ func TestDumpRestore(t *testing.T) {
 			_, err := db.GetEngine(ctx).Table(bean).ID(id).Update(map[string]any{"original_author": "octocat", "original_author_id": 583231})
 			require.NoError(t, err)
 		}
+		require.NoError(t, db.Insert(ctx, &issues_model.IssueAssignees{IssueID: 2, AssigneeID: 2}))
 		opts := migrations.MigrateOptions{
 			GitServiceType: structs.GiteaService,
 			Issues:         true,
@@ -174,9 +175,7 @@ func (c *compareDump) assertEquals(repoBefore, repoAfter *repo_model.Repository)
 	//
 	// base.Issue and the associated comments
 	//
-	issues, ok := c.assertEqual("issue.yml", []base.Issue{}, compareFields{
-		"Assignees": {ignore: true}, // not implemented yet
-	}).([]*base.Issue)
+	issues, ok := c.assertEqual("issue.yml", []base.Issue{}, compareFields{}).([]*base.Issue)
 	assert.True(c.t, ok)
 	assert.GreaterOrEqual(c.t, len(issues), 1)
 	for _, issue := range issues {
@@ -203,10 +202,9 @@ func (c *compareDump) assertEquals(repoBefore, repoAfter *repo_model.Repository)
 	compareBaseBranch := maps.Clone(*comparePullRequestBranch)
 	compareBaseBranch["SHA"] = compareField{ignore: true}
 	prs, ok := c.assertEqual("pull_request.yml", []base.PullRequest{}, compareFields{
-		"Assignees": {ignore: true}, // not implemented yet
-		"Head":      {nested: comparePullRequestBranch},
-		"Base":      {nested: &compareBaseBranch},
-		"Labels":    {ignore: true}, // because org labels are not handled properly
+		"Head":   {nested: comparePullRequestBranch},
+		"Base":   {nested: &compareBaseBranch},
+		"Labels": {ignore: true}, // because org labels are not handled properly
 	}).([]*base.PullRequest)
 	assert.True(c.t, ok)
 	assert.GreaterOrEqual(c.t, len(prs), 1)

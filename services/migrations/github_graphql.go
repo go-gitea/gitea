@@ -386,7 +386,7 @@ query($owner:String!,$name:String!,$cursor:String,$first:Int!){
         author{%[3]s}
         milestone{title}
         labels(first:%[4]d){%[2]s nodes{name color description}}
-        assignees(first:%[5]d){%[2]s nodes{login}}
+        assignees(first:%[5]d){%[2]s nodes{login databaseId}}
         %[6]s
       }
     }
@@ -405,7 +405,7 @@ func nodeConnQuery(onType, connection, nodeFields string) string {
 
 var (
 	graphQLLabelsSweepQuery    = nodeConnQuery("Labelable", "labels", "name color description")
-	graphQLAssigneesSweepQuery = nodeConnQuery("Assignable", "assignees", "login")
+	graphQLAssigneesSweepQuery = nodeConnQuery("Assignable", "assignees", "login databaseId")
 	graphQLReactionsSweepQuery = nodeConnQuery("Reactable", "reactions", gqlReactionFields)
 )
 
@@ -559,7 +559,7 @@ func (g *GithubGraphQLDownloader) convertGraphQLIssue(ctx context.Context, node 
 		issue.Labels = append(issue.Labels, &base.Label{Name: label.Name, Color: label.Color, Description: label.Description})
 	}
 	for _, assignee := range assignees {
-		issue.Assignees = append(issue.Assignees, assignee.Login)
+		issue.Assignees = append(issue.Assignees, &base.Assignee{UserID: assignee.DatabaseID, UserName: assignee.Login})
 	}
 	if g.skipComments {
 		return issue, nil

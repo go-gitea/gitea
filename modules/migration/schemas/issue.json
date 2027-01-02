@@ -90,8 +90,31 @@
 		"description": "List of assignees.",
 		"type": "array",
 		"items": {
-		    "description": "Name of a user assigned to the issue.",
-		    "type": "string"
+		    "anyOf": [
+			{
+			    "description": "User assigned to the issue.",
+			    "type": "object",
+			    "additionalProperties": false,
+			    "properties": {
+				"user_id": {
+				    "description": "Unique identifier of the user.",
+				    "type": "number"
+				},
+				"user_name": {
+				    "description": "Name of the user.",
+				    "type": "string"
+				}
+			    },
+			    "required": [
+				"user_id",
+				"user_name"
+			    ]
+			},
+			{
+			    "description": "Name of the user, as in older dumps. It is not enough to assign the user.",
+			    "type": "string"
+			}
+		    ]
 		}
 	    }
 	},

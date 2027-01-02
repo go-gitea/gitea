@@ -511,9 +511,9 @@ func (g *GithubDownloaderV3) convertGithubIssue(ctx context.Context, issue *gith
 		}
 	}
 
-	var assignees []string
+	var assignees []*base.Assignee
 	for i := range issue.Assignees {
-		assignees = append(assignees, issue.Assignees[i].GetLogin())
+		assignees = append(assignees, &base.Assignee{UserID: issue.Assignees[i].GetID(), UserName: issue.Assignees[i].GetLogin()})
 	}
 
 	return &base.Issue{

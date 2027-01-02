@@ -364,7 +364,7 @@ func TestGraphQLIssuesResponseParsing(t *testing.T) {
 		"createdAt":"2024-01-02T03:04:05Z","updatedAt":"2024-02-03T04:05:06Z","closedAt":"2024-02-03T04:05:06Z",
 		"author":{"__typename":"Bot","login":"reporter","databaseId":11},"milestone":{"title":"v1.0"},
 		"labels":{"nodes":[{"name":"bug","color":"d73a4a","description":"defect"}]},
-		"assignees":{"nodes":[{"login":"maintainer"}]},
+		"assignees":{"nodes":[{"login":"maintainer","databaseId":33}]},
 		"reactions":{"nodes":[{"content":"THUMBS_UP","user":{"login":"alice","databaseId":22}}]},
 		"comments":{"nodes":[{"id":"IC_1","databaseId":900,"body":"same here","author":null}]}
 	}]}}}`), &response))
@@ -376,7 +376,7 @@ func TestGraphQLIssuesResponseParsing(t *testing.T) {
 		Number: 42, Title: "a bug", Content: "it broke", State: "closed", IsLocked: true,
 		PosterName: "reporter[bot]", PosterID: 11, Milestone: "v1.0", ForeignIndex: 42,
 		Created: time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC), Updated: updated, Closed: &updated,
-		Labels: []*base.Label{{Name: "bug", Color: "d73a4a", Description: "defect"}}, Assignees: []string{"maintainer"},
+		Labels: []*base.Label{{Name: "bug", Color: "d73a4a", Description: "defect"}}, Assignees: []*base.Assignee{{UserID: 33, UserName: "maintainer"}},
 		Reactions: []*base.Reaction{{Content: "+1", UserName: "alice", UserID: 22}}, Context: issue.Context,
 	}, issue)
 	comments, _, err := downloader.GetComments(t.Context(), issue)

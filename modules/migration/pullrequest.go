@@ -32,7 +32,7 @@ type PullRequest struct {
 	MergeCommitSHA string     `yaml:"merge_commit_sha"`
 	Head           PullRequestBranch
 	Base           PullRequestBranch
-	Assignees      []string
+	Assignees      []*Assignee
 	IsLocked       bool `yaml:"is_locked"`
 	Reactions      []*Reaction
 	ForeignIndex   int64

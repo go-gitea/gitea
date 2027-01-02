@@ -426,6 +426,11 @@ func (g *GiteaLocalUploader) CreateIssues(ctx context.Context, issues ...*base.I
 			issue.Ref = ""
 		}
 
+		assignees, err := g.remapAssignees(ctx, issue.Assignees)
+		if err != nil {
+			return err
+		}
+
 		is := issues_model.Issue{
 			RepoID:      g.repo.ID,
 			Repo:        g.repo,
@@ -437,6 +442,7 @@ func (g *GiteaLocalUploader) CreateIssues(ctx context.Context, issues ...*base.I
 			IsLocked:    issue.IsLocked,
 			MilestoneID: milestoneID,
 			Labels:      labels,
+			Assignees:   assignees,
 			CreatedUnix: timeutil.TimeStamp(issue.Created.Unix()),
 			UpdatedUnix: timeutil.TimeStamp(issue.Updated.Unix()),
 		}
@@ -768,6 +774,11 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 		prTitle = fmt.Sprintf("%s %s", setting.Repository.PullRequest.WorkInProgressPrefixes[0], pr.Title)
 	}
 
+	assignees, err := g.remapAssignees(ctx, pr.Assignees)
+	if err != nil {
+		return nil, err
+	}
+
 	issue := issues_model.Issue{
 		RepoID:      g.repo.ID,
 		Repo:        g.repo,
@@ -779,6 +790,7 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 		IsClosed:    pr.State == "closed",
 		IsLocked:    pr.IsLocked,
 		Labels:      labels,
+		Assignees:   assignees,
 		CreatedUnix: timeutil.TimeStamp(pr.Created.Unix()),
 		UpdatedUnix: timeutil.TimeStamp(pr.Updated.Unix()),
 	}
@@ -822,8 +834,6 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 			pullRequest.MergedUnix = timeutil.TimeStamp(pr.MergedTime.Unix())
 		}
 	}
-
-	// TODO: assignees
 
 	return &pullRequest, nil
 }
@@ -1001,13 +1011,7 @@ func (g *GiteaLocalUploader) Finish(ctx context.Context) error {
 }
 
 func (g *GiteaLocalUploader) remapUser(ctx context.Context, source user_model.ExternalUserMigrated, target user_model.ExternalUserRemappable) error {
-	var userID int64
-	var err error
-	if g.sameApp {
-		userID, err = g.remapLocalUser(ctx, source)
-	} else {
-		userID, err = g.remapExternalUser(ctx, source)
-	}
+	userID, err := g.remapUserID(ctx, source)
 	if err != nil {
 		return err
 	}
@@ -1016,6 +1020,28 @@ func (g *GiteaLocalUploader) remapUser(ctx context.Context, source user_model.Ex
 		return target.RemapExternalUser("", 0, userID)
 	}
 	return target.RemapExternalUser(source.GetExternalName(), source.GetExternalID(), g.doer.ID)
+}
+
+// remapAssignees returns only the assignees with a local user, there is no place to keep the others
+func (g *GiteaLocalUploader) remapAssignees(ctx context.Context, assignees []*base.Assignee) ([]*user_model.User, error) {
+	var userIDs []int64
+	for _, assignee := range assignees {
+		userID, err := g.remapUserID(ctx, assignee)
+		if err != nil {
+			return nil, err
+		}
+		if userID > 0 {
+			userIDs = append(userIDs, userID)
+		}
+	}
+	return user_model.GetUsersByIDs(ctx, userIDs)
+}
+
+func (g *GiteaLocalUploader) remapUserID(ctx context.Context, source user_model.ExternalUserMigrated) (int64, error) {
+	if g.sameApp {
+		return g.remapLocalUser(ctx, source)
+	}
+	return g.remapExternalUser(ctx, source)
 }
 
 func (g *GiteaLocalUploader) remapLocalUser(ctx context.Context, source user_model.ExternalUserMigrated) (int64, error) {

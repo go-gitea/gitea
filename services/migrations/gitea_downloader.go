@@ -471,9 +471,9 @@ func (g *GiteaDownloader) GetIssues(ctx context.Context, page, perPage int) ([]*
 			WarnAndNotice("Unable to load reactions during migrating issue #%d in %s. Error: %v", issue.Index, g, err)
 		}
 
-		var assignees []string
+		var assignees []*base.Assignee
 		for i := range issue.Assignees {
-			assignees = append(assignees, issue.Assignees[i].UserName)
+			assignees = append(assignees, &base.Assignee{UserID: issue.Assignees[i].ID, UserName: issue.Assignees[i].UserName})
 		}
 
 		allIssues = append(allIssues, &base.Issue{
@@ -686,9 +686,9 @@ func (g *GiteaDownloader) GetPullRequests(ctx context.Context, page, perPage int
 			WarnAndNotice("Unable to load reactions during migrating pull #%d in %s. Error: %v", pr.Index, g, err)
 		}
 
-		var assignees []string
+		var assignees []*base.Assignee
 		for i := range pr.Assignees {
-			assignees = append(assignees, pr.Assignees[i].UserName)
+			assignees = append(assignees, &base.Assignee{UserID: pr.Assignees[i].ID, UserName: pr.Assignees[i].UserName})
 		}
 
 		createdAt := time.Time{}
