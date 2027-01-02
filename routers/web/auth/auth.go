@@ -926,7 +926,7 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 		renderActivationPromptMessage(ctx, ctx.Locale.Tr("auth.invalid_code"))
 		return
 	} else if err != nil {
-		log.Error("Unable to activate email for user: %-v with email: %s: %v", user, user.Email, err)
+		log.Error("Unable to activate email for user: %-v: %v", user, err)
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -936,7 +936,7 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 	mailer.ResetVerificationMailCooldown(user)
 
 	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID, session.KeyPasswordSalt: user.Salt}); err != nil {
-		log.Error("Unable to regenerate session for user: %-v with email: %s: %v", user, user.Email, err)
+		log.Error("Unable to regenerate session for user: %-v: %v", user, err)
 		ctx.ServerErrorAuto(err)
 		return
 	}
