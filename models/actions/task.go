@@ -298,7 +298,8 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 // claimJobForRunner attempts to atomically claim job for runner inside its own
 // transaction. Returns the task on success, cancelled when the job's repository
 // has Actions disabled, or neither when another runner wins the optimistic-lock
-// race or the runner stopped serving the job (the caller should try the next candidate job).
+// race, the runner stopped serving the job, or the job's run no longer exists
+// (the caller should try the next candidate job).
 func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRunJob) (*ActionTask, bool, error) {
 	var resultTask *ActionTask
 	var cancelled bool
@@ -307,6 +308,16 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 		e := db.GetEngine(ctx)
 
 		if err := job.LoadAttributes(ctx); err != nil {
+			if !errors.Is(err, util.ErrNotExist) {
+				return err
+			}
+			// The run (or its repository) is gone, so the job can never be run.
+			// Cancel it directly instead of failing the whole pick, otherwise this single
+			// orphaned job would block every runner from picking up any task.
+			// UpdateRunJob is not used because it would try to refresh the missing run's status.
+			log.Warn("Cancelling waiting job %d whose run %d can't be loaded: %v", job.ID, job.RunID, err)
+			job.Status, job.Stopped = StatusCancelled, timeutil.TimeStampNow()
+			_, err = e.ID(job.ID).Where(builder.Eq{"task_id": 0, "status": StatusWaiting}).Cols("status", "stopped").Update(job)
 			return err
 		}
 		if err := job.Run.Repo.LoadUnits(ctx); err != nil {
