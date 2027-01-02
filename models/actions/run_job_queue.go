@@ -32,20 +32,25 @@ func (opts JobQueueOptions) session(ctx context.Context) *xorm.Session {
 	return sess.And(opts.statusCond())
 }
 
-var (
-	queuedJobsCond = builder.Eq{"`action_run_job`.status": StatusWaiting, "`action_run_job`.task_id": 0}
-	// a cancelling job still occupies its runner
-	runningJobsCond = builder.In("`action_run_job`.status", StatusRunning, StatusCancelling)
-)
-
 func (opts JobQueueOptions) statusCond() builder.Cond {
+	const statusCol = "`action_run_job`.status"
+	queuedJobsCond := builder.Eq{statusCol: StatusWaiting, "`action_run_job`.task_id": 0}
+
+	// Build per query because builder.In rewrites its arguments while rendering.
+	// a cancelling job still occupies its runner
+	runningJobsCond := builder.In(statusCol, StatusRunning, StatusCancelling)
 	switch opts.Status {
 	case StatusRunning:
 		return runningJobsCond
 	case StatusWaiting:
 		return queuedJobsCond
 	default:
-		return builder.Or(runningJobsCond, queuedJobsCond)
+		eligible := builder.Or(runningJobsCond, queuedJobsCond)
+		if opts.RepoID > 0 {
+			// The OR alone can leave SQLite scanning every job in the repository.
+			return builder.And(builder.In(statusCol, StatusWaiting, StatusRunning, StatusCancelling), eligible)
+		}
+		return eligible
 	}
 }
 
