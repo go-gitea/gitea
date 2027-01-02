@@ -379,9 +379,13 @@ func TestDeleteReleaseByIDDraft(t *testing.T) {
 	}
 	assert.NoError(t, CreateRelease(t.Context(), gitRepo, draft, nil, "", ""))
 	assert.NoError(t, DeleteReleaseByID(t.Context(), repo, draft, user, false))
-	assert.NoError(t, CreateNewTag(t.Context(), user, repo, "master", draft.TagName, ""))
+	unittest.AssertNotExistsBean(t, &repo_model.Release{RepoID: repo.ID, TagName: draft.TagName})
 
+	assert.NoError(t, CreateNewTag(t.Context(), user, repo, "master", draft.TagName, "tag title\n\ntag note"))
 	draft = unittest.AssertExistsAndLoadBean(t, &repo_model.Release{RepoID: repo.ID, TagName: draft.TagName})
+	newerTag := &repo_model.Release{RepoID: repo.ID, TagName: "v9.9-pushed-meanwhile", Sha1: draft.Sha1, IsTag: true}
+	assert.NoError(t, db.Insert(t.Context(), newerTag))
+
 	createdUnix := draft.CreatedUnix
 	draft.IsTag, draft.IsDraft, draft.Title, draft.Note = false, true, "draft title", "draft note"
 	assert.NoError(t, UpdateRelease(t.Context(), user, gitRepo, draft, nil, nil, nil, ""))
@@ -391,7 +395,10 @@ func TestDeleteReleaseByIDDraft(t *testing.T) {
 	assert.True(t, tag.IsTag)
 	assert.False(t, tag.IsDraft)
 	assert.Equal(t, createdUnix, tag.CreatedUnix)
-	assert.Empty(t, tag.Title+tag.Note)
+	assert.NotZero(t, tag.PublishedUnix)
+	assert.Equal(t, "tag title", tag.Title)
+	assert.Equal(t, "tag note", strings.TrimSpace(tag.Note))
+	unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: newerTag.ID})
 }
 
 func TestCreateReleaseReaction(t *testing.T) {
