@@ -11,6 +11,7 @@ import (
 	"iter"
 	"strings"
 	"sync"
+	"time"
 
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
@@ -132,8 +133,9 @@ func RenderCodeByLexer(lexer chroma.Lexer, code string) template.HTML {
 	return html
 }
 
-// RenderCodeLinesByLexer highlights the ascending zero-based lines with all preceding code as lexer context
-func RenderCodeLinesByLexer(lexer chroma.Lexer, code string, lineNumbers []int) map[int]template.HTML {
+// RenderCodeLinesByLexer highlights the ascending zero-based lines with all preceding code as lexer context.
+// It returns nil if the highlighting takes longer than the timeout, which is only checked between tokens.
+func RenderCodeLinesByLexer(lexer chroma.Lexer, code string, lineNumbers []int, timeout time.Duration) map[int]template.HTML {
 	iterator := chroma.Literator(chroma.Token{Type: chroma.Text, Value: code})
 	if lexer != lexers.Fallback {
 		var err error
@@ -142,9 +144,25 @@ func RenderCodeLinesByLexer(lexer chroma.Lexer, code string, lineNumbers []int) 
 			return nil
 		}
 	}
+	timedOut := false
+	tokens, deadline := iterator, time.Now().Add(timeout)
+	iterator = func(yield func(chroma.Token) bool) {
+		for token := range tokens {
+			if time.Now().After(deadline) {
+				timedOut = true
+				return
+			}
+			if !yield(token) {
+				return
+			}
+		}
+	}
 	html, err := formatTokens(codeTokensForLines(iterator, lineNumbers))
 	if err != nil {
 		log.Error("Can't format code: %v", err)
+		return nil
+	}
+	if timedOut {
 		return nil
 	}
 	lines := make(map[int]template.HTML, len(lineNumbers))
