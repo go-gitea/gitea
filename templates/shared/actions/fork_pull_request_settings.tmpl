@@ -1,0 +1,32 @@
+<div data-global-init="initForkPullRequestSettings">
+	<div class="field">
+		<div class="ui checkbox">
+			<input type="checkbox" name="run_fork_pull_request_workflows" {{if not .Config.DisableForkPullRequestWorkflows}}checked{{end}} {{if and .Org .Org.DisableForkPullRequestWorkflows}}disabled{{end}}>
+			<label>{{ctx.Locale.Tr "actions.general.fork_pull_requests.run"}}</label>
+		</div>
+		<div class="help">{{ctx.Locale.Tr "actions.general.fork_pull_requests.run.description"}}</div>
+	</div>
+	<fieldset class="tw-m-0 tw-border-0 tw-py-0 tw-pr-0 tw-pl-6" {{if .Config.DisableForkPullRequestWorkflows}}disabled{{end}}>
+		<div class="field">
+			<div class="ui checkbox">
+				<input type="checkbox" name="send_write_tokens_to_fork_pull_requests" {{if .Config.SendWriteTokensToForkPullRequests}}checked{{end}} {{if and .Org (not .Org.SendWriteTokensToForkPullRequests)}}disabled{{end}}>
+				<label>{{ctx.Locale.Tr "actions.general.fork_pull_requests.write_tokens"}}</label>
+			</div>
+			<div class="help">{{ctx.Locale.Tr "actions.general.fork_pull_requests.write_tokens.description"}}</div>
+		</div>
+		<div class="field">
+			<div class="ui checkbox">
+				<input type="checkbox" name="send_secrets_to_fork_pull_requests" {{if .Config.SendSecretsToForkPullRequests}}checked{{end}} {{if and .Org (not .Org.SendSecretsToForkPullRequests)}}disabled{{end}}>
+				<label>{{ctx.Locale.Tr "actions.general.fork_pull_requests.secrets"}}</label>
+			</div>
+			<div class="help">{{ctx.Locale.Tr "actions.general.fork_pull_requests.secrets.description"}}</div>
+		</div>
+		<div class="field">
+			<div class="ui checkbox">
+				<input type="checkbox" name="require_fork_pull_request_approval" {{if not .Config.SkipForkPullRequestApproval}}checked{{end}} {{if and .Org (not .Org.SkipForkPullRequestApproval)}}disabled{{end}}>
+				<label>{{ctx.Locale.Tr "actions.general.fork_pull_requests.approval"}}</label>
+			</div>
+			<div class="help">{{ctx.Locale.Tr "actions.general.fork_pull_requests.approval.description"}}</div>
+		</div>
+	</fieldset>
+</div>
