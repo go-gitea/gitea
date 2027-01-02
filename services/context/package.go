@@ -133,13 +133,22 @@ func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode
 			if err != nil {
 				return accessMode, false, err
 			}
+			if err := teams.LoadUnits(ctx); err != nil {
+				return perm.AccessModeNone, false, err
+			}
 			for _, team := range teams {
 				accessMode = max(accessMode, team.UnitAccessMode(ctx, unit.TypePackages))
 			}
 		}
 	}
-	if accessMode == perm.AccessModeNone && organization.HasOrgOrUserVisible(ctx, pkgOwner, doer) {
-		return perm.AccessModeRead, true, nil
+	if accessMode == perm.AccessModeNone {
+		visible, err := organization.CheckOrgOrUserVisible(ctx, pkgOwner, doer)
+		if err != nil {
+			return perm.AccessModeNone, false, err
+		}
+		if visible {
+			return perm.AccessModeRead, true, nil
+		}
 	}
 
 	return accessMode, false, nil

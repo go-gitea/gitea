@@ -460,8 +460,24 @@ func ownerVisibilitySatisfiesDoer(orgOrUser, user *user_model.User) bool {
 
 // HasOrgOrUserVisible tells if the given user can see the given org or user
 func HasOrgOrUserVisible(ctx context.Context, owner, doer *user_model.User) bool {
-	return user_model.DoerTokenAllowsOwner(doer, owner) && (ownerVisibilitySatisfiesDoer(owner, doer) ||
-		(doer != nil && OrgFromUser(owner).HasMemberWithUserID(ctx, doer.ID)))
+	visible, err := CheckOrgOrUserVisible(ctx, owner, doer)
+	if err != nil {
+		log.Error("HasOrgOrUserVisible: %v", err)
+	}
+	return visible
+}
+
+func CheckOrgOrUserVisible(ctx context.Context, owner, doer *user_model.User) (bool, error) {
+	if !user_model.DoerTokenAllowsOwner(doer, owner) {
+		return false, nil
+	}
+	if ownerVisibilitySatisfiesDoer(owner, doer) {
+		return true, nil
+	}
+	if doer == nil {
+		return false, nil
+	}
+	return OrgFromUser(owner).IsOrgMember(ctx, doer.ID)
 }
 
 // HasOrgsVisible tells if the given user can see at least one of the orgs provided
