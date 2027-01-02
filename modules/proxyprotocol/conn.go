@@ -252,10 +252,10 @@ func (p *Conn) readV2ProxyHeader() error {
 		//   real connection endpoints and discard the protocol block including the
 		//   family which is ignored.
 
-		// We therefore ignore the 14th, 15th and 16th bytes
-		p.remoteAddr = p.conn.LocalAddr()
-		p.localAddr = p.conn.RemoteAddr()
-		return nil
+		p.remoteAddr = p.conn.RemoteAddr()
+		p.localAddr = p.conn.LocalAddr()
+		_, err = p.bufReader.Discard(int(addressLen))
+		return err
 	case 0x1:
 	// - \x1 : PROXY : the connection was established on behalf of another node,
 	//   and reflects the original connection endpoints. The receiver must then use
@@ -321,8 +321,8 @@ func (p *Conn) readV2ProxyHeader() error {
 			p.conn.Close()
 			return &ErrBadHeader{append(v2Prefix, version, familyByte, uint8(addressLen>>8), uint8(addressLen&0xff))}
 		}
-		p.remoteAddr = p.conn.LocalAddr()
-		p.localAddr = p.conn.RemoteAddr()
+		p.remoteAddr = p.conn.RemoteAddr()
+		p.localAddr = p.conn.LocalAddr()
 		_, err = p.bufReader.Discard(int(addressLen))
 		return err
 	}
@@ -460,8 +460,8 @@ func (p *Conn) readV1ProxyHeader() error {
 			p.conn.Close()
 			return &ErrBadHeader{[]byte(header)}
 		}
-		p.remoteAddr = p.conn.LocalAddr()
-		p.localAddr = p.conn.RemoteAddr()
+		p.remoteAddr = p.conn.RemoteAddr()
+		p.localAddr = p.conn.LocalAddr()
 		return nil
 	case "TCP4":
 	case "TCP6":
