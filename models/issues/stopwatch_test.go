@@ -6,6 +6,7 @@ package issues_test
 import (
 	"testing"
 
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -65,6 +66,8 @@ func TestCreateOrStopIssueStopwatch(t *testing.T) {
 	ok, err = issues_model.CreateIssueStopwatch(t.Context(), user4, issue1)
 	assert.NoError(t, err)
 	assert.False(t, ok)
+	// the database rejects it too, in case two requests pass the check at the same time
+	assert.Error(t, db.Insert(t.Context(), &issues_model.Stopwatch{UserID: user4.ID, IssueID: issue1.ID}))
 	// on a different issue, it will finish the existing stopwatch and create a new one
 	ok, err = issues_model.CreateIssueStopwatch(t.Context(), user4, issue3)
 	assert.NoError(t, err)
