@@ -43,6 +43,9 @@ func TestGitSmartHTTP(t *testing.T) {
 			req := NewRequestWithBody(t, "POST", "/user2/repo1/git-receive-pack", strings.NewReader("")).SetHeader("Content-Encoding", "gzip")
 			MakeRequest(t, req, http.StatusBadRequest)
 		})
+		t.Run("AuthChallenge", func(t *testing.T) {
+			testGitSmartHTTPAuthChallenge(t)
+		})
 		t.Run("BeingCreated", func(t *testing.T) {
 			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: 1, Status: repo_model.RepositoryBeingMigrated}, "status"))
 			MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/info/refs?service=git-receive-pack").AddBasicAuth("user2"), http.StatusForbidden)
@@ -93,6 +96,23 @@ func testGitSmartHTTP(t *testing.T, u *url.URL) {
 			}
 		})
 	}
+}
+
+func testGitSmartHTTPAuthChallenge(t *testing.T) {
+	path := "/user2/repo2/info/refs?service=git-upload-pack"
+
+	t.Run("OAuth2Enabled", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2.Enabled, true)()
+		resp := MakeRequest(t, NewRequest(t, "GET", path), http.StatusUnauthorized)
+		assert.Contains(t, resp.Header().Values("WWW-Authenticate"), `Basic realm="Gitea"`)
+		assert.Contains(t, resp.Header().Values("WWW-Authenticate"), `Bearer realm="Gitea"`)
+	})
+
+	t.Run("OAuth2Disabled", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2.Enabled, false)()
+		resp := MakeRequest(t, NewRequest(t, "GET", path), http.StatusUnauthorized)
+		assert.Equal(t, []string{`Basic realm="Gitea (Basic Auth)"`}, resp.Header().Values("WWW-Authenticate"))
+	})
 }
 
 func testGitSmartHTTPTokenScopes(t *testing.T) {
