@@ -26,6 +26,13 @@ type Tag struct {
 	CommitDate time.Time // committer date of Object, only GetTagInfos resolves it
 }
 
+// signatureArmorType returns "PGP SIGNATURE" for "-----BEGIN PGP SIGNATURE-----", X.509 (gpgsm, smimesign) uses "SIGNED MESSAGE"
+func signatureArmorType(line []byte) ([]byte, bool) {
+	signType, hasPrefix := bytes.CutPrefix(line, []byte("-----BEGIN "))
+	signType, hasSuffix := bytes.CutSuffix(signType, []byte("-----"))
+	return signType, hasPrefix && hasSuffix && (bytes.HasSuffix(signType, []byte(" SIGNATURE")) || string(signType) == "SIGNED MESSAGE")
+}
+
 func parsePayloadSignature(data []byte, messageStart int) (payload, msg, sign string) {
 	pos := messageStart
 	signStart, signEnd := -1, -1
@@ -34,12 +41,9 @@ func parsePayloadSignature(data []byte, messageStart int) (payload, msg, sign st
 		if eol < 0 {
 			break
 		}
-		line := data[pos : pos+eol]
-		signType, hasPrefix := bytes.CutPrefix(line, []byte("-----BEGIN "))
-		signType, hasSuffix := bytes.CutSuffix(signType, []byte(" SIGNATURE-----"))
-		if hasPrefix && hasSuffix {
+		if signType, ok := signatureArmorType(data[pos : pos+eol]); ok {
 			signEndBytes := append([]byte("\n-----END "), signType...)
-			signEndBytes = append(signEndBytes, []byte(" SIGNATURE-----")...)
+			signEndBytes = append(signEndBytes, []byte("-----")...)
 			signEnd = bytes.Index(data[pos:], signEndBytes)
 			if signEnd != -1 {
 				signStart = pos
@@ -61,8 +65,7 @@ func parsePayloadSignature(data []byte, messageStart int) (payload, msg, sign st
 func cutTruncatedSignature(msg []byte) []byte {
 	msgEnd, pos := len(msg), 0
 	for line := range bytes.Lines(msg) {
-		signLine := bytes.TrimSuffix(line, []byte("\n"))
-		if bytes.HasPrefix(signLine, []byte("-----BEGIN ")) && bytes.HasSuffix(signLine, []byte(" SIGNATURE-----")) {
+		if _, ok := signatureArmorType(bytes.TrimSuffix(line, []byte("\n"))); ok {
 			msgEnd = max(0, pos-1)
 		}
 		pos += len(line)

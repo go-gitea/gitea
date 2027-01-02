@@ -90,7 +90,14 @@ dummy message`,
 		assert.Equal(t, test.expected, *tag)
 	}
 
-	tag, err := parseTagData(Sha1ObjectFormat, []byte("type commit\n\nfoo\n-----BEGIN SSH SIGNATURE-----\ncorrupted..."))
+	// X.509 signatures from gpgsm or smimesign
+	tag, err := parseTagData(Sha1ObjectFormat, []byte("type commit\n\nfoo\n-----BEGIN SIGNED MESSAGE-----\nsig\n-----END SIGNED MESSAGE-----\n"))
+	assert.NoError(t, err)
+	assert.Equal(t, "foo", tag.CommitMessage.MessageRaw)
+	assert.Equal(t, &CommitSignature{Signature: "-----BEGIN SIGNED MESSAGE-----\nsig\n-----END SIGNED MESSAGE-----", Payload: "type commit\n\nfoo"}, tag.Signature)
+	assert.Equal(t, "foo", string(cutTruncatedSignature([]byte("foo\n-----BEGIN SIGNED MESSAGE-----\ntruncated"))))
+
+	tag, err = parseTagData(Sha1ObjectFormat, []byte("type commit\n\nfoo\n-----BEGIN SSH SIGNATURE-----\ncorrupted..."))
 	assert.NoError(t, err)
 	assert.Equal(t, "foo\n-----BEGIN SSH SIGNATURE-----\ncorrupted...", tag.CommitMessage.MessageRaw)
 }
