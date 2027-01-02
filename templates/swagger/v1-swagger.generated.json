@@ -3343,6 +3343,12 @@
             "description": "filter by disabled status (true or false)",
             "name": "disabled",
             "in": "query"
+          },
+          {
+            "type": "boolean",
+            "description": "include global runners available to this organization",
+            "name": "available",
+            "in": "query"
           }
         ],
         "responses": {
@@ -7526,6 +7532,12 @@
             "type": "boolean",
             "description": "filter by disabled status (true or false)",
             "name": "disabled",
+            "in": "query"
+          },
+          {
+            "type": "boolean",
+            "description": "include inherited owner and global runners available to this repository",
+            "name": "available",
             "in": "query"
           }
         ],
@@ -23062,6 +23074,12 @@
             "type": "boolean",
             "description": "filter by disabled status (true or false)",
             "name": "disabled",
+            "in": "query"
+          },
+          {
+            "type": "boolean",
+            "description": "include global runners available to this user",
+            "name": "available",
             "in": "query"
           }
         ],

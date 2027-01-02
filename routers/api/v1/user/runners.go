@@ -38,6 +38,11 @@ func ListRunners(ctx *context.APIContext) {
 	//   description: filter by disabled status (true or false)
 	//   type: boolean
 	//   required: false
+	// - name: available
+	//   in: query
+	//   description: include global runners available to this user
+	//   type: boolean
+	//   required: false
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/RunnerList"
