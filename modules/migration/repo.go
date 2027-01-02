@@ -16,3 +16,7 @@ type Repository struct {
 	OriginalURL   string `yaml:"original_url"`
 	DefaultBranch string
 }
+
+type Topics struct {
+	Topics []string `yaml:"topics"`
+}

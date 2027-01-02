@@ -90,8 +90,8 @@ func TestDumpRestore(t *testing.T) {
 		newreponame := "restored"
 		err = migrations.RestoreRepository(ctx, d, repo.OwnerName, newreponame, []string{
 			"labels", "issues", "comments", "milestones", "pull_requests",
-		}, false)
-		assert.NoError(t, err)
+		}, true)
+		require.NoError(t, err)
 
 		newrepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{Name: newreponame})
 

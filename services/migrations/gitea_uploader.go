@@ -27,6 +27,7 @@ import (
 	"gitea.dev/modules/label"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
+	"gitea.dev/modules/optional"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
@@ -331,8 +332,8 @@ func (g *GiteaLocalUploader) CreateReleases(ctx context.Context, releases ...*ba
 				UUID:          uuid.New().String(),
 				RepoID:        g.repo.ID,
 				Name:          asset.Name,
-				DownloadCount: int64(*asset.DownloadCount),
-				Size:          int64(*asset.Size),
+				DownloadCount: int64(optional.FromPtr(asset.DownloadCount).Value()),
+				Size:          int64(optional.FromPtr(asset.Size).Value()),
 				CreatedUnix:   timeutil.TimeStamp(asset.Created.Unix()),
 			}
 
@@ -357,7 +358,7 @@ func (g *GiteaLocalUploader) CreateReleases(ctx context.Context, releases ...*ba
 			}
 			if rc != nil {
 				hasher := sha256.New()
-				attach.Size, err = storage.Attachments.Save(attach.RelativePath(), io.TeeReader(rc, hasher), util.Iif(*asset.Size > 0, int64(*asset.Size), -1)) // GitLab links and Forgejo external links report no size
+				attach.Size, err = storage.Attachments.Save(attach.RelativePath(), io.TeeReader(rc, hasher), util.Iif(attach.Size > 0, attach.Size, -1)) // GitLab links and Forgejo external links report no size
 				rc.Close()
 				if err != nil {
 					return fmt.Errorf("release %s asset %s: %w", release.TagName, asset.Name, err)
