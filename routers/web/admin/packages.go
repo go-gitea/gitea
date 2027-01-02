@@ -27,6 +27,9 @@ func Packages(ctx *context.Context) {
 	query := ctx.FormTrim("q")
 	packageType := ctx.FormTrim("type")
 	sort := ctx.FormTrim("sort")
+	if sort == "" {
+		sort = packages_model.SortCreatedDesc
+	}
 
 	pvs, total, err := packages_model.SearchVersions(ctx, &packages_model.PackageSearchOptions{
 		Type:       packages_model.Type(packageType),
