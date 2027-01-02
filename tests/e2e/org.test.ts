@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {login, apiCreateOrg, apiCreateTeam, apiCreateUser, apiDeleteOrg, randomString} from './utils.ts';
+import {login, apiCreateOrg, apiCreateTeam, apiCreateUser, apiDeleteOrg, apiHeaders, baseUrl, randomString} from './utils.ts';
 
 test('create an organization', async ({page}) => {
   const orgName = `e2e-org-${randomString(8)}`;
@@ -49,4 +49,28 @@ test('delete team via confirm modal', async ({page, request}) => {
   await page.getByRole('button', {name: 'Yes'}).click();
   await expect(page).toHaveURL(new RegExp(`/org/${orgName}/teams$`));
   await expect(page.getByText('The team has been deleted.')).toBeVisible();
+});
+
+test('org label issue link points to the org issue list', async ({page, request}) => {
+  const orgName = `e2e-org-label-${randomString(8)}`;
+  let labelId = 0;
+  await Promise.all([
+    (async () => {
+      await apiCreateOrg(request, orgName);
+      const resp = await request.post(`${baseUrl()}/api/v1/orgs/${orgName}/labels`, {
+        headers: apiHeaders(),
+        data: {name: 'e2e-org-label', color: '#abcdef'},
+      });
+      expect(resp.ok()).toBeTruthy();
+      labelId = (await resp.json()).id;
+    })(),
+    login(page),
+  ]);
+
+  await page.goto(`/org/${orgName}/settings/labels`);
+  const link = page.locator('.issue-label-list .label-issues a.open-issues');
+  await expect(link).toHaveAttribute('href', new RegExp(`/org/${orgName}/issues\\?labels=${labelId}$`));
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/org/${orgName}/issues\\?labels=${labelId}$`));
+  await apiDeleteOrg(request, orgName);
 });
