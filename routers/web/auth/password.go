@@ -213,7 +213,7 @@ func ResetPasswdPost(ctx *context.Context) {
 
 	if regenerateScratchToken {
 		// Invalidate the scratch token.
-		_, err := twofa.GenerateScratchToken()
+		token, err := twofa.GenerateScratchToken()
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -227,7 +227,7 @@ func ResetPasswdPost(ctx *context.Context) {
 		if ctx.Written() {
 			return
 		}
-		ctx.Flash.Info(ctx.Tr("auth.twofa_scratch_used"))
+		ctx.Flash.Info(ctx.Tr("auth.twofa_scratch_used", token))
 		ctx.Redirect(setting.AppSubURL + "/user/settings/security")
 		return
 	}

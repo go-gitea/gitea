@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
@@ -21,7 +22,9 @@ import (
 	sender_service "gitea.dev/services/mailer/sender"
 	"gitea.dev/tests"
 
+	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestUserSettings(t *testing.T) {
@@ -305,6 +308,55 @@ func testUserSettingsSecurity(t *testing.T) {
 		session := loginUser(t, "user2")
 		req := NewRequest(t, "GET", "/user/settings/security")
 		session.MakeRequest(t, req, http.StatusNotFound)
+	})
+
+	t.Run("two-factor disable and regenerate require passcode", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		session := loginUser(t, "user2")
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
+
+		enroll := func() (secret, scratchToken string) {
+			otpKey, err := totp.Generate(totp.GenerateOpts{SecretSize: 40, Issuer: "gitea-test", AccountName: user.Name})
+			require.NoError(t, err)
+			tfa := &auth_model.TwoFactor{UID: user.ID}
+			require.NoError(t, tfa.SetSecret(otpKey.Secret()))
+			scratchToken, err = tfa.GenerateScratchToken()
+			require.NoError(t, err)
+			require.NoError(t, auth_model.NewTwoFactor(t.Context(), tfa))
+			return otpKey.Secret(), scratchToken
+		}
+		_, scratchToken := enroll()
+
+		// Regenerating the recovery key without a passcode, or with a wrong
+		// one, must leave the current key untouched.
+		for _, passcode := range []string{"", "000000"} {
+			req := NewRequestWithValues(t, "POST", "/user/settings/security/two_factor/regenerate_scratch", map[string]string{"passcode": passcode})
+			session.MakeRequest(t, req, http.StatusSeeOther)
+			assert.True(t, unittest.AssertExistsAndLoadBean(t, &auth_model.TwoFactor{UID: user.ID}).VerifyScratchToken(scratchToken))
+		}
+
+		// Disabling with a wrong passcode must keep the enrollment.
+		req := NewRequestWithValues(t, "POST", "/user/settings/security/two_factor/disable", map[string]string{"passcode": "000000"})
+		session.MakeRequest(t, req, http.StatusBadRequest)
+		unittest.AssertExistsAndLoadBean(t, &auth_model.TwoFactor{UID: user.ID})
+
+		// The single-use recovery key is accepted for disabling.
+		req = NewRequestWithValues(t, "POST", "/user/settings/security/two_factor/disable", map[string]string{"passcode": scratchToken})
+		session.MakeRequest(t, req, http.StatusSeeOther)
+		unittest.AssertNotExistsBean(t, &auth_model.TwoFactor{UID: user.ID})
+
+		// A TOTP passcode is accepted for regenerating the recovery key.
+		secret, scratchToken := enroll()
+		defer func() {
+			tfa := unittest.AssertExistsAndLoadBean(t, &auth_model.TwoFactor{UID: user.ID})
+			assert.NoError(t, auth_model.DeleteTwoFactorByID(t.Context(), tfa.ID, user.ID))
+		}()
+		passcode, err := totp.GenerateCode(secret, time.Now())
+		require.NoError(t, err)
+		req = NewRequestWithValues(t, "POST", "/user/settings/security/two_factor/regenerate_scratch", map[string]string{"passcode": passcode})
+		session.MakeRequest(t, req, http.StatusSeeOther)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &auth_model.TwoFactor{UID: user.ID}).VerifyScratchToken(scratchToken))
 	})
 }
 

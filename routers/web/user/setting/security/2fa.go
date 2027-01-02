@@ -27,6 +27,27 @@ import (
 	"github.com/pquerna/otp/totp"
 )
 
+// verifyTwoFactorPasscode checks a TOTP passcode or the single-use recovery key,
+// returning the locale key for the error message on failure. The length cap
+// runs before scratch-token verification because that runs PBKDF2.
+func verifyTwoFactorPasscode(ctx *context.Context, t *auth.TwoFactor, passcode string) (bool, string, error) {
+	passcode = strings.TrimSpace(passcode)
+	if passcode == "" || len(passcode) > 64 {
+		return false, "settings.passcode_invalid", nil
+	}
+	if t.VerifyScratchToken(passcode) {
+		return true, "", nil
+	}
+	result, err := t.ValidateAndConsumeTOTP(ctx, passcode)
+	if err != nil {
+		return false, "", err
+	}
+	if result == auth.TwoFactorResultTooManyAttempts {
+		return false, "auth.twofa_too_many_attempts", nil
+	}
+	return result == auth.TwoFactorResultValid, "settings.passcode_invalid", nil
+}
+
 // RegenerateScratchTwoFactor regenerates the user's 2FA scratch code.
 func RegenerateScratchTwoFactor(ctx *context.Context) {
 	if user_model.IsFeatureDisabledWithLoginType(ctx.Doer, setting.UserFeatureManageMFA) {
@@ -45,6 +66,16 @@ func RegenerateScratchTwoFactor(ctx *context.Context) {
 		} else {
 			ctx.ServerErrorAuto(err)
 		}
+		return
+	}
+
+	if ok, errMsg, err := verifyTwoFactorPasscode(ctx, t, ctx.FormString("passcode")); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	} else if !ok {
+		audit.Record(ctx, audit_model.UserAuthenticationFailTwoFactor, ctx.Doer)
+		ctx.Flash.Error(ctx.Tr(errMsg))
+		ctx.Redirect(setting.AppSubURL + "/user/settings/security")
 		return
 	}
 
@@ -83,6 +114,15 @@ func DisableTwoFactor(ctx *context.Context) {
 		} else {
 			ctx.ServerErrorAuto(err)
 		}
+		return
+	}
+
+	if ok, errMsg, err := verifyTwoFactorPasscode(ctx, t, ctx.FormString("passcode")); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	} else if !ok {
+		audit.Record(ctx, audit_model.UserAuthenticationFailTwoFactor, ctx.Doer)
+		ctx.JSONError(ctx.Tr(errMsg))
 		return
 	}
 

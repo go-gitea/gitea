@@ -7,10 +7,18 @@
 	<p>{{ctx.Locale.Tr "settings.twofa_is_enrolled"}}</p>
 	<form class="ui form" action="{{AppSubUrl}}/user/settings/security/two_factor/regenerate_scratch" method="post" enctype="multipart/form-data">
 		<p>{{ctx.Locale.Tr "settings.regenerate_scratch_token_desc"}}</p>
+		<div class="field">
+			<label for="regenerate-scratch-passcode">{{ctx.Locale.Tr "settings.twofa_confirm_passcode"}}</label>
+			<input id="regenerate-scratch-passcode" name="passcode" type="text" autocomplete="one-time-code" required>
+		</div>
 		<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.twofa_scratch_token_regenerate"}}</button>
 	</form>
 	<form class="ui form form-fetch-action" action="{{AppSubUrl}}/user/settings/security/two_factor/disable" method="post">
 		<p>{{ctx.Locale.Tr "settings.twofa_disable_note"}}</p>
+		<div class="field">
+			<label for="disable-twofa-passcode">{{ctx.Locale.Tr "settings.twofa_confirm_passcode"}}</label>
+			<input id="disable-twofa-passcode" name="passcode" type="text" autocomplete="one-time-code" required>
+		</div>
 		<button type="submit" class="ui red button" data-modal-confirm="#disable-twofa">{{ctx.Locale.Tr "settings.twofa_disable"}}</button>
 	</form>
 	{{else}}
