@@ -19440,6 +19440,18 @@
             }
           },
           {
+            "description": "Whether issues must have all labels or any of them. Defaults to any.",
+            "in": "query",
+            "name": "label_mode",
+            "schema": {
+              "enum": [
+                "all",
+                "any"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
             "in": "query",
             "name": "exclude_labels",
@@ -25679,6 +25691,18 @@
             "in": "query",
             "name": "labels",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "whether issues must have all labels or any of them. Defaults to all.",
+            "in": "query",
+            "name": "label_mode",
+            "schema": {
+              "enum": [
+                "all",
+                "any"
+              ],
               "type": "string"
             }
           },

@@ -242,6 +242,13 @@ func (b *Indexer) Search(ctx context.Context, options *internal.SearchOptions) (
 			}
 			queries = append(queries, bleve.NewDisjunctionQuery(includeQueries...))
 		}
+		for _, labelIDs := range options.IncludedLabelIDGroups {
+			var groupQueries []query.Query
+			for _, labelID := range labelIDs {
+				groupQueries = append(groupQueries, inner_bleve.NumericEqualityQuery(labelID, "label_ids"))
+			}
+			queries = append(queries, bleve.NewDisjunctionQuery(groupQueries...))
+		}
 		if len(options.ExcludedLabelIDs) > 0 {
 			var excludeQueries []query.Query
 			for _, labelID := range options.ExcludedLabelIDs {

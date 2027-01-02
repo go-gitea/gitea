@@ -152,6 +152,9 @@ func (b *Indexer) Search(ctx context.Context, options *internal.SearchOptions) (
 		} else if len(options.IncludedAnyLabelIDs) > 0 {
 			query.Must(es.TermsQuery("label_ids", es.ToAnySlice(options.IncludedAnyLabelIDs)...))
 		}
+		for _, labelIDs := range options.IncludedLabelIDGroups {
+			query.Must(es.TermsQuery("label_ids", es.ToAnySlice(labelIDs)...))
+		}
 		if len(options.ExcludedLabelIDs) > 0 {
 			q := es.NewBoolQuery()
 			for _, labelID := range options.ExcludedLabelIDs {

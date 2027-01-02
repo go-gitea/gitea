@@ -41,6 +41,7 @@ type IssuesOptions struct { //nolint:revive // export stutter
 	IsClosed           optional.Option[bool]
 	IsPull             optional.Option[bool]
 	LabelIDs           []int64
+	LabelIDGroups      [][]int64 // the issues have at least one label of each group
 	IncludedLabelNames []string
 	ExcludedLabelNames []string
 	IncludeMilestones  []string
@@ -171,6 +172,10 @@ func applyLabelsCondition(sess db.Session, opts *IssuesOptions) {
 				sess.Where(builder.Eq{"0": subQuery})
 			}
 		}
+	}
+
+	for _, labelIDs := range opts.LabelIDGroups {
+		sess.In("issue.id", builder.Select("issue_id").From("issue_label").Where(builder.In("label_id", labelIDs)))
 	}
 
 	if len(opts.IncludedLabelNames) > 0 {
