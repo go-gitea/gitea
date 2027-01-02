@@ -75,6 +75,19 @@ test('applying again resets the baseline', () => {
   expect(onDirtyChange.mock.calls).toEqual([[true], [false], [true]]);
 });
 
+test('canceled leave after submit keeps the submitted form guarded', () => {
+  const profile = createForm('<input name="full_name" value="a">');
+  const avatar = createForm('<input name="avatar" value="a">');
+  for (const form of [profile, avatar]) form.addEventListener('submit', (e) => e.preventDefault());
+  initGlobalFormDirtyLeaveConfirm();
+  set(field(profile, 'full_name'), {value: 'b'});
+  set(field(avatar, 'avatar'), {value: 'b'});
+  profile.dispatchEvent(new SubmitEvent('submit', {cancelable: true}));
+  expect(isBeforeUnloadPrevented()).toBe(true); // user cancels the leave
+  avatar.dispatchEvent(new SubmitEvent('submit', {cancelable: true}));
+  expect(isBeforeUnloadPrevented()).toBe(true);
+});
+
 test('initGlobalFormDirtyLeaveConfirm guards beforeunload', () => {
   const signin = createForm('<input name="user_name" value="a">', 'page-content user signin');
   initGlobalFormDirtyLeaveConfirm();
