@@ -70,7 +70,9 @@ type artifactPreviewList struct {
 
 type artifactPreviewCacheKey struct {
 	artifactID  int64
-	updatedUnix timeutil.TimeStamp // a re-upload reuses the row, the ID alone could return a stale listing
+	updatedUnix timeutil.TimeStamp
+	storagePath string // replacement uploads can reuse the row and timestamp within the same second
+	fileSize    int64
 }
 
 var artifactPreviewV4ZipListCache = expirable.NewLRU[artifactPreviewCacheKey, artifactPreviewList](128, nil, 10*time.Minute)
@@ -210,7 +212,7 @@ func artifactV4ZipFilePath(file *zip.File) (string, bool) {
 }
 
 func listPreviewForV4Artifact(artifact *actions_model.ActionArtifact) (artifactPreviewList, error) {
-	key := artifactPreviewCacheKey{artifactID: artifact.ID, updatedUnix: artifact.UpdatedUnix}
+	key := artifactPreviewCacheKey{artifactID: artifact.ID, updatedUnix: artifact.UpdatedUnix, storagePath: artifact.StoragePath, fileSize: artifact.FileSize}
 	if list, ok := artifactPreviewV4ZipListCache.Get(key); ok {
 		return list, nil
 	}
