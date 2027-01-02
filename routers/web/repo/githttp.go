@@ -53,6 +53,18 @@ func CorsHandler() func(next http.Handler) http.Handler {
 	}
 }
 
+func setGitHTTPWWWAuthenticate(header http.Header) {
+	// TODO: support digit auth - which would be Authorization header with digit
+	if setting.OAuth2.Enabled {
+		// `Basic realm="Gitea"` tells the GCM to use builtin OAuth2 application: https://github.com/git-ecosystem/git-credential-manager/pull/1442
+		header.Set("WWW-Authenticate", `Basic realm="Gitea"`)
+	} else {
+		// If OAuth2 is disabled, then use another realm to avoid GCM OAuth2 attempt
+		header.Set("WWW-Authenticate", `Basic realm="Gitea (Basic Auth)"`)
+	}
+	header.Add("WWW-Authenticate", `Bearer realm="Gitea"`)
+}
+
 // httpBase does the common work for git http services,
 // including early response, authentication, repository lookup and permission check.
 func httpBase(ctx *context.Context, gitService string) *serviceHandler {
@@ -148,14 +160,7 @@ func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 	// check access
 	if !canAnonymousPull { // not public pull, then either the pull needs auth, or the push needs "write" permission, so ask auth
 		if !ctx.IsSigned {
-			// TODO: support digit auth - which would be Authorization header with digit
-			if setting.OAuth2.Enabled {
-				// `Basic realm="Gitea"` tells the GCM to use builtin OAuth2 application: https://github.com/git-ecosystem/git-credential-manager/pull/1442
-				ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="Gitea"`)
-			} else {
-				// If OAuth2 is disabled, then use another realm to avoid GCM OAuth2 attempt
-				ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="Gitea (Basic Auth)"`)
-			}
+			setGitHTTPWWWAuthenticate(ctx.Resp.Header())
 			ctx.HTTPError(http.StatusUnauthorized)
 			return nil
 		}
