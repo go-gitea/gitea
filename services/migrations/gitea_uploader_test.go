@@ -375,6 +375,15 @@ func TestGiteaUploadForkPullRequestHeadInRepository(t *testing.T) {
 	remotes, _, err := gitcmd.NewCommand("remote").WithRepo(repo).RunStdString(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, strings.TrimSpace(remotes))
+
+	pr.Head.SHA, err = uploader.gitRepo.GetBranchCommitID(ctx, "branch2")
+	require.NoError(t, err)
+	pr.Base.SHA, err = uploader.gitRepo.GetBranchCommitID(ctx, "DefaultBranch")
+	require.NoError(t, err)
+	require.NotEqual(t, headCommitID, pr.Base.SHA)
+	imported, err := uploader.newPullRequest(ctx, pr)
+	require.NoError(t, err)
+	assert.Equal(t, headCommitID, imported.MergeBase)
 }
 
 func TestGiteaUploadReviewCommentsWithoutHead(t *testing.T) {
