@@ -62,7 +62,12 @@ func ResolveHeadCommitID(ctx context.Context, pr *issues_model.PullRequest, expe
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return "", err
 	}
-	headSHA, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName())
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
+	if err != nil {
+		return "", err
+	}
+	defer gitRepo.Close()
+	headSHA, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 	if err != nil {
 		return "", err
 	} else if expectedSHA != "" && expectedSHA != headSHA {
