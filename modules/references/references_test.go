@@ -353,6 +353,13 @@ func TestFindAllIssueReferences(t *testing.T) {
 	}
 }
 
+func TestFindAllIssueReferencesIgnoresTitleSuffix(t *testing.T) {
+	for _, find := range []func(string) []IssueReference{FindAllIssueReferences, FindAllIssueReferencesMarkdown} {
+		assert.Empty(t, find("Fixes #1+ and closes owner/repo#2+, not #3+1, #4++ or #5+字"))
+		assert.Equal(t, []IssueReference{{Index: 6, Action: XRefActionCloses}}, find("Fixes #1+ and closes #6"))
+	}
+}
+
 func testFixtures(t *testing.T, fixtures []testFixture, context string) {
 	// Save original value for other tests that may rely on it
 	prevURL := setting.AppURL

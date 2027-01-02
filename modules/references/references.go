@@ -20,14 +20,23 @@ import (
 	"gitea.dev/modules/util"
 )
 
+const (
+	issueNumericRef                    = `(?:\s|^|\(|\[|\'|\"|[^\x00-\x7f])([#!][0-9]+)`
+	issueNumericBoundary               = `(?:\s|$|\)|\]|\'|\"|[:;,.?!]\s|[:;,.?!]$|[^\x00-\x7f])`
+	crossReferenceIssueNumericRef      = `(?:\s|^|\(|\[|[^\x00-\x7f])([0-9a-zA-Z-_\.]+/[0-9a-zA-Z-_\.]+[#!][0-9]+)`
+	crossReferenceIssueNumericBoundary = `(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$|[^\x00-\x7f])`
+)
+
 var globalVars = sync.OnceValue(func() (ret struct {
-	validNamePattern                  *regexp.Regexp
-	mentionPattern                    *regexp.Regexp
-	issueNumericPattern               *regexp.Regexp
-	issueAlphanumericPattern          *regexp.Regexp
-	crossReferenceIssueNumericPattern *regexp.Regexp
-	crossReferenceCommitPattern       *regexp.Regexp
-	timeLogPattern                    *regexp.Regexp
+	validNamePattern                        *regexp.Regexp
+	mentionPattern                          *regexp.Regexp
+	issueNumericPattern                     *regexp.Regexp
+	issueNumericRenderPattern               *regexp.Regexp
+	issueAlphanumericPattern                *regexp.Regexp
+	crossReferenceIssueNumericPattern       *regexp.Regexp
+	crossReferenceIssueNumericRenderPattern *regexp.Regexp
+	crossReferenceCommitPattern             *regexp.Regexp
+	timeLogPattern                          *regexp.Regexp
 },
 ) {
 	// validNamePattern performs only the most basic validation for user or repository names
@@ -40,13 +49,15 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	ret.mentionPattern = regexp.MustCompile(`(?:\s|^|\(|\[)(@[-\w][-.\w]*?|@[-\w][-.\w]*?/[-\w][-.\w]*?)(?:\s|$|[:,;.?!](\s|$)|'|\)|\])`)
 	// issueNumericPattern matches string that references to a numeric issue, e.g. #1287
 	// TODO: REFERENCE-REGEXP-PATTERN: findValidReferenceIndex checks a non-ASCII trailing character
-	ret.issueNumericPattern = regexp.MustCompile(`(?:\s|^|\(|\[|\'|\"|[^\x00-\x7f])([#!][0-9]+)(?:\s|$|\)|\]|\'|\"|[:;,.?!]\s|[:;,.?!]$|[^\x00-\x7f])`)
+	ret.issueNumericPattern = regexp.MustCompile(issueNumericRef + issueNumericBoundary)
+	ret.issueNumericRenderPattern = regexp.MustCompile(issueNumericRef + `\+?` + issueNumericBoundary)
 	// issueAlphanumericPattern matches string that references to an alphanumeric issue, e.g. ABC-1234
 	ret.issueAlphanumericPattern = regexp.MustCompile(`(?:\s|^|\(|\[|\"|\')([A-Z]{1,10}-[1-9][0-9]*)(?:\s|$|\)|\]|:|\.(\s|$)|\"|\'|,)`)
 	// crossReferenceIssueNumericPattern matches string that references a numeric issue in a different repository
 	// e.g. org/repo#12345
 	// TODO: REFERENCE-REGEXP-PATTERN: findValidReferenceIndex checks a non-ASCII trailing character
-	ret.crossReferenceIssueNumericPattern = regexp.MustCompile(`(?:\s|^|\(|\[|[^\x00-\x7f])([0-9a-zA-Z-_\.]+/[0-9a-zA-Z-_\.]+[#!][0-9]+)(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$|[^\x00-\x7f])`)
+	ret.crossReferenceIssueNumericPattern = regexp.MustCompile(crossReferenceIssueNumericRef + crossReferenceIssueNumericBoundary)
+	ret.crossReferenceIssueNumericRenderPattern = regexp.MustCompile(crossReferenceIssueNumericRef + `\+?` + crossReferenceIssueNumericBoundary)
 	// crossReferenceCommitPattern matches a string that references a commit in a different repository
 	// e.g. go-gitea/gitea@d8a994ef, go-gitea/gitea@d8a994ef243349f321568f9e36d5c3f444b99cae (7-40 characters)
 	ret.crossReferenceCommitPattern = regexp.MustCompile(`(?:\s|^|\(|\[)([0-9a-zA-Z-_\.]+)/([0-9a-zA-Z-_\.]+)@([0-9a-f]{7,64})(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)`)
@@ -377,7 +388,8 @@ func findValidReferenceIndex(pattern *regexp.Regexp, content []byte, pos int) []
 		}
 		// TODO: REFERENCE-REGEXP-PATTERN: it depends on the regex pattern: the target is in the second capture group.
 		// It is very fragile because the pattern is passed in freely.
-		remaining := content[match[3]:]
+		// Only rendering patterns allow a title suffix. Check the boundary after it.
+		remaining := bytes.TrimPrefix(content[match[3]:], []byte("+"))
 		if r, _ := utf8.DecodeRune(remaining); isReferencePostBoundary(r) {
 			return match
 		}
@@ -431,9 +443,9 @@ func (f *RenderizableReferenceFinder) FindNumeric(content string, start int, prO
 			return match
 		})
 	}
-	match := find(&f.crossNumeric, globalVars().crossReferenceIssueNumericPattern, "/")
+	match := find(&f.crossNumeric, globalVars().crossReferenceIssueNumericRenderPattern, "/")
 	if !crossLinkOnly {
-		if numeric := find(&f.numeric, globalVars().issueNumericPattern, "#!"); match == nil || numeric != nil && numeric[2] < match[2] {
+		if numeric := find(&f.numeric, globalVars().issueNumericRenderPattern, "#!"); match == nil || numeric != nil && numeric[2] < match[2] {
 			match = numeric
 		}
 	}
@@ -445,6 +457,10 @@ func (f *RenderizableReferenceFinder) FindNumeric(content string, start int, prO
 		return nil
 	}
 
+	if match[3] < len(content) && content[match[3]] == '+' {
+		// Title references are display-only, so don't highlight action keywords.
+		r.action, r.actionLocation = XRefActionNone, nil
+	}
 	return &RenderizableReference{
 		Issue:          r.issue,
 		Index:          r.index,
