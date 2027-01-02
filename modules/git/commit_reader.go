@@ -15,7 +15,10 @@ const (
 	commitHeaderGpgsigSha256 = "gpgsig-sha256"
 )
 
-func assignCommitFields(commit *Commit, headerKey string, headerValue []byte) error {
+func assignCommitFields(commit *Commit, headerIndex int, headerKey string, headerValue []byte) error {
+	if headerKey == "tree" && headerIndex != 0 || headerKey == "parent" && headerIndex != len(commit.Parents)+1 {
+		return nil // git ignores them at any other position
+	}
 	if len(headerValue) > 0 && headerValue[len(headerValue)-1] == '\n' {
 		headerValue = headerValue[:len(headerValue)-1] // remove trailing newline
 	}
@@ -58,6 +61,7 @@ func CommitFromReader(objectID ObjectID, reader io.Reader) (*Commit, error) {
 	bufReader := bufio.NewReader(reader)
 	inHeader := true
 	var payloadSB, messageSB bytes.Buffer
+	var headerIndex int
 	var headerKey string
 	var headerValue []byte
 	for {
@@ -74,9 +78,10 @@ func CommitFromReader(objectID ObjectID, reader io.Reader) (*Commit, error) {
 			k, v, _ := bytes.Cut(line, []byte{' '})
 			if len(k) != 0 || !inHeader {
 				if headerKey != "" {
-					if err = assignCommitFields(commit, headerKey, headerValue); err != nil {
+					if err = assignCommitFields(commit, headerIndex, headerKey, headerValue); err != nil {
 						return nil, fmt.Errorf("unable to parse commit %q: %w", objectID.String(), err)
 					}
+					headerIndex++
 				}
 				headerKey = string(k) // it also resets the headerValue to empty string if not inHeader
 				headerValue = v
