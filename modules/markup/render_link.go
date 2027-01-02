@@ -38,10 +38,10 @@ func resolveLinkRelative(ctx context.Context, base, cur, link string, absolute b
 	if finalLink == "" {
 		finalLink = strings.TrimSuffix(base, "/") + path.Join("/"+cur, "/"+linkURL.EscapedPath())
 		finalLink = strings.TrimSuffix(finalLink, "/")
-		if linkURL.RawQuery != "" {
+		if linkURL.ForceQuery || linkURL.RawQuery != "" {
 			finalLink += "?" + linkURL.RawQuery
 		}
-		if linkURL.Fragment != "" {
+		if linkURL.Fragment != "" || strings.Contains(link, "#") {
 			finalLink += "#" + linkURL.EscapedFragment()
 		}
 	}
