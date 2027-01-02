@@ -413,16 +413,7 @@ func ListIssues(ctx *context.APIContext) {
 		return
 	}
 
-	// FIXME: we should be more efficient here
-	createdByID := getUserIDForFilter(ctx, "created_by")
-	if ctx.Written() {
-		return
-	}
-	assignedByID := getUserIDForFilter(ctx, "assigned_by")
-	if ctx.Written() {
-		return
-	}
-	mentionedByID := getUserIDForFilter(ctx, "mentioned_by")
+	createdByID, assignedByID, mentionedByID := getUserIDsForFilter(ctx)
 	if ctx.Written() {
 		return
 	}
@@ -498,6 +489,42 @@ func getUserIDForFilter(ctx *context.APIContext, queryName string) int64 {
 		return 0
 	}
 	return user.ID
+}
+
+func getUserIDsForFilter(ctx *context.APIContext) (createdByID, assignedByID, mentionedByID int64) {
+	createdBy := ctx.FormString("created_by")
+	assignedBy := ctx.FormString("assigned_by")
+	mentionedBy := ctx.FormString("mentioned_by")
+
+	names := make([]string, 0, 3)
+	for _, name := range []string{createdBy, assignedBy, mentionedBy} {
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+
+	users, err := user_model.GetUsersByNames(ctx, names)
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return 0, 0, 0
+	}
+
+	lookup := func(name string) int64 {
+		if name == "" || ctx.Written() {
+			return 0
+		}
+		u, ok := users[strings.ToLower(name)]
+		if !ok {
+			ctx.APIErrorAuto(user_model.ErrUserNotExist{Name: name})
+			return 0
+		}
+		return u.ID
+	}
+
+	createdByID = lookup(createdBy)
+	assignedByID = lookup(assignedBy)
+	mentionedByID = lookup(mentionedBy)
+	return createdByID, assignedByID, mentionedByID
 }
 
 // GetIssue get an issue of a repository
