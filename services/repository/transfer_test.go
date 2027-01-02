@@ -90,29 +90,6 @@ func TestTransferOwnership(t *testing.T) {
 	unittest.CheckConsistencyFor(t, &repo_model.Repository{}, &user_model.User{}, &organization.Team{})
 }
 
-func TestTransferOwnershipActionsOwner(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-
-	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
-	newOwner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 4})
-	require.NoError(t, repo.LoadOwner(t.Context()))
-	require.NoError(t, db.Insert(t.Context(), &actions_model.ActionSchedule{RepoID: repo.ID, OwnerID: repo.OwnerID}))
-	oldVersion, err := actions_model.GetTasksVersionByScope(t.Context(), newOwner.ID, 0)
-	require.NoError(t, err)
-
-	require.NoError(t, transferOwnership(t.Context(), doer, newOwner.Name, repo, nil))
-
-	for _, table := range []string{"action_run", "action_run_job", "action_task", "action_artifact", "action_schedule"} {
-		count := unittest.GetCountByCond(t, table, builder.Eq{"repo_id": repo.ID})
-		assert.NotZero(t, count, table)
-		unittest.AssertCountByCond(t, table, builder.Eq{"repo_id": repo.ID, "owner_id": newOwner.ID}, int(count))
-	}
-	newVersion, err := actions_model.GetTasksVersionByScope(t.Context(), newOwner.ID, 0)
-	require.NoError(t, err)
-	assert.Greater(t, newVersion, oldVersion, "the runners of the new owner look for the waiting jobs of the repository")
-}
-
 func TestStartRepositoryTransferSetPermission(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 

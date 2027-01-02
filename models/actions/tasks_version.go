@@ -99,3 +99,11 @@ func IncreaseTaskVersion(ctx context.Context, ownerID, repoID int64) error {
 		return nil
 	})
 }
+
+func IncreaseRepoTaskVersion(ctx context.Context, repoID int64) error {
+	var ownerID int64
+	if _, err := db.GetEngine(ctx).Table("repository").Where("id = ?", repoID).Cols("owner_id").Get(&ownerID); err != nil {
+		return err
+	}
+	return IncreaseTaskVersion(ctx, ownerID, repoID)
+}

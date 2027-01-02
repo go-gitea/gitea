@@ -516,7 +516,7 @@ func UpdateRunJob(ctx context.Context, job *ActionRunJob, cond builder.Cond, col
 		case job.Status.IsWaiting():
 			// A job returning to the waiting queue is work a runner can pick up, so bump the
 			// version to wake idle runners whose tasksVersion already equals latestVersion.
-			if err := IncreaseTaskVersion(ctx, job.OwnerID, job.RepoID); err != nil {
+			if err := IncreaseRepoTaskVersion(ctx, job.RepoID); err != nil {
 				return 0, err
 			}
 		case job.Status.IsDone():
@@ -534,7 +534,7 @@ func UpdateRunJob(ctx context.Context, job *ActionRunJob, cond builder.Cond, col
 				return 0, err
 			}
 			if hasWaiting {
-				if err := IncreaseTaskVersion(ctx, job.OwnerID, job.RepoID); err != nil {
+				if err := IncreaseRepoTaskVersion(ctx, job.RepoID); err != nil {
 					return 0, err
 				}
 			}

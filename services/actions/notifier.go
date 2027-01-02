@@ -750,6 +750,12 @@ func (n *actionsNotifier) MigrateRepository(ctx context.Context, doer, u *user_m
 	}).Notify(ctx)
 }
 
+func (n *actionsNotifier) TransferRepository(ctx context.Context, _ *user_model.User, repo *repo_model.Repository, _ *user_model.User) {
+	if err := actions_model.IncreaseTaskVersion(ctx, repo.OwnerID, repo.ID); err != nil {
+		log.Error("TransferRepository IncreaseTaskVersion: %v", err)
+	}
+}
+
 func (n *actionsNotifier) WorkflowRunStatusUpdate(ctx context.Context, repo *repo_model.Repository, sender *user_model.User, run *actions_model.ActionRun) {
 	ctx = withMethod(ctx, "WorkflowRunStatusUpdate")
 

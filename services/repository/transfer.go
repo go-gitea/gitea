@@ -372,10 +372,6 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		}
 	}
 
-	if err := actions_model.UpdateRepoOwner(ctx, repo.ID, newOwner.ID); err != nil {
-		return fmt.Errorf("update owner of Actions data: %w", err)
-	}
-
 	if err := committer.Commit(); err != nil {
 		return err
 	}
