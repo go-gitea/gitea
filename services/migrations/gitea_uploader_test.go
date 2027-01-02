@@ -166,6 +166,16 @@ func TestCreateReleases(t *testing.T) {
 	assert.Equal(t, "kept", sourceRelease.Assets[0].Name)
 }
 
+func TestCreateMilestonesWithoutDeadline(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	uploader := NewGiteaLocalUploader(t.Context(), doer, doer.Name, "repo1")
+	uploader.repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+
+	require.NoError(t, uploader.CreateMilestones(t.Context(), &base.Milestone{Title: "no due date"}))
+	assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{RepoID: 1, Name: "no due date"}).DeadlineUnix)
+}
+
 func TestGiteaUploadRemapLocalUser(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
