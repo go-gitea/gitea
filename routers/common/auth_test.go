@@ -6,6 +6,7 @@ package common
 import (
 	"testing"
 
+	auth_model "gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
@@ -49,5 +50,11 @@ func TestCheckSignedInUser(t *testing.T) {
 	assert.False(t, ret.NeedChangePassword)
 
 	ret = CheckSignedInUser(&user_model.User{MustChangePassword: true}, sessImpersonated)
+	assert.False(t, ret.NeedChangePassword)
+
+	ret = CheckSignedInUser(&user_model.User{MustChangePassword: true, LoginType: auth_model.OAuth2}, sessNormal)
+	assert.True(t, ret.NeedChangePassword)
+
+	ret = CheckSignedInUser(&user_model.User{MustChangePassword: true, LoginType: auth_model.LDAP}, sessNormal)
 	assert.False(t, ret.NeedChangePassword)
 }
