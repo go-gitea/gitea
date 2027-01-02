@@ -8,28 +8,26 @@ const threshold = 50;
 // argument subLower must be a lower-cased string.
 export function strSubMatch(full: string, subLower: string) {
   const res = [''];
-  let i = 0, j = 0;
-  const fullLower = full.toLowerCase();
-  while (i < subLower.length && j < fullLower.length) {
-    if (subLower[i] === fullLower[j]) {
+  let i = 0;
+  for (const char of full) {
+    const charLower = char.toLowerCase();
+    let matched = false;
+    for (let j = 0; j < charLower.length && i < subLower.length; j++) {
+      if (subLower[i] === charLower[j]) {
+        matched = true;
+        i++;
+      }
+    }
+    if (matched) {
       if (res.length % 2 !== 0) res.push('');
-      res[res.length - 1] += full[j];
-      j++;
-      i++;
     } else {
       if (res.length % 2 === 0) res.push('');
-      res[res.length - 1] += full[j];
-      j++;
     }
+    res[res.length - 1] += char;
   }
   if (i !== subLower.length) {
     // if the sub string doesn't match the full, only return the full as unmatched.
     return [full];
-  }
-  if (j < full.length) {
-    // append remaining chars from full to result as unmatched
-    if (res.length % 2 === 0) res.push('');
-    res[res.length - 1] += full.substring(j);
   }
   return res;
 }
