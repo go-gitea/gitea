@@ -59,10 +59,18 @@ func (r *ReverseProxy) getUserFromAuthUser(req *http.Request) (*user_model.User,
 	}
 	log.Trace("ReverseProxy Authorization: Found username: %s", username)
 
-	user, err := user_model.GetUserByName(req.Context(), username)
+	var user *user_model.User
+	var err error
+	if strings.Contains(username, "@") {
+		// A username can never contain "@", so the reverse proxy is configured to pass the user's email
+		// address as the user identity (e.g. "X-Auth-Request-Email"): look the user up by that email.
+		user, err = user_model.GetUserByEmail(req.Context(), username)
+	} else {
+		user, err = user_model.GetUserByName(req.Context(), username)
+	}
 	if err != nil {
 		if !user_model.IsErrUserNotExist(err) || !r.isAutoRegisterAllowed() {
-			log.Error("GetUserByName: %v", err)
+			log.Error("ReverseProxy Authorization: failed to get user %q: %v", username, err)
 			return nil, err
 		}
 		user = r.newUser(req)
@@ -145,6 +153,17 @@ func (r *ReverseProxy) newUser(req *http.Request) *user_model.User {
 	}
 
 	email := uuid.New().String() + "@localhost"
+	if strings.Contains(username, "@") {
+		// the user header contains an email address, derive the username from it like OAuth2 does
+		// for "USERNAME = email", and use the address as the user's email
+		email = username
+		normalizedName, err := user_model.NormalizeUserName(username)
+		if err != nil {
+			log.Error("ReverseProxy Authorization: failed to normalize username %q: %v", username, err)
+			return nil
+		}
+		username = normalizedName
+	}
 	if setting.Service.EnableReverseProxyEmail {
 		webAuthEmail := req.Header.Get(setting.ReverseProxyAuthEmail)
 		if len(webAuthEmail) > 0 {

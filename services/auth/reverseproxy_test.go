@@ -69,3 +69,44 @@ func TestReverseProxyLastLogin(t *testing.T) {
 	assert.EqualValues(t, 1, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: user.ID}).LastLoginUnix) // no write without a new session
 	assert.Equal(t, 1, sess.released)
 }
+
+func TestReverseProxyEmailAsUserName(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.ReverseProxyAuthUser, "X-Auth-Request-Email")()
+	defer test.MockVariableValue(&setting.Service.EnableReverseProxyAutoRegister, true)()
+
+	verify := func(t *testing.T, value string) (*user_model.User, error) {
+		ctx, resp := contexttest.MockContext(t, "/")
+		ctx.Req.Header.Set(setting.ReverseProxyAuthUser, value)
+		return (&ReverseProxy{}).Verify(ctx.Req, resp, ctx, nil)
+	}
+
+	t.Run("ExistingUser", func(t *testing.T) {
+		user, err := verify(t, "user2@example.com")
+		require.NoError(t, err)
+		require.NotNil(t, user)
+		assert.EqualValues(t, 2, user.ID)
+	})
+
+	t.Run("AutoRegister", func(t *testing.T) {
+		unittest.AssertNotExistsBean(t, &user_model.User{LowerName: "new.proxy-user"})
+		user, err := verify(t, "New.Proxy-User@example.org")
+		require.NoError(t, err)
+		require.NotNil(t, user)
+		assert.Equal(t, "New.Proxy-User", user.Name)
+		assert.Equal(t, "New.Proxy-User@example.org", user.Email)
+
+		// the next request must resolve to the same user instead of trying to register again
+		again, err := verify(t, "new.proxy-user@example.org")
+		require.NoError(t, err)
+		require.NotNil(t, again)
+		assert.Equal(t, user.ID, again.ID)
+	})
+
+	t.Run("NameTakenByOtherUser", func(t *testing.T) {
+		// "user2" already exists with another email, it must not be matched by the derived name
+		user, err := verify(t, "user2@other.example.org")
+		require.NoError(t, err)
+		assert.Nil(t, user)
+	})
+}
