@@ -5,6 +5,8 @@ package integration
 
 import (
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -72,4 +74,34 @@ func TestAPIListStopWatches(t *testing.T) {
 			MakeRequest(t, req, http.StatusConflict)
 		})
 	}
+}
+
+func TestAPIStartStopWatchConcurrently(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	// user2 has a running stopwatch on issue 2, starting one on issue 1 must stop it exactly once
+	const userID, oldIssueID, newIssueID = 2, 2, 1
+	trackedBefore := unittest.GetCount(t, &issues_model.TrackedTime{UserID: userID, IssueID: oldIssueID})
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue)
+
+	var created, conflict atomic.Int32
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			req := NewRequest(t, "POST", "/api/v1/repos/user2/repo1/issues/1/stopwatch/start").AddTokenAuth(token)
+			switch resp := MakeRequest(t, req, NoExpectedStatus); resp.Code {
+			case http.StatusCreated:
+				created.Add(1)
+			case http.StatusConflict:
+				conflict.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+
+	assert.EqualValues(t, 1, created.Load())
+	assert.EqualValues(t, 9, conflict.Load())
+	unittest.AssertCount(t, &issues_model.Stopwatch{UserID: userID}, 1)
+	unittest.AssertCount(t, &issues_model.Comment{Type: issues_model.CommentTypeStartTracking, PosterID: userID, IssueID: newIssueID}, 1)
+	unittest.AssertCount(t, &issues_model.TrackedTime{UserID: userID, IssueID: oldIssueID}, trackedBefore+1)
 }

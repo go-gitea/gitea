@@ -19,8 +19,8 @@ import (
 // Stopwatch represents a stopwatch for time tracking.
 type Stopwatch struct {
 	ID          int64              `xorm:"pk autoincr"`
-	IssueID     int64              `xorm:"INDEX"`
-	UserID      int64              `xorm:"INDEX"`
+	IssueID     int64              `xorm:"UNIQUE(s)"`
+	UserID      int64              `xorm:"INDEX UNIQUE(s)"`
 	CreatedUnix timeutil.TimeStamp `xorm:"created"`
 }
 
@@ -170,7 +170,9 @@ func finishIssueStopwatch(ctx context.Context, user *user_model.User, issue *Iss
 // CreateIssueStopwatch creates a stopwatch if the issue doesn't have the user's stopwatch.
 // It also stops any other stopwatch that might be running for the user.
 func CreateIssueStopwatch(ctx context.Context, user *user_model.User, issue *Issue) (ok bool, err error) {
-	{ // if another issue's stopwatch is running: stop it; if this issue has a stopwatch: return an error.
+	// the transaction also undoes stopping the other stopwatch if the unique index rejects the new one
+	ok, err = db.WithTx2(ctx, func(ctx context.Context) (bool, error) {
+		// if another issue's stopwatch is running: stop it; if this issue has a stopwatch: return an error.
 		exists, otherStopWatch, otherIssue, err := HasUserStopwatch(ctx, user.ID)
 		if err != nil {
 			return false, err
@@ -185,23 +187,27 @@ func CreateIssueStopwatch(ctx context.Context, user *user_model.User, issue *Iss
 				return false, err
 			}
 		}
-	}
 
-	if err = issue.LoadRepo(ctx); err != nil {
-		return false, err
+		if err = issue.LoadRepo(ctx); err != nil {
+			return false, err
+		}
+		if err = db.Insert(ctx, &Stopwatch{UserID: user.ID, IssueID: issue.ID}); err != nil {
+			return false, err
+		}
+		if _, err = CreateComment(ctx, &CreateCommentOptions{
+			Doer:  user,
+			Issue: issue,
+			Repo:  issue.Repo,
+			Type:  CommentTypeStartTracking,
+		}); err != nil {
+			return false, err
+		}
+		return true, nil
+	})
+	if err != nil && StopwatchExists(ctx, user.ID, issue.ID) {
+		return false, nil // a concurrent request has started it
 	}
-	if err = db.Insert(ctx, &Stopwatch{UserID: user.ID, IssueID: issue.ID}); err != nil {
-		return false, err
-	}
-	if _, err = CreateComment(ctx, &CreateCommentOptions{
-		Doer:  user,
-		Issue: issue,
-		Repo:  issue.Repo,
-		Type:  CommentTypeStartTracking,
-	}); err != nil {
-		return false, err
-	}
-	return true, nil
+	return ok, err
 }
 
 // CancelStopwatch removes the given stopwatch and logs it into issue's timeline.
