@@ -30,6 +30,18 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+func TestAdminPanelForbiddenPage(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	session := loginUser(t, "user2")
+	req := NewRequest(t, "GET", "/-/admin")
+	req.Header.Set("Accept", "text/html")
+	resp := session.MakeRequest(t, req, http.StatusForbidden)
+	doc := NewHTMLParser(t, resp.Body)
+	assert.Equal(t, "403 Forbidden", strings.TrimSpace(doc.Find(".status-page-error-title").Text()))
+	assert.Equal(t, 1, doc.Find("#navbar").Length(), "the forbidden page should be rendered with the site navigation")
+}
+
 func TestAdminViewUsers(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 

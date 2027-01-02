@@ -1,6 +1,6 @@
 import {env} from 'node:process';
 import {test, expect} from '@playwright/test';
-import {assertClipboardText, clickDropdownItem, login, randomString} from './utils.ts';
+import {apiCreateUser, assertClipboardText, clickDropdownItem, login, randomString, testUserPassword} from './utils.ts';
 
 test('create a bot and manage its access token', async ({page, request}) => {
   const botName = `e2e-bot-${randomString(8)}`;
@@ -24,4 +24,20 @@ test('create a bot and manage its access token', async ({page, request}) => {
   await page.getByRole('button', {name: 'Delete'}).click();
   await page.getByRole('button', {name: 'Yes'}).click();
   await expect(page.getByText('The token has been deleted.')).toBeVisible();
+});
+
+test('non-admin redirected to admin panel after sign-in sees a navigable forbidden page', async ({page, request}) => {
+  const userName = `e2e-nonadmin-${randomString(8)}`;
+  await apiCreateUser(request, userName);
+  await page.goto('/-/admin');
+  await page.waitForURL(/\/user\/login/);
+  await page.getByLabel('Username or Email Address').fill(userName);
+  await page.getByLabel('Password').fill(testUserPassword);
+  const [response] = await Promise.all([
+    page.waitForResponse((resp) => new URL(resp.url()).pathname === '/-/admin'),
+    page.getByRole('button', {name: 'Sign In', exact: true}).click(),
+  ]);
+  expect(response.status()).toBe(403);
+  await expect(page.locator('.status-page-error-title')).toHaveText('403 Forbidden');
+  await expect(page.locator('#navbar')).toBeVisible();
 });

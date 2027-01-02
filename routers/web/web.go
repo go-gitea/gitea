@@ -239,7 +239,7 @@ func verifyAuthWithOptionsWeb(options *common.VerifyOptions) func(ctx *context.C
 
 		if options.AdminRequired {
 			if !ctx.Doer.IsAdmin {
-				ctx.HTTPError(http.StatusForbidden)
+				ctx.Forbidden()
 				return
 			}
 			ctx.Data["PageIsAdmin"] = true
