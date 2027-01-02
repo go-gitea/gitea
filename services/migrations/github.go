@@ -47,6 +47,9 @@ func (f *GithubDownloaderV3Factory) New(ctx context.Context, opts base.MigrateOp
 
 	baseURL := u.Scheme + "://" + u.Host
 	fields := strings.Split(u.Path, "/")
+	if len(fields) < 3 || fields[1] == "" || fields[2] == "" {
+		return nil, fmt.Errorf("invalid path: %s", u.Path)
+	}
 	oldOwner := fields[1]
 	oldName := strings.TrimSuffix(fields[2], ".git")
 
@@ -689,8 +692,10 @@ func (g *GithubDownloaderV3) GetAllComments(ctx context.Context, page, perPage i
 				}
 			}
 		}
-		idx := strings.LastIndex(*comment.IssueURL, "/")
-		issueIndex, _ := strconv.ParseInt((*comment.IssueURL)[idx+1:], 10, 64)
+		var issueIndex int64
+		if _, after, ok := strings.CutLast(comment.GetIssueURL(), "/"); ok {
+			issueIndex, _ = strconv.ParseInt(after, 10, 64)
+		}
 		allComments = append(allComments, &base.Comment{
 			IssueIndex:  issueIndex,
 			Index:       comment.GetID(),
