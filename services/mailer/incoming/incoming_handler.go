@@ -15,6 +15,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
 	attachment_service "gitea.dev/services/attachment"
 	"gitea.dev/services/context/upload"
@@ -83,6 +84,7 @@ func (h *ReplyHandler) Handle(ctx context.Context, content *MailContent, doer *u
 	}
 
 	attachmentIDs := make([]string, 0, len(content.Attachments))
+	inlineImages := make([]*inlineImage, 0, len(content.Attachments))
 	if setting.Attachment.Enabled {
 		for _, attachment := range content.Attachments {
 			attachmentBuf := bytes.NewReader(attachment.Content)
@@ -105,8 +107,16 @@ func (h *ReplyHandler) Handle(ctx context.Context, content *MailContent, doer *u
 				return err
 			}
 			attachmentIDs = append(attachmentIDs, a.UUID)
+			if attachment.ContentID != "" || typesniffer.DetectContentType(attachment.Content).IsImage() {
+				inlineImages = append(inlineImages, &inlineImage{
+					name:      a.Name,
+					uuid:      a.UUID,
+					contentID: attachment.ContentID,
+				})
+			}
 		}
 	}
+	content.Content = replaceInlineImages(content.Content, inlineImages)
 
 	if content.Content == "" && len(attachmentIDs) == 0 {
 		return nil
