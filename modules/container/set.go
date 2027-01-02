@@ -86,6 +86,9 @@ func (s Set[T]) Values() []T {
 // Union constructs a new set that is the union of the provided sets
 func (s Set[T]) Union(sets ...Set[T]) Set[T] {
 	newSet := maps.Clone(s)
+	if newSet == nil {
+		newSet = make(Set[T])
+	}
 	for i := range sets {
 		maps.Copy(newSet, sets[i])
 	}
