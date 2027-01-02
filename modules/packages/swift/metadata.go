@@ -26,7 +26,8 @@ var globalVars = sync.OnceValue(func() (ret struct {
 },
 ) {
 	ret.manifestPattern = regexp.MustCompile(`\APackage(?:@swift-(\d+(?:\.\d+)?(?:\.\d+)?))?\.swift\z`)
-	ret.toolsVersionPattern = regexp.MustCompile(`\A// swift-tools-version:(\d+(?:\.\d+)?(?:\.\d+)?)`)
+	// Swift 5.4 relaxed the whitespace rules, "swift package init" writes "// swift-tools-version: 6.0"
+	ret.toolsVersionPattern = regexp.MustCompile(`(?i)\A\s*//[ \t]*swift-tools-version:[ \t]*(\d+(?:\.\d+)?(?:\.\d+)?)`)
 	return ret
 })
 

@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -117,6 +119,10 @@ func CheckAuthenticate(ctx *context.Context) {
 
 func buildPackageID(scope, name string) string {
 	return scope + "." + name
+}
+
+func buildAlternateManifestName(swiftVersion string) string {
+	return fmt.Sprintf("Package@swift-%s.swift", swiftVersion)
 }
 
 type Release struct {
@@ -285,21 +291,31 @@ func DownloadManifest(ctx *context.Context) {
 			swiftVersion = swift_module.TrimmedVersionString(v)
 		}
 	}
-	m, ok := packages_model.DescriptorMetadata[*swift_module.Metadata](pd).Manifests[swiftVersion]
+	manifestURL := fmt.Sprintf("%sapi/packages/%s/swift/%s/%s/%s/Package.swift", httplib.GuessCurrentAppURL(ctx), url.PathEscape(ctx.Package.Owner.LowerName), url.PathEscape(packageScope), url.PathEscape(packageName), url.PathEscape(packageVersion))
+	manifests := packages_model.DescriptorMetadata[*swift_module.Metadata](pd).Manifests
+	m, ok := manifests[swiftVersion]
 	if !ok {
 		setResponseHeaders(ctx.Resp, &headers{
 			Status:   http.StatusSeeOther,
-			Location: fmt.Sprintf("%sapi/packages/%s/swift/%s/%s/%s/Package.swift", httplib.GuessCurrentAppURL(ctx), ctx.Package.Owner.LowerName, packageScope, packageName, packageVersion),
+			Location: manifestURL,
 		})
 		return
 	}
 
-	setResponseHeaders(ctx.Resp, &headers{})
-
 	filename := "Package.swift"
+	var links []string
 	if swiftVersion != "" {
-		filename = fmt.Sprintf("Package@swift-%s.swift", swiftVersion)
+		filename = buildAlternateManifestName(swiftVersion)
+	} else {
+		for _, v := range slices.Sorted(maps.Keys(manifests)) {
+			// SwiftPM fails to resolve the package if a link has an invalid tools version
+			if v != "" && manifests[v].ToolsVersion != "" {
+				links = append(links, fmt.Sprintf(`<%s?swift-version=%s>; rel="alternate"; filename="%s"; swift-tools-version="%s"`, manifestURL, v, buildAlternateManifestName(v), manifests[v].ToolsVersion))
+			}
+		}
 	}
+
+	setResponseHeaders(ctx.Resp, &headers{Link: strings.Join(links, ", ")})
 
 	ctx.ServeContent(strings.NewReader(m.Content), context.ServeHeaderOptions{
 		ContentType:  "text/x-swift",
