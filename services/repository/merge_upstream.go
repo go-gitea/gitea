@@ -75,7 +75,9 @@ func MergeUpstream(ctx reqctx.RequestContext, doer *user_model.User, repo *repo_
 	}
 	fakeIssue.PullRequest = fakePR
 	err = pull.Update(fakePR, doer, "merge upstream", false)
-	if err != nil {
+	if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok {
+		return "", util.NewPermissionDeniedErrorf("%s", rejected.Message)
+	} else if err != nil {
 		return "", err
 	}
 	return "merge", nil
