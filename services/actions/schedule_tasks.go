@@ -130,7 +130,7 @@ func CreateScheduleTaskBySpec(ctx context.Context, spec *actions_model.ActionSch
 	run := &actions_model.ActionRun{
 		Title:         cron.Title,
 		RepoID:        cron.RepoID,
-		OwnerID:       cron.OwnerID,
+		OwnerID:       spec.Repo.OwnerID,
 		WorkflowID:    cron.WorkflowID,
 		TriggerUserID: cron.TriggerUserID,
 		Ref:           cron.Ref,

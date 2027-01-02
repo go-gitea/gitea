@@ -107,12 +107,13 @@ func TestStartTasks(t *testing.T) {
 
 	// specs are processed by ascending id, so the broken one runs first and used to abort the whole pass
 	broken := insertSchedule(1, 2, "broken.yml", "@every 1m", "this: [is: not: a: workflow", due)
-	valid := insertSchedule(4, 5, "valid.yml", "@every 1m", validWorkflow, due)
+	valid := insertSchedule(4, 2, "valid.yml", "@every 1m", validWorkflow, due)
 	never := insertSchedule(4, 5, "never.yml", "0 0 30 2 *", validWorkflow, timeutil.TimeStamp(time.Time{}.Unix()))
 
 	require.ErrorContains(t, startTasks(t.Context()), "1 schedule(s) could not be started")
 
 	assert.Equal(t, 1, unittest.GetCount(t, &actions_model.ActionRun{RepoID: 4, WorkflowID: "valid.yml"}))
+	assert.EqualValues(t, 5, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: 4, WorkflowID: "valid.yml"}).OwnerID, "a run belongs to the current owner of its repository")
 	assert.Equal(t, 0, unittest.GetCount(t, &actions_model.ActionRun{RepoID: 1, WorkflowID: "broken.yml"}))
 	assert.Equal(t, 0, unittest.GetCount(t, &actions_model.ActionRun{RepoID: 4, WorkflowID: "never.yml"}))
 

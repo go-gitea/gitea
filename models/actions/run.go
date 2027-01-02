@@ -285,6 +285,15 @@ func UpdateRepoRunsNumbers(ctx context.Context, repoID int64) {
 	}
 }
 
+func UpdateRepoOwner(ctx context.Context, repoID, ownerID int64) error {
+	for _, table := range []string{"action_run", "action_run_job", "action_task", "action_artifact", "action_schedule"} {
+		if _, err := db.GetEngine(ctx).Table(table).Where("repo_id = ?", repoID).Update(map[string]any{"owner_id": ownerID}); err != nil {
+			return fmt.Errorf("update owner in %s: %w", table, err)
+		}
+	}
+	return IncreaseTaskVersion(ctx, ownerID, repoID)
+}
+
 func GetRunByRepoAndID(ctx context.Context, repoID, runID int64) (*ActionRun, error) {
 	var run ActionRun
 	has, err := db.GetEngine(ctx).Where("id=? AND repo_id=?", runID, repoID).Get(&run)
