@@ -12,9 +12,11 @@ import (
 )
 
 const (
-	// taken from https://github.com/conan-io/conan/blob/develop/conans/model/ref.py
+	// taken from https://github.com/conan-io/conan/blob/develop2/conan/api/model/refs.py
 	minChars = 2
-	maxChars = 51
+	maxChars = 101
+
+	maxRevisionChars = 51
 
 	// DefaultRevision if no revision is specified
 	DefaultRevision = "0"
