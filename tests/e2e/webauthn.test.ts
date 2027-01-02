@@ -61,3 +61,21 @@ test('security key signs in as second factor and as passkey', async ({page, requ
   await expect(page).toHaveURL(signedIn);
   expect((await page.context().cookies()).map((cookie) => cookie.name)).toContain('gitea_remember');
 });
+
+test('touch-only security key signs in as second factor', async ({page, request, browserName}) => {
+  test.skip(browserName !== 'chromium', 'only CDP emulates touch-only keys'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
+
+  const username = `e2e-touch-only-${randomString(8)}`;
+  await apiCreateUser(request, username);
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'u2f', transport: 'usb'}});
+
+  await loginUser(page, username);
+  await registerKey(page, 'e2e-key');
+  await expect(page.getByText('e2e-key')).toBeVisible();
+
+  await signInWithPassword(page, username);
+  await expect(page).toHaveURL(signedIn);
+});
