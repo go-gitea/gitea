@@ -126,6 +126,12 @@ func TestCutDiffAroundLine(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Empty(t, emptyResult)
 
+	// In expanded context after this hunk, R8 and L5 are the same line.
+	_, err = CutDiffAroundLine(strings.NewReader(exampleDiff), 5, true, 3, 7)
+	assert.NoError(t, err)
+	_, err = CutDiffAroundLine(strings.NewReader(exampleDiff), 8, false, 3, -6)
+	assert.Error(t, err)
+
 	noNewlineDiff := "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a"
 	result, err = CutDiffAroundLine(strings.NewReader(noNewlineDiff), 1, false, 2)
 	assert.NoError(t, err)

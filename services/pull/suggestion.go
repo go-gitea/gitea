@@ -116,7 +116,7 @@ func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issue
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("closed")
 	case comment.Invalidated || comment.CommentMetaData.CodeBeforeChange != nil:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("outdated")
-	case comment.CodeLines().Start <= 0:
+	case !comment.CodeLines().CanSuggest():
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("deleted_line")
 	}
 	if err := comment.LoadReview(ctx); err != nil {

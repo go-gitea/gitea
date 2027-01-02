@@ -512,12 +512,18 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 			"content": "```suggestion\n# Repository\nAdded line\n```",
 		}), http.StatusOK)
 		assert.Contains(t, resp.Body.String(), "Unable to apply suggestions when viewing specific commits.")
+		req := NewRequestf(t, http.MethodGet, "%s/files/reviews/new_comment?path=%s&before_commit_id=%s&after_commit_id=%s&start_line=-1&line=2",
+			pr.Issue.Link(), treePath, pr.MergeBase, initialHead)
+		form := NewHTMLParser(t, session.MakeRequest(t, req, http.StatusOK).Body)
+		assert.Equal(t, "Lines L1 to R2", form.Find(".code-comment-range").Text())
 		resp = session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/files/reviews/comments", map[string]string{
 			"origin": "diff", "content": "Review these lines", "path": treePath,
 			"line": "2", "start_line": "-1", "single_review": "true",
 			"after_commit_id": initialHead, "all_commits": "true",
 		}), http.StatusOK)
-		assert.Equal(t, "Lines L1 to R2", NewHTMLParser(t, resp.Body).Find(".code-comment-range").Text())
+		page = NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "Lines L1 to R2", page.Find(".code-comment-range").Text())
+		assert.NotContains(t, page.Find(".comment-header-right").Text(), "Outdated")
 
 		apply := func(ids, head string, status int) *httptest.ResponseRecorder {
 			t.Helper()

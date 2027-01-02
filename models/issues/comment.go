@@ -262,20 +262,22 @@ type CommentMetaData struct {
 
 	SpecialDoerName SpecialDoerNameType `json:"special_doer_name,omitempty"` // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
 
-	CodeCommitID     string     `json:"code_commit_id,omitempty"`     // the commit whose file content the line numbers of a code comment refer to
-	CodeStartLine    int64      `json:"code_start_line,omitempty"`    // signed first line of a multi-line code comment, "line" is the last one
-	CodeThreadID     int64      `json:"code_thread_id,omitempty"`     // the comment that started the conversation a code comment replies to
-	CodeOriginal     *CodeLines `json:"code_original,omitempty"`      // what a code comment was written on
-	CodeBeforeChange *CodeLines `json:"code_before_change,omitempty"` // the last lines before one of them changed
+	CodeCommitID      string     `json:"code_commit_id,omitempty"`       // the commit of the last line
+	CodeStartCommitID string     `json:"code_start_commit_id,omitempty"` // only for ranges across both sides
+	CodeStartLine     int64      `json:"code_start_line,omitempty"`      // signed first line of a multi-line code comment, "line" is the last one
+	CodeThreadID      int64      `json:"code_thread_id,omitempty"`       // the comment that started the conversation a code comment replies to
+	CodeOriginal      *CodeLines `json:"code_original,omitempty"`        // what a code comment was written on
+	CodeBeforeChange  *CodeLines `json:"code_before_change,omitempty"`   // the last lines before one of them changed
 
 	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
 }
 
-// CodeLines are the signed first and last line of a code comment in the file content of a commit
+// CodeLines are the signed first and last line of a code comment in diff order.
 type CodeLines struct {
-	CommitID string `json:"commit_id"`
-	Start    int64  `json:"start"`
-	End      int64  `json:"end"`
+	CommitID      string `json:"commit_id"`
+	StartCommitID string `json:"start_commit_id,omitempty"`
+	Start         int64  `json:"start"`
+	End           int64  `json:"end"`
 }
 
 type projectWorkflowContextKey struct{}
@@ -818,7 +820,10 @@ func (c *Comment) CodeLines() CodeLines {
 	if c.CommentMetaData == nil {
 		return CodeLines{Start: c.Line, End: c.Line}
 	}
-	return CodeLines{CommitID: c.CommentMetaData.CodeCommitID, Start: cmp.Or(c.CommentMetaData.CodeStartLine, c.Line), End: c.Line}
+	return CodeLines{
+		CommitID: c.CommentMetaData.CodeCommitID, StartCommitID: c.CommentMetaData.CodeStartCommitID,
+		Start: cmp.Or(c.CommentMetaData.CodeStartLine, c.Line), End: c.Line,
+	}
 }
 
 func (c *Comment) OriginalCodeLines() CodeLines {
@@ -836,17 +841,29 @@ func (c *Comment) MoveCodeLines(lines CodeLines, intact bool) {
 	if !intact && c.CommentMetaData.CodeBeforeChange == nil {
 		c.CommentMetaData.CodeBeforeChange = new(c.CodeLines())
 	}
-	c.Line, c.CommentMetaData.CodeStartLine, c.CommentMetaData.CodeCommitID = lines.End, lines.Start, lines.CommitID
+	c.Line, c.CommentMetaData.CodeStartLine = lines.End, lines.Start
+	c.CommentMetaData.CodeCommitID, c.CommentMetaData.CodeStartCommitID = lines.CommitID, lines.StartCommitID
 }
 
 func (lines CodeLines) Valid() bool {
-	return lines.End > 0 && lines.Start <= lines.End || lines.End < 0 && lines.Start <= 0 && lines.Start >= lines.End
+	return lines.End > 0 && lines.Start <= lines.End || lines.End < 0 && lines.Start >= lines.End
+}
+
+func (lines CodeLines) CrossesSides() bool {
+	return lines.Start != 0 && (lines.Start < 0) != (lines.End < 0)
+}
+
+func (lines CodeLines) CanSuggest() bool {
+	return lines.Start > 0 && lines.End > 0
 }
 
 func (lines CodeLines) RangeLabels() [2]string {
 	start, end := strconv.FormatInt(max(lines.Start, -lines.Start), 10), strconv.FormatInt(max(lines.End, -lines.End), 10)
 	if lines.Start < 0 && lines.End > 0 {
 		return [2]string{"L" + start, "R" + end}
+	}
+	if lines.Start > 0 && lines.End < 0 {
+		return [2]string{"R" + start, "L" + end}
 	}
 	return [2]string{start, end}
 }
@@ -933,6 +950,7 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 		meta.SpecialDoerName = opts.SpecialDoerName
 	}
 	meta.CodeCommitID = opts.CodeLines.CommitID
+	meta.CodeStartCommitID = opts.CodeLines.StartCommitID
 	meta.CodeThreadID = opts.CodeThreadID
 	meta.CodeStartLine = opts.CodeLines.Start
 	meta.CodeOriginal = opts.CodeOriginal

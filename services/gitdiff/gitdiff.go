@@ -260,18 +260,15 @@ func FillHiddenCommentIDsForDiffLine(line *DiffLine, lineComments map[int64]issu
 	}
 
 	var hiddenCommentIDs []int64
+	info := line.SectionInfo
 	for commentLineNum, comments := range lineComments {
-		if commentLineNum < 0 {
-			// ATTENTION: BLOB-EXCERPT-COMMENT-RIGHT: skip left-side, unchanged lines always use "right (proposed)" side for comments
-			continue
-		}
 		lineNum := int(commentLineNum)
-		isEndOfFileExpansion := line.SectionInfo.RightHunkSize == 0
-		inRange := lineNum > line.SectionInfo.LastRightIdx &&
-			(isEndOfFileExpansion && lineNum <= line.SectionInfo.RightIdx ||
-				!isEndOfFileExpansion && lineNum < line.SectionInfo.RightIdx)
-
-		if inRange {
+		last, next, size := info.LastRightIdx, info.RightIdx, info.RightHunkSize
+		if lineNum < 0 {
+			lineNum = -lineNum
+			last, next, size = info.LastLeftIdx, info.LeftIdx, info.LeftHunkSize
+		}
+		if lineNum > last && (lineNum < next || lineNum == next && size == 0) {
 			for _, comment := range comments {
 				hiddenCommentIDs = append(hiddenCommentIDs, comment.ID)
 			}
@@ -1600,22 +1597,64 @@ func CommentAsDiff(ctx context.Context, c *issues_model.Comment) (*Diff, error) 
 
 const maxCodeCommentRangeLines = 140 // the patch of a range is stored and highlighted on every view, longer ones keep their last lines
 
+// A comment stores the head path. Git needs both paths to recognize a rename.
+func codeCommentPaths(ctx context.Context, gitRepo *git.Repository, before, after, path, head string) ([]string, error) {
+	paths := []string{path, path}
+	for i, id := range []string{before, after} {
+		if head == "" || id == head {
+			continue
+		}
+		tree, err := gitRepo.GetTree(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if entry, err := tree.GetTreeEntryByPath(ctx, gitRepo, path); err == nil && !entry.IsDir() {
+			continue
+		} else if err != nil && !git.IsErrNotExist(err) {
+			return nil, err
+		}
+		diff, err := GetDiffTree(ctx, gitRepo, false, id, head)
+		if err != nil {
+			return nil, err
+		}
+		index := slices.IndexFunc(diff.Files, func(file *DiffTreeRecord) bool { return file.HeadPath == path })
+		if index < 0 && diff.IsTruncated {
+			return nil, fmt.Errorf("could not find %q in truncated diff tree", path)
+		}
+		if index < 0 || diff.Files[index].Status != "renamed" {
+			return nil, git.ErrNotExist{ID: id, RelPath: path}
+		}
+		paths[i] = diff.Files[index].BasePath
+	}
+	return slices.Compact(paths), nil
+}
+
 // GetCodeCommentPatch returns the code snippet stored with a code comment
-func GetCodeCommentPatch(ctx context.Context, gitRepo *git.Repository, mergeBase, headCommitID, treePath string, lines issues_model.CodeLines) (string, error) {
+func GetCodeCommentPatch(ctx context.Context, gitRepo *git.Repository, mergeBase, headCommitID, treePath string, lines issues_model.CodeLines, whitespace ...string) (string, error) {
+	paths, err := codeCommentPaths(ctx, gitRepo, mergeBase, headCommitID, treePath, util.Iif(lines.Start < 0 || lines.End < 0, headCommitID, ""))
+	if git.IsErrNotExist(err) {
+		return "", util.ErrorWrap(util.ErrUnprocessableContent, "invalid code comment range")
+	} else if err != nil {
+		return "", err
+	}
 	line, startLine, numbersOfLine := lines.End, lines.Start, maxCodeCommentRangeLines
 	if startLine == 0 || startLine == line {
 		startLine, numbersOfLine = 0, setting.UI.CodeCommentLines
 	}
-	patch, err := git.GetFileDiffCutAroundLine(ctx, gitRepo, mergeBase, headCommitID, treePath,
+	patch, err := git.GetFileDiffCutAroundLine(ctx, gitRepo, mergeBase, headCommitID, paths, GetWhitespaceFlag(util.OptionalArg(whitespace)),
 		max(line, -line), line < 0, numbersOfLine, startLine,
 	)
 	contextCommitID := util.Iif(line < 0, mergeBase, headCommitID)
 	if err != nil || patch != "" || contextCommitID == "" {
 		return patch, err
 	}
+	treePath = util.Iif(line < 0, paths[0], treePath)
 	patch, err = GeneratePatchForUnchangedLine(ctx, gitRepo, contextCommitID, treePath, line, setting.UI.CodeCommentLines)
 	if err != nil {
 		log.Debug("Unable to generate patch for unchanged line (file=%s, line=%d, commit=%s): %v", treePath, line, contextCommitID, err)
+		if lines.CrossesSides() {
+			return "", util.ErrorWrap(util.ErrUnprocessableContent, "invalid code comment range")
+		}
 	}
 	return patch, nil
 }
@@ -1653,23 +1692,20 @@ func generatePatchForUnchangedLineFromReader(reader io.Reader, treePath string, 
 	endLine := commentLine
 
 	// Read only the needed lines efficiently
-	scanner := bufio.NewScanner(reader)
+	scanner := git.NewGitDiffScanner(reader)
 	currentLine := 0
 	var lines []string
-	for scanner.Scan() {
+	for currentLine < endLine && scanner.Scan() {
 		currentLine++
-		if currentLine >= startLine && currentLine <= endLine {
+		if currentLine >= startLine {
 			lines = append(lines, scanner.Text())
-		}
-		if currentLine > endLine {
-			break
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return "", fmt.Errorf("scanner error: %w", err)
 	}
 
-	if len(lines) == 0 {
+	if len(lines) == 0 || currentLine < endLine {
 		return "", fmt.Errorf("no lines found in range %d-%d", startLine, endLine)
 	}
 

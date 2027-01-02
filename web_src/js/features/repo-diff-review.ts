@@ -44,9 +44,21 @@ function buttonLink(button: Element) {
   return linkOnSide(button, button.getAttribute('data-side')!);
 }
 
-function orderRange(start: HTMLAnchorElement, end: HTMLAnchorElement): DiffRange {
+function documentOrder(start: HTMLAnchorElement, end: HTMLAnchorElement): DiffRange {
   const isReversed = start.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_PRECEDING;
   return isReversed ? {start: end, end: start} : {start, end};
+}
+
+function orderRange(a: HTMLAnchorElement, b: HTMLAnchorElement): DiffRange {
+  const {start, end} = documentOrder(a, b);
+  // A split replacement pairs rows, but all deletions precede all additions in the patch.
+  if (sideOf(start) === 'right' && sideOf(end) === 'left') {
+    const last = rowOf(end);
+    for (let row: Element | null = rowOf(start); row?.matches('.del-code, .add-comment'); row = row.nextElementSibling) {
+      if (row === last) return {start: end, end: start};
+    }
+  }
+  return {start, end};
 }
 
 function findDiffLine(table: Element, line: number) {
@@ -108,28 +120,26 @@ export async function showDiffLines(table: Element, hash: string) {
 }
 
 function commentRange({start, end}: DiffRange, target: HTMLAnchorElement): DiffRange {
-  const single = {start: target, end: target};
-  const isContext = (link: HTMLAnchorElement) => rowOf(link).matches('.same-code');
-  if (isContext(end)) {
-    if (rowOf(start) === rowOf(end)) return single;
-    if (!isContext(start) && sideOf(start) === 'right') end = linkOnSide(end, 'right');
+  if (rowOf(start).matches('.same-code')) {
+    if (rowOf(start) === rowOf(end)) return {start: target, end: target};
+    start = linkOnSide(start, sideOf(end));
   }
-  if (isContext(start)) start = linkOnSide(start, sideOf(end));
-  return sideOf(start) === 'right' && sideOf(end) === 'left' ? single : {start, end};
+  return {start, end};
 }
 
 function highlightDiffRanges(table: Element) {
   function paint(range?: DiffRange | null) {
     if (!range || !table.contains(range.start)) return;
-    const lastRow = rowOf(range.end);
-    for (let row: Element = rowOf(range.start); ; row = row.nextElementSibling!) {
+    const {start, end} = documentOrder(range.start, range.end);
+    const lastRow = rowOf(end);
+    for (let row: Element = rowOf(start); ; row = row.nextElementSibling!) {
       if (!row.matches('.tag-code, .add-comment')) row.classList.add('diff-range-highlight');
       if (row === lastRow) return;
     }
   }
 
   for (const row of table.querySelectorAll('.diff-range-highlight')) row.classList.remove('diff-range-highlight');
-  paint(drag?.end ? commentRange(orderRange(drag.start, drag.end), drag.end) : selection);
+  paint(drag?.end ? {start: drag.start, end: drag.end} : selection);
   for (const holder of table.querySelectorAll(`${commentedRange}:is(.diff-comment-draft, :hover, :focus-within)`)) {
     paint(resolveDiffRange(table, Number(holder.getAttribute('data-range-start')), Number(holder.getAttribute('data-range-end'))));
   }
@@ -190,7 +200,7 @@ function initDiffSelection(table: HTMLTableElement) {
     if (suppressClick && e.detail) return;
     const target = buttonLink(button);
     let range = {start: target, end: target};
-    if (selection && rowOf(selection.end) === rowOf(target)) {
+    if (selection && (selection.start === target || rowOf(selection.end) === rowOf(target))) {
       if (selection.end === target || rowOf(target).matches('.same-code')) range = commentRange({start: selection.start, end: target}, target);
       if (range.start === range.end) select(range, target);
     }

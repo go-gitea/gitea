@@ -127,7 +127,7 @@ func testAPIPullReviewGeneral(t *testing.T) {
 		{Path: "README.md", Body: "missing line"},
 		{Path: "README.md", Body: "range without line", StartLine: 1, NewLineNum: 2},
 		{Path: "README.md", Body: "backwards range", StartLine: 2, Line: 1},
-		{Path: "README.md", Body: "backwards sides", StartLine: 1, StartSide: api.DiffSideRight, Line: 2, Side: api.DiffSideLeft},
+		{Path: "README.md", Body: "backwards sides", StartLine: 3, StartSide: api.DiffSideRight, Line: 3, Side: api.DiffSideLeft},
 		{Path: "README.md", Body: "invalid side", Line: 1, Side: "MIDDLE"},
 	} {
 		req = NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews", repo.OwnerName, repo.Name, pullIssue.Index), &api.CreatePullReviewOptions{
@@ -648,12 +648,13 @@ func testAPIPullReviewCommentReply(t *testing.T) {
 	review := createReview(api.CreatePullReviewOptions{Event: api.ReviewStateComment, Comments: []api.CreatePullReviewComment{
 		{Path: "README.md", Body: "parent comment", StartLine: 1, StartSide: api.DiffSideLeft, Line: 2},
 		{Path: "README.md", Body: "old lines", StartLine: 1, Line: 2, Side: api.DiffSideLeft},
+		{Path: "README.md", Body: "through deletion", StartLine: 2, StartSide: api.DiffSideRight, Line: 3, Side: api.DiffSideLeft},
 	}})
 	pending := createReview(api.CreatePullReviewOptions{Comments: []api.CreatePullReviewComment{{Path: "README.md", Body: "pending", Line: 1}}})
 	MakeRequest(t, NewRequest(t, http.MethodGet, fmt.Sprintf("%s/reviews/%d", pullURL, pending.ID)), http.StatusNotFound)
 	comments := listComments()[len(commentsBefore):]
-	require.Len(t, comments, 2)
-	parent, oldLines := comments[0], comments[1]
+	require.Len(t, comments, 3)
+	parent, oldLines, mixed := comments[0], comments[1], comments[2]
 	assert.Equal(t, "parent comment", parent.Body)
 	assert.Equal(t, review.CommitID, parent.OrigCommitID)
 	assert.EqualValues(t, 1, *parent.StartLine)
@@ -664,13 +665,17 @@ func testAPIPullReviewCommentReply(t *testing.T) {
 	assert.Equal(t, review.CommitID, oldLines.OrigCommitID)
 	assert.Equal(t, api.DiffSideLeft, *oldLines.StartSide)
 	assert.EqualValues(t, 2, oldLines.OldLineNum)
+	assert.Equal(t, api.DiffSideRight, *mixed.StartSide)
+	assert.EqualValues(t, 2, *mixed.StartLine)
+	assert.Equal(t, api.DiffSideLeft, mixed.Side)
+	assert.EqualValues(t, 3, *mixed.Line)
 
 	reply := replyTo(parent.ID, "the reply", http.StatusCreated)
 	assert.Equal(t, "the reply", reply.Body)
 	assert.Equal(t, parent.ReviewID, reply.ReviewID)
 	assert.Equal(t, "README.md", reply.Path)
 	assert.Equal(t, parent.ID, reply.InReplyToID)
-	assert.Equal(t, reply, listComments()[len(commentsBefore)+2])
+	assert.Equal(t, reply, listComments()[len(commentsBefore)+len(comments)])
 
 	_, err := db.GetEngine(t.Context()).Where("review_id = ?", pending.ID).NoAutoTime().Cols("updated_unix").Update(&issues_model.Comment{UpdatedUnix: 1})
 	require.NoError(t, err)

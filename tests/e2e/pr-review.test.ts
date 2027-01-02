@@ -16,11 +16,12 @@ import {
 
 const reviewFile = 'added.txt';
 
-async function createReviewDiff(request: APIRequestContext) {
+async function createReviewDiff(request: APIRequestContext, before?: string, after = 'first\nsecond\nthird\nfourth\n') {
   const owner = env.GITEA_TEST_E2E_USER;
   const repo = `e2e-prreview-${randomString(8)}`;
   await apiCreateRepo(request, {name: repo});
-  await apiCreateFiles(request, owner, repo, [{path: reviewFile, content: 'first\nsecond\nthird\nfourth\n'}], {branch: 'main', newBranch: 'feat'});
+  if (before !== undefined) await apiCreateFiles(request, owner, repo, [{path: reviewFile, content: before}], {branch: 'main'});
+  await apiCreateFiles(request, owner, repo, [{path: reviewFile, content: after}], {branch: 'main', newBranch: 'feat'});
   const index = await apiCreatePR(request, owner, repo, 'feat', 'main', 'review test');
   return {owner, repo, index, pullUrl: `/${owner}/${repo}/pulls/${index}`};
 }
@@ -205,6 +206,55 @@ test('pr diff line selection and links', async ({page, request}) => {
   await comment.last().fill('A second conversation.');
   await page.getByRole('button', {name: 'Add single comment', exact: true}).last().click();
   await expect(conversations).toHaveCount(2);
+});
+
+test('comment across both sides of the diff', async ({page, request}) => {
+  const reviewer = `rv-reviewer-${randomString(8)}`;
+  const [{pullUrl}] = await Promise.all([
+    createReviewDiff(request, 'first\ncontext \nremoved\nold tail\n', 'first\nadded\ncontext\nnew first\nnew tail\n'),
+    apiCreateUser(request, reviewer),
+  ]);
+  await loginUser(page, reviewer);
+  const line = (name: string) => page.locator(`a.diff-line-link[href$="${name}"]`);
+  const addComment = (text: string) => page.locator('.lines-code', {hasText: text}).getByRole('button', {name: 'Add line comment'});
+  const draft = page.locator('.diff-comment-draft');
+  const cancel = draft.getByRole('button', {name: 'Cancel', exact: true});
+  await page.goto(`${pullUrl}/files?style=unified&whitespace=ignore-eol`);
+  await line('R2').click();
+  await line('L3').click({modifiers: ['Shift']});
+  await addComment('removed').click();
+  const range = page.getByText('Lines R2 to L3', {exact: true});
+  await expect(range).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Add a suggestion'})).toHaveCount(0);
+  await page.getByRole('textbox', {name: 'Leave a comment', exact: true}).fill('Across both sides');
+  await page.getByRole('button', {name: 'Add single comment', exact: true}).click();
+  await expect(page.getByRole('paragraph').filter({hasText: 'Across both sides'})).toBeVisible();
+
+  await line('L1').click();
+  await line('L2').click({modifiers: ['Shift']});
+  await addComment('context').click();
+  await draft.getByRole('button', {name: 'Add a suggestion'}).click();
+  await expect(draft.getByRole('textbox', {name: 'Leave a comment', exact: true})).toHaveValue('```suggestion\nfirst\nadded\ncontext\n```');
+  await cancel.click();
+  await addComment('new first').dragTo(addComment('old tail'));
+  await expect(draft.getByText('Lines L4 to R4', {exact: true})).toBeVisible();
+
+  await page.goto(`${pullUrl}/files?style=split&whitespace=ignore-eol`);
+  await range.hover();
+  await expect(page.locator('tr.diff-range-highlight')).toHaveText([/added/, /context/, /removed/]);
+  await addComment('context').first().dragTo(addComment('added'));
+  await expect(draft.getByText('Lines R2 to L2', {exact: true})).toBeVisible();
+  await cancel.click();
+
+  await line('L4').click();
+  await line('R4').click({modifiers: ['Shift']});
+  await expect(page).toHaveURL(/L4-R4$/);
+  await addComment('new first').click();
+  await expect(page.getByText('Lines L4 to R4', {exact: true})).toBeVisible();
+  await cancel.click();
+  await addComment('old tail').click();
+  await expect(page).toHaveURL(/L4$/);
+  await expect(draft.locator('[name="line"]')).toHaveValue('-4');
 });
 
 test('comments follow lines between commits', async ({page, request}) => {

@@ -27,7 +27,7 @@ const (
 
 // GetRawDiff dumps diff results of repository in given commit ID to io.Writer.
 func GetRawDiff(ctx context.Context, repo *Repository, commitID string, diffType RawDiffType, writer io.Writer) (retErr error) {
-	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, "", commitID, diffType, "")
+	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, "", commitID, diffType, nil, nil)
 	if err != nil {
 		return fmt.Errorf("getRepoRawDiffForFileCmd: %w", err)
 	}
@@ -36,10 +36,10 @@ func GetRawDiff(ctx context.Context, repo *Repository, commitID string, diffType
 
 // GetFileDiffCutAroundLine cuts the old or new part of the diff of a file around a specific line number
 func GetFileDiffCutAroundLine(
-	ctx context.Context, repo *Repository, startCommit, endCommit, treePath string,
+	ctx context.Context, repo *Repository, startCommit, endCommit string, paths []string, whitespace gitcmd.TrustedCmdArgs,
 	line int64, old bool, numbersOfLine int, startLine int64,
 ) (ret string, retErr error) {
-	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, startCommit, endCommit, RawDiffNormal, treePath)
+	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, startCommit, endCommit, RawDiffNormal, paths, whitespace)
 	if err != nil {
 		return "", fmt.Errorf("getRepoRawDiffForFileCmd: %w", err)
 	}
@@ -69,10 +69,15 @@ func parseFileDiffHunk(header string) FileDiffHunk {
 	return FileDiffHunk{OldStart: number(fields[1]), OldCount: number(fields[2]), NewStart: number(fields[3]), NewCount: number(fields[4])}
 }
 
+func fileDiffCommand(repo *Repository, startCommit, endCommit string, paths []string, flags gitcmd.TrustedCmdArgs) *gitcmd.Command {
+	return gitcmd.NewCommand("diff").WithRepo(repo).AddArguments(flags...).
+		AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
+		AddDynamicArguments(startCommit, endCommit).AddDashesAndLiteralPaths(paths...)
+}
+
 // GetFileDiffHunks returns the changes of a file without context, an addition starts at the old line that follows it
-func GetFileDiffHunks(ctx context.Context, repo *Repository, startCommit, endCommit, path string) ([]FileDiffHunk, error) {
-	cmd := gitcmd.NewCommand("diff", "--unified=0", "--text").WithRepo(repo).
-		AddDynamicArguments(startCommit, endCommit).AddDashesAndLiteralPaths(path)
+func GetFileDiffHunks(ctx context.Context, repo *Repository, startCommit, endCommit string, paths []string) ([]FileDiffHunk, error) {
+	cmd := fileDiffCommand(repo, startCommit, endCommit, paths, gitcmd.TrustedCmdArgs{"--unified=0", "--text"})
 	stdout, closeStdout := cmd.MakeStdoutPipe()
 	defer closeStdout()
 	var hunks []FileDiffHunk
@@ -92,36 +97,23 @@ func GetFileDiffHunks(ctx context.Context, repo *Repository, startCommit, endCom
 	return hunks, err
 }
 
-// getRepoRawDiffForFile returns an io.Reader for the diff results of file in given commit ID
-// and a "finish" function to wait for the git command and clean up resources after reading is done.
-func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit, endCommit string, diffType RawDiffType, file string) (*gitcmd.Command, error) {
+func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit, endCommit string, diffType RawDiffType, files []string, whitespace gitcmd.TrustedCmdArgs) (*gitcmd.Command, error) {
+	files = util.SliceRemoveAll(files, "")
+	if diffType == RawDiffNormal && startCommit != "" {
+		return fileDiffCommand(repo, startCommit, endCommit, files, whitespace), nil
+	}
 	commit, err := repo.GetCommit(ctx, endCommit)
 	if err != nil {
 		return nil, err
-	}
-	var files []string
-	if len(file) > 0 {
-		files = append(files, file)
 	}
 
 	cmd := gitcmd.NewCommand().WithRepo(repo)
 	switch diffType {
 	case RawDiffNormal:
-		if len(startCommit) != 0 {
-			cmd.AddArguments("diff").
-				AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
-				AddDynamicArguments(startCommit, endCommit).AddDashesAndLiteralPaths(files...)
-		} else if commit.ParentCount() == 0 {
-			cmd.AddArguments("show").AddDynamicArguments(endCommit).AddDashesAndLiteralPaths(files...)
-		} else {
-			c, err := commit.Parent(ctx, repo, 0)
-			if err != nil {
-				return nil, err
-			}
-			cmd.AddArguments("diff").
-				AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
-				AddDynamicArguments(c.ID.String(), endCommit).AddDashesAndLiteralPaths(files...)
+		if parent, err := commit.ParentID(0); err == nil {
+			return fileDiffCommand(repo, parent.String(), endCommit, files, whitespace), nil
 		}
+		cmd.AddArguments("show").AddDynamicArguments(endCommit).AddDashesAndLiteralPaths(files...)
 	case RawDiffPatch:
 		if len(startCommit) != 0 {
 			query := fmt.Sprintf("%s...%s", endCommit, startCommit)
@@ -191,7 +183,7 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 	// end is the end of the hunk ...
 	// currentLine is the line number on the side of the searched line (differentiated by old)
 	// otherLine is the line number on the opposite side of the searched line (differentiated by old)
-	var begin, end, currentLine, otherLine int64
+	var begin, end, currentLine, otherLine, offset int64
 	var headerLines int
 
 	inHunk := false
@@ -223,10 +215,14 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 			} else {
 				begin, end, otherLine = section.NewStart, section.NewCount, section.OldStart
 			}
-			if begin <= line && line < begin+end {
+			if begin > line {
+				break
+			}
+			if line < begin+end {
 				hunk = append(hunk, lof)
 				currentLine = begin
-				continue
+			} else {
+				offset += section.NewCount - section.OldCount
 			}
 		} else if len(hunk) > headerLines {
 			hunk = append(hunk, lof)
@@ -256,7 +252,13 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 		return "", fmt.Errorf("CutDiffAroundLine: scan: %w", err)
 	}
 
-	// No hunk found
+	if currentLine == 0 { // expanded context between hunks
+		otherLine = line + 1 + util.Iif(old, offset, -offset)
+	}
+	// otherLine is the next line on the opposite side.
+	if startLine != 0 && (old && startLine >= otherLine || !old && -startLine >= otherLine) {
+		return "", util.ErrorWrap(util.ErrUnprocessableContent, "invalid code comment range")
+	}
 	if currentLine == 0 {
 		return "", nil
 	}
