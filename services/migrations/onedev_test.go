@@ -85,6 +85,19 @@ func TestOneDevChangeComments(t *testing.T) {
 	assert.Equal(t, "from comment", comments[1].Content)
 }
 
+func TestOneDevIssueWithoutType(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, util.Iif(r.URL.Path == "/~api/issues", `[{"id": 1, "number": 1, "state": "Open", "fields": [{"name": "Priority", "value": "Normal"}]}]`, "[]"))
+	}))
+	defer server.Close()
+	baseURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	issues, _, err := NewOneDevDownloader(t.Context(), baseURL, "", "", "repo").GetIssues(t.Context(), 1, 1)
+	require.NoError(t, err)
+	require.Len(t, issues, 1)
+	assert.Empty(t, issues[0].Labels)
+}
+
 func TestOneDevDownloadRepo(t *testing.T) {
 	liveMode := os.Getenv("ONEDEV_LIVE") != ""
 
