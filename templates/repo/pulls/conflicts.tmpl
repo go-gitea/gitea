@@ -1,0 +1,54 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pull-conflicts">
+	{{template "repo/header" .}}
+	<div class="ui container fluid padded">
+		{{template "base/alert" .}}
+		<div class="conflict-editor" data-global-init="initRepoConflictEditor"
+			data-file-url="{{.PullLink}}/conflicts/file"
+			data-resolve-url="{{.PullLink}}/conflicts"
+			data-head-commit-id="{{.Conflicts.HeadCommitID}}"
+			data-base-commit-id="{{.Conflicts.BaseCommitID}}"
+		>
+			<div class="conflict-sidebar ui segment tw-p-0">
+				<div class="ui header tw-m-0 tw-p-3">
+					{{ctx.Locale.TrN (len .Conflicts.Files) "repo.pulls.num_conflicting_files_1" "repo.pulls.num_conflicting_files_n" (len .Conflicts.Files)}}
+				</div>
+				<div class="conflict-file-list">
+					{{range $path := .Conflicts.Files}}
+						<button type="button" class="conflict-file-item" data-path="{{$path}}" title="{{$path}}">
+							<span class="conflict-status-unresolved tw-text-yellow" title="{{ctx.Locale.Tr "repo.pulls.conflict_resolution_status_unresolved"}}">{{svg "octicon-alert"}}</span>
+							<span class="conflict-status-resolved tw-text-green" title="{{ctx.Locale.Tr "repo.pulls.conflict_resolution_status_resolved"}}">{{svg "octicon-check"}}</span>
+							<span class="gt-ellipsis">{{$path}}</span>
+						</button>
+					{{end}}
+				</div>
+				<div class="conflict-commit tw-flex tw-flex-col tw-gap-3 tw-p-3">
+					<div class="text grey">{{ctx.Locale.Tr "repo.pulls.conflict_resolution_commit_to" .PullRequest.HeadBranch}}</div>
+					<button type="button" class="ui primary button tw-m-0 conflict-commit-button" disabled>
+						{{ctx.Locale.Tr "repo.pulls.conflict_resolution_commit"}} (<span class="conflict-resolved-count">0</span>/{{len .Conflicts.Files}})
+					</button>
+					<a class="ui button tw-m-0" href="{{.PullLink}}">{{ctx.Locale.Tr "cancel"}}</a>
+				</div>
+			</div>
+			<div class="conflict-main ui segment tw-p-0">
+				<div class="flex-left-right tw-p-3">
+					<span class="conflict-file-path tw-font-mono gt-ellipsis"></span>
+					<button type="button" class="ui green compact button tw-m-0 conflict-resolve-button" disabled>
+						{{svg "octicon-check"}} {{ctx.Locale.Tr "repo.pulls.conflict_resolution_mark_resolved"}}
+					</button>
+				</div>
+				<div class="conflict-hints" role="status">
+					<div class="conflict-hint tw-hidden" data-hint="markers">{{ctx.Locale.Tr "repo.pulls.conflict_resolution_hint_markers"}}</div>
+					<div class="conflict-hint tw-hidden" data-hint="clean">{{ctx.Locale.Tr "repo.pulls.conflict_resolution_hint_clean"}}</div>
+					<div class="conflict-hint tw-hidden" data-hint="resolved">{{ctx.Locale.Tr "repo.pulls.conflict_resolution_hint_resolved"}}</div>
+				</div>
+				<div class="conflict-code-editor">
+					<textarea class="tw-hidden" data-code-editor-config="{{JsonUtils.EncodeToString $.CodeEditorConfig}}"
+						placeholder="{{ctx.Locale.Tr "editor.code_editor.placeholder"}}"></textarea>
+					<div class="editor-loading is-loading"></div>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

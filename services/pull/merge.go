@@ -452,6 +452,8 @@ func canAnyWriteIssue(ctx context.Context, issue *issues_model.Issue, users ...*
 type mergeAndPushOptions struct {
 	expectedHeadCommitID string
 	onMergeCommitCreated func(commitID string) error
+	// resolveConflicts turns the merged tree with conflicts into a resolved tree, only used when merging with git merge-tree
+	resolveConflicts func(treeID string, conflictFiles []string) (resolvedTreeID string, err error)
 }
 
 // doMergeAndPush performs the merge operation without changing any pull information in database and pushes it up to the base repository
@@ -522,7 +524,16 @@ func doMergeTreeAndPush(ctx context.Context, pr *issues_model.PullRequest, doer 
 	} else if err != nil {
 		return "", err
 	} else if hasConflicts {
-		return "", ErrMergeConflicts{Style: mergeStyle, StdOut: strings.Join(conflictFiles, "\n")}
+		if opts.resolveConflicts == nil {
+			return "", ErrMergeConflicts{Style: mergeStyle, StdOut: strings.Join(conflictFiles, "\n")}
+		}
+		// merge-tree only lists a limited number of conflicted files by default, list all of them for the resolver
+		if treeID, _, conflictFiles, err = git.MergeTreeAllConflicts(ctx, pr.BaseRepo, baseCommitID, headCommitID, ""); err != nil {
+			return "", err
+		}
+		if treeID, err = opts.resolveConflicts(treeID, conflictFiles); err != nil {
+			return "", err
+		}
 	}
 	mergeCommitID, err := git.CommitTree(ctx, pr.BaseRepo, author, committer, treeID, git.CommitTreeOpts{
 		Parents:   parents,
