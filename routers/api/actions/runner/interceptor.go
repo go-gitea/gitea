@@ -11,7 +11,6 @@ import (
 
 	"gitea.dev/actionslib/pkg/protocol"
 	actions_model "gitea.dev/models/actions"
-	auth_model "gitea.dev/models/auth"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -40,7 +39,6 @@ func withErrorMessages(next connect.ServerFunc) connect.ServerFunc {
 func withRunner(next connect.ServerFunc) connect.ServerFunc {
 	// A plain gRPC status.Error is treated as unknown by Connect and becomes HTTP 500
 	// To respond an HTTP status code, use connect.Error instead
-	errUnregisteredRunner := connect.NewError(connect.CodeUnauthenticated, "unregistered runner")
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 		methodName := getMethodName(spec)
 		if methodName == "Register" {
@@ -50,15 +48,14 @@ func withRunner(next connect.ServerFunc) connect.ServerFunc {
 		uuid := info.RequestHeader().Get(uuidHeaderKey)
 		token := info.RequestHeader().Get(tokenHeaderKey)
 
-		runner, err := actions_model.GetRunnerByUUID(ctx, uuid)
-		if err != nil {
-			if errors.Is(err, util.ErrNotExist) {
-				return errUnregisteredRunner
-			}
+		runner, err := actions_model.AuthenticateRunner(ctx, uuid, token)
+		if errors.Is(err, util.ErrNotExist) {
+			return connect.NewError(connect.CodeUnauthenticated, "unregistered runner")
+		} else if err != nil {
 			return status.Error(codes.Internal, err.Error())
 		}
-		if !auth_model.VerifyToken(ctx, runner, token, runner.TokenSalt, runner.TokenHash) {
-			return errUnregisteredRunner
+		if runner.Deleted > 0 {
+			return connect.NewError(connect.CodeNotFound, "unregistered runner") // released runners match this message
 		}
 
 		now := time.Now()

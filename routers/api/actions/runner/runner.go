@@ -198,7 +198,7 @@ func (s *Service) FetchTask(
 	if tasksVersion != latestVersion {
 		// Re-load runner from DB so task assignment uses current IsDisabled state
 		// (avoids race where disable commits while this request still has stale runner).
-		freshRunner, err := actions_model.GetRunnerByUUID(ctx, runner.UUID)
+		freshRunner, err := actions_model.GetRunnerByID(ctx, runner.ID)
 		if err != nil {
 			return nil, status.Errorf(codes.Internal, "get runner: %v", err)
 		}

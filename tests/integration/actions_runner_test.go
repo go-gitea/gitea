@@ -28,16 +28,23 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func TestActionsRunnerLegacyToken(t *testing.T) {
+func TestActionsRunnerAuthentication(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		runner := &actions_model.ActionRunner{UUID: "legacy-runner", TokenSalt: "legacy-salt"}
 		runner.GenerateAndFillToken()
 		runner.TokenHash = auth_model.HashToken(runner.Token, runner.TokenSalt)
 		require.NoError(t, actions_model.CreateRunner(t.Context(), runner))
 
-		_, err := newMockRunnerClient(runner.UUID, runner.Token).runnerServiceClient.Declare(t.Context(), &runnerv1.DeclareRequest{})
+		client := newMockRunnerClient(runner.UUID, runner.Token).runnerServiceClient
+		_, err := client.Declare(t.Context(), &runnerv1.DeclareRequest{})
 		require.NoError(t, err)
 		assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: runner.ID, TokenHash: base.EncodeSha256(runner.Token)}).TokenSalt)
+
+		require.NoError(t, actions_model.DeleteRunner(t.Context(), runner.ID))
+		_, err = client.Declare(t.Context(), &runnerv1.DeclareRequest{})
+		require.EqualError(t, err, "not_found: unregistered runner")
+		_, err = newMockRunnerClient(runner.UUID, "wrong").runnerServiceClient.Declare(t.Context(), &runnerv1.DeclareRequest{})
+		require.EqualError(t, err, "unauthenticated: unregistered runner")
 	})
 }
 

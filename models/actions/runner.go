@@ -365,13 +365,13 @@ func FindAndCountRunners(ctx context.Context, opts FindRunnerOptions) ([]*Action
 	return util.PaginateSlice(runners, opts.Page, opts.PageSize), int64(len(runners)), nil
 }
 
-// GetRunnerByUUID returns a runner via uuid
-func GetRunnerByUUID(ctx context.Context, uuid string) (*ActionRunner, error) {
+// AuthenticateRunner returns the runner matching the credentials, deleted ones included
+func AuthenticateRunner(ctx context.Context, uuid, token string) (*ActionRunner, error) {
 	var runner ActionRunner
-	has, err := db.GetEngine(ctx).Where("uuid=?", uuid).Get(&runner)
+	has, err := db.GetEngine(ctx).Where("uuid=?", uuid).Unscoped().Get(&runner)
 	if err != nil {
 		return nil, err
-	} else if !has {
+	} else if !has || !auth_model.VerifyToken(ctx, &runner, token, runner.TokenSalt, runner.TokenHash) {
 		return nil, fmt.Errorf("runner with uuid %s: %w", uuid, util.ErrNotExist)
 	}
 	return &runner, nil
