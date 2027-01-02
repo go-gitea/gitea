@@ -145,21 +145,13 @@ func (q *WorkerPoolQueue[T]) basePushForShutdown(items ...T) bool {
 	return true
 }
 
-func resetIdleTicker(t *time.Ticker, dur time.Duration) {
-	t.Reset(dur)
-	select {
-	case <-t.C:
-	default:
-	}
-}
-
 // doStartNewWorker starts a new worker for the queue, the worker reads from worker's channel and handles the items.
 func (q *WorkerPoolQueue[T]) doStartNewWorker(wp *workerGroup[T]) {
 	wp.wg.Go(func() {
 		log.Debug("Queue %q starts new worker", q.GetName())
 		defer log.Debug("Queue %q stops idle worker", q.GetName())
 
-		t := time.NewTicker(workerIdleDuration)
+		t := time.NewTimer(workerIdleDuration)
 		defer t.Stop()
 
 		keepWorking := true
@@ -179,8 +171,8 @@ func (q *WorkerPoolQueue[T]) doStartNewWorker(wp *workerGroup[T]) {
 					continue
 				}
 				q.doWorkerHandle(batch)
-				// reset the idle ticker, and drain the tick after reset in case a tick is already triggered
-				resetIdleTicker(t, workerIdleDuration) // key code for TestWorkerPoolQueueWorkerIdleReset
+				// A one-shot timer leaves the last idle worker asleep until new work arrives.
+				t.Reset(workerIdleDuration)
 			case <-t.C:
 				q.workerNumMu.Lock()
 				keepWorking = q.workerNum <= 1 // keep the last worker running
