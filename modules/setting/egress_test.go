@@ -83,7 +83,7 @@ PORTS = 80, 443
 	assert.True(t, rule.Ports[0].Contains(80))
 	assert.False(t, rule.Ports[0].Contains(443))
 	assert.True(t, rule.Ports[1].Contains(443))
-	assert.Contains(t, strings.Join(StartupProblems, "\n"), "RESOLVE_CIDRS is ignored on deny rules", "a deny rule carrying a pin warns that the pin does not weaken the deny")
+	assert.Contains(t, strings.Join(startupProblemMessages(), "\n"), "RESOLVE_CIDRS is ignored on deny rules", "a deny rule carrying a pin warns that the pin does not weaken the deny")
 }
 
 func TestLoadRulesPorts(t *testing.T) {
@@ -508,7 +508,7 @@ func TestLoadEgressLegacyAllowListSkipsCatchAll(t *testing.T) {
 	loadEgressFrom(cfg)
 	require.Len(t, Egress.Default.Allow, 1, "the catch-all entry is dropped, not applied")
 	assert.Equal(t, []string{"example.com", "**.example.com"}, Egress.Default.Allow[0].Domains)
-	assert.Contains(t, strings.Join(StartupProblems, "\n"), "0.0.0.0/0")
+	assert.Contains(t, strings.Join(startupProblemMessages(), "\n"), "0.0.0.0/0")
 }
 
 func TestLoadEgressLegacyDenyListUnparseableIsFatal(t *testing.T) {
@@ -554,8 +554,8 @@ ALLOWED_HOST_LIST = internal.corp
 	assert.Empty(t, Egress.Migrations.Deny)
 	assert.Equal(t, "", Egress.Migrations.AllowKey)
 	require.Len(t, StartupProblems, 2)
-	assert.Contains(t, StartupProblems[0], "[security] EGRESS_MODE is deprecated")
-	assert.Contains(t, StartupProblems[1], "[security] ALLOWED_HOST_LIST is deprecated")
+	assert.Contains(t, StartupProblems[0].Message, "[security] EGRESS_MODE is deprecated")
+	assert.Contains(t, StartupProblems[1].Message, "[security] ALLOWED_HOST_LIST is deprecated")
 }
 
 func TestLoadEgressLegacyMapsFallbackKeys(t *testing.T) {
@@ -571,7 +571,7 @@ ALLOW_LOCALNETWORKS = true
 `)
 	require.NoError(t, err)
 	loadEgressFrom(cfg)
-	problems := strings.Join(StartupProblems, "\n")
+	problems := strings.Join(startupProblemMessages(), "\n")
 	assert.Equal(t, 3, strings.Count(problems, "is deprecated"), "each fallback key warns as deprecated")
 	assert.Equal(t, policy.Strict, Egress.Migrations.Mode, "ALLOWED_DOMAINS without EGRESS_MODE forced strict in v28.5.0")
 	require.Len(t, Egress.Migrations.Allow, 3, "the ALLOWED_DOMAINS host and the two local ranges")
@@ -626,7 +626,7 @@ func TestLoadEgressLegacyAllowLocalnetworksAlone(t *testing.T) {
 	assert.Equal(t, "migrations.ALLOW_LOCALNETWORKS", Egress.Migrations.Allow[0].Name)
 	assert.Equal(t, "migrations.ALLOW_LOCALNETWORKS", Egress.Migrations.AllowKey)
 	assert.Empty(t, Egress.Migrations.Deny)
-	assert.Contains(t, strings.Join(StartupProblems, "\n"), "ALLOW_LOCALNETWORKS is deprecated")
+	assert.Contains(t, strings.Join(startupProblemMessages(), "\n"), "ALLOW_LOCALNETWORKS is deprecated")
 }
 
 func TestLoadEgressLegacyAllowedDomainsWithExplicitMode(t *testing.T) {
@@ -667,7 +667,7 @@ RESOLVE_CIDRS = 10.0.0.0/8
 `)
 	require.NoError(t, err)
 	loadEgressFrom(cfg)
-	problems := strings.Join(StartupProblems, "\n")
+	problems := strings.Join(startupProblemMessages(), "\n")
 	assert.Contains(t, problems, "never matches in lax mode", "the hostname-only lax rule warns")
 	assert.Contains(t, problems, "reserved-floor", "the reserved-floor rule warns")
 }
@@ -680,7 +680,7 @@ func TestLoadEgressLegacyWarnsOnDeadAllowRules(t *testing.T) {
 	cfg, err := NewConfigProviderFromData("[security]\nALLOWED_HOST_LIST = internal.corp, 224.0.0.0/4\n")
 	require.NoError(t, err)
 	loadEgressFrom(cfg)
-	problems := strings.Join(StartupProblems, "\n")
+	problems := strings.Join(startupProblemMessages(), "\n")
 	assert.Contains(t, problems, "internal.corp", "the lax hostname-only legacy entry warns")
 	assert.Contains(t, problems, "224.0.0.0/4", "the reserved-floor legacy entry warns")
 	assert.Contains(t, problems, "only restrict private hosts in the default lax mode")
@@ -714,7 +714,7 @@ RESOLVE_CIDRS = 224.0.0.0/4
 `)
 		require.NoError(t, err)
 		loadEgressFrom(cfg)
-		assert.Contains(t, strings.Join(StartupProblems, "\n"), "reserved-floor RESOLVE_CIDRS", "a pin inside the reserved floor is unsatisfiable, reserved is denied before the gate")
+		assert.Contains(t, strings.Join(startupProblemMessages(), "\n"), "reserved-floor RESOLVE_CIDRS", "a pin inside the reserved floor is unsatisfiable, reserved is denied before the gate")
 	})
 
 	t.Run("lax mixed rule is dead on both branches", func(t *testing.T) {
@@ -728,7 +728,7 @@ CIDRS = 224.0.0.0/4
 `)
 		require.NoError(t, err)
 		loadEgressFrom(cfg)
-		assert.Contains(t, strings.Join(StartupProblems, "\n"), "never matches in lax mode", "lax kills the DOMAINS branch and the reserved floor kills the CIDRS branch")
+		assert.Contains(t, strings.Join(startupProblemMessages(), "\n"), "never matches in lax mode", "lax kills the DOMAINS branch and the reserved floor kills the CIDRS branch")
 	})
 }
 

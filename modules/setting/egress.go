@@ -121,11 +121,16 @@ func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 
 // loadEgressFrom reads [egress] and its rule sections; consumers without a scope fall back to the default policy
 func loadEgressFrom(rootCfg ConfigProvider) {
-	EgressPreresolve = rootCfg.Section("egress").Key("PRERESOLVE").MustBool(true)
+	opts := withDefaults(struct {
+		Mode       string
+		Preresolve bool
+	}{}, "egress")
+	mustMapSetting(rootCfg, "egress", &opts)
+	EgressPreresolve = opts.Preresolve
 	children := classifyEgressSections(rootCfg.Section("egress"))
 
 	def := EgressPolicy{
-		Mode:     egressMode(rootCfg.Section("egress"), policy.Lax),
+		Mode:     parseEgressMode(opts.Mode),
 		Allow:    loadRules(sortSectionsByName(children.allow), false),
 		Deny:     loadRules(sortSectionsByName(children.deny), true),
 		AllowKey: "egress.allow",
@@ -168,7 +173,7 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 // problem: a proxy is a legitimate setup.
 func egressProxyWarning(rootCfg ConfigProvider) string {
 	var sources []string
-	if ConfigSectionKeyBool(rootCfg.Section("proxy"), "PROXY_ENABLED", false) {
+	if rootCfg.Section("proxy").Key("PROXY_ENABLED").MustBool() {
 		sources = append(sources, "[proxy] PROXY_ENABLED")
 	}
 	if ConfigSectionKeyString(rootCfg.Section("webhook"), "PROXY_URL") != "" {

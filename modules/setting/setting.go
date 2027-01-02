@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,11 +95,14 @@ func PrepareAppDataPath() error {
 }
 
 func InitCfgProvider(file string) {
+	StartupProblems = nil
 	var err error
 	if CfgProvider, err = NewConfigProviderFromFile(file); err != nil {
 		log.Fatal("Unable to init config provider from %q: %v", file, err)
 	}
-	CfgProvider.DisableSaving() // do not allow saving the CfgProvider into file, it will be polluted by the "MustXxx" calls
+	if p, ok := CfgProvider.(*iniConfigProvider); ok {
+		p.checkCutOffValues()
+	}
 }
 
 func MustInstalled() {
@@ -108,9 +112,11 @@ func MustInstalled() {
 }
 
 func LoadCommonSettings() {
+	mustNotRunAsRoot(CfgProvider.Section(""))
 	if err := loadCommonSettingsFrom(CfgProvider); err != nil {
 		log.Fatal("Unable to load settings from config: %v", err)
 	}
+	mustCurrentRunUserMatch(CfgProvider) // it depends on the SSH config, only non-builtin SSH server requires this check
 }
 
 // loadCommonSettingsFrom loads common configurations from a configuration provider.
@@ -125,8 +131,6 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 	loadAuditFrom(cfg)
 	loadServerFrom(cfg)
 	loadSSHFrom(cfg)
-
-	mustCurrentRunUserMatch(cfg) // it depends on the SSH config, only non-builtin SSH server requires this check
 
 	loadOAuth2From(cfg)
 	loadSecurityFrom(cfg)
@@ -162,21 +166,29 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 	loadRedisFrom(cfg)
 	loadGlobalLockFrom(cfg)
 	loadOtherFrom(cfg)
+	loadSecretsFrom(cfg)
 	return nil
 }
 
-func loadRunModeFrom(rootCfg ConfigProvider) {
-	rootSec := rootCfg.Section("")
-	mustNotRunAsRoot(rootSec)
+type rootOptions struct {
+	AppName  string
+	RunUser  string
+	RunMode  string
+	WorkPath string // see InitWorkPathAndCfgProvider
+}
 
-	runModeValue := os.Getenv("GITEA_RUN_MODE")
-	runModeValue = util.IfZero(runModeValue, rootSec.Key("RUN_MODE").String())
+func loadRunModeFrom(rootCfg ConfigProvider) {
+	opts := withDefaults(rootOptions{}, "")
+	mustMapSetting(rootCfg, "", &opts)
+	AppName = opts.AppName
+
+	runModeValue := util.IfZero(os.Getenv("GITEA_RUN_MODE"), opts.RunMode)
 	// non-dev mode is treated as prod mode, to protect users from accidentally running in dev mode if there is a typo in this value.
 	IsProd = !strings.EqualFold(runModeValue, "dev") // TODO: can use case-sensitive comparing in the future
 	RunMode = util.Iif(IsProd, "prod", "dev")
 
 	// there is a separate check: mustCurrentRunUserMatch (IsRunUserMatchCurrentUser)
-	RunUser = rootSec.Key("RUN_USER").MustString(user.CurrentUsername())
+	RunUser = util.IfZero(opts.RunUser, user.CurrentUsername())
 }
 
 func mustNotRunAsRoot(rootSec ConfigSection) {
@@ -219,7 +231,25 @@ func mustCurrentRunUserMatch(rootCfg ConfigProvider) {
 // LoadSettings initializes the settings for normal start up
 func LoadSettings() {
 	initAllLoggers()
+	loadSettings()
+}
 
+// ValidateSettings loads the settings like at startup without writing anything, a fatal problem exits the process.
+// It can run as any user, also as root in a container.
+func ValidateSettings() {
+	if err := loadCommonSettingsFrom(CfgProvider); err != nil {
+		log.Fatal("Unable to load settings from config: %v", err)
+	}
+	validateLogSettings(CfgProvider)
+	loadSettings()
+	validateQueueSettings(CfgProvider)
+	if Database.Type != "" && !slices.Contains(SupportedDatabaseTypes, string(Database.Type)) {
+		LogStartupProblem(1, log.ERROR, "Unsupported `[database].DB_TYPE`: %q", Database.Type)
+	}
+	reportInvalidSecrets(CfgProvider)
+}
+
+func loadSettings() {
 	loadDBSetting(CfgProvider)
 	loadServiceFrom(CfgProvider)
 	loadOAuth2ClientFrom(CfgProvider)
@@ -242,6 +272,10 @@ func LoadSettings() {
 		LogStartupProblem(0, log.ERROR, "Removed: config option `[security].ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET` present but it won't take effect because pushes always require the Gitea environment, please remove it from app.ini")
 	}
 	loadTrustedX509From(CfgProvider)
+	if p, ok := CfgProvider.(*iniConfigProvider); ok {
+		p.reportUnknownOptions()
+		p.checkDocumentedOptions()
+	}
 }
 
 // LoadSettingsForInstall initializes the settings for install

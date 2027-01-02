@@ -12,52 +12,27 @@ import (
 	"gitea.dev/modules/log"
 )
 
-const (
-	// some of the values are from GitHub defaults
-	defaultMaxRerunAttempts       = 50
-	defaultMaxConcurrentTaskPicks = 16
-	defaultArtifactRetentionDays  = 90
-	defaultLogRetentionDays       = 365
-	defaultRunRetentionDays       = 400
-)
-
 // Actions settings
 var (
-	Actions = struct {
-		Enabled               bool
-		LogStorage            *Storage          // how the created logs should be stored
-		LogRetentionDays      int64             `ini:"LOG_RETENTION_DAYS"`
-		LogCompression        logCompression    `ini:"LOG_COMPRESSION"`
-		ArtifactStorage       *Storage          // how the created artifacts should be stored
-		ArtifactRetentionDays int64             `ini:"ARTIFACT_RETENTION_DAYS"`
-		RunRetentionDays      int64             `ini:"RUN_RETENTION_DAYS"`
-		DefaultActionsURL     defaultActionsURL `ini:"DEFAULT_ACTIONS_URL"`
-		ZombieTaskTimeout     time.Duration     `ini:"ZOMBIE_TASK_TIMEOUT"`
-		EndlessTaskTimeout    time.Duration     `ini:"ENDLESS_TASK_TIMEOUT"`
-		AbandonedJobTimeout   time.Duration     `ini:"ABANDONED_JOB_TIMEOUT"`
-		SkipWorkflowStrings   []string          `ini:"SKIP_WORKFLOW_STRINGS"`
-		WorkflowDirs          []string          `ini:"WORKFLOW_DIRS"`
-		ScopedWorkflowDirs    []string          `ini:"SCOPED_WORKFLOW_DIRS"`
-		MaxRerunAttempts      int64             `ini:"MAX_RERUN_ATTEMPTS"`
-		// MaxConcurrentTaskPicks bounds how many runners may run the task-assignment
-		// transaction at once per Gitea instance, to avoid a thundering herd when many
-		// runners poll together. It is a per-process limit, not a cluster-wide one.
-		MaxConcurrentTaskPicks int `ini:"MAX_CONCURRENT_TASK_PICKS"`
-
-		ArtifactPreviewMaxSize int64 `ini:"ARTIFACT_PREVIEW_MAX_SIZE"`
-	}{
-		Enabled:                true,
-		DefaultActionsURL:      defaultActionsURLGitHub,
-		SkipWorkflowStrings:    []string{"[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]"},
-		WorkflowDirs:           []string{".gitea/workflows", ".github/workflows"},
-		ScopedWorkflowDirs:     []string{".gitea/scoped_workflows"},
-		MaxRerunAttempts:       defaultMaxRerunAttempts,
-		MaxConcurrentTaskPicks: defaultMaxConcurrentTaskPicks,
-		ArtifactPreviewMaxSize: 10 * 1024 * 1024,
-		LogRetentionDays:       defaultLogRetentionDays,
-		ArtifactRetentionDays:  defaultArtifactRetentionDays,
-		RunRetentionDays:       defaultRunRetentionDays,
-	}
+	Actions = withDefaults(struct {
+		Enabled                bool
+		LogStorage             *Storage          `ini:"-"` // how the created logs should be stored
+		DefaultActionsURL      defaultActionsURL `ini:"DEFAULT_ACTIONS_URL"`
+		LogCompression         logCompression    `ini:"LOG_COMPRESSION"`
+		ArtifactStorage        *Storage          `ini:"-"` // how the created artifacts should be stored
+		LogRetentionDays       int64             `ini:"LOG_RETENTION_DAYS"`
+		ArtifactRetentionDays  int64             `ini:"ARTIFACT_RETENTION_DAYS"`
+		ArtifactPreviewMaxSize int64             `ini:"ARTIFACT_PREVIEW_MAX_SIZE"`
+		RunRetentionDays       int64             `ini:"RUN_RETENTION_DAYS"`
+		ZombieTaskTimeout      time.Duration     `ini:"ZOMBIE_TASK_TIMEOUT"`
+		EndlessTaskTimeout     time.Duration     `ini:"ENDLESS_TASK_TIMEOUT"`
+		AbandonedJobTimeout    time.Duration     `ini:"ABANDONED_JOB_TIMEOUT"`
+		SkipWorkflowStrings    []string          `ini:"SKIP_WORKFLOW_STRINGS"`
+		WorkflowDirs           []string          `ini:"WORKFLOW_DIRS"`
+		ScopedWorkflowDirs     []string          `ini:"SCOPED_WORKFLOW_DIRS"`
+		MaxRerunAttempts       int64             `ini:"MAX_RERUN_ATTEMPTS"`
+		MaxConcurrentTaskPicks int               `ini:"MAX_CONCURRENT_TASK_PICKS"`
+	}{}, "actions")
 )
 
 type defaultActionsURL string
@@ -94,20 +69,23 @@ func (c logCompression) IsNone() bool {
 }
 
 func (c logCompression) IsZstd() bool {
-	return c == "" || string(c) == "zstd"
+	return string(c) == "zstd"
 }
 
+var defaultActions = Actions
+
 func loadActionsFrom(rootCfg ConfigProvider) error {
+	Actions = defaultActions
 	sec := rootCfg.Section("actions")
-	err := sec.MapTo(&Actions)
-	if err != nil {
-		return fmt.Errorf("failed to map Actions settings: %v", err)
+	sec.MapTo(&Actions)
+	if !Actions.Enabled {
+		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.actions")
 	}
 
 	if urls := string(Actions.DefaultActionsURL); urls != defaultActionsURLGitHub && urls != defaultActionsURLSelf {
 		url, _, _ := strings.Cut(urls, ",")
 		if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
-			log.Error("[actions] DEFAULT_ACTIONS_URL does not support %q as custom URL any longer, fallback to %q",
+			LogStartupProblem(1, log.ERROR, "[actions] DEFAULT_ACTIONS_URL does not support %q as custom URL any longer, fallback to %q",
 				urls,
 				defaultActionsURLGitHub,
 			)
@@ -118,6 +96,7 @@ func loadActionsFrom(rootCfg ConfigProvider) error {
 	}
 
 	// don't support to read configuration from [actions]
+	var err error
 	Actions.LogStorage, err = getStorage(rootCfg, "actions_log", "", nil)
 	if err != nil {
 		return err
@@ -129,10 +108,6 @@ func loadActionsFrom(rootCfg ConfigProvider) error {
 	if err != nil {
 		return err
 	}
-
-	Actions.ZombieTaskTimeout = sec.Key("ZOMBIE_TASK_TIMEOUT").MustDuration(10 * time.Minute)
-	Actions.EndlessTaskTimeout = sec.Key("ENDLESS_TASK_TIMEOUT").MustDuration(3 * time.Hour)
-	Actions.AbandonedJobTimeout = sec.Key("ABANDONED_JOB_TIMEOUT").MustDuration(24 * time.Hour)
 
 	if !Actions.LogCompression.IsValid() {
 		return fmt.Errorf("invalid [actions] LOG_COMPRESSION: %q", Actions.LogCompression)

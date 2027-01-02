@@ -56,3 +56,19 @@ func TestLoadUnitConfig(t *testing.T) {
 		assert.Equal(t, []Type{TypeReleases}, DefaultForkRepoUnits)
 	})
 }
+
+func TestDefaultUnitsOfConfig(t *testing.T) {
+	for _, tc := range []struct {
+		units  []Type
+		config []string
+	}{
+		{DefaultRepoUnits, setting.Repository.DefaultRepoUnits},
+		{DefaultForkRepoUnits, setting.Repository.DefaultForkRepoUnits},
+		{DefaultMirrorRepoUnits, setting.Repository.DefaultMirrorRepoUnits},
+		{DefaultTemplateRepoUnits, setting.Repository.DefaultTemplateRepoUnits},
+	} {
+		units, invalid := FindUnitTypes(tc.config...)
+		assert.Empty(t, invalid)
+		assert.Equal(t, tc.units, units)
+	}
+}

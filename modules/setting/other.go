@@ -3,27 +3,19 @@
 
 package setting
 
-import "gitea.dev/modules/log"
-
 type OtherConfig struct {
 	ShowFooterVersion          bool
 	ShowFooterTemplateLoadTime bool
 	ShowFooterPoweredBy        bool
-	EnableFeed                 bool
 	EnableSitemap              bool
+	EnableFeed                 bool
 }
 
-var Other = OtherConfig{
-	ShowFooterVersion:          true,
-	ShowFooterTemplateLoadTime: true,
-	ShowFooterPoweredBy:        true,
-	EnableSitemap:              true,
-	EnableFeed:                 true,
-}
+var Other = withDefaults(OtherConfig{}, "other")
+
+var defaultOther = Other
 
 func loadOtherFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("other")
-	if err := sec.MapTo(&Other); err != nil {
-		log.Fatal("Failed to map [other] settings: %v", err)
-	}
+	Other = defaultOther
+	mustMapSetting(rootCfg, "other", &Other)
 }

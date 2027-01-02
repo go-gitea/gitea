@@ -40,6 +40,7 @@ func IsValidStorageType(storageType StorageType) bool {
 
 // S3StorageConfig represents the configuration for an S3-compatible storage
 type S3StorageConfig struct {
+	ServeDirect        bool   `ini:"SERVE_DIRECT"`
 	Endpoint           string `ini:"S3_ENDPOINT" json:",omitempty"`
 	AccessKeyID        string `ini:"S3_ACCESS_KEY_ID" json:",omitempty"`
 	SecretAccessKey    string `ini:"S3_SECRET_ACCESS_KEY" json:",omitempty"`
@@ -50,7 +51,6 @@ type S3StorageConfig struct {
 	UseSSL             bool   `ini:"S3_USE_SSL"`
 	InsecureSkipVerify bool   `ini:"S3_INSECURE_SKIP_VERIFY"`
 	ChecksumAlgorithm  string `ini:"S3_CHECKSUM_ALGORITHM" json:",omitempty"`
-	ServeDirect        bool   `ini:"SERVE_DIRECT"`
 	BucketLookUpType   string `ini:"S3_BUCKET_LOOKUP_TYPE" json:",omitempty"`
 }
 
@@ -139,23 +139,37 @@ func (storage *Storage) ServeDirect() bool {
 
 const storageSectionName = "storage"
 
+// storageOptions are the options of all sections which configure a storage
+type storageOptions struct {
+	StorageType string
+	Path        string
+	S3StorageConfig
+	AzureBlobStorageConfig
+}
+
+func defaultStorageOptions() storageOptions {
+	return withDefaults(storageOptions{}, "storage", "storage.s3", "storage.azureblob")
+}
+
+func declareStorageOptions(sec ConfigSection, name string) {
+	opts := defaultStorageOptions()
+	if name != "" {
+		opts.Path, opts.S3StorageConfig.BasePath, opts.AzureBlobStorageConfig.BasePath = name, name+"/", name+"/"
+	}
+	declareOptionsOf(sec, &opts)
+}
+
 func getDefaultStorageSection(rootCfg ConfigProvider) ConfigSection {
 	storageSec := rootCfg.Section(storageSectionName)
-	// Global Defaults
-	storageSec.Key("STORAGE_TYPE").MustString("local")            // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("S3_ENDPOINT").MustString("localhost:9000")    // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("S3_ACCESS_KEY_ID").MustString("")             // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("S3_SECRET_ACCESS_KEY").MustString("")         // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("S3_BUCKET").MustString("gitea")               // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("S3_LOCATION").MustString("us-east-1")         // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("S3_USE_SSL").MustBool(false)                  // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("S3_INSECURE_SKIP_VERIFY").MustBool(false)     // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("S3_CHECKSUM_ALGORITHM").MustString("default") // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("S3_BUCKET_LOOKUP_TYPE").MustString("auto")    // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("AZURE_BLOB_ENDPOINT").MustString("")          // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("AZURE_BLOB_ACCOUNT_NAME").MustString("")      // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("AZURE_BLOB_ACCOUNT_KEY").MustString("")       // FIXME: INI-MUST-SIDE-EFFECT
-	storageSec.Key("AZURE_BLOB_CONTAINER").MustString("gitea")    // FIXME: INI-MUST-SIDE-EFFECT
+	defaults := defaultStorageOptions()
+	// all [storage.*] sections inherit these defaults, but only the storages which are loaded after the first one using [storage]
+	setKeyDefault(storageSec, "STORAGE_TYPE", defaults.StorageType)
+	setKeyDefault(storageSec, "S3_ENDPOINT", defaults.S3StorageConfig.Endpoint)
+	setKeyDefault(storageSec, "S3_BUCKET", defaults.S3StorageConfig.Bucket)
+	setKeyDefault(storageSec, "S3_LOCATION", defaults.S3StorageConfig.Location)
+	setKeyDefault(storageSec, "S3_CHECKSUM_ALGORITHM", defaults.S3StorageConfig.ChecksumAlgorithm)
+	setKeyDefault(storageSec, "S3_BUCKET_LOOKUP_TYPE", defaults.S3StorageConfig.BucketLookUpType)
+	setKeyDefault(storageSec, "AZURE_BLOB_CONTAINER", defaults.AzureBlobStorageConfig.Container)
 	return storageSec
 }
 
@@ -166,7 +180,9 @@ func getStorage(rootCfg ConfigProvider, name, typ string, sec ConfigSection) (*S
 		return nil, errors.New("no name for storage")
 	}
 
-	migrateDeprecatedStorageKeys(rootCfg)
+	if sec != nil {
+		declareStorageOptions(sec, name)
+	}
 	targetSec, tp, err := getStorageTargetSection(rootCfg, name, typ, sec)
 	if err != nil {
 		return nil, err
@@ -177,14 +193,14 @@ func getStorage(rootCfg ConfigProvider, name, typ string, sec ConfigSection) (*S
 	targetType := targetSec.Key("STORAGE_TYPE").String()
 	switch targetType {
 	case string(LocalStorageType):
-		return getStorageForLocal(targetSec, overrideSec, tp, name)
+		return getStorageForLocal(targetSec, overrideSec, tp, name), nil
 	case string(legacyMinioStorageType):
 		LogStartupProblem(1, log.WARN, "Deprecation: storage type `%s` for `%s` is deprecated, please use `%s` instead", legacyMinioStorageType, name, S3StorageType)
 		fallthrough
 	case string(S3StorageType):
-		return getStorageForS3(targetSec, overrideSec, tp, name)
+		return getStorageForS3(targetSec, overrideSec, tp, name), nil
 	case string(AzureBlobStorageType):
-		return getStorageForAzureBlob(targetSec, overrideSec, tp, name)
+		return getStorageForAzureBlob(targetSec, overrideSec, tp, name), nil
 	default:
 		return nil, fmt.Errorf("unsupported storage type %q", targetType)
 	}
@@ -293,7 +309,7 @@ func getStorageOverrideSection(rootConfig ConfigProvider, sec ConfigSection, tar
 	return nil
 }
 
-func getStorageForLocal(targetSec, overrideSec ConfigSection, tp targetSecType, name string) (*Storage, error) {
+func getStorageForLocal(targetSec, overrideSec ConfigSection, tp targetSecType, name string) *Storage {
 	storage := Storage{
 		Type: StorageType(targetSec.Key("STORAGE_TYPE").String()),
 	}
@@ -330,14 +346,12 @@ func getStorageForLocal(targetSec, overrideSec ConfigSection, tp targetSecType, 
 
 	checkOverlappedPath("[storage."+name+"].PATH", storage.Path)
 
-	return &storage, nil
+	return &storage
 }
 
-func getStorageForS3(targetSec, overrideSec ConfigSection, tp targetSecType, name string) (*Storage, error) {
+func getStorageForS3(targetSec, overrideSec ConfigSection, tp targetSecType, name string) *Storage {
 	storage := Storage{Type: S3StorageType}
-	if err := targetSec.MapTo(&storage.S3Config); err != nil {
-		return nil, fmt.Errorf("map S3 config failed: %v", err)
-	}
+	targetSec.MapTo(&storage.S3Config)
 
 	var defaultPath string
 	if storage.S3Config.BasePath != "" {
@@ -358,15 +372,13 @@ func getStorageForS3(targetSec, overrideSec ConfigSection, tp targetSecType, nam
 	} else {
 		storage.S3Config.BasePath = defaultPath
 	}
-	return &storage, nil
+	return &storage
 }
 
-func getStorageForAzureBlob(targetSec, overrideSec ConfigSection, tp targetSecType, name string) (*Storage, error) {
+func getStorageForAzureBlob(targetSec, overrideSec ConfigSection, tp targetSecType, name string) *Storage {
 	var storage Storage
 	storage.Type = StorageType(targetSec.Key("STORAGE_TYPE").String())
-	if err := targetSec.MapTo(&storage.AzureBlobConfig); err != nil {
-		return nil, fmt.Errorf("map azure blob config failed: %v", err)
-	}
+	targetSec.MapTo(&storage.AzureBlobConfig)
 
 	var defaultPath string
 	if storage.AzureBlobConfig.BasePath != "" {
@@ -387,5 +399,5 @@ func getStorageForAzureBlob(targetSec, overrideSec ConfigSection, tp targetSecTy
 	} else {
 		storage.AzureBlobConfig.BasePath = defaultPath
 	}
-	return &storage, nil
+	return &storage
 }

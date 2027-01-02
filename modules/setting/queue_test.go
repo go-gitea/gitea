@@ -84,8 +84,7 @@ TYPE = redis
 			assert.NoError(t, err)
 
 			loadRedisFrom(cfg)
-			q, err := GetQueueSettings(cfg, tt.queueName)
-			assert.NoError(t, err)
+			q := GetQueueSettings(cfg, tt.queueName)
 			assert.Equal(t, tt.wantConn, q.ConnStr)
 		})
 	}

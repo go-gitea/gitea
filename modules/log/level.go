@@ -109,8 +109,14 @@ func (l *Level) UnmarshalJSON(b []byte) error {
 
 // LevelFromString takes a level string and returns a Level
 func LevelFromString(level string) Level {
-	if l, ok := toLevel[strings.ToLower(level)]; ok {
+	if l, ok := ParseLevel(level); ok {
 		return l
 	}
 	return INFO
+}
+
+// ParseLevel returns false if the level string is not valid
+func ParseLevel(level string) (Level, bool) {
+	l, ok := toLevel[strings.ToLower(level)]
+	return l, ok
 }

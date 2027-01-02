@@ -6,76 +6,42 @@ package setting
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 
-	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
 )
 
 // QueueSettings represent the settings for a queue from the ini
 type QueueSettings struct {
-	Name string // not an INI option, it is the name for [queue.the-name] section
-
-	Type    string
-	Datadir string
-	ConnStr string // for leveldb or redis
-	Length  int    // max queue length before blocking
-
-	QueueName, SetName string // the name suffix for storage (db key, redis key), "set" is for unique queue
-
+	Name        string `ini:"-"` // not an INI option, it is the name for [queue.the-name] section
+	Type        string
+	Datadir     string
+	Length      int // max queue length before blocking
 	BatchLength int
+	ConnStr     string // for leveldb or redis
+	QueueName   string // the name suffix for storage (db key, redis key), "set" is for unique queue
+	SetName     string // the name suffix for storage (db key, redis key), "set" is for unique queue
 	MaxWorkers  int
 }
 
-func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error) {
-	queueSettingsDefault := QueueSettings{
-		Type:    "level",         // dummy, channel, level, redis
-		Datadir: "queues/common", // relative to AppDataPath
-		Length:  100000,          // queue length before a channel queue will block
+func defaultQueueSettings() QueueSettings {
+	return withDefaults(QueueSettings{
+		MaxWorkers: min(max(runtime.NumCPU()/2, 1), 10),
+	}, "queue")
+}
 
-		QueueName:   "_queue",
-		SetName:     "_unique",
-		BatchLength: 20,
-		MaxWorkers:  runtime.NumCPU() / 2,
-	}
-	if queueSettingsDefault.MaxWorkers < 1 {
-		queueSettingsDefault.MaxWorkers = 1
-	}
-	if queueSettingsDefault.MaxWorkers > 10 {
-		queueSettingsDefault.MaxWorkers = 10
-	}
-
-	// deep copy default settings
-	cfg := QueueSettings{}
-	if cfgBs, err := json.Marshal(queueSettingsDefault); err != nil {
-		return cfg, err
-	} else if err = json.Unmarshal(cfgBs, &cfg); err != nil {
-		return cfg, err
-	}
-
+func GetQueueSettings(rootCfg ConfigProvider, name string) QueueSettings {
+	queueSettingsDefault := defaultQueueSettings()
+	cfg := queueSettingsDefault
 	cfg.Name = name
-	if sec, err := rootCfg.GetSection("queue"); err == nil {
-		if err = sec.MapTo(&cfg); err != nil {
-			log.Error("Failed to map queue common config for %q: %v", name, err)
-			return cfg, nil
-		}
-	}
+	rootCfg.Section("queue").MapTo(&cfg)
 	if sec, err := rootCfg.GetSection("queue." + name); err == nil {
-		if err = sec.MapTo(&cfg); err != nil {
-			log.Error("Failed to map queue spec config for %q: %v", name, err)
-			return cfg, nil
-		}
-		if sec.HasKey("CONN_STR") {
-			cfg.ConnStr = sec.Key("CONN_STR").String()
-		}
+		sec.MapTo(&cfg)
+		cfg.ConnStr = sec.Key("CONN_STR").String() // an empty value overrides the one of [queue]
 	}
 
-	if cfg.Datadir == "" {
-		cfg.Datadir = queueSettingsDefault.Datadir
-	}
-	if !filepath.IsAbs(cfg.Datadir) {
-		cfg.Datadir = filepath.Join(AppDataPath, cfg.Datadir)
-	}
 	cfg.Datadir = filepath.ToSlash(cfg.Datadir)
 
 	// redis fallback order: [queue]/[queue.name] CONN_STR (already merged above) wins,
@@ -94,7 +60,19 @@ func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error
 		cfg.BatchLength = queueSettingsDefault.BatchLength
 	}
 
-	return cfg, nil
+	return cfg
+}
+
+func validateQueueSettings(rootCfg ConfigProvider) {
+	// "level" has some legacy aliases, all unknown types are used as "level" too
+	validTypes := []string{"", "level", "leveldb", "levelqueue", "persistable-channel", "channel", "redis", "dummy", "immediate"}
+	base := rootCfg.Section("queue")
+	for _, sec := range append(base.ChildSections(), base) {
+		_ = GetQueueSettings(rootCfg, strings.TrimPrefix(sec.Name(), "queue."))
+		if sec.HasKey("TYPE") && !slices.Contains(validTypes, sec.Key("TYPE").String()) {
+			LogStartupProblem(1, log.ERROR, "Invalid config option `[%s].TYPE`: %q, using \"level\" instead", sec.Name(), sec.Key("TYPE").String())
+		}
+	}
 }
 
 func LoadQueueSettings() {
@@ -106,7 +84,7 @@ func loadQueueFrom(rootCfg ConfigProvider) {
 	handleOldLengthConfiguration := func(rootCfg ConfigProvider, newQueueName, oldSection, oldKey string) {
 		if rootCfg.Section(oldSection).HasKey(oldKey) {
 			hasOld = true
-			log.Error("Removed queue option: `[%s].%s`. Use new options in `[queue.%s]`", oldSection, oldKey, newQueueName)
+			LogStartupProblem(1, log.ERROR, "Removed queue option: `[%s].%s`. Use new options in `[queue.%s]`", oldSection, oldKey, newQueueName)
 		}
 	}
 	handleOldLengthConfiguration(rootCfg, "issue_indexer", "indexer", "ISSUE_INDEXER_QUEUE_TYPE")

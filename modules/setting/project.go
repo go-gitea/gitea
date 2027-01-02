@@ -5,15 +5,15 @@ package setting
 
 // Project settings
 var (
-	Project = struct {
+	Project = withDefaults(struct {
 		ProjectBoardBasicKanbanType []string
 		ProjectBoardBugTriageType   []string
-	}{
-		ProjectBoardBasicKanbanType: []string{"To Do", "In Progress", "Done"},
-		ProjectBoardBugTriageType:   []string{"Needs Triage", "High Priority", "Low Priority", "Closed"},
-	}
+	}{}, "project")
 )
 
+var defaultProject = Project
+
 func loadProjectFrom(rootCfg ConfigProvider) {
+	Project = defaultProject
 	mustMapSetting(rootCfg, "project", &Project)
 }

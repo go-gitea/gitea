@@ -17,15 +17,15 @@ const (
 	AuditRecordOutputDatabase AuditRecordOutput = "database"
 )
 
-var Audit = struct {
+var Audit = withDefaults(struct {
 	RecordOutput  AuditRecordOutput `ini:"RECORD_OUTPUT"`
 	RetentionDays int64             `ini:"RETENTION_DAYS"`
-}{
-	RecordOutput:  AuditRecordOutputDisabled,
-	RetentionDays: 30,
-}
+}{}, "audit")
+
+var defaultAudit = Audit
 
 func loadAuditFrom(rootCfg ConfigProvider) {
+	Audit = defaultAudit
 	mustMapSetting(rootCfg, "audit", &Audit)
 
 	Audit.RecordOutput = AuditRecordOutput(strings.ToLower(strings.TrimSpace(string(Audit.RecordOutput))))
@@ -34,7 +34,7 @@ func loadAuditFrom(rootCfg ConfigProvider) {
 		Audit.RecordOutput = AuditRecordOutputDisabled
 	case AuditRecordOutputDisabled, AuditRecordOutputDatabase:
 	default:
-		log.Error("Invalid [audit].RECORD_OUTPUT %q, audit records are disabled", Audit.RecordOutput)
+		LogStartupProblem(1, log.ERROR, "Invalid [audit].RECORD_OUTPUT %q, audit records are disabled", Audit.RecordOutput)
 		Audit.RecordOutput = AuditRecordOutputDisabled
 	}
 

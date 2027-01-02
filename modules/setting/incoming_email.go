@@ -14,25 +14,24 @@ import (
 
 const IncomingEmailTokenPlaceholder = "%{token}"
 
-var IncomingEmail = struct {
+var IncomingEmail = withDefaults(struct {
 	Enabled              bool
 	ReplyToAddress       string
 	Host                 string
 	Port                 int
-	UseTLS               bool `ini:"USE_TLS"`
-	SkipTLSVerify        bool `ini:"SKIP_TLS_VERIFY"`
 	Username             string
 	Password             string
+	UseTLS               bool `ini:"USE_TLS"`
+	SkipTLSVerify        bool `ini:"SKIP_TLS_VERIFY"`
 	Mailbox              string
 	DeleteHandledMessage bool
 	MaximumMessageSize   uint32
-}{
-	Mailbox:              "INBOX",
-	DeleteHandledMessage: true,
-	MaximumMessageSize:   10485760,
-}
+}{}, "email.incoming")
+
+var defaultIncomingEmail = IncomingEmail
 
 func loadIncomingEmailFrom(rootCfg ConfigProvider) {
+	IncomingEmail = defaultIncomingEmail
 	mustMapSetting(rootCfg, "email.incoming", &IncomingEmail)
 
 	if !IncomingEmail.Enabled {

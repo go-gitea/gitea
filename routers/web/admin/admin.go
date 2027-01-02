@@ -122,16 +122,6 @@ func updateSystemStatus() {
 	sysStatus.NumGC = m.NumGC
 }
 
-func prepareStartupProblemsAlert(ctx *context.Context) {
-	if len(setting.StartupProblems) > 0 {
-		content := setting.StartupProblems[0]
-		if len(setting.StartupProblems) > 1 {
-			content += fmt.Sprintf(" (and %d more)", len(setting.StartupProblems)-1)
-		}
-		ctx.Flash.Error(content, true)
-	}
-}
-
 // Dashboard show admin panel dashboard
 func Dashboard(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("admin.dashboard")
@@ -141,7 +131,7 @@ func Dashboard(ctx *context.Context) {
 	updateSystemStatus()
 	ctx.Data["SysStatus"] = sysStatus
 	ctx.Data["SSH"] = setting.SSH
-	prepareStartupProblemsAlert(ctx)
+	ctx.Data["StartupProblemCount"] = len(setting.StartupProblems)
 	ctx.HTML(http.StatusOK, tplDashboard)
 }
 
@@ -200,7 +190,7 @@ func SelfCheck(ctx *context.Context) {
 	ctx.Data["StartupProblems"] = setting.StartupProblems
 	if len(setting.StartupProblems) == 0 && !setting.IsProd {
 		if time.Now().Unix()%2 == 0 {
-			ctx.Data["StartupProblems"] = []string{"This is a test warning message in dev mode"}
+			ctx.Data["StartupProblems"] = []setting.StartupProblem{{Level: log.WARN, Message: "This is a test warning message in dev mode"}}
 		}
 	}
 

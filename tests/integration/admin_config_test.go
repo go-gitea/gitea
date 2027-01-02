@@ -28,6 +28,18 @@ func TestAdminConfig(t *testing.T) {
 		assert.True(t, test.IsNormalPageCompleted(resp.Body.String()))
 	})
 
+	t.Run("StartupProblems", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.StartupProblems, []setting.StartupProblem{{Message: "problem-1"}, {Message: "problem-2"}})()
+		session.MakeRequest(t, NewRequest(t, "POST", "/-/admin/config/test_cache"), http.StatusSeeOther)
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/-/admin/config"), http.StatusOK)
+		doc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, 2, doc.Find(".flash-message").Length()) // the result of the cache test is also shown
+		assert.Contains(t, doc.Find(`.flash-message a[href="/-/admin/self_check"]`).Text(), "2 problems")
+
+		resp = session.MakeRequest(t, NewRequest(t, "GET", "/-/admin/self_check"), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "problem-2")
+	})
+
 	t.Run("OpenEditorWithApps", func(t *testing.T) {
 		cfg := setting.Config().Repository.OpenWithEditorApps
 

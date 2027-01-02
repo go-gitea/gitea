@@ -100,10 +100,22 @@ make swagger-check
 
 ## Creating new configuration options
 
-When adding configuration options it is not enough to add them to the
-`modules/setting` files. Also update
-[`custom/conf/app.example.ini`](../custom/conf/app.example.ini), and document them in
-the [configuration cheat sheet](https://docs.gitea.com/administration/config-cheat-sheet),
+To add an option:
+
+1. Add it with its description and default value to
+   [`custom/conf/app.example.ini`](../custom/conf/app.example.ini). Gitea reads the default
+   values from this file. The rules for the value are annotations like `@enum` or
+   `@app-data-path`, they are explained at the top of the file.
+2. Add a field to the struct of the section in `modules/setting`. The name of the option is
+   derived from the name of the field, or set by an `ini:"..."` tag.
+
+If the default value depends on the environment or on other options, leave the value empty
+in the file, describe the default value there and set it in the code.
+
+To rename an option, keep the old one with `@deprecated: [section].NEW_NAME`.
+
+Also document new options in the
+[configuration cheat sheet](https://docs.gitea.com/administration/config-cheat-sheet),
 which lives in the [documentation repository](https://gitea.com/gitea/docs).
 Every `app.example.ini` change needs a companion PR there that copies the ini text
 verbatim into every affected version's cheat sheet, translated where feasible, with a

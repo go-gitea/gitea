@@ -113,6 +113,7 @@ func InitWebInstallPage(ctx context.Context) {
 
 // InitWebInstalled is for the global configuration of an installed instance
 func InitWebInstalled(ctx context.Context) {
+	mustInit(setting.EnsureSecrets)
 	mustInit(git.InitFull)
 	log.Info("Git version: %s (home: %s)", git.DefaultFeatures().VersionInfo(), gitcmd.HomeDir())
 

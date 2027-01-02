@@ -3,7 +3,10 @@
 
 package setting
 
-import "gitea.dev/modules/log"
+import (
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
+)
 
 const (
 	PubsubTypeMemory = "memory"
@@ -18,15 +21,15 @@ type WebsocketConfig struct {
 	PubsubConnStr string
 }
 
-var Websocket = WebsocketConfig{
-	PubsubType: PubsubTypeMemory,
-}
+var Websocket = withDefaults(WebsocketConfig{}, "websocket")
+
+var defaultWebsocket = Websocket
 
 func loadWebsocketFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("websocket")
-	Websocket.PubsubType = sec.Key("PUBSUB_TYPE").In(PubsubTypeMemory, []string{PubsubTypeMemory, PubsubTypeRedis})
+	Websocket = defaultWebsocket
+	mustMapSetting(rootCfg, "websocket", &Websocket)
 	if Websocket.PubsubType == PubsubTypeRedis {
-		Websocket.PubsubConnStr = sec.Key("PUBSUB_CONN_STR").MustString(Redis.ConnStr)
+		Websocket.PubsubConnStr = util.IfZero(Websocket.PubsubConnStr, Redis.ConnStr)
 		if Websocket.PubsubConnStr == "" {
 			log.Fatal("[websocket].PUBSUB_CONN_STR is required when PUBSUB_TYPE = redis")
 		}

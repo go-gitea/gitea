@@ -104,7 +104,7 @@ func Config(ctx *context.Context) {
 
 	ctx.Data["Loggers"] = log.GetManager().DumpLoggers()
 	config.GetDynGetter().InvalidateCache()
-	prepareStartupProblemsAlert(ctx)
+	ctx.Data["StartupProblemCount"] = len(setting.StartupProblems)
 
 	ctx.HTML(http.StatusOK, tplConfig)
 }

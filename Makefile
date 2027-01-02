@@ -502,7 +502,7 @@ generate-go: $(TAGS_PREREQ)
 security-check:
 	go run $(GOVULNCHECK_PACKAGE) -show color ./... || true
 
-$(EXECUTABLE): $(GO_SOURCES) $(TAGS_PREREQ)
+$(EXECUTABLE): $(GO_SOURCES) custom/conf/conf.go custom/conf/app.example.ini $(TAGS_PREREQ)
 	CGO_ENABLED="$(CGO_ENABLED)" CGO_CFLAGS="$(CGO_CFLAGS)" $(GO) build -v $(EXTRA_GOFLAGS) -tags '$(TAGS)' -ldflags '-s -w $(LDFLAGS)' -o $@
 
 $(DIST_DIRS):

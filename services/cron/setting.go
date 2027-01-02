@@ -22,25 +22,28 @@ type Config interface {
 type BaseConfig struct {
 	Enabled         bool
 	RunAtStart      bool
-	Schedule        string
 	NoticeOnSuccess bool
+	Schedule        string
 }
 
 // OlderThanConfig represents a cron task with OlderThan setting
 type OlderThanConfig struct {
 	BaseConfig
+
 	OlderThan time.Duration
 }
 
 // UpdateExistingConfig represents a cron task with UpdateExisting setting
 type UpdateExistingConfig struct {
 	BaseConfig
+
 	UpdateExisting bool
 }
 
 // CleanupHookTaskConfig represents a cron task with settings to cleanup hook_task
 type CleanupHookTaskConfig struct {
 	BaseConfig
+
 	CleanupType  string
 	OlderThan    time.Duration
 	NumberToKeep int

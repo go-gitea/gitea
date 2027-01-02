@@ -9,12 +9,12 @@ import (
 )
 
 // Admin settings
-var Admin struct {
+var Admin = withDefaults(struct {
 	DisableRegularOrgCreation   bool
-	DefaultEmailNotification    string
-	UserDisabledFeatures        container.Set[string]
-	ExternalUserDisableFeatures container.Set[string]
-}
+	DefaultEmailNotification    string                `ini:"DEFAULT_EMAIL_NOTIFICATIONS"`
+	UserDisabledFeatures        container.Set[string] `ini:"-"`
+	ExternalUserDisableFeatures container.Set[string] `ini:"-"`
+}{}, "admin")
 
 var validUserFeatures = container.SetOf(
 	UserFeatureDeletion,
@@ -26,21 +26,27 @@ var validUserFeatures = container.SetOf(
 	UserFeatureChangeFullName,
 )
 
+var defaultAdmin = Admin
+
 func loadAdminFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("admin")
-	Admin.DisableRegularOrgCreation = sec.Key("DISABLE_REGULAR_ORG_CREATION").MustBool(false)
-	Admin.DefaultEmailNotification = sec.Key("DEFAULT_EMAIL_NOTIFICATIONS").MustString("enabled")
-	Admin.UserDisabledFeatures = container.SetOf(sec.Key("USER_DISABLED_FEATURES").Strings(",")...)
-	Admin.ExternalUserDisableFeatures = container.SetOf(sec.Key("EXTERNAL_USER_DISABLE_FEATURES").Strings(",")...).Union(Admin.UserDisabledFeatures)
+	Admin = defaultAdmin
+	mustMapSetting(rootCfg, "admin", &Admin)
+	var lists struct {
+		UserDisabledFeatures        []string
+		ExternalUserDisableFeatures []string
+	}
+	mustMapSetting(rootCfg, "admin", &lists)
+	Admin.UserDisabledFeatures = container.SetOf(lists.UserDisabledFeatures...)
+	Admin.ExternalUserDisableFeatures = container.SetOf(lists.ExternalUserDisableFeatures...).Union(Admin.UserDisabledFeatures)
 
 	for feature := range Admin.UserDisabledFeatures {
 		if !validUserFeatures.Contains(feature) {
-			log.Warn("USER_DISABLED_FEATURES contains unknown feature %q", feature)
+			LogStartupProblem(1, log.WARN, "USER_DISABLED_FEATURES contains unknown feature %q", feature)
 		}
 	}
 	for feature := range Admin.ExternalUserDisableFeatures {
 		if !validUserFeatures.Contains(feature) && !Admin.UserDisabledFeatures.Contains(feature) {
-			log.Warn("EXTERNAL_USER_DISABLE_FEATURES contains unknown feature %q", feature)
+			LogStartupProblem(1, log.WARN, "EXTERNAL_USER_DISABLE_FEATURES contains unknown feature %q", feature)
 		}
 	}
 }

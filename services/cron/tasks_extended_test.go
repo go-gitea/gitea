@@ -39,8 +39,7 @@ PROPORTION_TO_CHECK_PER_REPO = 0.1
 		ProportionToCheckPerRepo: 0.6,
 	}
 
-	_, err = setting.GetCronSettings("gc_lfs", config)
-	assert.NoError(t, err)
+	setting.GetCronSettings("gc_lfs", config)
 	assert.True(t, config.Enabled)
 	assert.True(t, config.RunAtStart)
 	assert.Equal(t, "@every 2h", config.Schedule)

@@ -14,20 +14,19 @@ import (
 )
 
 // Git settings
-var Git = struct {
-	Path                 string
-	HomePath             string
-	DisableDiffHighlight bool
-
+var Git = withDefaults(struct {
+	Path                          string
+	HomePath                      string
+	DisableDiffHighlight          bool
 	MaxGitDiffLines               int
 	MaxGitDiffLineCharacters      int
 	MaxGitDiffFiles               int
-	CommitsRangeSize              int // CommitsRangeSize the default commits range size
-	BranchesRangeSize             int // BranchesRangeSize the default branches range size
-	VerbosePush                   bool
-	VerbosePushDelay              time.Duration
+	CommitsRangeSize              int      // CommitsRangeSize the default commits range size
+	BranchesRangeSize             int      // BranchesRangeSize the default branches range size
 	GCArgs                        []string `ini:"GC_ARGS" delim:" "`
 	PullRequestPushMessage        bool
+	VerbosePush                   bool
+	VerbosePushDelay              time.Duration
 	DisableCoreProtectNTFS        bool
 	DisablePartialClone           bool
 	EnablePartialCloneSparseOid   bool
@@ -38,28 +37,8 @@ var Git = struct {
 		GC      int `ini:"GC"`
 	} `ini:"git.timeout"`
 }{
-	DisableDiffHighlight:          false,
-	MaxGitDiffLines:               1000,
-	MaxGitDiffLineCharacters:      5000,
-	MaxGitDiffFiles:               100,
-	CommitsRangeSize:              50,
-	BranchesRangeSize:             20,
-	VerbosePush:                   true,
-	VerbosePushDelay:              5 * time.Second,
-	GCArgs:                        []string{},
-	PullRequestPushMessage:        true,
-	DisablePartialClone:           false,
-	DiffRenameSimilarityThreshold: "50%",
-	Timeout: struct {
-		Migrate int
-		Mirror  int
-		GC      int `ini:"GC"`
-	}{
-		Migrate: 600,
-		Mirror:  300,
-		GC:      60,
-	},
-}
+	GCArgs: []string{},
+}, "git")
 
 type GitConfigType struct {
 	Options         map[string]string // git config key is case-insensitive, always use lower-case
@@ -79,11 +58,11 @@ var GitConfig = GitConfigType{
 	ShortHashLength: 10,
 }
 
+var defaultGit = Git
+
 func loadGitFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("git")
-	if err := sec.MapTo(&Git); err != nil {
-		log.Fatal("Failed to map Git settings: %v", err)
-	}
+	Git = defaultGit
+	mustMapSetting(rootCfg, "git", &Git)
 	if gcArgs := util.SliceRemoveAll(Git.GCArgs, "--auto"); len(gcArgs) != len(Git.GCArgs) {
 		Git.GCArgs = gcArgs
 		LogStartupProblem(1, log.WARN, "Ignoring --auto in [git] GC_ARGS, repository maintenance decides when git gc runs")
@@ -100,12 +79,7 @@ func loadGitFrom(rootCfg ConfigProvider) {
 		GitConfig.SetOption(key.Name(), key.String())
 	}
 
-	Git.HomePath = sec.Key("HOME_PATH").MustString("home")
-	if !filepath.IsAbs(Git.HomePath) {
-		Git.HomePath = filepath.Join(AppDataPath, Git.HomePath)
-	} else {
-		Git.HomePath = filepath.Clean(Git.HomePath)
-	}
+	Git.HomePath = filepath.Clean(Git.HomePath)
 
 	// validate for a integer percentage between 0% and 100%
 	if !regexp.MustCompile(`^([0-9]|[1-9][0-9]|100)%$`).MatchString(Git.DiffRenameSimilarityThreshold) {

@@ -43,7 +43,7 @@ func TestGitLFSSSH(t *testing.T) {
 			cloneURL := createSSHUrl(apiTestContext.GitPath(), u)
 			t.Run("CloneOrigin", doGitClone(localRepoForUpload, cloneURL))
 
-			cfg, err := setting.CfgProvider.PrepareSaving()
+			cfg, err := setting.NewConfigProviderFromFile(setting.CustomConf)
 			require.NoError(t, err)
 			cfg.Section("server").Key("LFS_ALLOW_PURE_SSH").SetValue("true")
 			defer test.MockVariableValue(&setting.LFS.AllowPureSSH, true)()

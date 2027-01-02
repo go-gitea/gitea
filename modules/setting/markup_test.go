@@ -9,6 +9,7 @@ import (
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLoadMarkup(t *testing.T) {
@@ -38,6 +39,16 @@ MATH_CODE_BLOCK_DETECTION = inline-dollar, inline-parentheses, block-dollar, blo
 `)
 		loadMarkupFrom(cfg)
 		assert.Equal(t, MarkdownMathCodeBlockOptions{ParseInlineDollar: true, ParseInlineParentheses: true, ParseBlockDollar: true, ParseBlockSquareBrackets: true}, Markdown.MathCodeBlockOptions)
+	})
+
+	t.Run("DisableSanitizer", func(t *testing.T) {
+		defer test.MockVariableValue(&StartupProblems, nil)()
+		cfg, _ = NewConfigProviderFromData("[markup.foo]\nENABLED = true\nFILE_EXTENSIONS = .foo\nRENDER_COMMAND = cat\nDISABLE_SANITIZER = true\n")
+		loadMarkupFrom(cfg)
+		require.Len(t, ExternalMarkupRenderers, 1)
+		assert.Equal(t, RenderContentModeSanitized, ExternalMarkupRenderers[0].RenderContentMode)
+		require.Len(t, StartupProblems, 1)
+		assert.Contains(t, StartupProblems[0].Message, "`[markup.foo].DISABLE_SANITIZER` present but it has no effect")
 	})
 
 	t.Run("Render", func(t *testing.T) {

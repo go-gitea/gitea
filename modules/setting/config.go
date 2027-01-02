@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting/config"
 )
 
@@ -96,12 +95,7 @@ func (c cfgSecKeyGetter) GetValue(sec, key string) (v string, has bool) {
 	if key == "" {
 		return "", false
 	}
-	cfgSec, err := CfgProvider.GetSection(sec)
-	if err != nil {
-		log.Error("Unable to get config section: %q", sec)
-		return "", false
-	}
-	cfgKey := ConfigSectionKey(cfgSec, key)
+	cfgKey := CfgProvider.Section(sec).OwnKey(key)
 	if cfgKey == nil {
 		return "", false
 	}

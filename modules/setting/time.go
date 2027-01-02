@@ -13,10 +13,13 @@ import (
 var DefaultUILocation = time.Local
 
 func loadTimeFrom(rootCfg ConfigProvider) {
-	zone := rootCfg.Section("time").Key("DEFAULT_UI_LOCATION").String()
-	if zone != "" {
+	var opts struct {
+		DefaultUILocation string `ini:"DEFAULT_UI_LOCATION"`
+	}
+	mustMapSetting(rootCfg, "time", &opts)
+	if opts.DefaultUILocation != "" {
 		var err error
-		DefaultUILocation, err = time.LoadLocation(zone)
+		DefaultUILocation, err = time.LoadLocation(opts.DefaultUILocation)
 		if err != nil {
 			log.Fatal("Load time zone failed: %v", err)
 		}

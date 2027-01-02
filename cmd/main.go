@@ -66,7 +66,10 @@ func PrepareSubcommandWithGlobalFlags(originCmd *cli.Command) {
 // prepareWorkPathAndCustomConf tries to prepare the work path, custom path and custom config from various inputs:
 // command line flags, environment variables, config file
 func prepareWorkPathAndCustomConf(cmd *cli.Command) {
-	var args setting.ArgWorkPathAndCustomConf
+	setting.InitWorkPathAndCommonConfig(os.Getenv, argWorkPathAndCustomConf(cmd))
+}
+
+func argWorkPathAndCustomConf(cmd *cli.Command) (args setting.ArgWorkPathAndCustomConf) {
 	if cmd.IsSet("work-path") {
 		args.WorkPath = cmd.String("work-path")
 	}
@@ -76,7 +79,7 @@ func prepareWorkPathAndCustomConf(cmd *cli.Command) {
 	if cmd.IsSet("config") {
 		args.CustomConf = cmd.String("config")
 	}
-	setting.InitWorkPathAndCommonConfig(os.Getenv, args)
+	return args
 }
 
 type AppVersion struct {

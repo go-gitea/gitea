@@ -12,48 +12,42 @@ import (
 	"time"
 
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 
 	"github.com/kballard/go-shellquote"
 )
 
 // Mailer represents mail service.
 type Mailer struct {
-	// Mailer
-	Name                 string              `ini:"NAME"`
-	From                 string              `ini:"FROM"`
-	EnvelopeFrom         string              `ini:"ENVELOPE_FROM"`
-	OverrideEnvelopeFrom bool                `ini:"-"`
-	FromName             string              `ini:"-"`
-	FromEmail            string              `ini:"-"`
-	SendAsPlainText      bool                `ini:"SEND_AS_PLAIN_TEXT"`
+	Name                 string              `ini:"NAME"` // only shown on the admin config page
 	SubjectPrefix        string              `ini:"SUBJECT_PREFIX"`
 	OverrideHeader       map[string][]string `ini:"-"`
+	Protocol             string              `ini:"PROTOCOL"`
+	SMTPAddr             string              `ini:"SMTP_ADDR"`
+	SMTPPort             string              `ini:"SMTP_PORT"`
+	EnableHelo           bool                `ini:"ENABLE_HELO"`
+	HeloHostname         string              `ini:"HELO_HOSTNAME"`
+	ForceTrustServerCert bool                `ini:"FORCE_TRUST_SERVER_CERT"`
 
-	// Embed attachment images as inline base64 img src attribute
-	EmbedAttachmentImages bool
-
-	// SMTP sender
-	Protocol             string `ini:"PROTOCOL"`
-	SMTPAddr             string `ini:"SMTP_ADDR"`
-	SMTPPort             string `ini:"SMTP_PORT"`
-	User                 string `ini:"USER"`
-	Passwd               string `ini:"PASSWD"`
-	EnableHelo           bool   `ini:"ENABLE_HELO"`
-	HeloHostname         string `ini:"HELO_HOSTNAME"`
-	ForceTrustServerCert bool   `ini:"FORCE_TRUST_SERVER_CERT"`
-	UseClientCert        bool   `ini:"USE_CLIENT_CERT"`
-	ClientCertFile       string `ini:"CLIENT_CERT_FILE"`
-	ClientKeyFile        string `ini:"CLIENT_KEY_FILE"`
-
-	// Sendmail sender
-	SendmailPath        string        `ini:"SENDMAIL_PATH"`
-	SendmailArgs        []string      `ini:"-"`
-	SendmailTimeout     time.Duration `ini:"SENDMAIL_TIMEOUT"`
-	SendmailConvertCRLF bool          `ini:"SENDMAIL_CONVERT_CRLF"`
-
-	// Customization
+	// Use client certificate in connection.
+	UseClientCert                 bool               `ini:"USE_CLIENT_CERT"`
+	ClientCertFile                string             `ini:"CLIENT_CERT_FILE"`
+	ClientKeyFile                 string             `ini:"CLIENT_KEY_FILE"`
+	From                          string             `ini:"FROM"`
+	EnvelopeFrom                  string             `ini:"ENVELOPE_FROM"`
+	OverrideEnvelopeFrom          bool               `ini:"-"`
+	FromName                      string             `ini:"-"`
+	FromEmail                     string             `ini:"-"`
 	FromDisplayNameFormat         string             `ini:"FROM_DISPLAY_NAME_FORMAT"`
 	FromDisplayNameFormatTemplate *template.Template `ini:"-"`
+	User                          string             `ini:"USER"`
+	Passwd                        string             `ini:"PASSWD"`
+	SendAsPlainText               bool               `ini:"SEND_AS_PLAIN_TEXT"`
+	SendmailPath                  string             `ini:"SENDMAIL_PATH"`
+	SendmailArgs                  []string           `ini:"-"`
+	SendmailTimeout               time.Duration      `ini:"SENDMAIL_TIMEOUT"`
+	SendmailConvertCRLF           bool               `ini:"SENDMAIL_CONVERT_CRLF"`
+	EmbedAttachmentImages         bool
 }
 
 // MailService the global mailer
@@ -68,8 +62,18 @@ func loadMailsFrom(rootCfg ConfigProvider) {
 
 func loadMailerFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("mailer")
-	// Check mailer setting.
-	if !sec.Key("ENABLED").MustBool() {
+	mailService := new(withDefaults(Mailer{Name: AppName}, "mailer"))
+	var opts struct {
+		Enabled bool
+	}
+	mustMapSetting(rootCfg, "mailer", &opts)
+	declareOptionsOf(sec, mailService)
+	declareOptionsOf(sec, &struct {
+		SendmailArgs string
+	}{})
+	declareOptions(sec, "HOST")
+	overrideHeader := rootCfg.Section("mailer.override_header").Keys()
+	if !opts.Enabled {
 		return
 	}
 
@@ -79,42 +83,25 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 	deprecatedSetting(rootCfg, "mailer", "HOST", "mailer", "SMTP_ADDR")
 	if sec.HasKey("HOST") && !sec.HasKey("SMTP_ADDR") {
 		givenHost := sec.Key("HOST").String()
-		addr, port, err := net.SplitHostPort(givenHost)
+		var err error
+		mailService.SMTPAddr, mailService.SMTPPort, err = net.SplitHostPort(givenHost)
 		if err != nil && strings.Contains(err.Error(), "missing port in address") {
-			addr = givenHost
+			mailService.SMTPAddr = givenHost
 		} else if err != nil {
 			log.Fatal("Invalid mailer.HOST (%s): %v", givenHost, err)
 		}
-		if addr == "" {
-			addr = "127.0.0.1"
-		}
-		sec.Key("SMTP_ADDR").MustString(addr) // FIXME: INI-MUST-SIDE-EFFECT
-		sec.Key("SMTP_PORT").MustString(port) // FIXME: INI-MUST-SIDE-EFFECT
+		mailService.SMTPAddr = util.IfZero(mailService.SMTPAddr, "127.0.0.1")
 	}
 
-	if sec.HasKey("PROTOCOL") && sec.Key("PROTOCOL").String() == "smtp+startls" {
-		log.Error("Deprecated fallback `[mailer]` `PROTOCOL = smtp+startls` present. Use `[mailer]` `PROTOCOL = smtp+starttls` instead.")
-		sec.Key("PROTOCOL").SetValue("smtp+starttls")
+	if protocol := sec.Key("PROTOCOL"); protocol.String() == "smtp+startls" {
+		LogStartupProblem(1, log.ERROR, "Deprecated fallback `[mailer]` `PROTOCOL = smtp+startls` present. Use `[mailer]` `PROTOCOL = smtp+starttls` instead.")
+		protocol.SetValue("smtp+starttls")
 	}
 
-	// Set default values & validate
-	sec.Key("NAME").MustString(AppName) // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("PROTOCOL").In("", []string{"smtp", "smtps", "smtp+starttls", "smtp+unix", "sendmail", "dummy"})
-	sec.Key("ENABLE_HELO").MustBool(true)                     // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("FORCE_TRUST_SERVER_CERT").MustBool(false)        // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("USE_CLIENT_CERT").MustBool(false)                // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("SENDMAIL_PATH").MustString("sendmail")           // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("SENDMAIL_TIMEOUT").MustDuration(5 * time.Minute) // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("SENDMAIL_CONVERT_CRLF").MustBool(true)           // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("FROM").MustString(sec.Key("USER").String())      // FIXME: INI-MUST-SIDE-EFFECT
+	MailService = mailService
+	mustMapSetting(rootCfg, "mailer", MailService)
+	MailService.From = util.IfZero(MailService.From, MailService.User)
 
-	// Now map the values on to the MailService
-	MailService = &Mailer{}
-	if err := sec.MapTo(MailService); err != nil {
-		log.Fatal("Unable to map [mailer] section on to MailService. Error: %v", err)
-	}
-
-	overrideHeader := rootCfg.Section("mailer.override_header").Keys()
 	MailService.OverrideHeader = make(map[string][]string)
 	for _, key := range overrideHeader {
 		MailService.OverrideHeader[key.Name()] = key.Strings(",")
@@ -145,7 +132,7 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 			case "587":
 				MailService.Protocol = "smtp+starttls"
 			default:
-				log.Error("unable to infer unspecified mailer.PROTOCOL from mailer.SMTP_PORT = %q, assume using smtps", MailService.SMTPPort)
+				LogStartupProblem(1, log.ERROR, "unable to infer unspecified mailer.PROTOCOL from mailer.SMTP_PORT = %q, assume using smtps", MailService.SMTPPort)
 				MailService.Protocol = "smtps"
 				if MailService.SMTPPort == "" {
 					MailService.SMTPPort = "465"
@@ -162,7 +149,7 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		var err error
 		MailService.SendmailArgs, err = shellquote.Split(sec.Key("SENDMAIL_ARGS").String())
 		if err != nil {
-			log.Error("Failed to parse Sendmail args: '%s' with error %v", sec.Key("SENDMAIL_ARGS").String(), err)
+			LogStartupProblem(1, log.ERROR, "Failed to parse Sendmail args: '%s' with error %v", sec.Key("SENDMAIL_ARGS").String(), err)
 		}
 	case "smtp", "smtps", "smtp+starttls", "smtp+unix":
 		ips := tryResolveAddr(MailService.SMTPAddr)
@@ -185,17 +172,14 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		MailService.FromName = parsed.Name
 		MailService.FromEmail = parsed.Address
 	} else {
-		log.Error("no mailer.FROM provided, email system may not work.")
+		LogStartupProblem(1, log.ERROR, "no mailer.FROM provided, email system may not work.")
 	}
 
-	MailService.FromDisplayNameFormatTemplate, _ = template.New("mailFrom").Parse("{{ .DisplayName }}")
-	if MailService.FromDisplayNameFormat != "" {
-		template, err := template.New("mailFrom").Parse(MailService.FromDisplayNameFormat)
-		if err != nil {
-			log.Error("mailer.FROM_DISPLAY_NAME_FORMAT is no valid template: %v", err)
-		} else {
-			MailService.FromDisplayNameFormatTemplate = template
-		}
+	var err error
+	MailService.FromDisplayNameFormatTemplate, err = template.New("mailFrom").Parse(MailService.FromDisplayNameFormat)
+	if err != nil {
+		LogStartupProblem(1, log.ERROR, "mailer.FROM_DISPLAY_NAME_FORMAT is no valid template: %v", err)
+		MailService.FromDisplayNameFormatTemplate = template.Must(template.New("mailFrom").Parse(withDefaults(Mailer{}, "mailer").FromDisplayNameFormat))
 	}
 
 	switch MailService.EnvelopeFrom {
@@ -218,7 +202,7 @@ func loadRegisterMailFrom(rootCfg ConfigProvider) {
 	if !rootCfg.Section("service").Key("REGISTER_EMAIL_CONFIRM").MustBool() {
 		return
 	} else if MailService == nil {
-		log.Warn("Register Mail Service: Mail Service is not enabled")
+		LogStartupProblem(1, log.WARN, "Register Mail Service: Mail Service is not enabled")
 		return
 	}
 	Service.RegisterEmailConfirm = true
@@ -228,7 +212,7 @@ func loadNotifyMailFrom(rootCfg ConfigProvider) {
 	if !rootCfg.Section("service").Key("ENABLE_NOTIFY_MAIL").MustBool() {
 		return
 	} else if MailService == nil {
-		log.Warn("Notify Mail Service: Mail Service is not enabled")
+		LogStartupProblem(1, log.WARN, "Notify Mail Service: Mail Service is not enabled")
 		return
 	}
 	Service.EnableNotifyMail = true
