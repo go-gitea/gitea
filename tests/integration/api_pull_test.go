@@ -466,6 +466,9 @@ func TestAPICreatePullBasePermission(t *testing.T) {
 		prIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{Title: prTitle})
 		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: prIssue.ID})
 		assert.False(t, pr.AllowMaintainerEdit)
+
+		opts.Base = "master-1-g65f1bf2"
+		MakeRequest(t, NewRequestWithJSON(t, http.MethodPost, req.RequestURI, opts).AddTokenAuth(token), http.StatusNotFound)
 	})
 }
 
