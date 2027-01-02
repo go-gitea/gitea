@@ -129,7 +129,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context
 		})
 	}
 
-	if !data.hasPermToMerge || data.AutoMerge != nil {
+	if !data.hasPermToMerge || data.AutoMerge != nil || prInfo.workInProgressPrefix != "" {
+		// No merge form for work-in-progress pull requests: the merge box already
+		// explains the block and offers removing the WIP prefix instead.
 		return
 	}
 	if len(mergeStyles) == 0 {
