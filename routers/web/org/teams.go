@@ -101,6 +101,7 @@ func Teams(ctx *context.Context) {
 	}
 
 	ctx.Data["OrgListTeams"] = teams
+	ctx.Data["OrgTeamsTotal"] = count
 	ctx.Data["Keyword"] = keyword
 	pager := context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(setting.UI.MembersPagingNum).CurPage(page).Build()
 	ctx.Data["Page"] = pager
