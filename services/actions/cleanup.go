@@ -5,7 +5,9 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"time"
 
 	actions_model "gitea.dev/models/actions"
@@ -101,11 +103,15 @@ func cleanNeedDeleteArtifacts(taskCtx context.Context) error {
 
 const deleteLogBatchSize = 100
 
-func removeTaskLog(ctx context.Context, task *actions_model.ActionTask) {
-	if err := actions_module.RemoveLogs(ctx, task.LogInStorage, task.LogFilename); err != nil {
-		log.Error("Failed to remove log %s (in storage %v) of task %v: %v", task.LogFilename, task.LogInStorage, task.ID, err)
-		// do not return error here, go on
+func removeTaskLog(ctx context.Context, task *actions_model.ActionTask) error {
+	if task.LogFilename == "" {
+		return nil
 	}
+	err := actions_module.RemoveLogs(ctx, task.LogInStorage, task.LogFilename)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // CleanupExpiredLogs removes logs which are older than the configured retention time
@@ -116,29 +122,45 @@ func CleanupExpiredLogs(ctx context.Context) error {
 
 	olderThan := timeutil.TimeStampNow().AddDuration(-time.Duration(setting.Actions.LogRetentionDays) * 24 * time.Hour)
 
+	return cleanupExpiredLogs(ctx, olderThan, deleteLogBatchSize, func(ctx context.Context, task *actions_model.ActionTask) error {
+		// Only mark the log expired after the object is gone. A failed delete
+		// stays eligible for a later maintenance pass.
+		if err := removeTaskLog(ctx, task); err != nil {
+			return err
+		}
+		task.LogIndexes = nil
+		task.LogExpired = true
+		return actions_model.UpdateTask(ctx, task, "log_indexes", "log_expired")
+	})
+}
+
+func cleanupExpiredLogs(ctx context.Context, olderThan timeutil.TimeStamp, batchSize int, expire func(context.Context, *actions_model.ActionTask) error) error {
+	var afterID int64
 	count := 0
 	for {
-		tasks, err := actions_model.FindOldTasksToExpire(ctx, olderThan, deleteLogBatchSize)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		tasks, err := actions_model.FindOldTasksToExpire(ctx, olderThan, afterID, batchSize)
 		if err != nil {
-			return fmt.Errorf("find old tasks: %w", err)
+			return fmt.Errorf("cleanupExpiredLogs: %w", err)
 		}
 		for _, task := range tasks {
-			removeTaskLog(ctx, task)
-			task.LogIndexes = nil // clear log indexes since it's a heavy field
-			task.LogExpired = true
-			if err := actions_model.UpdateTask(ctx, task, "log_indexes", "log_expired"); err != nil {
-				log.Error("Failed to update task %v: %v", task.ID, err)
-				// do not return error here, continue to next task
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			afterID = task.ID
+			if err := expire(ctx, task); err != nil {
+				log.Error("Failed to expire task log %v: %v", task.ID, err)
 				continue
 			}
 			count++
 			log.Trace("Removed log %s of task %v", task.LogFilename, task.ID)
 		}
-		if len(tasks) < deleteLogBatchSize {
+		if len(tasks) < batchSize {
 			break
 		}
 	}
-
 	log.Info("Removed %d expired Actions logs", count)
 	return nil
 }
@@ -272,7 +294,9 @@ func DeleteRun(ctx context.Context, run *actions_model.ActionRun) error {
 
 	// Delete files on storage
 	for _, tas := range tasks {
-		removeTaskLog(ctx, tas)
+		if err := removeTaskLog(ctx, tas); err != nil {
+			log.Error("Failed to remove log %s (in storage %v) of task %v: %v", tas.LogFilename, tas.LogInStorage, tas.ID, err)
+		}
 	}
 	for _, art := range artifacts {
 		if err := storage.ActionsArtifacts.Delete(art.StoragePath); err != nil {
@@ -312,32 +336,28 @@ func CleanupOldRuns(ctx context.Context) error {
 
 func cleanupOldRuns(ctx context.Context, olderThan timeutil.TimeStamp, doneStatuses []actions_model.Status, deleteRun func(context.Context, *actions_model.ActionRun) error) (int, error) {
 	total := 0
-	failed := container.Set[int64]{} // skipping these stops the outer loop refetching them forever
+	var afterID int64
 	for {
-		runs, err := actions_model.FindOldestRuns(ctx, doneStatuses, olderThan, cleanupOldRunsBatchSize)
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		runs, err := actions_model.FindOldestRuns(ctx, doneStatuses, olderThan, afterID, cleanupOldRunsBatchSize)
 		if err != nil {
 			return total, fmt.Errorf("FindOldestRuns: %w", err)
 		}
-
-		realDeleted := 0
 		for _, run := range runs {
-			if failed.Contains(run.ID) {
-				continue
+			if err := ctx.Err(); err != nil {
+				return total, err
 			}
+			afterID = run.ID
 			if err := deleteRun(ctx, run); err != nil {
 				setting.PanicInDevOrTesting("failed to delete old action run %d: %v", run.ID, err)
-				failed.Add(run.ID)
 				continue
 			}
 			total++
-			realDeleted++
 			log.Trace("Deleted old action run %d (created at %s)", run.ID, run.Created.AsTime())
 		}
-
-		if realDeleted == 0 {
-			if len(runs) != 0 {
-				log.Error("Too many actions runs are unable to delete, please figure out and fix the failures")
-			}
+		if len(runs) < cleanupOldRunsBatchSize {
 			break
 		}
 	}
