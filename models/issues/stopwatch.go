@@ -28,9 +28,10 @@ func init() {
 	db.RegisterModel(new(Stopwatch))
 }
 
-// Seconds returns the amount of time passed since creation, based on local server time
+// Seconds returns the amount of time passed since creation, based on local server time.
+// It is never negative, even if the server clock was set back while the stopwatch ran.
 func (s Stopwatch) Seconds() int64 {
-	return int64(timeutil.TimeStampNow() - s.CreatedUnix)
+	return max(int64(timeutil.TimeStampNow()-s.CreatedUnix), 0)
 }
 
 func getStopwatch(ctx context.Context, userID, issueID int64) (sw *Stopwatch, exists bool, err error) {
@@ -137,7 +138,7 @@ func FinishIssueStopwatch(ctx context.Context, user *user_model.User, issue *Iss
 
 func finishIssueStopwatch(ctx context.Context, user *user_model.User, issue *Issue, sw *Stopwatch) error {
 	// Create tracked time out of the time difference between start date and actual date
-	timediff := time.Now().Unix() - int64(sw.CreatedUnix)
+	timediff := sw.Seconds()
 
 	// Create TrackedTime
 	tt := &TrackedTime{
