@@ -110,7 +110,7 @@ func (m matrixConvertor) newPayload(text string, commits ...*api.PayloadCommit) 
 // Create implements payloadConvertor Create method
 func (m matrixConvertor) Create(p *api.CreatePayload) (MatrixPayload, error) {
 	repoLink := htmlLinkFormatter(p.Repo.HTMLURL, p.Repo.FullName)
-	refLink := MatrixLinkToRef(p.Repo.HTMLURL, p.Ref)
+	refLink := htmlLinkFormatter(p.Repo.HTMLURL+"/src/"+p.RefType+"/"+util.PathEscapeSegments(p.Ref), p.Ref)
 	text := fmt.Sprintf("[%s:%s] %s created by %s", repoLink, refLink, p.RefType, p.Sender.UserName)
 
 	return m.newPayload(text)
