@@ -9,7 +9,9 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"unicode/utf16"
 
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/git"
@@ -19,7 +21,13 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
+
+	nethtml "golang.org/x/net/html"
 )
+
+// telegramRichMessageTextLimit is the maximum length of the text of a rich message.
+// https://core.telegram.org/bots/api#rich-message-limits
+const telegramRichMessageTextLimit = 32768
 
 type (
 	// TelegramPayload represents
@@ -209,11 +217,101 @@ func createTelegramPayloadHTML(msgHTML string) TelegramPayload {
 	sanitized := strings.TrimSpace(string(markup.Sanitize(msgHTML)))
 	// Rich messages collapse bare newlines like HTML, so keep line breaks as <br>.
 	sanitized = strings.NewReplacer("\r\n", "<br>", "\r", "<br>", "\n", "<br>").Replace(sanitized)
+	sanitized = truncateTelegramHTML(sanitized, telegramRichMessageTextLimit)
 	return TelegramPayload{
 		RichMessage: InputRichMessage{
 			HTML: sanitized,
 		},
 	}
+}
+
+// telegramTextLen counts the length of text the way Telegram does (in UTF-16 code units),
+// which is never less than the number of runes, so it is a safe upper bound.
+func telegramTextLen(s string) (n int) {
+	for _, r := range s {
+		n += max(utf16.RuneLen(r), 1)
+	}
+	return n
+}
+
+// truncateTelegramHTML truncates the (sanitized) HTML so that its text content does not exceed
+// the given limit, keeping the HTML well-formed by closing all tags that are still open.
+// Telegram rejects rich messages whose text is too long.
+func truncateTelegramHTML(msgHTML string, limit int) string {
+	if telegramTextLen(msgHTML) <= limit {
+		return msgHTML // fast path: the text content can't be longer than the HTML source
+	}
+	if res, truncated := truncateTelegramHTMLText(msgHTML, limit, ""); !truncated {
+		return res
+	}
+	const ellipsis = "…"
+	res, _ := truncateTelegramHTMLText(msgHTML, limit-telegramTextLen(ellipsis), ellipsis)
+	return res
+}
+
+// truncateTelegramHTMLText keeps at most "limit" characters of text, appends the suffix if the text has been truncated,
+// and closes the tags that are still open.
+func truncateTelegramHTMLText(msgHTML string, limit int, suffix string) (_ string, truncated bool) {
+	var sb strings.Builder
+	var openTags []string
+	textLen := 0
+	tokenizer := nethtml.NewTokenizer(strings.NewReader(msgHTML))
+loop:
+	for {
+		tt := tokenizer.Next()
+		switch tt {
+		case nethtml.ErrorToken:
+			break loop // io.EOF
+		case nethtml.TextToken:
+			text := string(tokenizer.Text()) // unescaped text
+			if textLen+telegramTextLen(text) <= limit {
+				textLen += telegramTextLen(text)
+				sb.WriteString(html.EscapeString(text))
+				continue
+			}
+			var kept strings.Builder
+			for _, r := range text {
+				textLen += max(utf16.RuneLen(r), 1)
+				if textLen > limit {
+					break
+				}
+				kept.WriteRune(r)
+			}
+			sb.WriteString(html.EscapeString(kept.String()))
+			truncated = true
+			break loop
+		case nethtml.StartTagToken, nethtml.SelfClosingTagToken:
+			tagName, _ := tokenizer.TagName()
+			if string(tagName) == "br" {
+				// a line break is shown as a newline character
+				if textLen++; textLen > limit {
+					truncated = true
+					break loop
+				}
+			} else if tt == nethtml.StartTagToken {
+				openTags = append(openTags, string(tagName))
+			}
+			sb.Write(tokenizer.Raw())
+		case nethtml.EndTagToken:
+			tagName, _ := tokenizer.TagName()
+			for i, name := range slices.Backward(openTags) {
+				if name == string(tagName) {
+					openTags = openTags[:i]
+					break
+				}
+			}
+			sb.Write(tokenizer.Raw())
+		default:
+			sb.Write(tokenizer.Raw())
+		}
+	}
+	if truncated {
+		sb.WriteString(suffix)
+	}
+	for _, name := range slices.Backward(openTags) {
+		sb.WriteString("</" + name + ">")
+	}
+	return sb.String(), truncated
 }
 
 func newTelegramRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {

@@ -4,7 +4,9 @@
 package webhook
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf16"
 
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/json"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	nethtml "golang.org/x/net/html"
 )
 
 func TestTelegramPayload(t *testing.T) {
@@ -161,4 +164,51 @@ func TestTelegramJSONPayload(t *testing.T) {
 	err = json.NewDecoder(req.Body).Decode(&body)
 	assert.NoError(t, err)
 	assert.Equal(t, `[<a href="http://localhost:3000/test/repo" rel="nofollow">test/repo</a>:<a href="http://localhost:3000/test/repo/src/test" rel="nofollow">test</a>] 2 new commits<br>[<a href="http://localhost:3000/test/repo/commit/2020558fe2e34debb818a514715839cabd25e778" rel="nofollow">2020558</a>] commit message - user1<br>[<a href="http://localhost:3000/test/repo/commit/2020558fe2e34debb818a514715839cabd25e778" rel="nofollow">2020558</a>] commit message - user1`, body.RichMessage.HTML)
+}
+
+func TestTelegramPayloadTruncate(t *testing.T) {
+	textOf := func(s string) (text string) {
+		tokenizer := nethtml.NewTokenizer(strings.NewReader(s))
+		for {
+			switch tokenizer.Next() {
+			case nethtml.ErrorToken:
+				return text
+			case nethtml.TextToken:
+				text += string(tokenizer.Text())
+			case nethtml.StartTagToken, nethtml.SelfClosingTagToken:
+				if name, _ := tokenizer.TagName(); string(name) == "br" {
+					text += "\n"
+				}
+			}
+		}
+	}
+
+	t.Run("Short messages are kept", func(t *testing.T) {
+		assert.Equal(t, `<a href="x">a&amp;b</a><br>c`, truncateTelegramHTML(`<a href="x">a&amp;b</a><br>c`, 5))
+		assert.Equal(t, `<a href="x">a&amp;b</a><br>c`, truncateTelegramHTML(`<a href="x">a&amp;b</a><br>c`, 100))
+	})
+
+	t.Run("Truncate keeps HTML well-formed", func(t *testing.T) {
+		assert.Equal(t, `<a href="x">a&amp;…</a>`, truncateTelegramHTML(`<a href="x">a&amp;bcd</a> tail`, 3))
+		assert.Equal(t, `<b>ab<i>c…</i></b>`, truncateTelegramHTML(`<b>ab<i>cdef</i></b>`, 4))
+		assert.Equal(t, `ab…`, truncateTelegramHTML(`ab<br>cd`, 3))
+		assert.Equal(t, `ab<br>…`, truncateTelegramHTML(`ab<br>cdef`, 4))
+		// non-BMP characters take 2 UTF-16 code units
+		assert.Equal(t, "😀…", truncateTelegramHTML("😀😀😀", 4))
+	})
+
+	t.Run("Long issue comment", func(t *testing.T) {
+		p := issueCommentTestPayload()
+		p.Comment.Body = strings.Repeat("a <b> & c\n", 10000)
+
+		pl, err := telegramConvertor{}.IssueComment(p)
+		require.NoError(t, err)
+
+		text := textOf(pl.RichMessage.HTML)
+		assert.LessOrEqual(t, len(utf16.Encode([]rune(text))), telegramRichMessageTextLimit)
+		assert.Greater(t, len(utf16.Encode([]rune(text))), telegramRichMessageTextLimit-10)
+		assert.True(t, strings.HasSuffix(text, "…"))
+		assert.True(t, strings.HasPrefix(pl.RichMessage.HTML, `[<a href="http://localhost:3000/test/repo" rel="nofollow">test/repo</a>] New comment on issue`))
+		assert.True(t, strings.HasSuffix(pl.RichMessage.HTML, "&amp; c<br>a &lt;b&gt; …"))
+	})
 }
