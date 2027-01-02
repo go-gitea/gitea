@@ -35,7 +35,7 @@ func TestCommitsCount(t *testing.T) {
 		})
 	}
 
-	commitsCount, err := AllCommitsCount(t.Context(), bareRepo1, false, "*.txt")
+	commitsCount, err := BranchAndTagCommitsCount(t.Context(), bareRepo1, "*.txt")
 	assert.NoError(t, err)
 	assert.Zero(t, commitsCount)
 }

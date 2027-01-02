@@ -66,13 +66,9 @@ func CommitsCountOfCommit(ctx context.Context, repo RepositoryFacade, commitID s
 	})
 }
 
-// AllCommitsCount returns count of all commits in repository
-func AllCommitsCount(ctx context.Context, repo RepositoryFacade, hidePRRefs bool, files ...string) (int64, error) {
-	cmd := gitcmd.NewCommand("rev-list")
-	if hidePRRefs {
-		cmd.AddArguments("--exclude=" + PullPrefix + "*")
-	}
-	cmd.AddArguments("--all", "--count")
+// BranchAndTagCommitsCount counts commits reachable from branches and tags.
+func BranchAndTagCommitsCount(ctx context.Context, repo RepositoryFacade, files ...string) (int64, error) {
+	cmd := gitcmd.NewCommand("rev-list", "--tags", "--branches", "--count")
 	if len(files) > 0 {
 		cmd.AddDashesAndLiteralPaths(files...)
 	}
