@@ -418,6 +418,63 @@ func TestRunnerDisableEnable(t *testing.T) {
 	})
 }
 
+func TestActionsRepoTransferWakesRunners(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		session := loginUser(t, user2.Name)
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser, auth_model.AccessTokenScopeWriteOrganization)
+
+		apiRepo := createActionsTestRepo(t, token, "actions-transfer", false)
+		createWorkflowFile(t, token, user2.Name, apiRepo.Name, ".gitea/workflows/transfer.yml", getWorkflowCreateFileOptions(user2, apiRepo.DefaultBranch, "create workflow", `name: transfer
+on: push
+jobs:
+  first:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo first
+  second:
+    runs-on: ubuntu-latest
+    needs: first
+    steps:
+      - run: echo second
+`))
+		require.Eventually(t, func() bool {
+			return unittest.GetCount(t, &actions_model.ActionRunJob{RepoID: apiRepo.ID}) == 2
+		}, 5*time.Second, 100*time.Millisecond)
+
+		resp := MakeRequest(t, NewRequest(t, "POST", "/api/v1/orgs/org3/actions/runners/registration-token").AddTokenAuth(token), http.StatusOK)
+		registrationToken := DecodeJSON(t, resp, &struct {
+			Token string `json:"token"`
+		}{})
+		runner := newMockRunner()
+		runner.doRegister(t, "org-runner", registrationToken.Token, []string{"ubuntu-latest"}, false)
+		task, version := runner.fetchTaskOnce(t, 0)
+		require.Nil(t, task, "the repository does not belong to the organization yet")
+
+		runJobs := func(t *testing.T) (runID int64) {
+			for _, jobID := range []string{"first", "second"} {
+				ddl := time.Now().Add(5 * time.Second)
+				for task, version = runner.fetchTaskOnce(t, version); task == nil && time.Now().Before(ddl); task, version = runner.fetchTaskOnce(t, version) {
+					time.Sleep(200 * time.Millisecond)
+				}
+				require.NotNil(t, task, "the idle runner of the organization gets job %q", jobID)
+				_, job, run := getTaskAndJobAndRunByTaskID(t, task.Id)
+				assert.Equal(t, jobID, job.JobID)
+				runner.execTask(t, task, &mockTaskOutcome{result: runnerv1.Result_RESULT_SUCCESS})
+				runID = run.ID
+			}
+			return runID
+		}
+
+		req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/transfer", user2.Name, apiRepo.Name), &api.TransferRepoOption{NewOwner: "org3"}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusAccepted)
+		runID := runJobs(t)
+
+		loginUser(t, "user1").MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("/org3/%s/actions/runs/%d/rerun", apiRepo.Name, runID)), http.StatusOK)
+		assert.Equal(t, runID, runJobs(t))
+	})
+}
+
 type runnerDisableEnableTestData struct {
 	repo     *api.Repository
 	runner   *mockRunner
