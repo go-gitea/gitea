@@ -7,10 +7,14 @@ import (
 	"testing"
 
 	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRepository_GetCollaborators(t *testing.T) {
@@ -110,5 +114,67 @@ func TestRepository_GetCollaborators(t *testing.T) {
 		collab, err = repo_model.GetCollaboration(t.Context(), repo.ID, 1)
 		assert.NoError(t, err)
 		assert.Nil(t, collab)
+	})
+}
+
+func TestRepository_FindRepoCollaborators(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	assertCollaborators := func(t *testing.T, opts *repo_model.FindRepoCollaboratorsOptions, want []int64) {
+		t.Helper()
+		users, total, err := repo_model.FindRepoCollaborators(t.Context(), opts)
+		require.NoError(t, err)
+		assert.EqualValues(t, len(want), total)
+		got := make([]int64, 0, len(users))
+		for _, u := range users {
+			got = append(got, u.ID)
+		}
+		assert.Equal(t, want, got)
+	}
+
+	t.Run("OrgRepoAffiliationsAndDedup", func(t *testing.T) {
+		repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+		assertCollaborators(t, &repo_model.FindRepoCollaboratorsOptions{Repo: repo3, Affiliation: repo_model.CollaboratorAffiliationAll}, []int64{2, 4})
+		assertCollaborators(t, &repo_model.FindRepoCollaboratorsOptions{Repo: repo3, Affiliation: repo_model.CollaboratorAffiliationDirect}, []int64{2})
+		assertCollaborators(t, &repo_model.FindRepoCollaboratorsOptions{Repo: repo3, Affiliation: repo_model.CollaboratorAffiliationOutside}, []int64{})
+
+		repo32 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32})
+		assertCollaborators(t, &repo_model.FindRepoCollaboratorsOptions{Repo: repo32}, []int64{2, 10, 15})
+		assertCollaborators(t, &repo_model.FindRepoCollaboratorsOptions{Repo: repo32, Affiliation: repo_model.CollaboratorAffiliationOutside}, []int64{10})
+	})
+
+	t.Run("OwnersTeamWithoutTeamRepoRow", func(t *testing.T) {
+		repo := &repo_model.Repository{OwnerID: 6, OwnerName: "org6", Name: "no-team-repo", LowerName: "no-team-repo"}
+		require.NoError(t, db.Insert(t.Context(), repo))
+		assertCollaborators(t, &repo_model.FindRepoCollaboratorsOptions{Repo: repo}, []int64{5})
+		isCollab, err := repo_model.IsEffectiveCollaborator(t.Context(), repo, 5)
+		require.NoError(t, err)
+		assert.True(t, isCollab)
+	})
+
+	t.Run("UnitSpecificTeamAndZeroAccessTeam", func(t *testing.T) {
+		repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+		teamWithUnit := &organization.Team{OrgID: 3, Name: "unit-read", LowerName: "unit-read", AccessMode: perm.AccessModeNone}
+		require.NoError(t, db.Insert(t.Context(), teamWithUnit))
+		require.NoError(t, db.Insert(t.Context(), &organization.TeamRepo{OrgID: 3, TeamID: teamWithUnit.ID, RepoID: repo3.ID}))
+		require.NoError(t, db.Insert(t.Context(), &organization.TeamUnit{OrgID: 3, TeamID: teamWithUnit.ID, Type: unit.TypeIssues, AccessMode: perm.AccessModeRead}))
+		require.NoError(t, db.Insert(t.Context(), &organization.TeamUser{OrgID: 3, TeamID: teamWithUnit.ID, UID: 29}))
+
+		teamNoUnit := &organization.Team{OrgID: 3, Name: "unit-none", LowerName: "unit-none", AccessMode: perm.AccessModeNone}
+		require.NoError(t, db.Insert(t.Context(), teamNoUnit))
+		require.NoError(t, db.Insert(t.Context(), &organization.TeamRepo{OrgID: 3, TeamID: teamNoUnit.ID, RepoID: repo3.ID}))
+		require.NoError(t, db.Insert(t.Context(), &organization.TeamUser{OrgID: 3, TeamID: teamNoUnit.ID, UID: 5}))
+
+		isCollab, err := repo_model.IsEffectiveCollaborator(t.Context(), repo3, 29)
+		require.NoError(t, err)
+		assert.True(t, isCollab)
+		isCollab, err = repo_model.IsEffectiveCollaborator(t.Context(), repo3, 5)
+		require.NoError(t, err)
+		assert.False(t, isCollab)
+	})
+
+	t.Run("UserOwnedRepoOutsideReturnsEmpty", func(t *testing.T) {
+		repo4 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 4})
+		assertCollaborators(t, &repo_model.FindRepoCollaboratorsOptions{Repo: repo4, Affiliation: repo_model.CollaboratorAffiliationOutside}, []int64{})
 	})
 }
