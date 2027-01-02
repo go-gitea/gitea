@@ -212,3 +212,36 @@ func TestDbfsSeekWrite(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "111333", string(buf))
 }
+
+func TestDbfsBlockOverwriteAndAppend(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&defaultFileBlockSize, 4)()
+	f, err := Create(t.Context(), "overwrite-blocks")
+	require.NoError(t, err)
+	defer f.Close()
+	_, err = f.Write([]byte("abcdefghijklmn"))
+	require.NoError(t, err)
+	for _, step := range []struct {
+		offset     int64
+		data, want string
+	}{
+		{4, "WXYZ", "abcdWXYZijklmn"},
+		{1, "12", "a12dWXYZijklmn"},
+		{12, "UV", "a12dWXYZijklUV"},
+		{12, "Z", "a12dWXYZijklZV"},
+		{14, "AB", "a12dWXYZijklZVAB"},
+		{16, "CDEF", "a12dWXYZijklZVABCDEF"},
+		{22, "G", "a12dWXYZijklZVABCDEF\x00\x00G"},
+	} {
+		_, err = f.Seek(step.offset, io.SeekStart)
+		require.NoError(t, err)
+		n, err := f.Write([]byte(step.data))
+		require.NoError(t, err)
+		require.Equal(t, len(step.data), n)
+		_, err = f.Seek(0, io.SeekStart)
+		require.NoError(t, err)
+		got, err := io.ReadAll(f)
+		require.NoError(t, err)
+		require.Equal(t, step.want, string(got))
+	}
+}
