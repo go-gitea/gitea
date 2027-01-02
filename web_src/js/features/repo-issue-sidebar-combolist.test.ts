@@ -22,6 +22,32 @@ describe('syncIssueMainContentTimelineItems', () => {
     );
   });
 
+  test('InsertNewestFirst', () => {
+    const oldContent = createElementFromHTML(`
+    <div>
+        <div class="timeline-item" id="issue-1">Issue</div>
+        <div class="timeline-item-group" id="review-group"><div class="timeline-item event" id="review-1">Review</div></div>
+        <div class="timeline-item" id="timeline-comments-end"></div>
+    </div>
+  `);
+    const newContent = createElementFromHTML(`
+    <div>
+        <div class="timeline-item" id="issue-1">Issue</div>
+        <div class="timeline-item event" id="new-1">New 1</div>
+        <div class="timeline-item event" id="new-2">New 2</div>
+        <div class="timeline-item-group" id="review-group"><div class="timeline-item event" id="review-1">Review</div></div>
+    </div>
+  `);
+    syncIssueMainContentTimelineItems(oldContent, newContent);
+    expect(oldContent.innerHTML.replace(/>\s+</g, '><').trim()).toBe(
+      `<div class="timeline-item" id="issue-1">Issue</div>` +
+      `<div class="timeline-item event" id="new-1">New 1</div>` +
+      `<div class="timeline-item event" id="new-2">New 2</div>` +
+      `<div class="timeline-item-group" id="review-group"><div class="timeline-item event" id="review-1">Review</div></div>` +
+      `<div class="timeline-item" id="timeline-comments-end"></div>`,
+    );
+  });
+
   test('Sync', () => {
     const oldContent = createElementFromHTML(`
     <div>

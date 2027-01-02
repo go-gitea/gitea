@@ -63,6 +63,17 @@
 				</div>
 			</div>
 
+			<div class="issue-timeline-toolbar flex-text-block tw-justify-end">
+				<div class="ui dropdown tiny btn interact-bg">
+					<span class="text">{{ctx.Locale.Tr "repo.issues.timeline_sort"}}</span>
+					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+					<div class="menu">
+						<a class="{{if eq .IssueTimelineOrder "asc"}}active {{end}}item" href="{{.Issue.Link}}?timeline-order=asc">{{ctx.Locale.Tr "repo.issues.timeline_sort.asc"}}</a>
+						<a class="{{if eq .IssueTimelineOrder "desc"}}active {{end}}item" href="{{.Issue.Link}}?timeline-order=desc">{{ctx.Locale.Tr "repo.issues.timeline_sort.desc"}}</a>
+					</div>
+				</div>
+			</div>
+
 			{{template "repo/issue/view_content/comments" .}}
 			<div class="timeline-item tw-hidden" id="timeline-comments-end"></div>
 

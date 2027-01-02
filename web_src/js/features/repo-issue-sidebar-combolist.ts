@@ -6,7 +6,7 @@ import {errorMessage} from '../modules/errors.ts';
 import {parseDom} from '../utils.ts';
 
 export function syncIssueMainContentTimelineItems(oldMainContent: Element, newMainContent: Element) {
-  // find the end of comments timeline by "id=timeline-comments-end" in current main content, and insert new items before it
+  // use the end of the comments timeline as fallback when there is no existing successor
   const timelineEnd = oldMainContent.querySelector('.timeline-item[id="timeline-comments-end"]');
   if (!timelineEnd) return;
 
@@ -20,8 +20,8 @@ export function syncIssueMainContentTimelineItems(oldMainContent: Element, newMa
     }
   }
 
-  const newTimelineItems = newMainContent.querySelectorAll(`.timeline-item[id]`);
-  for (const newItem of newTimelineItems) {
+  const newTimelineItems = Array.from(newMainContent.querySelectorAll(`.timeline-item[id]`));
+  for (const [newItemIndex, newItem] of newTimelineItems.entries()) {
     const newItemId = newItem.getAttribute('id')!;
     const oldItem = oldMainContent.querySelector(`.timeline-item[id="${CSS.escape(newItemId)}"]`);
     if (oldItem) {
@@ -32,7 +32,17 @@ export function syncIssueMainContentTimelineItems(oldMainContent: Element, newMa
       }
       continue;
     }
-    timelineEnd.insertAdjacentElement('beforebegin', newItem);
+
+    let insertBefore: Element = timelineEnd;
+    for (const nextItem of newTimelineItems.slice(newItemIndex + 1)) {
+      const nextItemId = nextItem.getAttribute('id')!;
+      const nextOldItem = oldMainContent.querySelector(`.timeline-item[id="${CSS.escape(nextItemId)}"]`);
+      if (nextOldItem) {
+        insertBefore = nextOldItem.closest('.timeline-item-group') ?? nextOldItem;
+        break;
+      }
+    }
+    insertBefore.insertAdjacentElement('beforebegin', newItem);
   }
 }
 
