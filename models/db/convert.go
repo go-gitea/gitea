@@ -47,33 +47,6 @@ func ConvertDatabaseTable() error {
 	return nil
 }
 
-// ConvertVarcharToNVarchar converts database and tables from varchar to nvarchar if it's mssql
-func ConvertVarcharToNVarchar() error {
-	if xormEngine.Dialect().URI().DBType != schemas.MSSQL {
-		return nil
-	}
-
-	sess := xormEngine.NewSession()
-	defer sess.Close()
-	res, err := sess.QuerySliceString(`SELECT 'ALTER TABLE ' + OBJECT_NAME(SC.object_id) + ' MODIFY SC.name NVARCHAR(' + CONVERT(VARCHAR(5),SC.max_length) + ')'
-FROM SYS.columns SC
-JOIN SYS.types ST
-ON SC.system_type_id = ST.system_type_id
-AND SC.user_type_id = ST.user_type_id
-WHERE ST.name ='varchar'`)
-	if err != nil {
-		return err
-	}
-	for _, row := range res {
-		if len(row) == 1 {
-			if _, err = sess.Exec(row[0]); err != nil {
-				return err
-			}
-		}
-	}
-	return err
-}
-
 // CellToInt converts a xorm.Cell field value to an int value
 func CellToInt[T ~int | int64](cell xorm.Cell, def T) (ret T, has bool, err error) {
 	if *cell == nil {

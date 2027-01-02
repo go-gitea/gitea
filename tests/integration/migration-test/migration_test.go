@@ -19,12 +19,16 @@ import (
 
 	"gitea.dev/modelmigration"
 	migrate_base "gitea.dev/modelmigration/base"
+	"gitea.dev/modelmigration/migrationtest"
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/testlogger"
+	"gitea.dev/modules/util"
+
+	_ "gitea.dev/routers" // registers all models
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -158,6 +162,16 @@ func wrappedMigrate(ctx context.Context, x db.EngineMigration) error {
 	return modelmigration.Migrate(ctx, x)
 }
 
+func loadColumnTypes(t *testing.T) map[string]string {
+	types := map[string]string{}
+	for tableName, table := range migrationtest.LoadTableSchemasMap(t, currentEngine) {
+		for _, column := range table.Columns() {
+			types[tableName+"."+column.Name] = util.Iif(column.SQLType.IsNumeric(), "numeric", column.SQLType.Name) // integer sizes may differ
+		}
+	}
+	return types
+}
+
 func doMigrationTest(t *testing.T, version string) {
 	defer testlogger.PrintCurrentTest(t)()
 	restoreOldDB(t, version)
@@ -166,6 +180,7 @@ func doMigrationTest(t *testing.T, version string) {
 
 	err := db.InitEngineWithMigration(t.Context(), wrappedMigrate)
 	assert.NoError(t, err)
+	migratedTypes := loadColumnTypes(t)
 	currentEngine.Close()
 
 	beans, _ := db.NamesToBean()
@@ -175,6 +190,11 @@ func doMigrationTest(t *testing.T, version string) {
 		return migrate_base.RecreateTables(beans...)(x)
 	})
 	assert.NoError(t, err)
+	if !setting.Database.Type.IsSQLite3() { // can't change column types
+		for column, expected := range loadColumnTypes(t) {
+			assert.Equal(t, expected, migratedTypes[column], "a migration must convert column %s", column)
+		}
+	}
 	currentEngine.Close()
 
 	// We do this a second time to ensure that there is not a problem with retained indices

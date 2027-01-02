@@ -115,6 +115,8 @@ Avoid migrations unless the alternative is a workaround. If you make breaking ch
 new migration in `modelmigration/`. See [testing.md](testing.md#migration-tests)
 for running the migration tests.
 
+Syncing a model does not change most column types, and new columns without a `DEFAULT` are `NULL` in existing rows. Use a migration for both.
+
 ## Testing
 
 For unit, integration, end-to-end, and migration tests, see [testing.md](testing.md).
