@@ -244,9 +244,9 @@ func ParseNuspecMetaData(archive *zip.Reader, r io.Reader) (*Package, error) {
 	if len(p.Metadata.Dependencies.Dependency) > 0 {
 		m.Dependencies[""] = slices.DeleteFunc(p.Metadata.Dependencies.Dependency, invalidDependency)
 	}
-	for _, group := range p.Metadata.Dependencies.Group {
-		if deps := slices.DeleteFunc(group.Dependency, invalidDependency); len(deps) > 0 {
-			m.Dependencies[group.TargetFramework] = deps
+	if dependencyCount > 0 {
+		for _, group := range p.Metadata.Dependencies.Group { // keep empty groups, without them clients use the dependencies of another framework
+			m.Dependencies[group.TargetFramework] = slices.DeleteFunc(group.Dependency, invalidDependency)
 		}
 	}
 	return &Package{
