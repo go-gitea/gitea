@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"gitea.dev/modules/graceful"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/storage"
 	"gitea.dev/modules/structs"
 	repo_service "gitea.dev/services/repository"
 
@@ -164,6 +166,39 @@ func TestCreateReleases(t *testing.T) {
 	require.NoError(t, dumper.CreateReleases(t.Context(), sourceRelease))
 	require.Len(t, sourceRelease.Assets, 1)
 	assert.Equal(t, "kept", sourceRelease.Assets[0].Name)
+}
+
+func TestGiteaUploadRetry(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	ctx := t.Context()
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	source, err := repo_service.CreateRepositoryDirectly(ctx, doer, doer, repo_service.CreateRepoOptions{Name: "source"}, false)
+	require.NoError(t, err)
+	repo, err := repo_service.CreateRepositoryDirectly(ctx, doer, doer, repo_service.CreateRepoOptions{Name: "retry"}, false)
+	require.NoError(t, err)
+
+	run := func() {
+		uploader := NewGiteaLocalUploader(ctx, doer, doer.Name, repo.Name)
+		defer uploader.Close()
+		opts := base.MigrateOptions{MigrateToRepoID: repo.ID, Releases: true}
+		require.NoError(t, uploader.CreateRepo(ctx, &base.Repository{CloneURL: gitrepo.RepoLocalPath(source)}, opts))
+		require.NoError(t, uploader.CreateMilestones(ctx, &base.Milestone{Title: "milestone"}))
+		require.NoError(t, uploader.CreateLabels(ctx, &base.Label{Name: "label", Color: "ffffff"}))
+		require.NoError(t, uploader.CreateReleases(ctx, &base.Release{TagName: "v1.1", Assets: []*base.ReleaseAsset{
+			{Name: "asset", Size: new(0), DownloadCount: new(0), DownloadFunc: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("data")), nil }},
+		}}))
+		require.NoError(t, uploader.CreateIssues(ctx, &base.Issue{Number: 1, Milestone: "milestone", Labels: []*base.Label{{Name: "label"}}}))
+	}
+
+	run()
+	failedAsset := unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{RepoID: repo.ID})
+	run()
+
+	for _, bean := range []any{&issues_model.Milestone{RepoID: repo.ID}, &issues_model.Label{RepoID: repo.ID}, &repo_model.Release{RepoID: repo.ID}, &repo_model.Attachment{RepoID: repo.ID}, &issues_model.Issue{RepoID: repo.ID}} {
+		unittest.AssertCount(t, bean, 1)
+	}
+	_, err = storage.Attachments.Stat(failedAsset.RelativePath())
+	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestGiteaUploadRemapLocalUser(t *testing.T) {

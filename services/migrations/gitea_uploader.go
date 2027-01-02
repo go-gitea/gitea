@@ -35,6 +35,7 @@ import (
 	"gitea.dev/modules/uri"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/gitdiff"
+	issue_service "gitea.dev/services/issue"
 	"gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
 )
@@ -112,6 +113,9 @@ func (g *GiteaLocalUploader) CreateRepo(ctx context.Context, repo *base.Reposito
 		}, false)
 	} else {
 		r, err = repo_model.GetRepositoryByID(ctx, opts.MigrateToRepoID)
+		if err == nil {
+			err = deleteMigratedData(ctx, opts.MigrateToRepoID) // a retry imports everything again
+		}
 	}
 	if err != nil {
 		return err
@@ -154,6 +158,30 @@ func (g *GiteaLocalUploader) CreateRepo(ctx context.Context, repo *base.Reposito
 	}
 	g.repo.ObjectFormatName = objectFormat.Name()
 	return repo_model.UpdateRepositoryColsNoAutoTime(ctx, g.repo, "description", "website", "object_format_name")
+}
+
+// deleteMigratedData deletes what a failed run has left in the database and the attachment storage
+func deleteMigratedData(ctx context.Context, repoID int64) error {
+	var attachments []*repo_model.Attachment
+	if err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Find(&attachments); err != nil {
+		return err
+	}
+	for _, attachment := range attachments {
+		if err := repo_model.DeleteAttachment(ctx, attachment, true); err != nil {
+			return err
+		}
+	}
+	if _, err := issue_service.DeleteIssuesByRepoID(ctx, repoID); err != nil {
+		return err
+	}
+	if err := issues_model.DeleteLabelsByRepoID(ctx, repoID); err != nil {
+		return err
+	}
+	return db.DeleteBeans(ctx,
+		&issues_model.Milestone{RepoID: repoID},
+		&repo_model.Mirror{RepoID: repoID},
+		&repo_model.Release{RepoID: repoID},
+	)
 }
 
 // Close closes this uploader
