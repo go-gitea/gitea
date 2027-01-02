@@ -64,6 +64,12 @@ func (db *DBIndexer) Index(id int64) error {
 		return err
 	}
 
+	if setting.Service.EnableUserHeatmap && !repo.IsFork && !repo.IsMirror {
+		if err := indexCommitContributions(ctx, repo, gitRepo, commitID); err != nil {
+			log.Error("Failed to update commit contributions for %s: %v", repo.FullName(), err)
+		}
+	}
+
 	// Do not recalculate stats if already calculated for this commit
 	if status.CommitSha == commitID {
 		return nil

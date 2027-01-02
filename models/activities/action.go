@@ -493,20 +493,10 @@ func readableActionCond(actor *user_model.User) builder.Cond {
 		Where(builder.Expr("`repository`.id = `action`.repo_id").And(cond)))
 }
 
-func ActivityQueryCondition(ctx context.Context, opts GetFeedsOptions) (builder.Cond, error) {
+func activityUserCondition(opts GetFeedsOptions, column string) builder.Cond {
 	cond := builder.NewCond()
-
-	if opts.RequestedTeam != nil && opts.RequestedUser == nil {
-		org, err := user_model.GetUserByID(ctx, opts.RequestedTeam.OrgID)
-		if err != nil {
-			return nil, err
-		}
-		opts.RequestedUser = org
-	}
-
-	// check activity visibility for actor ( similar to activityReadable() )
 	if !user_model.DoerCanViewPrivate(opts.Actor) {
-		cond = cond.And(builder.In("act_user_id",
+		cond = cond.And(builder.In(column,
 			builder.Select("`user`.id").Where(
 				builder.Eq{"keep_activity_private": false, "visibility": structs.VisibleTypePublic},
 			).From("`user`"),
@@ -532,8 +522,21 @@ func ActivityQueryCondition(ctx context.Context, opts GetFeedsOptions) (builder.
 			}
 		}
 
-		cond = cond.And(builder.In("act_user_id", uidCond))
+		cond = cond.And(builder.In(column, uidCond))
 	}
+	return cond
+}
+
+func ActivityQueryCondition(ctx context.Context, opts GetFeedsOptions) (builder.Cond, error) {
+	if opts.RequestedTeam != nil && opts.RequestedUser == nil {
+		org, err := user_model.GetUserByID(ctx, opts.RequestedTeam.OrgID)
+		if err != nil {
+			return nil, err
+		}
+		opts.RequestedUser = org
+	}
+
+	cond := activityUserCondition(opts, "act_user_id")
 
 	// check readable repositories by doer/actor
 	if !user_model.DoerIsSiteAdminFullAccess(opts.Actor) {

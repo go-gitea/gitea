@@ -80,6 +80,7 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 		&user_model.Follow{UserID: u.ID},
 		&user_model.Follow{FollowID: u.ID},
 		&activities_model.Action{UserID: u.ID},
+		&repo_model.CommitContribution{UserID: u.ID},
 		&issues_model.IssueUser{UID: u.ID},
 		&user_model.EmailAddress{UID: u.ID},
 		&issues_model.Reaction{UserID: u.ID},
