@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/updatechecker"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
+	mailer_service "gitea.dev/services/mailer"
 	repo_service "gitea.dev/services/repository"
 	user_service "gitea.dev/services/user"
 )
@@ -126,7 +127,8 @@ func registerDeleteOldAuditEvents() {
 func registerUpdateGiteaChecker() {
 	type UpdateCheckerConfig struct {
 		BaseConfig
-		HTTPEndpoint string
+		HTTPEndpoint     string
+		SendUpdateEmails bool
 	}
 	RegisterTaskFatal("update_checker", &UpdateCheckerConfig{
 		BaseConfig: BaseConfig{
@@ -134,9 +136,16 @@ func registerUpdateGiteaChecker() {
 			RunAtStart: false,
 			Schedule:   "@every 168h",
 		},
-		HTTPEndpoint: "https://dl.gitea.com/gitea/version.json",
+		HTTPEndpoint:     "https://dl.gitea.com/gitea/version.json",
+		SendUpdateEmails: true,
 	}, func(ctx context.Context, _ *user_model.User, config *UpdateCheckerConfig) error {
-		return updatechecker.GiteaUpdateChecker(config.HTTPEndpoint)
+		if err := updatechecker.GiteaUpdateChecker(config.HTTPEndpoint); err != nil {
+			return err
+		}
+		if !config.SendUpdateEmails || setting.MailService == nil {
+			return nil
+		}
+		return mailer_service.SendUpdateNotificationToAdmins(ctx)
 	})
 }
 
