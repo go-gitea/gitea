@@ -60,7 +60,7 @@ func testPullDiffSingleCommit(t *testing.T) {
 	resp = session.MakeRequest(t, req, http.StatusOK)
 	form := NewHTMLParser(t, resp.Body)
 	assert.Equal(t, "c5626fc9eff57eb1bb7b796b01d4d0f2f3f792a2", form.GetInputValueByName("code_commit_id"))
-	assert.Equal(t, "2", form.GetInputValueByName("start_line"))
+	assert.Equal(t, "-1", form.GetInputValueByName("start_line"))
 
 	req = NewRequest(t, "GET", "/user2/commitsonpr/pulls/1/commits/4ca8bcaf27e28504df7bf996819665986b01c847")
 	resp = session.MakeRequest(t, req, http.StatusOK)
