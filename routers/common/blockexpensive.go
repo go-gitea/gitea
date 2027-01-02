@@ -17,14 +17,19 @@ import (
 )
 
 func BlockExpensive() func(next http.Handler) http.Handler {
-	if !setting.Service.BlockAnonymousAccessExpensive {
+	headerName := setting.Service.RequireSignInViewHeader
+	if !setting.Service.BlockAnonymousAccessExpensive && headerName == "" {
 		return nil
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			ret := determineRequestPriority(reqctx.FromContext(req.Context()))
+			reqCtx := reqctx.FromContext(req.Context())
+			ret := determineRequestPriority(reqCtx)
 			if !ret.SignedIn {
-				if ret.Expensive || ret.LongPolling {
+				blockedByPreset := setting.Service.BlockAnonymousAccessExpensive && (ret.Expensive || ret.LongPolling)
+				// the reverse proxy marks requests it considers expensive; the sign-in flow itself is never blocked
+				blockedByHeader := headerName != "" && req.Header.Get(headerName) == "1" && !isSignInRoute(chi.RouteContext(reqCtx).RoutePattern())
+				if blockedByPreset || blockedByHeader {
 					http.Redirect(w, req, middleware.RedirectLinkUserLogin(req), http.StatusSeeOther)
 					return
 				}
@@ -34,8 +39,12 @@ func BlockExpensive() func(next http.Handler) http.Handler {
 	}
 }
 
+func isSignInRoute(routePattern string) bool {
+	return strings.HasPrefix(routePattern, "/user/") || strings.HasPrefix(routePattern, "/login/")
+}
+
 func isRoutePathExpensive(routePattern string) bool {
-	if strings.HasPrefix(routePattern, "/user/") || strings.HasPrefix(routePattern, "/login/") {
+	if isSignInRoute(routePattern) {
 		return false
 	}
 
