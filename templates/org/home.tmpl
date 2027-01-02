@@ -3,6 +3,9 @@
 	{{template "org/header" .}}
 
 	<div class="ui container">
+		{{if .IsOrgArchived}}
+			<div class="ui warning message tw-text-center">{{ctx.Locale.Tr "org.archived_since" (DateUtils.AbsoluteLong .Org.ArchivedUnix)}}</div>
+		{{end}}
 		<div class="ui mobile reversed stackable grid">
 			<div class="ui {{if .ShowMemberAndTeamTab}}eleven wide{{end}} column">
 				{{if .ProfileReadmeContent}}

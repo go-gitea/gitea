@@ -5,6 +5,7 @@
 package context
 
 import (
+	"net/http"
 	"strings"
 
 	"gitea.dev/models/db"
@@ -67,6 +68,12 @@ type OrgAssignmentOptions struct {
 	RequireTeamMember bool
 }
 
+func OrgMustNotBeArchived(ctx *Context) {
+	if ctx.ContextUser.IsArchived() && ctx.Req.Method != http.MethodGet && ctx.Req.Method != http.MethodHead {
+		ctx.HTTPError(http.StatusForbidden, "organization is archived")
+	}
+}
+
 // OrgAssignment returns a middleware to handle organization assignment
 func OrgAssignment(orgAssignmentOpts OrgAssignmentOptions) func(ctx *Context) {
 	return func(ctx *Context) {
@@ -110,7 +117,7 @@ func OrgAssignment(orgAssignmentOpts OrgAssignmentOptions) func(ctx *Context) {
 			ctx.Org.IsOwner = true
 			ctx.Org.IsMember = true
 			ctx.Org.IsTeamMember = true
-			ctx.Org.CanCreateOrgRepo = true
+			ctx.Org.CanCreateOrgRepo = !org.IsArchived()
 		} else if ctx.IsSigned {
 			ctx.Org.IsOwner, err = org.IsOwnedBy(ctx, ctx.Doer.ID)
 			if err != nil {
@@ -121,7 +128,7 @@ func OrgAssignment(orgAssignmentOpts OrgAssignmentOptions) func(ctx *Context) {
 			if ctx.Org.IsOwner {
 				ctx.Org.IsMember = true
 				ctx.Org.IsTeamMember = true
-				ctx.Org.CanCreateOrgRepo = true
+				ctx.Org.CanCreateOrgRepo = !org.IsArchived()
 			} else {
 				ctx.Org.IsMember, err = org.IsOrgMember(ctx, ctx.Doer.ID)
 				if err != nil {
@@ -153,6 +160,7 @@ func OrgAssignment(orgAssignmentOpts OrgAssignmentOptions) func(ctx *Context) {
 			return is
 		}
 		ctx.Data["CanCreateOrgRepo"] = ctx.Org.CanCreateOrgRepo
+		ctx.Data["IsOrgArchived"] = org.IsArchived()
 
 		ctx.Org.OrgLink = org.AsUser().OrganisationLink()
 		ctx.Data["OrgLink"] = ctx.Org.OrgLink

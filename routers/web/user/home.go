@@ -96,8 +96,6 @@ func Dashboard(ctx *context.Context) {
 	ctx.Data["Title"] = ctxUser.DisplayName() + " - " + ctx.Locale.TrString("dashboard")
 	ctx.Data["PageIsDashboard"] = true
 	ctx.Data["DashboardTab"] = tab
-	cnt, _ := organization.GetOrganizationCount(ctx, ctxUser)
-	ctx.Data["UserOrgsCount"] = cnt
 	ctx.Data["MirrorsEnabled"] = setting.Mirror.Enabled
 	ctx.Data["Date"] = date
 

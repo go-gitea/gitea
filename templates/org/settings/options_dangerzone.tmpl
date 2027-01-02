@@ -23,6 +23,22 @@
 			</div>
 		</div>
 
+		<div class="item tw-items-center">
+			{{$archiveTitle := ctx.Locale.Tr "org.settings.archive"}}
+			{{$archiveDesc := ctx.Locale.Tr "org.settings.archive_desc"}}
+			{{if .IsOrgArchived}}
+				{{$archiveTitle = ctx.Locale.Tr "org.settings.unarchive"}}
+				{{$archiveDesc = ctx.Locale.Tr "org.settings.unarchive_desc"}}
+			{{end}}
+			<div class="item-main">
+				<div class="item-title">{{$archiveTitle}}</div>
+				<div class="item-body">{{if .OrgMirrors}}{{ctx.Locale.Tr "org.settings.archive_has_mirrors" (StringUtils.Join .OrgMirrors ", ")}}{{else}}{{$archiveDesc}}{{end}}</div>
+			</div>
+			<div class="item-trailing">
+				<button type="button" class="ui basic red show-modal button{{if .OrgMirrors}} disabled{{end}}" data-modal="#archive-org-modal">{{$archiveTitle}}</button>
+			</div>
+		</div>
+
 		<div class="item">
 			<div class="item-main">
 				<div class="item-title">{{ctx.Locale.Tr "org.settings.delete_account"}}</div>
@@ -84,16 +100,7 @@
 			</ul>
 		</div>
 		<form class="ui form form-fetch-action" action="{{.Link}}/rename" method="post">
-			<div class="field">
-				<label>
-					{{ctx.Locale.Tr "org.settings.name_confirm"}}
-					<span class="tw-text-red">{{.Org.Name}}</span>
-				</label>
-			</div>
-			<div class="required field">
-				<label for="org_name_to_rename">{{ctx.Locale.Tr "org.org_name_holder"}}</label>
-				<input id="org_name_to_rename" name="org_name" required>
-			</div>
+			{{template "org/settings/confirm_org_name" .Org.Name}}
 
 			<div class="required field">
 				<label>{{ctx.Locale.Tr "org.settings.rename_new_org_name"}}</label>
@@ -103,6 +110,21 @@
 			<div class="actions">
 				<button type="button" class="ui cancel button">{{ctx.Locale.Tr "settings.cancel"}}</button>
 				<button type="submit" class="ui red button">{{ctx.Locale.Tr "org.settings.rename"}}</button>
+			</div>
+		</form>
+	</div>
+</dialog>
+
+<dialog class="modal-dialog" id="archive-org-modal">
+	<div class="header">{{$archiveTitle}}</div>
+	<div class="content">
+		<div class="ui warning message">{{$archiveDesc}}</div>
+		<form class="ui form form-fetch-action" action="{{.Link}}/archive?archive={{not .IsOrgArchived}}" method="post">
+			{{template "org/settings/confirm_org_name" .Org.Name}}
+
+			<div class="actions">
+				<button type="button" class="ui cancel button">{{ctx.Locale.Tr "settings.cancel"}}</button>
+				<button type="submit" class="ui red button">{{$archiveTitle}}</button>
 			</div>
 		</form>
 	</div>
@@ -122,16 +144,7 @@
 			</ul>
 		</div>
 		<form class="ui form form-fetch-action" action="{{.Link}}/delete" method="post">
-			<div class="field">
-				<label>
-					{{ctx.Locale.Tr "org.settings.name_confirm"}}
-					<span class="tw-text-red">{{.Org.Name}}</span>
-				</label>
-			</div>
-			<div class="required field">
-				<label>{{ctx.Locale.Tr "org.org_name_holder"}}</label>
-				<input name="org_name" required>
-			</div>
+			{{template "org/settings/confirm_org_name" .Org.Name}}
 
 			<div class="actions">
 				<button type="button" class="ui cancel button">{{ctx.Locale.Tr "settings.cancel"}}</button>
@@ -140,3 +153,13 @@
 		</form>
 	</div>
 </dialog>
+
+{{define "org/settings/confirm_org_name"}}
+	<div class="field">
+		<label>{{ctx.Locale.Tr "org.settings.name_confirm"}} <span class="tw-text-red">{{.}}</span></label>
+	</div>
+	<div class="required field">
+		<label>{{ctx.Locale.Tr "org.org_name_holder"}}</label>
+		<input name="org_name" required>
+	</div>
+{{end}}

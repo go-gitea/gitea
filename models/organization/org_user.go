@@ -100,8 +100,10 @@ func CanCreateOrgRepo(ctx context.Context, orgID, uid int64) (bool, error) {
 	return db.GetEngine(ctx).
 		Where(builder.Eq{"team.can_create_org_repo": true}.Or(builder.Eq{"team.authorize": perm.AccessModeOwner})).
 		Join("INNER", "team_user", "team_user.team_id = team.id").
+		Join("INNER", "`user`", "`user`.id = team_user.org_id").
 		And("team_user.uid = ?", uid).
 		And("team_user.org_id = ?", orgID).
+		And("`user`.archived_unix = 0").
 		Exist(new(Team))
 }
 

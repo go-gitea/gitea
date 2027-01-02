@@ -170,6 +170,8 @@ type User struct {
 	// Whether a repo admin can add/remove a team to/from the repo on the collaboration page
 	RepoAdminChangeTeamAccess bool `xorm:"NOT NULL DEFAULT false"`
 
+	ArchivedUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"` // only organizations can be archived
+
 	// FIXME: ORG-REPO-ADMIN-DANGER-ZONE: it needs a new field to decide whether a repo admin can manage the repo's danger zone
 	// Team won't work for this case, because a newly create org repo isn't in any team (same as above)
 
@@ -422,6 +424,10 @@ func (u *User) IsPasswordSet() bool {
 // IsOrganization returns true if user is actually an organization.
 func (u *User) IsOrganization() bool {
 	return u.Type == UserTypeOrganization
+}
+
+func (u *User) IsArchived() bool {
+	return !u.ArchivedUnix.IsZero()
 }
 
 // IsIndividual returns true if user is actually an individual user.

@@ -103,7 +103,8 @@ func HasOwnerCleanupRuleForPackageType(ctx context.Context, ownerID int64, packa
 func IterateEnabledCleanupRules(ctx context.Context, callback func(context.Context, *PackageCleanupRule) error) error {
 	return db.Iterate(
 		ctx,
-		builder.Eq{"enabled": true},
+		builder.Eq{"enabled": true}.And(builder.NotExists(builder.Select("1").From("`user`").
+			Where(builder.Expr("`user`.id = package_cleanup_rule.owner_id AND `user`.archived_unix > 0")))),
 		callback,
 	)
 }

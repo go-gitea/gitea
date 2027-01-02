@@ -277,7 +277,7 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	}
 
 	// Update repository count.
-	if _, err := sess.Exec("UPDATE `user` SET num_repos=num_repos+1 WHERE id=?", newOwner.ID); err != nil {
+	if err := user_model.IncrUserRepoNum(ctx, newOwner.ID); err != nil {
 		return fmt.Errorf("increase new owner repository count: %w", err)
 	} else if _, err := sess.Exec("UPDATE `user` SET num_repos=num_repos-1 WHERE id=?", oldOwner.ID); err != nil {
 		return fmt.Errorf("decrease old owner repository count: %w", err)
@@ -466,6 +466,10 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 
 	if !doer.CanForkRepoIn(newOwner) {
 		return LimitReachedError{Limit: newOwner.MaxCreationLimit()}
+	}
+
+	if newOwner.IsArchived() {
+		return user_model.ErrOrgArchived
 	}
 
 	var isDirectTransfer bool

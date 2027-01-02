@@ -15,9 +15,11 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/util"
+	repo_service "gitea.dev/services/repository"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/builder"
 )
 
 func TestMain(m *testing.M) {
@@ -80,4 +82,33 @@ func TestOrg(t *testing.T) {
 		assert.Error(t, DeleteOrganization(t.Context(), user, false))
 		unittest.CheckConsistencyFor(t, &user_model.User{}, &organization.Team{})
 	})
+}
+
+func TestSetOrganizationArchived(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
+	archivedRepos := builder.Eq{"owner_id": 3, "is_archived": true}
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{ID: 32, IsArchived: true, ArchivedUnix: 1}, "is_archived", "archived_unix"))
+
+	assert.ErrorIs(t, SetOrganizationArchived(ctx, org, true), util.ErrUnprocessableContent)
+	unittest.AssertCountByCond(t, "repository", archivedRepos, 1)
+
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, &repo_model.Repository{ID: 5}, "is_mirror"))
+	require.NoError(t, SetOrganizationArchived(ctx, org, true))
+	org = unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
+	assert.True(t, org.IsArchived())
+	unittest.AssertCountByCond(t, "repository", archivedRepos, 3)
+	unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32, ArchivedUnix: 1})
+
+	admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	_, err := repo_service.CreateRepositoryDirectly(ctx, admin, org.AsUser(), repo_service.CreateRepoOptions{Name: "new-repo"}, false)
+	assert.ErrorIs(t, err, user_model.ErrOrgArchived)
+	canCreate, err := org.CanCreateOrgRepo(ctx, 2)
+	require.NoError(t, err)
+	assert.False(t, canCreate)
+
+	require.NoError(t, SetOrganizationArchived(ctx, org, false))
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3}).IsArchived())
+	unittest.AssertCountByCond(t, "repository", archivedRepos, 3)
 }

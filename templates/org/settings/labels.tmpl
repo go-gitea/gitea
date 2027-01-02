@@ -1,5 +1,5 @@
 {{template "org/settings/layout_head" (dict "pageClass" "organization settings labels")}}
-<div class="org-setting-content">
+<fieldset class="org-setting-content tw-contents"{{if .IsOrgArchived}} disabled{{end}}>
 	<div class="flex-text-block">
 		<div class="tw-flex-1">
 			{{ctx.Locale.Tr "org.settings.labels_desc"}}
@@ -9,5 +9,5 @@
 	<div class="divider"></div>
 	{{template "repo/issue/labels/label_list" .}}
 	{{template "repo/issue/labels/label_edit_modal" .}}
-</div>
+</fieldset>
 {{template "org/settings/layout_footer" .}}

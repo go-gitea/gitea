@@ -180,7 +180,7 @@ func handleCreateError(ctx *context.Context, owner *user_model.User, err error) 
 	case errors.As(err, &errNamePatternNotAllowed):
 		ctx.JSONErrorWithField(ctx.Tr("repo.form.name_pattern_not_allowed", errNamePatternNotAllowed.Pattern), "RepoName")
 	default:
-		ctx.ServerErrorAuto(err)
+		ctx.JSONErrorAuto(err)
 	}
 }
 

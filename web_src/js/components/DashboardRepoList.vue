@@ -66,11 +66,11 @@ const searchModes = new Map<RepoFilter, string>([
 
 const pageDataDefaults = {
   subUrl: appSubUrl,
-  organizations: [] as Array<{name: string, full_name: string, num_repos: number, org_visibility: string}>,
+  organizations: [] as Array<{name: string, full_name: string, num_repos: number, org_visibility: string, is_archived: boolean}>,
   isOrganization: true,
   canCreateOrganization: false,
-  organizationsTotalCount: 0,
   organizationId: 0,
+  isOrgArchived: false,
   searchLimit: 0,
   uid: 0,
   teamId: 0,
@@ -102,10 +102,15 @@ const pageDataDefaults = {
   textNewOrg: '',
   textOrgVisibilityLimited: '',
   textOrgVisibilityPrivate: '',
+  textOrgArchived: '',
+  textShowArchivedOrgs: '',
+  textAllOrgsArchived: '',
+  textSearchOrgs: '',
+  textNoMatchingOrgs: '',
 };
 
 const {
-  subUrl, organizations, isOrganization, canCreateOrganization, organizationsTotalCount, organizationId,
+  subUrl, organizations, isOrganization, canCreateOrganization, organizationId, isOrgArchived,
   searchLimit, uid, teamId, isMirrorsEnabled,
   textNoOrg, textNoRepo, textRepository, textOrganization, textMyRepos, textNewRepo, textSearchRepos,
   textFilter, textShowArchived, textShowPrivate,
@@ -113,7 +118,8 @@ const {
   textShowBothPrivatePublic, textShowOnlyPublic, textShowOnlyPrivate,
   textAll, textSources, textForks, textMirrors, textCollaborative,
   textPreviousPage, textNextPage,
-  textMyOrgs, textNewOrg, textOrgVisibilityLimited, textOrgVisibilityPrivate,
+  textMyOrgs, textNewOrg, textOrgVisibilityLimited, textOrgVisibilityPrivate, textOrgArchived,
+  textShowArchivedOrgs, textAllOrgsArchived, textSearchOrgs, textNoMatchingOrgs,
 }: typeof pageDataDefaults = {...pageDataDefaults, ...pageData.dashboardRepoList};
 
 const textArchivedFilterTitles = new Map<ArchivedFilter, string>([
@@ -128,13 +134,18 @@ const textPrivateFilterTitles = new Map<PrivateFilter, string>([
   ['both', textShowBothPrivatePublic],
 ]);
 
+// in an archived org, hiding archived repos would usually leave the list empty
+const defaultArchivedFilter: ArchivedFilter = isOrgArchived ? 'both' : 'unarchived';
+
 const initialParams = new URLSearchParams(window.location.search);
 const tab = shallowRef((initialParams.get('repo-search-tab') || 'repos') as Tab);
 const reposFilter = shallowRef((initialParams.get('repo-search-filter') || 'all') as RepoFilter);
 const privateFilter = shallowRef((initialParams.get('repo-search-private') || 'both') as PrivateFilter);
-const archivedFilter = shallowRef((initialParams.get('repo-search-archived') || 'unarchived') as ArchivedFilter);
+const archivedFilter = shallowRef((initialParams.get('repo-search-archived') || defaultArchivedFilter) as ArchivedFilter);
 const searchQuery = shallowRef(initialParams.get('repo-search-query') || '');
 const page = shallowRef(Number(initialParams.get('repo-search-page')) || 1);
+const showArchivedOrgs = shallowRef(initialParams.get('show-archived-orgs') === 'true');
+const orgSearchQuery = shallowRef(initialParams.get('org-search-query') || '');
 
 const repos = shallowRef<DashboardRepo[]>([]);
 const reposTotalCount = shallowRef<number | null>(null);
@@ -152,6 +163,13 @@ const showMoreReposLink = computed(() => repos.value.length > 0 && repos.value.l
 const checkboxArchivedFilterTitle = computed(() => textArchivedFilterTitles.get(archivedFilter.value));
 const checkboxArchivedFilterProps = computed(() => ({checked: archivedFilter.value === 'archived', indeterminate: archivedFilter.value === 'both'}));
 const checkboxPrivateFilterTitle = computed(() => textPrivateFilterTitles.get(privateFilter.value));
+const hasArchivedOrgs = organizations.some((org) => org.is_archived);
+const visibleOrganizations = computed(() => showArchivedOrgs.value ? organizations : organizations.filter((org) => !org.is_archived));
+const filteredOrganizations = computed(() => {
+  const query = orgSearchQuery.value.trim().toLowerCase();
+  if (!query) return visibleOrganizations.value;
+  return visibleOrganizations.value.filter((org) => org.name.toLowerCase().includes(query) || org.full_name.toLowerCase().includes(query));
+});
 const checkboxPrivateFilterProps = computed(() => ({checked: privateFilter.value === 'private', indeterminate: privateFilter.value === 'both'}));
 
 // unknown query string values fall back to no mode
@@ -184,40 +202,22 @@ function changeReposFilter(filter: RepoFilter) {
 function updateHistory() {
   const params = new URLSearchParams(window.location.search);
 
-  if (tab.value === 'repos') {
-    params.delete('repo-search-tab');
-  } else {
-    params.set('repo-search-tab', tab.value);
-  }
-
-  if (reposFilter.value === 'all') {
-    params.delete('repo-search-filter');
-  } else {
-    params.set('repo-search-filter', reposFilter.value);
-  }
-
-  if (privateFilter.value === 'both') {
-    params.delete('repo-search-private');
-  } else {
-    params.set('repo-search-private', privateFilter.value);
-  }
-
-  if (archivedFilter.value === 'unarchived') {
-    params.delete('repo-search-archived');
-  } else {
-    params.set('repo-search-archived', archivedFilter.value);
-  }
-
-  if (searchQuery.value === '') {
-    params.delete('repo-search-query');
-  } else {
-    params.set('repo-search-query', searchQuery.value);
-  }
-
-  if (page.value === 1) {
-    params.delete('repo-search-page');
-  } else {
-    params.set('repo-search-page', String(page.value));
+  const filters = {
+    'repo-search-tab': tab.value === 'repos' ? '' : tab.value,
+    'repo-search-filter': reposFilter.value === 'all' ? '' : reposFilter.value,
+    'repo-search-private': privateFilter.value === 'both' ? '' : privateFilter.value,
+    'repo-search-archived': archivedFilter.value === defaultArchivedFilter ? '' : archivedFilter.value,
+    'show-archived-orgs': showArchivedOrgs.value ? 'true' : '',
+    'org-search-query': orgSearchQuery.value,
+    'repo-search-query': searchQuery.value,
+    'repo-search-page': page.value === 1 ? '' : String(page.value),
+  };
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) {
+      params.set(key, value);
+    } else {
+      params.delete(key);
+    }
   }
 
   const queryString = params.toString();
@@ -239,6 +239,11 @@ function toggleArchivedFilter() {
   page.value = 1;
   repos.value = [];
   searchRepos();
+}
+
+function toggleShowArchivedOrgs() {
+  showArchivedOrgs.value = !showArchivedOrgs.value;
+  updateHistory();
 }
 
 function togglePrivateFilter() {
@@ -394,7 +399,7 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
           {{ textMyRepos }}
           <span v-if="reposTotalCount" class="ui grey label tw-ml-2">{{ reposTotalCount }}</span>
         </div>
-        <a class="tw-flex tw-items-center muted" :href="subUrl + '/repo/create' + (isOrganization ? '?org=' + organizationId : '')" :data-tooltip-content="textNewRepo">
+        <a v-if="!isOrgArchived" class="tw-flex tw-items-center muted" :href="subUrl + '/repo/create' + (isOrganization ? '?org=' + organizationId : '')" :data-tooltip-content="textNewRepo">
           <svg-icon name="octicon-plus"/>
         </a>
       </h4>
@@ -499,25 +504,46 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
       <h4 class="ui top attached header tw-flex tw-items-center">
         <div class="tw-flex-1 tw-flex tw-items-center">
           {{ textMyOrgs }}
-          <span class="ui grey label tw-ml-2">{{ organizationsTotalCount }}</span>
+          <span class="ui grey label tw-ml-2">{{ visibleOrganizations.length }}</span>
         </div>
         <a class="tw-flex tw-items-center muted" v-if="canCreateOrganization" :href="subUrl + '/org/create'" :data-tooltip-content="textNewOrg">
           <svg-icon name="octicon-plus"/>
         </a>
       </h4>
-      <div v-if="!organizations.length" class="ui attached segment">
+      <div v-if="organizations.length" class="ui attached segment">
+        <div class="ui small fluid left icon input" :class="{action: hasArchivedOrgs}">
+          <input type="search" spellcheck="false" maxlength="255" v-model="orgSearchQuery" @input="updateHistory()" :placeholder="textSearchOrgs" :aria-label="textSearchOrgs">
+          <i class="icon"><svg-icon name="octicon-search" :size="16"/></i>
+          <div v-if="hasArchivedOrgs" class="ui dropdown icon button" :title="textFilter">
+            <svg-icon name="octicon-filter" :size="16"/>
+            <div class="menu">
+              <a class="item" @click.prevent="toggleShowArchivedOrgs()">
+                <div class="ui checkbox" :title="textShowArchivedOrgs">
+                  <input type="checkbox" class="tw-pointer-events-none" :checked="showArchivedOrgs">
+                  <label>
+                    <svg-icon name="octicon-archive" :size="16" class="tw-mr-1"/>
+                    {{ textShowArchived }}
+                  </label>
+                </div>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div v-if="!filteredOrganizations.length" class="ui attached segment">
         <div class="empty-repo-or-org">
           <svg-icon name="octicon-organization" :size="24"/>
-          <p>{{ textNoOrg }}</p>
+          <p>{{ visibleOrganizations.length ? textNoMatchingOrgs : organizations.length ? textAllOrgsArchived : textNoOrg }}</p>
         </div>
       </div>
       <div v-else class="ui attached table segment tw-rounded-b">
         <ul class="repo-owner-name-list">
-          <li class="tw-flex tw-items-center tw-py-2" v-for="org in organizations" :key="org.name">
+          <li class="tw-flex tw-items-center tw-py-2" v-for="org in filteredOrganizations" :key="org.name">
             <a class="repo-list-link muted" :href="subUrl + '/' + encodeURIComponent(org.name)">
               <svg-icon name="octicon-organization" :size="16" class="repo-list-icon"/>
               <div class="tw-inline-block tw-truncate">{{ org.full_name ? `${org.full_name} (${org.name})` : org.name }}</div>
-              <div><!-- div to prevent underline of label on hover -->
+              <div class="flex-text-inline"><!-- div to prevent underline of label on hover -->
+                <span class="ui tiny basic label" v-if="org.is_archived">{{ textOrgArchived }}</span>
                 <span class="ui tiny basic label" v-if="org.org_visibility !== 'public'">
                   {{ org.org_visibility === 'limited' ? textOrgVisibilityLimited: textOrgVisibilityPrivate }}
                 </span>

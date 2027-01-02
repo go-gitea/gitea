@@ -3,6 +3,8 @@
 
 package structs
 
+import "time"
+
 // Organization represents an organization
 type Organization struct {
 	// The unique identifier of the organization
@@ -25,6 +27,11 @@ type Organization struct {
 	Visibility VisibilityString `json:"visibility"`
 	// Whether repository administrators can change team access
 	RepoAdminChangeTeamAccess bool `json:"repo_admin_change_team_access"`
+	// Whether the organization is archived
+	Archived bool `json:"archived"`
+	// The date and time when the organization was archived
+	// swagger:strfmt date-time
+	ArchivedAt *time.Time `json:"archived_at"`
 	// username of the organization
 	// deprecated
 	UserName string `json:"username"`
@@ -81,6 +88,8 @@ type EditOrgOption struct {
 	Visibility *VisibilityString `json:"visibility" binding:"In(,public,limited,private)"`
 	// Whether repository administrators can change team access
 	RepoAdminChangeTeamAccess *bool `json:"repo_admin_change_team_access"`
+	// Whether the organization is archived, archiving also archives its repositories
+	Archived *bool `json:"archived"`
 }
 
 // RenameOrgOption options when renaming an organization

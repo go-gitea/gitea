@@ -5,6 +5,7 @@
 		{{ctx.Locale.Tr "org.settings.options"}}
 	</h4>
 	<div class="ui attached segment">
+		<fieldset class="tw-contents"{{if .IsOrgArchived}} disabled{{end}}>
 		<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
 			<div class="field">
 				<label for="full_name">{{ctx.Locale.Tr "org.org_full_name_holder"}}</label>
@@ -64,6 +65,7 @@
 				<button type="button" class="ui red button link-action" data-url="{{.Link}}/avatar/delete">{{ctx.Locale.Tr "settings.delete_current_avatar"}}</button>
 			</div>
 		</form>
+		</fieldset>
 	</div>
 
 {{template "org/settings/options_dangerzone" .}}

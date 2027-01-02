@@ -28,7 +28,7 @@
 
 	<ul class="issue-label-list muted-links">
 		{{$canEditLabel := and (not $.PageIsOrgSettingsLabels) (not $.Repository.IsArchived) (or $.CanWriteIssues $.CanWritePulls)}}
-		{{$canEditLabel = or $canEditLabel $.PageIsOrgSettingsLabels}}
+		{{$canEditLabel = or $canEditLabel (and $.PageIsOrgSettingsLabels (not $.IsOrgArchived))}}
 		{{range .Labels}}
 		<li class="item">
 			<div class="label-title">

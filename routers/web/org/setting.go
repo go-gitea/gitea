@@ -49,6 +49,12 @@ func Settings(ctx *context.Context) {
 	ctx.Data["RepoAdminChangeTeamAccess"] = ctx.Org.Organization.RepoAdminChangeTeamAccess
 	ctx.Data["ContextUser"] = ctx.ContextUser
 
+	var err error
+	if ctx.Data["OrgMirrors"], err = org_service.GetMirrorNames(ctx, ctx.Org.Organization.ID); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -230,6 +236,18 @@ func SettingsRenamePost(ctx *context.Context) {
 
 	ctx.Flash.Success(ctx.Tr("org.settings.rename_success", oldOrgName, newOrgName))
 	ctx.JSONRedirect(setting.AppSubURL + "/org/" + url.PathEscape(newOrgName) + "/settings")
+}
+
+func SettingsArchivePost(ctx *context.Context) {
+	if ctx.Org.Organization.Name != ctx.FormString("org_name") {
+		ctx.JSONError(ctx.Tr("form.enterred_invalid_org_name"))
+		return
+	}
+	if err := org_service.SetOrganizationArchived(ctx, ctx.Org.Organization, ctx.FormBool("archive")); err != nil {
+		ctx.JSONErrorAuto(err)
+		return
+	}
+	ctx.JSONRedirect(ctx.Org.OrgLink + "/settings")
 }
 
 // SettingsChangeVisibilityPost response for change organization visibility

@@ -1,5 +1,5 @@
 {{template "org/settings/layout_head" (dict "pageClass" "organization settings managed-ssh-key")}}
-<div class="org-setting-content">
+<fieldset class="org-setting-content tw-contents"{{if .IsOrgArchived}} disabled{{end}}>
 	{{template "user/settings/keys_managed_ssh" (dict "ManagedSSHKey" .ManagedSSHKey "Link" (print .OrgLink "/settings/managed_ssh_key/regenerate"))}}
-</div>
+</fieldset>
 {{template "org/settings/layout_footer" .}}

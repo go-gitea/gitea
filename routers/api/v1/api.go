@@ -853,6 +853,12 @@ func mustNotBeArchived(ctx *context.APIContext) {
 	}
 }
 
+func orgMustNotBeArchived(ctx *context.APIContext) {
+	if ctx.Org.Organization.IsArchived() && ctx.Req.Method != http.MethodGet && ctx.Req.Method != http.MethodHead {
+		ctx.APIError(http.StatusLocked, "organization is archived")
+	}
+}
+
 func mustEnableEditor(ctx *context.APIContext) {
 	if !ctx.Repo.Repository.CanContentChange() {
 		ctx.APIError(http.StatusLocked, "repo is not allowed to edit")
@@ -1011,8 +1017,8 @@ func Routes() *web.Router {
 	addActionsRoutes := func(
 		m *web.Router,
 		reqReaderCheck func(ctx *context.APIContext),
-		reqManagerCheck func(ctx *context.APIContext),
 		act shared.ActionsAPI,
+		reqManagerChecks ...any,
 	) {
 		m.Group("/actions", func() {
 			m.Group("/secrets", func() {
@@ -1020,7 +1026,7 @@ func Routes() *web.Router {
 				m.Combo("/{secretname}").
 					Put(bind(api.CreateOrUpdateSecretOption{}), act.CreateOrUpdateSecret).
 					Delete(act.DeleteSecret)
-			}, reqManagerCheck)
+			}, reqManagerChecks...)
 
 			m.Group("/variables", func() {
 				m.Get("", act.ListVariables)
@@ -1029,7 +1035,7 @@ func Routes() *web.Router {
 					Delete(act.DeleteVariable).
 					Post(bind(api.CreateVariableOption{}), act.CreateVariable).
 					Put(bind(api.UpdateVariableOption{}), act.UpdateVariable)
-			}, reqManagerCheck)
+			}, reqManagerChecks...)
 
 			m.Group("/runners", func() {
 				m.Get("", act.ListRunners)
@@ -1037,7 +1043,7 @@ func Routes() *web.Router {
 				m.Get("/{runner_id}", act.GetRunner)
 				m.Delete("/{runner_id}", act.DeleteRunner)
 				m.Patch("/{runner_id}", bind(api.EditActionRunnerOption{}), act.UpdateRunner)
-			}, reqManagerCheck)
+			}, reqManagerChecks...)
 
 			m.Get("/runs", reqReaderCheck, act.ListWorkflowRuns)
 			m.Get("/jobs", reqReaderCheck, act.ListWorkflowJobs)
@@ -1313,7 +1319,7 @@ func Routes() *web.Router {
 				}, reqToken(), rejectPublicOnly())
 
 				// Adds the routes for secrets/variables and runner management
-				addActionsRoutes(m, reqRepoReader(unit.TypeActions), reqRepoAdmin(), repo.NewAction())
+				addActionsRoutes(m, reqRepoReader(unit.TypeActions), repo.NewAction(), reqRepoAdmin())
 
 				m.Group("/actions/workflows", func() {
 					m.Get("", repo.ActionsListRepositoryWorkflows)
@@ -1820,17 +1826,12 @@ func Routes() *web.Router {
 				m.Combo("/{username}").Get(reqToken(), org.IsMember).
 					Delete(reqToken(), reqOrgOwnership(), org.DeleteMember)
 			})
-			addActionsRoutes(
-				m,
-				reqOrgMembership(),
-				reqOrgOwnership(),
-				org.NewAction(),
-			)
-			m.Group("/actions/runner-groups", addRunnerGroupRoutes, reqToken(), reqOrgOwnership())
+			addActionsRoutes(m, reqOrgMembership(), org.NewAction(), reqOrgOwnership(), orgMustNotBeArchived)
+			m.Group("/actions/runner-groups", addRunnerGroupRoutes, reqToken(), reqOrgOwnership(), orgMustNotBeArchived)
 			m.Group("/actions/scoped-workflows/sources", func() {
 				m.Get("", org.ListScopedWorkflowSources)
 				m.Combo("/{repo}").Put(org.AddScopedWorkflowSource).Delete(org.RemoveScopedWorkflowSource)
-			}, reqToken(), reqOrgOwnership())
+			}, reqToken(), reqOrgOwnership(), orgMustNotBeArchived)
 			m.Group("/public_members", func() {
 				m.Get("", org.ListPublicMembers)
 				m.Combo("/{username}").Get(org.IsPublicMember).
@@ -1843,7 +1844,7 @@ func Routes() *web.Router {
 				m.Get("/search", org.SearchTeam)
 			}, reqToken(), reqOrgMembership())
 			m.Group("/projects", func() {
-				addProjectRoutes(m, reqToken(), reqProjectsUnitAccess(perm.AccessModeWrite))
+				addProjectRoutes(m, reqToken(), reqProjectsUnitAccess(perm.AccessModeWrite), orgMustNotBeArchived)
 			}, reqProjectsUnitAccess(perm.AccessModeRead), tokenRequiresScopes(auth_model.AccessTokenScopeCategoryIssue))
 			m.Group("/labels", func() {
 				m.Get("", org.ListLabels)
@@ -1851,7 +1852,7 @@ func Routes() *web.Router {
 				m.Combo("/{id}").Get(reqToken(), org.GetLabel).
 					Patch(reqToken(), reqOrgOwnership(), bind(api.EditLabelOption{}), org.EditLabel).
 					Delete(reqToken(), reqOrgOwnership(), org.DeleteLabel)
-			})
+			}, orgMustNotBeArchived)
 			m.Group("/hooks", func() {
 				m.Combo("").Get(org.ListHooks).
 					Post(bind(api.CreateHookOption{}), org.CreateHook)
@@ -1864,11 +1865,11 @@ func Routes() *web.Router {
 						m.Get("/{uuid}", org.GetDelivery)
 					})
 				})
-			}, reqToken(), reqOrgOwnership(), reqWebhooksEnabled())
+			}, reqToken(), reqOrgOwnership(), reqWebhooksEnabled(), orgMustNotBeArchived)
 			m.Group("/avatar", func() {
 				m.Post("", bind(api.UpdateUserAvatarOption{}), org.UpdateAvatar)
 				m.Delete("", org.DeleteAvatar)
-			}, reqToken(), reqOrgOwnership())
+			}, reqToken(), reqOrgOwnership(), orgMustNotBeArchived)
 			m.Get("/activities/feeds", org.ListOrgActivityFeeds)
 
 			m.Group("/blocks", func() {
@@ -1883,7 +1884,7 @@ func Routes() *web.Router {
 			m.Group("/managed-ssh-key", func() {
 				m.Get("", shared.GetManagedSSHKey)
 				m.Post("/regenerate", shared.RegenerateManagedSSHKey)
-			}, reqToken(), reqOrgOwnership())
+			}, reqToken(), reqOrgOwnership(), orgMustNotBeArchived)
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), orgAssignment(true), reqOrgVisible())
 		m.Group("/teams/{teamid}", func() {
 			m.Combo("").Patch(reqToken(), reqOrgOwnership(), bind(api.EditTeamOption{}), org.EditTeam).

@@ -408,6 +408,12 @@ func Edit(ctx *context.APIContext) {
 
 	form := web.GetForm[*api.EditOrgOption](ctx)
 
+	archived := optional.FromPtr(form.Archived).ValueOrDefault(ctx.Org.Organization.IsArchived())
+	if archived && ctx.Org.Organization.IsArchived() && *form != (api.EditOrgOption{Visibility: form.Visibility, Archived: form.Archived}) {
+		ctx.APIError(http.StatusLocked, "organization is archived")
+		return
+	}
+
 	if err := org.UpdateOrgEmailAddress(ctx, ctx.Org.Organization, form.Email); err != nil {
 		if errors.Is(err, util.ErrInvalidArgument) {
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
@@ -427,6 +433,10 @@ func Edit(ctx *context.APIContext) {
 	}
 	if err := user_service.UpdateUser(ctx, ctx.Org.Organization.AsUser(), opts); err != nil {
 		ctx.APIErrorInternal(err)
+		return
+	}
+	if err := org.SetOrganizationArchived(ctx, ctx.Org.Organization, archived); err != nil {
+		ctx.APIErrorAuto(err)
 		return
 	}
 
