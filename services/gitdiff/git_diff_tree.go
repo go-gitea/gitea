@@ -47,12 +47,16 @@ type DiffTreeRecord struct {
 // If useMergeBase is true, the diff will be calculated using the merge base of the two commits.
 // This is the same behavior as using a three-dot diff in git diff.
 func GetDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string) (*DiffTree, error) {
+	return getDiffTree(ctx, gitRepo, useMergeBase, baseSha, headSha, nil, nil)
+}
+
+func getDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string, whitespace gitcmd.TrustedCmdArgs, visit func(*DiffTreeRecord) bool) (*DiffTree, error) {
 	useMergeBase, baseCommitID, headCommitID, err := validateGitDiffTreeArguments(ctx, gitRepo, useMergeBase, baseSha, headSha)
 	if err != nil {
 		return nil, err
 	}
 
-	cmd := gitcmd.NewCommand("diff-tree", "--raw", "-r", "--root").
+	cmd := gitcmd.NewCommand("diff-tree", "--raw", "-r", "--root", "--no-abbrev").AddArguments(whitespace...).
 		AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold)
 
 	// HINT: GIT-DIFF-TREE-UI-CONFIG: apply the diff.orderfile explicitly
@@ -71,9 +75,14 @@ func GetDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool
 		if err != nil {
 			return err
 		}
+		needMore := visit != nil && visit(record)
 		size += len(record.BasePath) + len(record.HeadPath)*(1+strings.Count(record.HeadPath, "/"))
 		if len(diffTree.Files) >= maxDiffTreeFiles || size > maxDiffTreeSize {
 			diffTree.IsTruncated = true
+			// A truncated sidebar does not limit which files can be reviewed.
+			if needMore {
+				return nil
+			}
 			return ctx.CancelPipeline(nil)
 		}
 		diffTree.Files = append(diffTree.Files, record)
@@ -95,7 +104,7 @@ func validateGitDiffTreeArguments(ctx context.Context, gitRepo *git.Repository, 
 	// if the head commit doesn't exist its and error
 	headCommit, err := gitRepo.GetCommit(ctx, headSha)
 	if err != nil {
-		return false, "", "", fmt.Errorf("failed to get commit headSha: %v", err)
+		return false, "", "", fmt.Errorf("failed to get commit headSha: %w", err)
 	}
 	headCommitID := headCommit.ID.String()
 

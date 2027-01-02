@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -357,44 +358,26 @@ func DismissReview(ctx *context.Context) {
 	ctx.Redirect(fmt.Sprintf("%s/pulls/%d#%s", ctx.Repo.RepoLink, comm.Issue.Index, comm.HashTag()))
 }
 
-// viewedFilesUpdate Struct to parse the body of a request to update the reviewed files of a PR
-// If you want to implement an API to update the review, simply move this struct into modules.
-type viewedFilesUpdate struct {
-	Files         map[string]bool `json:"files"`
-	HeadCommitSHA string          `json:"headCommitSHA"`
-}
-
 func UpdateViewedFiles(ctx *context.Context) {
-	// Find corresponding PR
 	issue, ok := getPullInfo(ctx)
 	if !ok {
 		return
 	}
-	pull := issue.PullRequest
-
-	var data *viewedFilesUpdate
-	err := jsonlimit.DecodeFromRequest(ctx.Resp, ctx.Req, 10*1024*1024, &data)
-	if err != nil {
+	var data struct {
+		Path     string `json:"path"`
+		DiffHash string `json:"diffHash"`
+		Viewed   bool   `json:"viewed"`
+	}
+	if err := jsonlimit.DecodeFromRequest(ctx.Resp, ctx.Req, 64*1024, &data); err != nil || data.Path == "" || len(data.DiffHash) != 64 {
 		ctx.JSONError("invalid request body")
 		return
 	}
-
-	// Expect the review to have been now if no head commit was supplied
-	if data.HeadCommitSHA == "" {
-		data.HeadCommitSHA = pull.HeadCommitID
+	if _, err := hex.DecodeString(data.DiffHash); err != nil {
+		ctx.JSONError("invalid diff hash")
+		return
 	}
-
-	updatedFiles := make(map[string]pull_model.ViewedState, len(data.Files))
-	for file, viewed := range data.Files {
-		// Only unviewed and viewed are possible, has-changed can not be set from the outside
-		state := pull_model.Unviewed
-		if viewed {
-			state = pull_model.Viewed
-		}
-		updatedFiles[file] = state
-	}
-
-	if _, err := pull_model.UpdateReviewState(ctx, ctx.Doer.ID, pull.ID, data.HeadCommitSHA, updatedFiles); err != nil {
+	file := pull_model.ReviewViewedFile{UserID: ctx.Doer.ID, PullID: issue.PullRequest.ID, Path: data.Path, DiffHash: data.DiffHash}
+	if err := pull_model.SetFileViewed(ctx, file, data.Viewed); err != nil {
 		ctx.ServerErrorAuto(err)
 	}
 }

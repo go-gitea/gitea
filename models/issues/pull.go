@@ -184,6 +184,10 @@ func DeletePullsByBaseRepoID(ctx context.Context, repoID int64) error {
 		return err
 	}
 
+	if _, err := db.GetEngine(ctx).In("pull_id", deleteCond).Delete(&pull_model.ReviewViewedFile{}); err != nil {
+		return err
+	}
+
 	// Delete review states
 	if _, err := db.GetEngine(ctx).In("pull_id", deleteCond).
 		Delete(&pull_model.ReviewState{}); err != nil {

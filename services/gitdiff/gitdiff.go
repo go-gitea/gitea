@@ -22,7 +22,6 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
-	pull_model "gitea.dev/models/pull"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/analyze"
 	"gitea.dev/modules/base"
@@ -466,7 +465,7 @@ type DiffFile struct {
 	// will be filled by route handler
 	IsProtected bool
 
-	// will be filled by SyncUserSpecificDiff
+	ReviewDiffHash            string
 	IsViewed                  bool // User specific
 	HasChangedSinceLastReview bool // User specific
 
@@ -1504,77 +1503,6 @@ func GetDiffShortStat(ctx context.Context, gitRepo *git.Repository, opts *DiffCo
 		return nil, err
 	}
 	return git.GetDiffShortStat(ctx, gitRepo, actualBeforeCommitID.String(), afterCommit.ID.String(), opts.WhitespaceBehavior)
-}
-
-// SyncUserSpecificDiff inserts user-specific data such as which files the user has already viewed on the given diff
-// Additionally, the database is updated asynchronously if files have changed since the last review
-func SyncUserSpecificDiff(ctx context.Context, userID int64, pull *issues_model.PullRequest, gitRepo *git.Repository, diff *Diff, opts *DiffOptions) (*pull_model.ReviewState, error) {
-	review, err := pull_model.GetNewestReviewState(ctx, userID, pull.ID)
-	if err != nil {
-		return nil, err
-	}
-	if review == nil || len(review.UpdatedFiles) == 0 {
-		return review, nil
-	}
-
-	latestCommit := opts.AfterCommitID
-	if latestCommit == "" {
-		latestCommit = pull.HeadBranch // opts.AfterCommitID is preferred because it handles PRs from forks correctly and the branch name doesn't
-	}
-
-	changedFiles, errIgnored := gitRepo.GetFilesChangedBetween(ctx, review.CommitSHA, latestCommit)
-	// There are way too many possible errors.
-	// Examples are various git errors such as the commit the review was based on was gc'ed and hence doesn't exist anymore as well as unrecoverable errors where we should serve a 500 response
-	// Due to the current architecture and physical limitation of needing to compare explicit error messages, we can only choose one approach without the code getting ugly
-	// For SOME of the errors such as the gc'ed commit, it would be best to mark all files as changed
-	// But as that does not work for all potential errors, we simply mark all files as unchanged and drop the error which always works, even if not as good as possible
-	if errIgnored != nil {
-		log.Error("Could not get changed files between %s and %s for pull request %d in repo with path %s. Assuming no changes. Error: %v", review.CommitSHA, latestCommit, pull.Index, gitRepo.LogString(), errIgnored)
-	}
-	changedFilesSet := make(map[string]struct{}, len(changedFiles))
-	for _, changedFile := range changedFiles {
-		changedFilesSet[changedFile] = struct{}{}
-	}
-
-	filesChangedSinceLastDiff := make(map[string]pull_model.ViewedState)
-	for _, diffFile := range diff.Files {
-		filename := diffFile.GetDiffFileName()
-		fileViewedState := review.UpdatedFiles[filename]
-
-		if fileViewedState == pull_model.HasChanged { // Check whether it was previously detected that the file has changed since the last review
-			diffFile.HasChangedSinceLastReview = true
-			delete(changedFilesSet, filename)
-		} else if _, ok := changedFilesSet[filename]; ok { // Check explicitly whether the file has changed since the last review
-			diffFile.HasChangedSinceLastReview = true
-			filesChangedSinceLastDiff[filename] = pull_model.HasChanged
-			delete(changedFilesSet, filename)
-		} else if fileViewedState == pull_model.Viewed { // Check whether the file has already been viewed
-			diffFile.IsViewed = true
-		}
-	}
-
-	// All changed files still present at this point aren't part of the diff anymore, this occurs
-	// when a file was modified in a previous commit of the diff and the modification got reverted afterwards.
-	// Marking the files as unviewed to prevent errors where a non-existing file has a view state
-	for changedFile := range changedFilesSet {
-		if _, ok := review.UpdatedFiles[changedFile]; ok {
-			filesChangedSinceLastDiff[changedFile] = pull_model.Unviewed
-		}
-	}
-
-	if len(filesChangedSinceLastDiff) > 0 {
-		// Explicitly store files that have changed in the database, if any is present at all.
-		// This has the benefit that the "Has Changed" attribute will be present as long as the user does not explicitly mark this file as viewed, so it will even survive a page reload after marking another file as viewed.
-		updatedReview, err := pull_model.UpdateReviewState(ctx, review.UserID, review.PullID, review.CommitSHA, filesChangedSinceLastDiff)
-		if err != nil {
-			log.Warn("Could not update review for user %d, pull %d, commit %s and the changed files %v: %v", review.UserID, review.PullID, review.CommitSHA, filesChangedSinceLastDiff, err)
-			return nil, err
-		}
-		// Update the local review to reflect the changes immediately
-		review = updatedReview
-	}
-
-	return review, nil
 }
 
 // CommentAsDiff returns c.Patch as *Diff

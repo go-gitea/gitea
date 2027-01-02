@@ -47,12 +47,7 @@ export function initDiffFileViewedForm(el: Element) {
     // check if the file is in our diffTreeStore and if we find it -> change the IsViewed status
     diffTreeStoreSetViewed(diffTreeStore(), fileName, this.checked);
 
-    // Unfortunately, actual forms cause too many problems, hence another approach is needed
-    const files: Record<string, boolean> = {};
-    files[fileName] = this.checked;
-    const data: {files: Record<string, boolean>, headCommitSHA?: string} = {files};
-    const headCommitSHA = el.getAttribute('data-headcommit');
-    if (headCommitSHA) data.headCommitSHA = headCommitSHA;
+    const data = {path: fileName, diffHash: el.getAttribute('data-diff-hash')!, viewed: this.checked};
     POST(el.getAttribute('data-link')!, {data});
 
     // Fold the file accordingly
