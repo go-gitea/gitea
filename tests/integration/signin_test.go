@@ -30,6 +30,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/markbates/goth"
+	"github.com/markbates/goth/gothic"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -285,4 +286,121 @@ func TestPasswordChangeEndsOtherSessions(t *testing.T) {
 	assert.Equal(t, "/user/settings/account", changePassword(t, session, "/user/settings/account", "chosen-password", "final-password"))
 	session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 	otherSession.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
+}
+
+func TestLoginRedirectTarget(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	const target = "/user2/repo1/pulls/1"
+	const repo = "/user2/repo1"
+	const login = "/user/login"
+	const cookie = "redirect_to"
+	seed := func(t *testing.T) *TestSession {
+		t.Helper()
+		s := emptyTestSession(t)
+		s.MakeRequest(t, NewRequest(t, "GET", login+"?redirect_to="+url.QueryEscape(target)), http.StatusOK)
+		require.Equal(t, target, s.GetSiteCookie(cookie))
+		return s
+	}
+
+	polls := []string{"/user/stopwatches", "/notifications/new"}
+	for _, path := range polls {
+		for _, mode := range []string{"missing", "cors"} {
+			t.Run(strings.TrimPrefix(path, "/")+"/"+mode, func(t *testing.T) {
+				s := seed(t)
+				req := NewRequest(t, "GET", path).SetHeader("Referer", setting.AppURL+"user2/repo1")
+				if mode != "missing" {
+					req.SetHeader("Sec-Fetch-Mode", mode)
+				}
+				resp := s.MakeRequest(t, req, http.StatusUnauthorized)
+				assert.Empty(t, resp.Header().Get("Location"))
+				assert.Equal(t, target, s.GetSiteCookie(cookie))
+			})
+		}
+	}
+
+	t.Run("DirectNavigation", func(t *testing.T) {
+		for _, path := range polls {
+			req := NewRequest(t, "GET", path).SetHeader("Sec-Fetch-Mode", "navigate")
+			resp := MakeRequest(t, req, http.StatusSeeOther)
+			assert.Equal(t, login+"?redirect_to="+url.QueryEscape(path), resp.Header().Get("Location"))
+		}
+	})
+
+	t.Run("BareLogin", func(t *testing.T) {
+		s := seed(t)
+		s.MakeRequest(t, NewRequest(t, "GET", login), http.StatusOK)
+		assert.Equal(t, target, s.GetSiteCookie(cookie))
+	})
+
+	t.Run("NoTarget", func(t *testing.T) {
+		s := emptyTestSession(t)
+		s.MakeRequest(t, NewRequest(t, "GET", login), http.StatusOK)
+		assert.Nil(t, s.GetRawCookie(cookie))
+	})
+
+	t.Run("ExplicitTargetWins", func(t *testing.T) {
+		s := seed(t)
+		s.MakeRequest(t, NewRequest(t, "GET", login+"?redirect_to="+url.QueryEscape(repo)), http.StatusOK)
+		assert.Equal(t, repo, s.GetSiteCookie(cookie))
+	})
+
+	for _, tc := range []struct {
+		name, saved, mode, want string
+	}{
+		{"NoFetchMetadata", target, "", target},
+		{"BackgroundReferer", target, "cors", target},
+		{"NavigationReferer", target, "navigate", repo},
+		{"NoCookie", "", "", repo},
+		{"UnusableCookie", "https://example.invalid/", "", repo},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := emptyTestSession(t)
+			if tc.saved != "" {
+				base, err := url.Parse(setting.AppURL)
+				require.NoError(t, err)
+				s.jar.SetCookies(base, []*http.Cookie{{Name: cookie, Value: url.QueryEscape(tc.saved), Path: "/"}})
+			}
+			req := NewRequest(t, "GET", login).SetHeader("Referer", setting.AppURL+"user2/repo1")
+			if tc.mode != "" {
+				req.SetHeader("Sec-Fetch-Mode", tc.mode)
+			}
+			s.MakeRequest(t, req, http.StatusOK)
+			assert.Equal(t, tc.want, s.GetSiteCookie(cookie))
+		})
+	}
+
+	t.Run("OAuthCallbackAfterPolling", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2Client.Username, "")()
+		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
+		addOAuth2Source(t, "redirect-test", oauth2.Source{Provider: "gitea", ClientID: "test-client"})
+		defer test.MockVariableValue(&gothic.CompleteUserAuth, func(http.ResponseWriter, *http.Request) (goth.User, error) {
+			return goth.User{Provider: "gitea", UserID: "redirect-user", Email: "redirect-user@example.com"}, nil
+		})()
+
+		s := seed(t)
+		poll := s.MakeRequest(t, NewRequest(t, "GET", "/notifications/new"), NoExpectedStatus)
+		if poll.Code == http.StatusSeeOther {
+			s.MakeRequest(t, NewRequest(t, "GET", poll.Header().Get("Location")), http.StatusOK)
+		}
+		resp := s.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/redirect-test/callback?code=test&state=test"), http.StatusSeeOther)
+		assert.Equal(t, target, resp.Header().Get("Location"))
+		assert.Empty(t, s.GetSiteCookie(cookie))
+	})
+
+	t.Run("SignInAfterPolling", func(t *testing.T) {
+		s := seed(t)
+		s.MakeRequest(t, NewRequest(t, "GET", "/user/stopwatches"), http.StatusUnauthorized)
+		s.MakeRequest(t, NewRequest(t, "GET", login), http.StatusOK)
+		resp := s.MakeRequest(t, NewRequestWithValues(t, "POST", login, map[string]string{
+			"user_name": "user2",
+			"password":  userPassword,
+		}), http.StatusSeeOther)
+		assert.Equal(t, target, resp.Header().Get("Location"))
+		assert.Empty(t, s.GetSiteCookie(cookie))
+		for _, path := range polls {
+			status := s.MakeRequest(t, NewRequest(t, "GET", path), http.StatusOK)
+			assert.Contains(t, status.Header().Get("Content-Type"), "application/json")
+		}
+	})
 }

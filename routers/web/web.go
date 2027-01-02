@@ -353,6 +353,14 @@ func addProjectBoardRoutes(m *web.Router) {
 func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	// middleware: required to be signed in or signed out
 	reqSignIn := verifyAuthWithOptionsWeb(&common.VerifyOptions{SignInRequired: true})
+	reqSignInForPoll := func(ctx *context.Context) {
+		// Following a login redirect from a background poll can overwrite another tab's redirect_to cookie.
+		if !ctx.IsSigned && ctx.Req.Header.Get("Sec-Fetch-Mode") != "navigate" {
+			ctx.Status(http.StatusUnauthorized)
+			return
+		}
+		reqSignIn(ctx)
+	}
 	reqSignOut := verifyAuthWithOptionsWeb(&common.VerifyOptions{SignOutRequired: true})
 	// middleware: optional sign in (if signed in, use the user as doer, if not, no doer)
 	optSignInHome := verifyAuthWithOptionsWeb(&common.VerifyOptions{SignInRequired: false}) // site home doesn't need "require sign-in" protection
@@ -745,7 +753,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("/forgot_password", auth.ForgotPasswd)
 		m.Post("/forgot_password", auth.ForgotPasswdPost)
 		m.Get("/logout", auth.SignOut)
-		m.Get("/stopwatches", reqSignIn, user.GetStopwatches)
+		m.Get("/stopwatches", reqSignInForPoll, user.GetStopwatches)
 		m.Get("/search_candidates", optExploreSignIn, user.SearchCandidates)
 		m.Group("/oauth2", func() {
 			m.Get("/{provider}", auth.SignInOAuth)
@@ -1776,8 +1784,8 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Post("/status", user.NotificationStatusPost)
 		m.Post("/purge", user.NotificationPurgePost)
 		m.Post("/purge-page", user.NotificationPurgePagePost)
-		m.Get("/new", user.NewAvailable)
 	}, reqSignIn)
+	m.Get("/notifications/new", reqSignInForPoll, user.NewAvailable)
 
 	if setting.API.EnableSwagger {
 		m.Get("/swagger.v1.json", SwaggerV1Json)

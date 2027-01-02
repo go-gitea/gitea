@@ -173,7 +173,17 @@ func resetLocale(ctx *context.Context, u *user_model.User) error {
 func rememberAuthRedirectLink(ctx *context.Context) {
 	redirectTo := ctx.FormString("redirect_to")
 	if redirectTo == "" {
-		if ref, err := url.Parse(ctx.Req.Referer()); err == nil && httplib.IsCurrentGiteaSiteURL(ctx, ctx.Req.Referer()) {
+		// An empty URL's RequestURI is "/", even when no Referer was sent.
+		referer := ctx.Req.Referer()
+		if referer == "" {
+			return
+		}
+		if ctx.Req.Header.Get("Sec-Fetch-Mode") != "navigate" {
+			if saved := middleware.GetRedirectToCookie(ctx.Req); saved != "" && httplib.IsCurrentGiteaSiteURL(ctx, saved) {
+				return
+			}
+		}
+		if ref, err := url.Parse(referer); err == nil && ref.Path != "" && httplib.IsCurrentGiteaSiteURL(ctx, referer) {
 			// the request paths starting with "/user/" are either:
 			// * auth related pages: don't redirect back to them
 			// * user settings pages: they have "require sign-in" protection already, no "referer redirect" would happen
