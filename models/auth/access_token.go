@@ -20,9 +20,9 @@ import (
 
 // AccessToken represents a personal access token.
 type AccessToken struct {
-	ID             int64 `xorm:"pk autoincr"`
-	UID            int64 `xorm:"INDEX"`
-	Name           string
+	ID             int64  `xorm:"pk autoincr"`
+	UID            int64  `xorm:"INDEX UNIQUE(s)"`
+	Name           string `xorm:"UNIQUE(s)"`
 	Token          string `xorm:"-"`
 	TokenHash      string `xorm:"UNIQUE"` // sha256 of token
 	TokenSalt      string // only set for legacy pbkdf2 hashes
@@ -60,8 +60,14 @@ func (t *AccessToken) setNewTokenValue() {
 // NewAccessToken creates new access token.
 func NewAccessToken(ctx context.Context, t *AccessToken) error {
 	t.setNewTokenValue()
-	_, err := db.GetEngine(ctx).Insert(t)
-	return err
+	if _, err := db.GetEngine(ctx).Insert(t); err != nil {
+		// a concurrent request can take the name between the caller's check and this insert, the unique index rejects it
+		if exist, errExist := AccessTokenByNameExists(ctx, t); errExist == nil && exist {
+			return util.NewAlreadyExistErrorf("access token name has been used already")
+		}
+		return err
+	}
+	return nil
 }
 
 // RegenerateAccessToken regenerates the token value of an existing access token owned by userID, keeping its name and scope.
