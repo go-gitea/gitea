@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,10 +22,10 @@ func TestMain(m *testing.M) {
 }
 
 func BenchmarkGetCommitGraph(b *testing.B) {
-	currentRepo, err := git.OpenRepositoryLocal(b.Context(), ".")
-	if err != nil || currentRepo == nil {
-		b.Error("Could not open repository")
-	}
+	gitDir, _, runErr := gitcmd.NewCommand("rev-parse", "--absolute-git-dir").RunStdString(b.Context())
+	require.NoError(b, runErr)
+	currentRepo, err := git.OpenRepositoryLocal(b.Context(), strings.TrimSpace(gitDir))
+	require.NoError(b, err)
 	defer currentRepo.Close()
 
 	for b.Loop() {

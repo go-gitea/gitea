@@ -54,7 +54,7 @@ func squashCommitMessage(message string, author, committer *git.Signature) strin
 
 // doMergeStyleSquash squashes the tracking branch on the current HEAD (=base)
 func doMergeStyleSquash(ctx *mergeContext, message string) error {
-	gitRepo, err := git.OpenRepositoryLocal(ctx, ctx.tmpBasePath)
+	gitRepo, err := git.OpenRepository(ctx, ctx.tmpRepo)
 	if err != nil {
 		return err
 	}

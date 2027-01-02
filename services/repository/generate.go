@@ -281,7 +281,8 @@ func generateRepoCommit(ctx context.Context, repo, templateRepo, generateRepo *r
 	}
 
 	// Get active submodules from the template
-	submodules, err := git.GetTemplateSubmoduleCommits(ctx, gitrepo.RepositoryUnmanaged(tmpDir))
+	tmpRepo := gitrepo.RepositoryUnmanaged(filepath.Join(tmpDir, ".git"))
+	submodules, err := git.GetTemplateSubmoduleCommits(ctx, tmpRepo)
 	if err != nil {
 		return fmt.Errorf("GetTemplateSubmoduleCommits: %w", err)
 	}
@@ -316,7 +317,7 @@ func generateRepoCommit(ctx context.Context, repo, templateRepo, generateRepo *r
 		return err
 	}
 
-	if err = git.AddObjectsToIndex(ctx, gitrepo.RepositoryUnmanaged(tmpDir), submodules...); err != nil {
+	if err = git.AddObjectsToIndex(ctx, tmpRepo, submodules...); err != nil {
 		return fmt.Errorf("failed to add submodules: %v", err)
 	}
 

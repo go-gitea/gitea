@@ -37,7 +37,7 @@ func TestGetDiffForRender(t *testing.T) {
 		"mark3-x\n" +
 		strings.Repeat("a\n", 30)
 
-	gitRepo, err := git.OpenRepositoryLocal(t.Context(), repoDir)
+	gitRepo, err := git.OpenRepositoryWorktree(t.Context(), repoDir)
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
@@ -125,7 +125,7 @@ func TestGetDiffForRenderRenamedFile(t *testing.T) {
 	repoDir := filepath.Join(t.TempDir(), "temp-repo")
 	require.NoError(t, git.InitRepositoryLocal(t.Context(), repoDir, false, git.Sha1ObjectFormat.Name(), ""))
 
-	gitRepo, err := git.OpenRepositoryLocal(t.Context(), repoDir)
+	gitRepo, err := git.OpenRepositoryWorktree(t.Context(), repoDir)
 	require.NoError(t, err)
 	defer gitRepo.Close()
 

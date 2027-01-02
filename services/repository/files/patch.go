@@ -181,7 +181,7 @@ func ApplyDiffPatch(ctx reqctx.RequestContext, repo *repo_model.Repository, doer
 		return nil, err
 	}
 	if err := gitcmd.NewCommand("apply", "--index", "--recount", "--cached", "--ignore-whitespace", "--whitespace=fix", "--binary", "-3").
-		WithRepo(t.gitRepo).
+		WithDir(t.basePath).
 		WithStdinBytes(opts.Content).
 		RunWithStderr(ctx); err != nil {
 		return nil, fmt.Errorf("git apply error: %w", err)

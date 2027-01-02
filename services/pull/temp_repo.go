@@ -41,7 +41,7 @@ type prTmpRepoContext struct {
 // Use RunWithStderr because this already configures a stdout buffer.
 func (ctx *prTmpRepoContext) PrepareGitCmd(cmd *gitcmd.Command) *gitcmd.Command {
 	ctx.outbuf.Reset()
-	return cmd.WithRepo(ctx.tmpRepo).WithStdoutBuffer(ctx.outbuf)
+	return cmd.WithDir(ctx.tmpBasePath).WithStdoutBuffer(ctx.outbuf)
 }
 
 func getPullHeadRef(pr *issues_model.PullRequest) string {
@@ -76,7 +76,7 @@ func createTemporaryRepoForPR(ctx context.Context, pr *issues_model.PullRequest)
 	}
 
 	// Clone base repo.
-	tmpBasePath, tmpRepo, cleanup, err := repo_module.CreateTemporaryGitRepo("pull")
+	tmpBasePath, cleanup, err := repo_module.CreateTemporaryGitRepo("pull")
 	if err != nil {
 		return nil, nil, fmt.Errorf("CreateTemporaryPath[PR:%d]: %w", pr.ID, err)
 	}
@@ -85,7 +85,7 @@ func createTemporaryRepoForPR(ctx context.Context, pr *issues_model.PullRequest)
 	prCtx = &prTmpRepoContext{
 		Context:     ctx,
 		tmpBasePath: tmpBasePath,
-		tmpRepo:     tmpRepo,
+		tmpRepo:     gitrepo.RepositoryUnmanaged(filepath.Join(tmpBasePath, ".git")),
 		pr:          pr,
 		outbuf:      &bytes.Buffer{},
 	}

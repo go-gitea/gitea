@@ -34,7 +34,7 @@ type TemporaryUploadRepository struct {
 
 // NewTemporaryUploadRepository creates a new temporary upload repository
 func NewTemporaryUploadRepository(repo *repo_model.Repository) (*TemporaryUploadRepository, error) {
-	basePath, _, cleanup, err := repo_module.CreateTemporaryGitRepo("upload")
+	basePath, cleanup, err := repo_module.CreateTemporaryGitRepo("upload")
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,11 @@ func (t *TemporaryUploadRepository) Clone(ctx context.Context, branch string, ba
 		}
 		return fmt.Errorf("temp repo clone error: %w, %s", err, stderr)
 	}
-	gitRepo, err := git.OpenRepositoryLocal(ctx, t.basePath)
+	openRepo := git.OpenRepositoryLocal
+	if !bare {
+		openRepo = git.OpenRepositoryWorktree
+	}
+	gitRepo, err := openRepo(ctx, t.basePath)
 	if err != nil {
 		return err
 	}
@@ -90,7 +94,7 @@ func (t *TemporaryUploadRepository) Init(ctx context.Context, objectFormatName s
 	if err := git.InitRepositoryLocal(ctx, t.basePath, false, objectFormatName, ""); err != nil {
 		return err
 	}
-	gitRepo, err := git.OpenRepositoryLocal(ctx, t.basePath)
+	gitRepo, err := git.OpenRepositoryWorktree(ctx, t.basePath)
 	if err != nil {
 		return err
 	}
@@ -326,7 +330,7 @@ func (t *TemporaryUploadRepository) CommitTree(ctx context.Context, opts *Commit
 func (t *TemporaryUploadRepository) Push(ctx context.Context, doer *user_model.User, commitHash, branch string, force bool) error {
 	// Because calls hooks we need to pass in the environment
 	env := repo_module.PushingEnvironment(doer, t.repo)
-	if err := git.PushFromLocal(ctx, t.basePath, t.repo, git.PushOptions{
+	if err := git.PushManaged(ctx, t.gitRepo, t.repo, git.PushOptions{
 		FromCommit: strings.TrimSpace(commitHash),
 		ToRefName:  git.BranchPrefix + strings.TrimSpace(branch),
 		Env:        env,

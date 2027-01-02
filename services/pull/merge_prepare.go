@@ -36,7 +36,7 @@ type mergeContext struct {
 func (ctx *mergeContext) PrepareGitCmd(cmd *gitcmd.Command) *gitcmd.Command {
 	ctx.outbuf.Reset()
 	return cmd.WithEnv(ctx.env).
-		WithRepo(ctx.tmpRepo).
+		WithDir(ctx.tmpBasePath).
 		WithParentCallerInfo().
 		WithStdoutBuffer(ctx.outbuf)
 }
@@ -99,7 +99,7 @@ func createTemporaryRepoForMerge(ctx context.Context, pr *issues_model.PullReque
 		trackingCommitID, _, err := gitcmd.NewCommand("show-ref", "--hash").
 			AddDynamicArguments(git.BranchPrefix + tmpRepoTrackingBranch).
 			WithEnv(mergeCtx.env).
-			WithRepo(mergeCtx.tmpRepo).
+			WithDir(mergeCtx.tmpBasePath).
 			RunStdString(ctx)
 		if err != nil {
 			defer cancel()
@@ -123,7 +123,7 @@ func createTemporaryRepoForMerge(ctx context.Context, pr *issues_model.PullReque
 
 	mergeCtx.sig = doer.NewGitSig()
 
-	gitRepo, err := git.OpenRepositoryLocal(ctx, mergeCtx.tmpBasePath)
+	gitRepo, err := git.OpenRepository(ctx, mergeCtx.tmpRepo)
 	if err != nil {
 		defer cancel()
 		return nil, nil, fmt.Errorf("failed to open temp git repo for pr[%d]: %w", mergeCtx.pr.ID, err)

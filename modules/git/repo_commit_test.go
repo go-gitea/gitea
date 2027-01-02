@@ -205,7 +205,7 @@ M 100644 :1 b.txt
 	`))).RunStdString(t.Context())
 	require.NoError(t, runErr)
 
-	repoFollowRename, err := OpenRepositoryLocal(t.Context(), repoFollowRenameDir)
+	repoFollowRename, err := OpenRepositoryWorktree(t.Context(), repoFollowRenameDir)
 	require.NoError(t, err)
 	defer repoFollowRename.Close()
 

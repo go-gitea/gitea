@@ -100,7 +100,7 @@ func Test_BatchChecker(t *testing.T) {
 		})
 		assert.NoError(t, err)
 
-		tempRepo, err := git.OpenRepositoryLocal(ctx, dir)
+		tempRepo, err := git.OpenRepositoryWorktree(ctx, dir)
 		assert.NoError(t, err)
 		defer tempRepo.Close()
 

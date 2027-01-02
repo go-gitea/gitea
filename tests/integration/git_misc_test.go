@@ -103,7 +103,7 @@ func TestAgitPullPush(t *testing.T) {
 				dstPath := t.TempDir()
 				doGitClone(dstPath, u)(t)
 
-				gitRepo, err := git.OpenRepositoryLocal(t.Context(), dstPath)
+				gitRepo, err := git.OpenRepositoryWorktree(t.Context(), dstPath)
 				assert.NoError(t, err)
 				defer gitRepo.Close()
 

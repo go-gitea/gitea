@@ -144,7 +144,7 @@ func prepareWikiRepoForEdit(ctx context.Context, repo *repo_model.Repository) (r
 		return nil, fmt.Errorf("initWiki: %w", err)
 	}
 
-	tmpPath, _, cleanup, err := repo_module.CreateTemporaryGitRepo("update-wiki")
+	tmpPath, cleanup, err := repo_module.CreateTemporaryGitRepo("update-wiki")
 	if err != nil {
 		return nil, err
 	}

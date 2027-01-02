@@ -36,7 +36,7 @@ data 12
 Hello from 2
 `))).RunStdString(t.Context())
 	require.NoError(t, runErr)
-	mergeBase, err := MergeBase(t.Context(), mockRepository(repoDir), "branch1", "branch2")
+	mergeBase, err := MergeBase(t.Context(), mockRepository(filepath.Join(repoDir, ".git")), "branch1", "branch2")
 	assert.Empty(t, mergeBase)
 	assert.ErrorIs(t, err, util.ErrNotExist)
 }
