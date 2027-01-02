@@ -56,6 +56,6 @@ func runChangeUserType(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 
-	cprintf(c, "%s's type has been successfully changed to %s!\n", user.Name, targetType.DisplayName())
+	printMessage(c, "%s's type has been successfully changed to %s!", user.Name, targetType.DisplayName())
 	return nil
 }

@@ -31,39 +31,24 @@ func newManagerCommand() *cli.Command {
 
 func newShutdownCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "shutdown",
-		Usage: "Gracefully shutdown the running process",
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
-		},
+		Name:   "shutdown",
+		Usage:  "Gracefully shutdown the running process",
 		Action: runShutdown,
 	}
 }
 
 func newRestartCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "restart",
-		Usage: "Gracefully restart the running process - (not implemented for windows servers)",
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
-		},
+		Name:   "restart",
+		Usage:  "Gracefully restart the running process - (not implemented for windows servers)",
 		Action: runRestart,
 	}
 }
 
 func newReloadTemplatesCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "reload-templates",
-		Usage: "Reload template files in the running process",
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
-		},
+		Name:   "reload-templates",
+		Usage:  "Reload template files in the running process",
 		Action: runReloadTemplates,
 	}
 }
@@ -83,9 +68,6 @@ func newFlushQueuesCommand() *cli.Command {
 				Name:  "non-blocking",
 				Usage: "Set to true to not wait for flush to complete before returning",
 			},
-			&cli.BoolFlag{
-				Name: "debug",
-			},
 		},
 	}
 }
@@ -96,9 +78,6 @@ func newProcessesCommand() *cli.Command {
 		Usage:  "Display running processes within the current process",
 		Action: runProcesses,
 		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
 			&cli.BoolFlag{
 				Name:  "flat",
 				Usage: "Show processes as flat table rather than as tree",
@@ -124,31 +103,31 @@ func newProcessesCommand() *cli.Command {
 }
 
 func runShutdown(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 	extra := private.Shutdown(ctx)
-	return handleCliResponseExtra(extra)
+	return handleCliResponseExtra(c, extra)
 }
 
 func runRestart(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 	extra := private.Restart(ctx)
-	return handleCliResponseExtra(extra)
+	return handleCliResponseExtra(c, extra)
 }
 
 func runReloadTemplates(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 	extra := private.ReloadTemplates(ctx)
-	return handleCliResponseExtra(extra)
+	return handleCliResponseExtra(c, extra)
 }
 
 func runFlushQueues(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 	extra := private.FlushQueues(ctx, c.Duration("timeout"), c.Bool("non-blocking"))
-	return handleCliResponseExtra(extra)
+	return handleCliResponseExtra(c, extra)
 }
 
 func runProcesses(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 	extra := private.Processes(ctx, os.Stdout, c.Bool("flat"), c.Bool("no-system"), c.Bool("stacktraces"), c.Bool("json"), c.String("cancel"))
-	return handleCliResponseExtra(extra)
+	return handleCliResponseExtra(c, extra)
 }

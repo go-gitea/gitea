@@ -6,6 +6,7 @@ package cmd
 import (
 	"context"
 
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/private"
 	"gitea.dev/modules/setting"
 
@@ -21,19 +22,19 @@ func runSendMail(ctx context.Context, c *cli.Command) error {
 
 	if !confirmSkipped {
 		if len(body) == 0 {
-			cprintln(c, "warning: Content is empty")
+			log.Warn("Content is empty")
 		}
 
-		if !confirm(c.Reader, c.Writer, "Proceed with sending email? [Y/n] ") {
-			cprintln(c, "The mail was not sent")
+		if !confirm(c, "Proceed with sending email? [Y/n] ") {
+			printMessage(c, "The mail was not sent")
 			return nil
 		}
 	}
 
 	respText, extra := private.SendEmail(ctx, subject, body, nil)
 	if extra.HasError() {
-		return handleCliResponseExtra(extra)
+		return handleCliResponseExtra(c, extra)
 	}
-	cprintf(c, "Sent %s email(s) to all users\n", respText.Text)
+	printMessage(c, "Sent %s email(s) to all users", respText.Text)
 	return nil
 }

@@ -49,11 +49,6 @@ func newHookPreReceiveCommand() *cli.Command {
 		Usage:       "Delegate pre-receive Git hook",
 		Description: "This command should only be called by Git",
 		Action:      runHookPreReceive,
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
-		},
 	}
 }
 
@@ -63,11 +58,6 @@ func newHookUpdateCommand() *cli.Command {
 		Usage:       "Delegate update Git hook",
 		Description: "This command should only be called by Git",
 		Action:      runHookUpdate,
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
-		},
 	}
 }
 
@@ -77,11 +67,6 @@ func newHookPostReceiveCommand() *cli.Command {
 		Usage:       "Delegate post-receive Git hook",
 		Description: "This command should only be called by Git",
 		Action:      runHookPostReceive,
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
-		},
 	}
 }
 
@@ -91,11 +76,6 @@ func newHookProcReceiveCommand() *cli.Command {
 		Usage:       "Delegate proc-receive Git hook",
 		Description: "This command should only be called by Git",
 		Action:      runHookProcReceive,
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
-		},
 	}
 }
 
@@ -174,7 +154,7 @@ func checkHookEnvironment(ctx context.Context) error {
 }
 
 func runHookPreReceive(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 
 	if err := checkHookEnvironment(ctx); err != nil {
 		return err
@@ -286,7 +266,7 @@ func runHookUpdate(_ context.Context, c *cli.Command) error {
 }
 
 func runHookPostReceive(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 
 	if err := checkHookEnvironment(ctx); err != nil {
 		return err
@@ -421,7 +401,7 @@ func pushOptions() map[string]string {
 }
 
 func runHookProcReceive(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 
 	if err := checkHookEnvironment(ctx); err != nil {
 		return err

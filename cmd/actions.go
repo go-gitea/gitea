@@ -46,7 +46,7 @@ func runGenerateActionsRunnerToken(ctx context.Context, c *cli.Command) error {
 
 	respText, extra := private.GenerateActionsRunnerToken(ctx, scope)
 	if extra.HasError() {
-		return handleCliResponseExtra(extra)
+		return handleCliResponseExtra(c, extra)
 	}
 	cprintln(c, respText.Text)
 	return nil

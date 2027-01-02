@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"gitea.dev/modules/util"
 )
 
 type Event struct {
@@ -84,6 +86,13 @@ func colorSprintf(colorize bool, format string, args ...any) string {
 		}
 	}
 	return fmt.Sprintf(format, noColors...)
+}
+
+// eventFormatCliMessage makes a plain message for the user of a CLI command, only the level is marked if it is not INFO
+func eventFormatCliMessage(mode *WriterMode, event *Event, msgFormat string, msgArgs ...any) []byte {
+	cliMode := *mode
+	cliMode.Flags = FlagsFromBits(util.Iif(event.Level == INFO, 0, Llevel))
+	return EventFormatTextMessage(&cliMode, event, msgFormat, msgArgs...)
 }
 
 // EventFormatTextMessage makes the log message for a writer with its mode. This function is a copy of the original package

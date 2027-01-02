@@ -6,6 +6,7 @@ package cmd
 import (
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,7 +51,9 @@ func TestCertCommand(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			var stdout, stderr strings.Builder
 			app := cmdCert()
+			app.Writer, app.ErrWriter = &stdout, &stderr
 			tempDir := t.TempDir()
 
 			certFile := filepath.Join(tempDir, "cert.pem")
@@ -61,6 +64,8 @@ func TestCertCommand(t *testing.T) {
 
 			assert.FileExists(t, certFile)
 			assert.FileExists(t, keyFile)
+			assert.Empty(t, stdout.String(), "stdout is only for results")
+			assert.Equal(t, "Written cert to "+certFile+"\nWritten key to "+keyFile+"\n", stderr.String())
 		})
 	}
 }

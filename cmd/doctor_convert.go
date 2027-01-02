@@ -39,13 +39,13 @@ func runDoctorConvert(ctx context.Context, cmd *cli.Command) error {
 			log.Fatal("Failed to convert database & table: %v", err)
 			return err
 		}
-		cprintln(cmd, "Converted successfully, please confirm your database's character set is now utf8mb4")
+		printMessage(cmd, "Converted successfully, please confirm your database's character set is now utf8mb4")
 	case setting.Database.Type.IsMSSQL():
 		if err := db.ConvertVarcharToNVarchar(); err != nil {
 			log.Fatal("Failed to convert database from varchar to nvarchar: %v", err)
 			return err
 		}
-		cprintln(cmd, "Converted successfully, please confirm your database's all columns character is NVARCHAR now")
+		printMessage(cmd, "Converted successfully, please confirm your database's all columns character is NVARCHAR now")
 	default:
 		cprintln(cmd, "This command can only be used with a MySQL or MSSQL database")
 	}

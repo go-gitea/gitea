@@ -47,19 +47,11 @@ func newServCommand() *cli.Command {
 			&cli.BoolFlag{
 				Name: "enable-pprof",
 			},
-			&cli.BoolFlag{
-				Name: "debug",
-			},
 		},
 	}
 }
 
-func setup(ctx context.Context, debug bool) {
-	if debug {
-		setupConsoleLogger(log.TRACE, false, os.Stderr)
-	} else {
-		setupConsoleLogger(log.FATAL, false, os.Stderr)
-	}
+func setup(ctx context.Context) {
 	setting.MustInstalled()
 	if _, err := os.Stat(setting.RepoRootPath); err != nil {
 		_ = fail(ctx, "Unable to access repository path", "Unable to access repository path %q, err: %v", setting.RepoRootPath, err)
@@ -101,14 +93,17 @@ func fail(ctx context.Context, userMessage, logMsgFmt string, args ...any) error
 }
 
 // handleCliResponseExtra handles the extra response from the cli sub-commands
-// If there is a user message it will be printed to stdout
+// If there is a user message it will be printed to stderr
 // If the command failed it will return an error (the error will be printed by cli framework)
-func handleCliResponseExtra(extra private.ResponseExtra) error {
-	if extra.UserMsg != "" {
-		_, _ = fmt.Fprintln(os.Stdout, extra.UserMsg)
-	}
+func handleCliResponseExtra(c *cli.Command, extra private.ResponseExtra) error {
 	if extra.HasError() {
+		if extra.UserMsg != "" {
+			log.Error("%s", extra.UserMsg)
+		}
 		return cli.Exit(extra.Error, 1)
+	}
+	if extra.UserMsg != "" {
+		printMessage(c, "%s", extra.UserMsg)
 	}
 	return nil
 }
@@ -136,7 +131,7 @@ func getAccessMode(verb, lfsVerb string) (mode perm.AccessMode, ok bool) {
 
 func runServ(ctx context.Context, c *cli.Command) error {
 	// FIXME: This needs to internationalised
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 
 	if setting.SSH.Disabled {
 		cprintln(c, "Gitea: SSH has been disabled")
@@ -185,9 +180,8 @@ func runServ(ctx context.Context, c *cli.Command) error {
 			"Gitea does not provide shell access. If this is unexpected, please setup Gitea under another SSH user or use container to deploy.",
 		)
 		return nil
-	} else if c.Bool("debug") {
-		log.Debug("SSH_ORIGINAL_COMMAND: %s", os.Getenv("SSH_ORIGINAL_COMMAND"))
 	}
+	log.Debug("SSH_ORIGINAL_COMMAND: %s", cmd)
 
 	sshCmdArgs, err := shellquote.Split(cmd)
 	if err != nil {

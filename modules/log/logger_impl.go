@@ -54,10 +54,12 @@ func (l *LoggerImpl) SendLogEvent(event *Event) {
 		if event.Level < w.GetLevel() {
 			continue
 		}
-		formatted := &EventFormatted{
-			Origin: event,
-			Msg:    w.Base().FormatMessage(w.Base().Mode, event, msgFormat, msgArgs...),
+		msg := w.Base().FormatMessage(w.Base().Mode, event, msgFormat, msgArgs...)
+		if w.Base().direct {
+			_, _ = w.Base().OutputWriteCloser.Write(msg)
+			continue
 		}
+		formatted := &EventFormatted{Origin: event, Msg: msg}
 		select {
 		case w.Base().Queue <- formatted:
 		default:

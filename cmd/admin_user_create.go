@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/auth/password"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -122,7 +123,7 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 		username = c.String("username")
 	} else {
 		username = c.String("name")
-		_, _ = fmt.Fprintf(c.ErrWriter, "--name flag is deprecated. Use --username instead.\n")
+		log.Warn("--name flag is deprecated. Use --username instead.")
 	}
 
 	var passwords []string
@@ -237,7 +238,7 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("CreateUser: %w", err)
 	}
 	audit.Record(ctx, audit_model.UserCreate, u)
-	cprintf(c, "New user '%s' has been successfully created!\n", username)
+	printMessage(c, "New user '%s' has been successfully created!", username)
 
 	// create the access token
 	if accessTokenScope != "" {

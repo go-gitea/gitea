@@ -60,8 +60,6 @@ func IsSubdir(upper, lower string) (bool, error) {
 }
 
 type Dumper struct {
-	Verbose bool
-
 	jobs            chan archives.ArchiveAsyncJob
 	errArchiveAsync chan error
 	errArchiveJob   chan error
@@ -124,9 +122,7 @@ func (dumper *Dumper) runArchiveJob(job archives.ArchiveAsyncJob) error {
 
 // AddFileByPath adds a file by its filesystem path
 func (dumper *Dumper) AddFileByPath(filePath, absPath string) error {
-	if dumper.Verbose {
-		log.Info("Adding local file %s", filePath)
-	}
+	log.Info("Adding local file %s", filePath)
 
 	fileInfo, err := os.Stat(absPath)
 	if err != nil {
@@ -158,9 +154,7 @@ func (f *readerFile) Close() error                   { return nil }
 
 // AddFileByReader adds a file's contents from a Reader
 func (dumper *Dumper) AddFileByReader(r io.Reader, info os.FileInfo, customName string) error {
-	if dumper.Verbose {
-		log.Info("Adding storage file %s", customName)
-	}
+	log.Info("Adding storage file %s", customName)
 
 	fileInfo := archives.FileInfo{
 		FileInfo:      info,

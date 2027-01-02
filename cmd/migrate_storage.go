@@ -306,7 +306,7 @@ func runMigrateStorage(ctx context.Context, cmd *cli.Command) error {
 		if err := m(ctx, dstStorage); err != nil {
 			return err
 		}
-		log.Info("%s files have successfully been copied to the new storage.", tp)
+		printMessage(cmd, "%s files have successfully been copied to the new storage.", tp)
 		return nil
 	}
 

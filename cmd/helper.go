@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	golog "log"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -36,10 +38,10 @@ func argsSet(c *cli.Command, args ...string) error {
 }
 
 // confirm waits for user input which confirms an action
-func confirm(stdin io.Reader, stdout io.Writer, msg string, args ...any) bool {
+func confirm(c *cli.Command, prompt string, args ...any) bool {
 	var response string
-	_, _ = fmt.Fprintf(stdout, msg, args...)
-	_, _ = fmt.Fscanln(stdin, &response)
+	_, _ = fmt.Fprintf(c.ErrWriter, prompt, args...)
+	_, _ = fmt.Fscanln(c.Reader, &response)
 	switch strings.ToLower(response) {
 	case "y", "yes":
 		return true
@@ -50,7 +52,7 @@ func confirm(stdin io.Reader, stdout io.Writer, msg string, args ...any) bool {
 func initDB(ctx context.Context) error {
 	setting.MustInstalled()
 	setting.LoadDBSetting()
-	setting.InitSQLLoggersForCli(log.INFO)
+	setting.InitSQLLoggersForCli(log.GetLevel())
 
 	if setting.Database.Type == "" {
 		log.Fatal(`Database settings are missing from the configuration file: %q.
@@ -85,20 +87,6 @@ func installSignals() (context.Context, context.CancelFunc) {
 	return ctx, cancel
 }
 
-func setupConsoleLogger(level log.Level, colorize bool, out io.Writer) {
-	if out != os.Stdout && out != os.Stderr {
-		panic("setupConsoleLogger can only be used with os.Stdout or os.Stderr")
-	}
-
-	writeMode := log.WriterMode{
-		Level:        level,
-		Colorize:     colorize,
-		WriterOption: log.WriterConsoleOption{Stderr: out == os.Stderr},
-	}
-	writer := log.NewEventWriterConsole("console-default", writeMode)
-	log.GetManager().GetLogger(log.DEFAULT).ReplaceAllWriters(writer)
-}
-
 func globalBool(c *cli.Command, name string) bool {
 	for _, ctx := range c.Lineage() {
 		if ctx.Bool(name) {
@@ -108,8 +96,39 @@ func globalBool(c *cli.Command, name string) bool {
 	return false
 }
 
-// PrepareConsoleLoggerLevel by default, use INFO level for console logger, but some sub-commands (for git/ssh protocol) shouldn't output any log to stdout.
-// Any log appears in git stdout pipe will break the git protocol, eg: client can't push and hangs forever.
+var consoleLogLevels = []string{"trace", "debug", "info", "warn", "error", "fatal"}
+
+func validateConsoleLogLevel(level string) error {
+	if !slices.Contains(consoleLogLevels, level) {
+		return fmt.Errorf("unknown log level %q, supported levels: %s", level, strings.Join(consoleLogLevels, ", "))
+	}
+	return nil
+}
+
+// consoleLogLevel returns the level for the logger according to the command line flags.
+// "quiet" never shows more than the default of a command, "verbose" and "debug" never less.
+func consoleLogLevel(c *cli.Command, defaultLevel log.Level) log.Level {
+	if level := c.String("log-level"); level != "" {
+		return log.LevelFromString(level)
+	}
+	verbose, debug := globalBool(c, "verbose"), globalBool(c, "debug")
+	switch {
+	case globalBool(c, "quiet"):
+		return max(defaultLevel, log.WARN)
+	case debug && verbose:
+		return min(defaultLevel, log.TRACE)
+	case debug:
+		return min(defaultLevel, log.DEBUG)
+	case verbose:
+		return min(defaultLevel, log.INFO)
+	default:
+		return defaultLevel
+	}
+}
+
+// PrepareConsoleLoggerLevel sets up the logger for a command before the config is loaded, with the default level of the command.
+// Most commands use WARN and print their own messages directly. Some need INFO, because shared packages log their progress.
+// The commands for git and ssh use FATAL: git shows stderr to the user, and any log on stdout breaks the protocol, e.g. the client can't push and hangs forever.
 func PrepareConsoleLoggerLevel(defaultLevel log.Level) func(context.Context, *cli.Command) (context.Context, error) {
 	return func(ctx context.Context, c *cli.Command) (context.Context, error) {
 		if setting.InstallLock {
@@ -118,14 +137,12 @@ func PrepareConsoleLoggerLevel(defaultLevel log.Level) func(context.Context, *cl
 			log.Error("Config is loaded before console logger is setup, it will cause bugs. Please fix it. CustomConf=%s", setting.CustomConf)
 			return nil, errors.New("console logger must be setup before config is loaded")
 		}
-		level := defaultLevel
-		if globalBool(c, "quiet") {
-			level = log.FATAL
-		}
-		if globalBool(c, "debug") || globalBool(c, "verbose") {
-			level = log.TRACE
-		}
-		log.SetupStderrLogger(log.DEFAULT, "console-stderr", level)
+		log.SetupStderrLogger(log.DEFAULT, "console-stderr", consoleLogLevel(c, defaultLevel))
+
+		// packages that use Go's standard logger should follow the same rules
+		golog.SetFlags(0)
+		golog.SetPrefix("")
+		golog.SetOutput(log.LoggerToWriter(log.GetLogger(log.DEFAULT).Info))
 		return ctx, nil
 	}
 }
@@ -140,12 +157,30 @@ func isValidDefaultSubCommand(cmd *cli.Command) (string, bool) {
 	return "", true
 }
 
+// The output of a command goes to:
+//   - cprintf, cprintln (stdout): its result, e.g. a list, a token or a report. Nothing else, so that scripts can parse it.
+//   - confirm (stderr): prompts
+//   - printMessage (stderr): messages for the user, e.g. that something has been created
+//   - log.Warn, log.Error (stderr): problems that don't end the command
+//   - the returned error (stderr): the problem that ends the command
+//
+// Shared packages use the logger, which also prints to stderr unless the web server has set up the loggers from config.
+// "serv", "hook" and "keys" are different, git and ssh define their output.
+
 func cprintf(c *cli.Command, format string, args ...any) {
 	_, _ = fmt.Fprintf(c.Writer, format, args...)
 }
 
 func cprintln(c *cli.Command, args ...any) {
 	_, _ = fmt.Fprintln(c.Writer, args...)
+}
+
+// printMessage prints a message for the user and adds a line break, unless the user only wants to see problems
+func printMessage(c *cli.Command, format string, args ...any) {
+	if consoleLogLevel(c, log.INFO) > log.INFO {
+		return
+	}
+	_, _ = fmt.Fprintf(c.ErrWriter, format+"\n", args...)
 }
 
 func cliReadSecret(c *cli.Command, argFile, argInline string) (ret string, has bool, err error) {

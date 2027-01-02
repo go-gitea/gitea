@@ -67,23 +67,28 @@ func IsLoggerEnabled(name string) bool {
 	return GetManager().GetLogger(name).IsEnabled()
 }
 
+// SetupStderrLogger makes a logger print plain messages directly to stderr.
+// All commands start with it, only the web server replaces it by the loggers from config.
 func SetupStderrLogger(loggerName, writerName string, level Level) {
-	writer := NewEventWriterConsole(writerName, WriterMode{
+	setupDirectLogger(loggerName, writerName, WriterMode{
 		Level:    level,
-		Flags:    FlagsFromBits(LstdFlags),
 		Colorize: CanColorStderr,
 
-		// For most CLI commands, it's better to use Stderr as log output:
-		// this logger is installed early (app.Before), before subcommands like "dump" redirect logging to stderr.
-		// If Stdout, early log output (e.g.: warning during config loading) goes to stdout
-		// and corrupts any command that writes data to stdout (e.g. "gitea dump --file -").
-		//
-		// It is inconsistent with the web server's default console logger from config
-		// (which will be initialized later and use Stdout by default), but there is no other way at the moment:
+		// Not Stdout, because it is for the result of a command (e.g. "gitea dump --file -").
+		// The web server's loggers from config use Stdout by default,
 		// many existing users depend on such behavior to collect web logs (e.g. fail2ban).
-		//
-		// Maybe need to refactor the logger system again in the future.
 		WriterOption: WriterConsoleOption{Stderr: true},
 	})
+}
+
+// SetupStdoutLogger is like SetupStderrLogger, but for a user who explicitly asks for the log on stdout
+func SetupStdoutLogger(loggerName, writerName string, level Level, colorize bool) {
+	setupDirectLogger(loggerName, writerName, WriterMode{Level: level, Colorize: colorize, WriterOption: WriterConsoleOption{}})
+}
+
+func setupDirectLogger(loggerName, writerName string, mode WriterMode) {
+	writer := NewEventWriterConsole(writerName, mode)
+	writer.Base().direct = true
+	writer.Base().FormatMessage = eventFormatCliMessage
 	GetManager().GetLogger(loggerName).ReplaceAllWriters(writer)
 }

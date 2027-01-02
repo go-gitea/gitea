@@ -15,7 +15,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
-	"log"
 	"math/big"
 	"net"
 	"os"
@@ -88,18 +87,18 @@ func publicKey(priv any) any {
 	}
 }
 
-func pemBlockForKey(priv any) *pem.Block {
+func pemBlockForKey(priv any) (*pem.Block, error) {
 	switch k := priv.(type) {
 	case *rsa.PrivateKey:
-		return &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}
+		return &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}, nil
 	case *ecdsa.PrivateKey:
 		b, err := x509.MarshalECPrivateKey(k)
 		if err != nil {
-			log.Fatalf("Unable to marshal ECDSA private key: %v", err)
+			return nil, fmt.Errorf("failed to marshal ECDSA private key: %w", err)
 		}
-		return &pem.Block{Type: "EC PRIVATE KEY", Bytes: b}
+		return &pem.Block{Type: "EC PRIVATE KEY", Bytes: b}, nil
 	default:
-		return nil
+		return nil, fmt.Errorf("unsupported key type: %T", priv)
 	}
 }
 
@@ -187,13 +186,17 @@ func runCert(_ context.Context, c *cli.Command) error {
 	if err != nil {
 		return fmt.Errorf("failed to write cert: %w", err)
 	}
-	fmt.Fprintf(c.Writer, "Written cert to %s\n", c.String("out"))
+	printMessage(c, "Written cert to %s", c.String("out"))
 
+	keyBlock, err := pemBlockForKey(priv)
+	if err != nil {
+		return err
+	}
 	keyOut, err := os.OpenFile(c.String("keyout"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return fmt.Errorf("failed to open %s for writing: %w", c.String("keyout"), err)
 	}
-	err = pem.Encode(keyOut, pemBlockForKey(priv))
+	err = pem.Encode(keyOut, keyBlock)
 	if err != nil {
 		return fmt.Errorf("failed to encode key: %w", err)
 	}
@@ -201,6 +204,6 @@ func runCert(_ context.Context, c *cli.Command) error {
 	if err != nil {
 		return fmt.Errorf("failed to write key: %w", err)
 	}
-	fmt.Fprintf(c.Writer, "Written key to %s\n", c.String("keyout"))
+	printMessage(c, "Written key to %s", c.String("keyout"))
 	return nil
 }

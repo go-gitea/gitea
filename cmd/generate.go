@@ -6,7 +6,6 @@ package cmd
 
 import (
 	"context"
-	"fmt"
 	"os"
 
 	"gitea.dev/modules/generate"
@@ -143,7 +142,7 @@ func runGenerateSecretKey(_ context.Context, c *cli.Command) error {
 
 func runGenerateHostKey(_ context.Context, c *cli.Command) error {
 	file := c.String("dir")
-	fmt.Fprintf(c.Writer, "Generating host keys in %s\n", file)
+	printMessage(c, "Generating host keys in %s", file)
 	_, err := ssh.InitDefaultHostKeys(file)
 	return err
 }
@@ -152,19 +151,19 @@ func runGenerateKeyPair(_ context.Context, c *cli.Command) error {
 	file := c.String("file")
 	keyType := c.String("type")
 
-	fmt.Fprintf(c.Writer, "Generating public/private %s key pair.\n", keyType)
+	printMessage(c, "Generating public/private %s key pair.", keyType)
 
 	// Check if file exists to prevent overwriting
 	if _, err := os.Stat(file); err == nil {
-		if !confirm(c.Reader, c.Writer, "%s already exists.\nOverwrite (y/n)? ", file) {
-			cprintln(c, "Aborting")
+		if !confirm(c, "%s already exists.\nOverwrite (y/n)? ", file) {
+			printMessage(c, "Aborting")
 			return nil
 		}
 	}
 	bits := c.Int("bits")
 	err := ssh.GenKeyPair(file, generate.SSHKeyType(keyType), bits)
 	if err == nil {
-		cprintf(c, "Your SSH key has been saved in %s\n", file)
+		printMessage(c, "Your SSH key has been saved in %s", file)
 	}
 	return err
 }

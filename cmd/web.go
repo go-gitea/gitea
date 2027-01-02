@@ -62,15 +62,6 @@ and it takes care of all the other things for you`,
 				Value:   PIDFile,
 				Usage:   "Custom pid file path",
 			},
-			&cli.BoolFlag{
-				Name:    "quiet",
-				Aliases: []string{"q"},
-				Usage:   "Only display Fatal logging errors until logging is set-up",
-			},
-			&cli.BoolFlag{
-				Name:  "verbose",
-				Usage: "Set initial logging to TRACE level until logging is properly set-up",
-			},
 		},
 	}
 }
@@ -263,6 +254,10 @@ func runWeb(_ context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("unknown command: %s", subCmdName)
 	}
 
+	if setting.InstallLock {
+		setting.InitAllLoggers()
+	}
+
 	if os.Getppid() > 1 && len(os.Getenv("LISTEN_FDS")) > 0 {
 		log.Info("Restarting Gitea on PID: %d from parent PID: %d", os.Getpid(), os.Getppid())
 	} else {
@@ -282,6 +277,7 @@ func runWeb(_ context.Context, cmd *cli.Command) error {
 		if err := serveInstall(cmd); err != nil {
 			return err
 		}
+		setting.InitAllLoggers() // the installer has written the config
 	} else {
 		NoInstallListener()
 	}

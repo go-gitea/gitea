@@ -106,8 +106,6 @@ type assetFile struct {
 }
 
 func initEmbeddedExtractor(c *cli.Command) error {
-	setupConsoleLogger(log.ERROR, log.CanColorStderr, os.Stderr)
-
 	patterns, err := compileCollectPatterns(c.Args().Slice())
 	if err != nil {
 		return err
@@ -194,7 +192,7 @@ func runExtractDo(c *cli.Command) error {
 		destdir = c.String("destination")
 	} else if c.Bool("custom") {
 		destdir = setting.CustomPath
-		cprintln(c, "Using app.ini at", setting.CustomConf)
+		printMessage(c, "Using app.ini at %s", setting.CustomConf)
 	}
 
 	fi, err := os.Stat(destdir)
@@ -213,7 +211,7 @@ func runExtractDo(c *cli.Command) error {
 		return fmt.Errorf("destination %q is not a directory", destdir)
 	}
 
-	cprintf(c, "Extracting to %s:\n", destdir)
+	printMessage(c, "Extracting to %s:", destdir)
 
 	overwrite := c.Bool("overwrite")
 	rename := c.Bool("rename")
@@ -221,7 +219,7 @@ func runExtractDo(c *cli.Command) error {
 	for _, a := range matchedAssetFiles {
 		if err := extractAsset(c, destdir, a, overwrite, rename); err != nil {
 			// Non-fatal error
-			_, _ = fmt.Fprintf(os.Stderr, "%s: %v\n", a.path, err)
+			log.Error("%s: %v", a.path, err)
 		}
 	}
 
@@ -249,7 +247,7 @@ func extractAsset(c *cli.Command, d string, a assetFile, overwrite, rename bool)
 			return fmt.Errorf("%s: %w", dest, err)
 		}
 	} else if !overwrite && !rename {
-		cprintf(c, "%s already exists; skipped.\n", dest)
+		printMessage(c, "%s already exists; skipped.", dest)
 		return nil
 	} else if !fi.Mode().IsRegular() {
 		return fmt.Errorf("%s already exists, but it's not a regular file", dest)
@@ -265,7 +263,7 @@ func extractAsset(c *cli.Command, d string, a assetFile, overwrite, rename bool)
 		return fmt.Errorf("%s: %w", dest, err)
 	}
 
-	cprintln(c, dest)
+	printMessage(c, "%s", dest)
 
 	return nil
 }

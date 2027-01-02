@@ -5,8 +5,6 @@ package cmd
 
 import (
 	"context"
-	"fmt"
-	"os"
 
 	"gitea.dev/modules/private"
 
@@ -19,39 +17,21 @@ func newLoggingCommand() *cli.Command {
 		Usage: "Adjust logging commands",
 		Commands: []*cli.Command{
 			{
-				Name:  "pause",
-				Usage: "Pause logging (Gitea will buffer logs up to a certain point and will drop them after that point)",
-				Flags: []cli.Flag{
-					&cli.BoolFlag{
-						Name: "debug",
-					},
-				},
+				Name:   "pause",
+				Usage:  "Pause logging (Gitea will buffer logs up to a certain point and will drop them after that point)",
 				Action: runPauseLogging,
 			}, {
-				Name:  "resume",
-				Usage: "Resume logging",
-				Flags: []cli.Flag{
-					&cli.BoolFlag{
-						Name: "debug",
-					},
-				},
+				Name:   "resume",
+				Usage:  "Resume logging",
 				Action: runResumeLogging,
 			}, {
-				Name:  "release-and-reopen",
-				Usage: "Cause Gitea to release and re-open files used for logging",
-				Flags: []cli.Flag{
-					&cli.BoolFlag{
-						Name: "debug",
-					},
-				},
+				Name:   "release-and-reopen",
+				Usage:  "Cause Gitea to release and re-open files used for logging",
 				Action: runReleaseReopenLogging,
 			}, {
 				Name:  "log-sql",
 				Usage: "Set LogSQL",
 				Flags: []cli.Flag{
-					&cli.BoolFlag{
-						Name: "debug",
-					},
 					&cli.BoolFlag{
 						Name:  "off",
 						Usage: "Switch off SQL logging",
@@ -64,29 +44,23 @@ func newLoggingCommand() *cli.Command {
 }
 
 func runPauseLogging(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
-	userMsg := private.PauseLogging(ctx)
-	_, _ = fmt.Fprintln(os.Stdout, userMsg)
-	return nil
+	setup(ctx)
+	return handleCliResponseExtra(c, private.PauseLogging(ctx))
 }
 
 func runResumeLogging(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
-	userMsg := private.ResumeLogging(ctx)
-	_, _ = fmt.Fprintln(os.Stdout, userMsg)
-	return nil
+	setup(ctx)
+	return handleCliResponseExtra(c, private.ResumeLogging(ctx))
 }
 
 func runReleaseReopenLogging(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
-	userMsg := private.ReleaseReopenLogging(ctx)
-	_, _ = fmt.Fprintln(os.Stdout, userMsg)
-	return nil
+	setup(ctx)
+	return handleCliResponseExtra(c, private.ReleaseReopenLogging(ctx))
 }
 
 func runSetLogSQL(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
+	setup(ctx)
 
 	extra := private.SetLogSQL(ctx, !c.Bool("off"))
-	return handleCliResponseExtra(extra)
+	return handleCliResponseExtra(c, extra)
 }

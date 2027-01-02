@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -112,6 +113,16 @@ func NewMainApp(appVer AppVersion) *cli.Command {
 			Usage:     "Set custom path (defaults to '{WorkPath}/custom')",
 		},
 	}
+	app.MutuallyExclusiveFlags = []cli.MutuallyExclusiveFlags{{
+		Flags: [][]cli.Flag{
+			{&cli.StringFlag{Name: "log-level", Usage: "Set the lowest level of logs to display: " + strings.Join(consoleLogLevels, ", ") + `. "web" uses the [log] config once it is loaded`, Validator: validateConsoleLogLevel}},
+			{&cli.BoolFlag{Name: "quiet", Aliases: []string{"q"}, Usage: "Only display warnings and errors"}},
+			{
+				&cli.BoolFlag{Name: "verbose", Aliases: []string{"V"}, Usage: "Display more details. Together with --debug, display everything"},
+				&cli.BoolFlag{Name: "debug", Usage: "Display debug logs"},
+			},
+		},
+	}}
 	webCmd := newWebCommand()
 	// these sub-commands need to use a config file
 	subCmdWithConfig := []*cli.Command{
@@ -143,7 +154,7 @@ func NewMainApp(appVer AppVersion) *cli.Command {
 	// but not sure whether it would break Windows users who used to double-click the EXE to run.
 	app.DefaultCommand = webCmd.Name
 
-	app.Before = PrepareConsoleLoggerLevel(log.INFO)
+	app.Before = PrepareConsoleLoggerLevel(log.WARN)
 	for i := range subCmdWithConfig {
 		PrepareSubcommandWithGlobalFlags(subCmdWithConfig[i])
 	}

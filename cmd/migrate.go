@@ -19,6 +19,7 @@ func newMigrateCommand() *cli.Command {
 		Name:        "migrate",
 		Usage:       "Migrate the database",
 		Description: `This is a command for migrating the database, so that you can run "gitea admin user create" before starting the server.`,
+		Before:      PrepareConsoleLoggerLevel(log.INFO), // the migrations log their progress
 		Action:      runMigrate,
 	}
 }
